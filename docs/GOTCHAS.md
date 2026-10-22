@@ -277,8 +277,11 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   can be lost when the function returns first**: after the cutover, `api_log` rows from the
   2-min cron ticks fell from 12-17 per 10 min to 0 while every tick answered 200 (lane 1903).
   On one store the insert rode the connection the awaited core writes were using; on its own
-  client the response goes out before the insert is sent and Vercel suspends the function. Wrap
-  such calls in `after()` (as `/api/metrics` does) rather than awaiting them on the user path.
+  client the response goes out before the insert is sent and Vercel suspends the function. Every
+  such call goes through `afterResponse()` (`lib/after-response.ts`): Next's `after()`, or the
+  write at once where there is no request scope (scripts, tests), never awaited on the user path.
+  `tests/telemetry-after.test.ts` holds a cron tick's rows in the after() queue and greps `src`
+  for a bare `void` telemetry call.
   Row-scanning reads used to be served by a libSQL embedded replica behind a
   per-request freshness gate; that machinery was switched off in production on 2026-08-03 and
   deleted on 2026-08-11 (see "Retired: the embedded replica" below). What keeps reads cheap now

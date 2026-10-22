@@ -13,6 +13,7 @@
 // tagged with their user; a user path never awaits it. With TELEMETRY_DATABASE_URL unset, or
 // equal to Rem's URL, the log tables sit in Rem's database (docs/STORE_MIGRATION.md).
 import "server-only";
+import { afterResponse } from "@/lib/after-response";
 import { cache } from "react";
 import path from "node:path";
 import fs from "node:fs";
@@ -1349,7 +1350,7 @@ async function searchHistory(u: UserDb, query: string, limit = 300): Promise<Tra
   });
   // Only the LIKE branch is ledgered: the empty-query branch above is the bounded indexed
   // head/delta read the history refresh uses, and charging it this cost would be a lie.
-  void ledgerAdd("search_fallback", searchHistoryLikeRows());
+  afterResponse(() => ledgerAdd("search_fallback", searchHistoryLikeRows()));
   return plainRows(res.rows) as unknown as TrackStats[];
 }
 
@@ -1578,7 +1579,7 @@ async function readDailyStats(u: UserDb, offsetMin = 0, days = 14): Promise<DayS
     skipped: number | null;
   }[];
   // The window's real row count, so this one is modeled off what was actually scanned.
-  void ledgerAdd("day_strip", dailyStatsRows(rows.length));
+  afterResponse(() => ledgerAdd("day_strip", dailyStatsRows(rows.length)));
   // Minutes to add to UTC for the user's local day (clamped, integer), same convention as
   // localDay() — toISOString() formats in UTC, so shifting first gives the local calendar day.
   const offMs = Math.max(-720, Math.min(840, Math.round(offsetMin) || 0)) * 60000;
@@ -1682,7 +1683,7 @@ async function readPlaysByDay(u: UserDb, day: string, offsetMin = 0): Promise<Tr
   // A frozen day served from the cache never reaches here and is correctly charged nothing.
   // The returned rows are grouped per song, so the day's typical play count models the scan
   // better than res.rows.length would.
-  void ledgerAdd("day_plays", dayPlaysRows());
+  afterResponse(() => ledgerAdd("day_plays", dayPlaysRows()));
   return plainRows(res.rows) as unknown as TrackStats[];
 }
 
@@ -2141,7 +2142,7 @@ async function readLibraryIndex(u: UserDb): Promise<LibraryIndex> {
   }
   for (const r of savedRes.rows) add(r);
   // Membership rows are what this scan is driven from, so they size its cost directly.
-  void ledgerAdd("library_payload", libraryPayloadRebuildRows(memberRes.rows.length));
+  afterResponse(() => ledgerAdd("library_payload", libraryPayloadRebuildRows(memberRes.rows.length)));
   return {
     images: images.values,
     albums: albums.values,
@@ -2186,7 +2187,7 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
     return [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), sources.put(r.source)];
   });
   // One row per play came back, so this is the scanned count rather than a modeled one.
-  void ledgerAdd("history_payload", historyPayloadRebuildRows(res.rows.length));
+  afterResponse(() => ledgerAdd("history_payload", historyPayloadRebuildRows(res.rows.length)));
   return {
     images: images.values,
     albums: albums.values,
@@ -2377,7 +2378,7 @@ async function storePlaylists(u: UserDb, rows: StoredPlaylist[], meId: string | 
   const results = await client.batch(stmts, "write");
   // ~640 rows_written and ~31K rows_read per rewrite; the ledger accounts reads, so that is
   // what the modeled figure carries (read-costs.ts states the write half).
-  void ledgerAdd("playlist_rewrite", playlistRewriteRows());
+  afterResponse(() => ledgerAdd("playlist_rewrite", playlistRewriteRows()));
   // The verdict reads memberships and never `playlists`, and the purge is the only membership
   // write in this branch, so the plays that can flip are exactly those from a playlist it
   // deleted rows of. Nothing purged (a rename, a reorder, an added playlist, a removed one that
@@ -2484,7 +2485,7 @@ async function recomputeUniqueSongCount(u: UserDb): Promise<number> {
   const n = res.rows[0] ? Number(res.rows[0].n) : 0;
   // The DISTINCT count returns one row, so the scan is modeled from the library's size, not
   // from what came back.
-  void ledgerAdd("unique_song_count", uniqueSongCountRows());
+  afterResponse(() => ledgerAdd("unique_song_count", uniqueSongCountRows()));
   await setMeta(u, "unique_song_count", JSON.stringify({ n, seq }));
   return n;
 }
@@ -3373,7 +3374,7 @@ function utcDay(at: number = Date.now()): string {
 }
 
 /** Charge one call of `reader` its modeled row cost against today (UTC). Fire-and-forget:
- *  callers use `void ledgerAdd(...)`, and this never rejects. */
+ *  callers use `afterResponse(() => ledgerAdd(...))`, and this never rejects. */
 export async function ledgerAdd(reader: string, modeledRows: number): Promise<void> {
   try {
     const client = await getTelemetryClient();
@@ -3552,16 +3553,12 @@ const CONTEXTED_PLAY_FRACTION = CALIBRATION.contextedPlays / CALIBRATION.plays;
  *  the caller pays nothing for it. Not async on purpose: the whole chain, including the
  *  size lookup, hangs off the returned-and-discarded promise. */
 function ledgerAddLinear(u: UserDb, reader: string, cost: (plays: number) => number): void {
-  void modeledPlaysCount(u)
-    .then((plays) => ledgerAdd(reader, cost(plays)))
-    .catch(() => {
-      /* attribution must never break its caller */
-    });
+  afterResponse(() => modeledPlaysCount(u).then((plays) => ledgerAdd(reader, cost(plays))));
 }
 
 /** Ledger one whole sync call under `reader`, picking the steady or landed-play cost from
  *  what the sync actually inserted. Async only because the landed cost is linear in history
- *  size; every call site fires it with `void`, and it never rejects.
+ *  size; every call site hands it to afterResponse(), and it never rejects.
  *
  *  `extraRows` is for a caller that does bounded reads of its own on top of the sync
  *  (refreshHistoryAction's head/delta check). Reads that have their OWN reader — the strip,

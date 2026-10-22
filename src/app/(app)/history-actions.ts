@@ -1,6 +1,7 @@
 "use server";
 
 import { unstable_rethrow } from "next/navigation";
+import { afterResponse } from "@/lib/after-response";
 import { requireActionUser } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
 import { syncRecentPlays } from "@/lib/sync/history";
@@ -129,7 +130,7 @@ export async function refreshHistoryAction(
     // it is the term an open tab contributes. Only the sync plus this action's own bounded
     // head/delta check are charged here — the strip, the day and the all-time list below are
     // ledgered under their own readers, and counting them twice would hide a real residual.
-    void store.ledgerSyncCall("history_refresh", added, HISTORY_REFRESH_EXTRA_ROWS);
+    afterResponse(() => store.ledgerSyncCall("history_refresh", added, HISTORY_REFRESH_EXTRA_ROWS));
     const tz = await tzOffsetMinutes(store);
     const [daily, allTime, newPlays] = await Promise.all([
       store.getDailyStats(tz, Math.max(14, Math.min(days, 100000))),

@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { afterResponse } from "@/lib/after-response";
 import { spotifyAccessTokenFor } from "@/lib/auth";
 import { forUser } from "@/lib/db";
 import { requireRouteUser } from "@/lib/require-user";
@@ -46,7 +47,7 @@ export async function POST() {
     );
     // The open tab's share of the burn, kept separate from the cron's: the debounce above
     // already returned for the calls that did no work, so what reaches here really synced.
-    if (!skipped) void store.ledgerSyncCall("sync_onload", added);
+    if (!skipped) afterResponse(() => store.ledgerSyncCall("sync_onload", added));
     return Response.json({ ok: true, added, skipped, intervalMs });
   } catch (e) {
     // A rate-limit self-heals; don't 500 the open app's background poll over it.

@@ -111,9 +111,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### POST /api/sync
 
-- File: `src/app/api/sync/route.ts`. Gate today: `src/app/api/sync/route.ts:19`.
+- File: `src/app/api/sync/route.ts`. Gate today: `src/app/api/sync/route.ts:20`.
 - Does, when allowed: harvests recently-played with Rem's grant into plays/tracks; writes meta user_tz from the tzoffset cookie and the sync stamps.
-- Calls (from the source): store `forUser`; via `spotifyAccessTokenFor`, `requireRouteUser`, `spotifyClient`, `syncRecentPlays`, `currentMode`.
+- Calls (from the source): store `forUser`; via `afterResponse`, `spotifyAccessTokenFor`, `requireRouteUser`, `spotifyClient`, `syncRecentPlays`, `currentMode`.
 - `anon`: D — requireRouteUser: no session → 401 with the signed-out marker before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -202,9 +202,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### GET /api/cron/sync
 
-- File: `src/app/api/cron/sync/route.ts`. Gate today: `src/app/api/cron/sync/route.ts:54`.
+- File: `src/app/api/cron/sync/route.ts`. Gate today: `src/app/api/cron/sync/route.ts:55`.
 - Does, when allowed: the tick, at most one per 90 s whoever calls (the stamp, acquireLock('tick')): currently-playing and recently-played with Rem's stored grant, harvest stamps, plays; a library rescan every 30 min.
-- Calls (from the source): store `forUser`; Spotify `currentlyPlaying`; via `getValidAccessTokenFor`, `cronCaller`, `phase1Owner`, `spotifyClient`, `syncRecentPlays`, `syncLibrary`, `shouldHarvest`, `currentMode`.
+- Calls (from the source): store `forUser`; Spotify `currentlyPlaying`; via `afterResponse`, `getValidAccessTokenFor`, `cronCaller`, `phase1Owner`, `spotifyClient`, `syncRecentPlays`, `syncLibrary`, `shouldHarvest`, `currentMode`.
 - `anon`: D — cronCaller() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $CRON_SECRET` (the Zenbook) or `Bearer $CRON_SECRET_EXT` (cron-job.org), timing-safe, an unset secret matching nobody; a cookie is not a secret; no header → 401
 - `rem`: D — cronCaller() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $CRON_SECRET` (the Zenbook) or `Bearer $CRON_SECRET_EXT` (cron-job.org), timing-safe, an unset secret matching nobody; a cookie is not a secret; Rem's cookie → 401
 - `friendA`, `friendB`, `revoked`, `staleSecret`, `staleLogout`, `forged`: D — cronCaller() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $CRON_SECRET` (the Zenbook) or `Bearer $CRON_SECRET_EXT` (cron-job.org), timing-safe, an unset secret matching nobody; a cookie is not a secret; a cookie → 401
@@ -542,7 +542,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action dockDataAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:18`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:19`.
 - Does, when allowed: reads every stored playlist, me_id, the clean-backup preference and the sync stamp.
 - Calls (from the source): store `forUser`; via `requireActionUser`.
 - `anon`: D — gated(): requireActionUser refused → an empty answer before any read
@@ -555,7 +555,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action dayTracksAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:18`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:19`.
 - Does, when allowed: reads one day's plays.
 - Calls (from the source): store `forUser`; via `requireActionUser`, `tzOffsetMinutes`.
 - `anon`: D — gated(): requireActionUser refused → an empty answer before any read
@@ -568,7 +568,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action dailyStatsAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:18`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:19`.
 - Does, when allowed: reads per-day play counts for up to 100,000 days.
 - Calls (from the source): store `forUser`; via `requireActionUser`, `tzOffsetMinutes`.
 - `anon`: D — gated(): requireActionUser refused → an empty answer before any read
@@ -581,7 +581,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action allTimePlaysAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:18`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:19`.
 - Does, when allowed: reads the 300 most-played tracks.
 - Calls (from the source): store `forUser`; via `requireActionUser`.
 - `anon`: D — gated(): requireActionUser refused → an empty answer before any read
@@ -594,7 +594,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action searchPlaysAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:18`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:19`.
 - Does, when allowed: LIKE-searches every play by name or artist.
 - Calls (from the source): store `forUser`; via `requireActionUser`.
 - `anon`: D — gated(): requireActionUser refused → an empty answer before any read
@@ -607,9 +607,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action refreshHistoryAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:18`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:19`.
 - Does, when allowed: harvests recently-played with Rem's grant, then re-reads the strip, all-time totals and the visible day.
-- Calls (from the source): store `forUser`; via `requireActionUser`, `getSpotify`, `syncRecentPlays`, `tzOffsetMinutes`.
+- Calls (from the source): store `forUser`; via `afterResponse`, `requireActionUser`, `getSpotify`, `syncRecentPlays`, `tzOffsetMinutes`.
 - `anon`: D — gated(): requireActionUser refused → NO_REFRESH before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read

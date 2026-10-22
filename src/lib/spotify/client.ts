@@ -4,6 +4,7 @@
 import type { Paging } from "./types";
 import { getApiLogSummary, logSpotifyRequest, setSpotifyCooldownUntil } from "@/lib/db";
 import { reportIsolation } from "@/lib/isolation";
+import { afterResponse } from "@/lib/after-response";
 
 const BASE = "https://api.spotify.com/v1";
 const MAX_RETRIES = 3;
@@ -140,7 +141,7 @@ export class HttpClient {
         });
       } catch (e) {
         // Log the failed attempt too (network error / timeout), then retry or surface it.
-        void logSpotifyRequest({ method, path, status: 0, retryAfter: null, source: this.source, uid: this.owner }).catch(() => {});
+        afterResponse(() => logSpotifyRequest({ method, path, status: 0, retryAfter: null, source: this.source, uid: this.owner }));
         // Never blind-retry a POST: a timeout doesn't mean Spotify didn't apply it, and
         // POSTs here aren't idempotent (add items again = duplicate tracks; create
         // playlist again = a second playlist; next/previous again = double skip).
@@ -169,8 +170,8 @@ export class HttpClient {
       // Negative values are junk, not an answer — they used to zero out both the sleep
       // floor and the shared cooldown (wave-3 independent suite, G).
       const rawRetryAfter = Number.isFinite(retryParsed) && retryParsed >= 0 ? retryParsed : null;
-      void logSpotifyRequest({ method, path, status: res.status, retryAfter: rawRetryAfter, source: this.source, uid: this.owner }).catch(
-        () => {},
+      afterResponse(() =>
+        logSpotifyRequest({ method, path, status: res.status, retryAfter: rawRetryAfter, source: this.source, uid: this.owner }),
       );
 
       // Rate limited: respect Retry-After (capped per-wait) and retry. Interactive

@@ -1,4 +1,5 @@
 import "server-only";
+import { afterResponse } from "@/lib/after-response";
 import { ledgerAdd, ledgerDayModeledTotal, ledgerSet } from "@/lib/db";
 import { USAGE_CHECK_ROWS, residualVerdict } from "@/lib/read-costs";
 
@@ -201,7 +202,7 @@ export async function runUsageCheck(allowance = DEFAULT_ALLOWANCE): Promise<Usag
       alarm: verdict.alarm,
     };
   }
-  void ledgerAdd("usage_check", USAGE_CHECK_ROWS);
+  afterResponse(() => ledgerAdd("usage_check", USAGE_CHECK_ROWS));
 
   const ok = breached.length === 0 && !residualAlarm;
   return {

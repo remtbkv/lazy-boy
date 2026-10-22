@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { afterResponse } from "@/lib/after-response";
 import { getValidAccessTokenFor } from "@/lib/auth";
 import { cronCaller, type CronCaller } from "@/lib/cron-auth";
 import { forUser, type UserStore } from "@/lib/db";
@@ -163,7 +164,7 @@ async function tick(caller: CronCaller): Promise<Response> {
     // Attribution for the dominant traffic on this database: ~720 of these a day, and which
     // of the two costs a tick paid depends entirely on whether it landed a play. A skipped
     // tick short-circuits on the cooldown for ~2 rows and is deliberately not ledgered.
-    if (!skipped) void store.ledgerSyncCall(added > 0 ? "sync_tick_landed" : "sync_tick_steady", added);
+    if (!skipped) afterResponse(() => store.ledgerSyncCall(added > 0 ? "sync_tick_landed" : "sync_tick_steady", added));
     // Rate-limited/cooling down: don't pile the heavier library scan onto a throttle.
     if (skipped) return Response.json({ ok: true, added, skipped });
     // Heavier, lower-frequency upkeep — each self-gates so this stays cheap on most ticks.
