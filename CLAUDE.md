@@ -125,6 +125,8 @@ ops/zenbook-meter/       the store meter deployed on the Zenbook (proxy on 8090 
                          ~/lazyboy-sqld/FENCE_CORE exists; on since 2026-10-16).
                          READ_QUOTA.md, GOTCHAS.md. Nightly backups of both stores:
                          ~/lazyboy-backup/backup.py on the Zenbook, quota-forensic/BRIDGE.md
+ops/zenbook-backup/      backup.py's source: every copy keeps Rem's rows only, and a table it
+                         does not name fails the copy (README.md: Rem's deploy step)
 scripts/backfill-from-backstop.mjs  replay the Zenbook backstop recorder's captured plays
                          into the primary (the loss-repair path; recorder lives on the
                          Zenbook at ~/lazyboy-recorder, lazyboy-recorder.timer, every 15 min)

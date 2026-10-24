@@ -11,10 +11,12 @@ Turso (`lazyboy`) and the Zenbook's sqld keeps the telemetry tables. This job co
   it), with SQLite's online backup API as before;
 - ~/lazyboy-recorder/backstop.db, the only copy of the recorder's plays.
 
-Every copy has meta's `spotify_tokens%` and `lock:%` rows deleted (then VACUUM, so no free page
-keeps them) before it is compressed: a restore brings back no Spotify token and Rem signs in
-again. Each target prunes first and unconditionally, so a failed night still prunes. A copy that
-fails a check is logged and NOT uploaded; the other targets still run. Exit 1 if any failed.
+Every copy has meta's `spotify_tokens%` and `lock:%` rows deleted, and keeps only Rem's rows (then
+VACUUM, so no free page keeps what was deleted) before it is compressed: a restore brings back no
+Spotify token and Rem signs in again, and no friend's row is ever uploaded (docs/multi-user/
+RULINGS.md, Oct 15 6:21 PM; /privacy's five days). Rem's uid comes from LAZYBOY_OWNER_UID.
+Each target prunes first and unconditionally, so a failed night still prunes. A copy that fails
+a check is logged and NOT uploaded; the other targets still run. Exit 1 if any failed.
 """
 import glob, gzip, json, os, shutil, sqlite3, subprocess, time, urllib.request
 
@@ -27,6 +29,19 @@ ZENBOOK_REMOTE, ZENBOOK_KEEP = "onedrive-backup:lazyboy-db", 60
 BACKSTOP_SRC = os.path.expanduser("~/lazyboy-recorder/backstop.db")
 BACKSTOP_REMOTE, BACKSTOP_KEEP = "onedrive-backup:lazyboy-backstop", 60
 STRIP = "DELETE FROM meta WHERE key LIKE 'spotify_tokens%' OR key LIKE 'lock:%'"
+# Whose rows each copy holds: every table, by name, mapped to its user column, or to None when it
+# has none. A copy keeps the rows whose column is Rem's uid or names no user (NULL, or cpu_meter's
+# "-"); a table not named here fails the copy, so a new per-user table cannot pass a friend's rows.
+# From src/lib/db.ts (test_backup.py re-reads it): core data is a database per user, so the core
+# tables have no user column and the copy must be Rem's own database (meta.owner_uid); the
+# telemetry tables carry user_id where a row belongs to someone.
+CORE_ROWS = {t: None for t in ("contexts", "meta", "playlist_tracks", "playlists", "plays",
+                                "saved_tracks", "tracks")}
+TELEMETRY_ROWS = {"api_log": "user_id", "client_metrics": "user_id", "cpu_meter": "user_id",
+                  "usage_ledger": None, "budget_days": None}
+# The recorder polls with one token chain, Rem's (quota-forensic/BRIDGE.md, "The recorder owns").
+BACKSTOP_ROWS = {"plays": None}
+NO_USER = "-"
 
 
 def log(msg):
@@ -66,17 +81,44 @@ def local_counts(path):
         c.close()
 
 
-def strip_and_ship(raw, remote):
-    """Delete token/lock rows, VACUUM, gzip, upload. Returns the .gz path."""
+def owner_uid():
+    uid = os.environ.get("LAZYBOY_OWNER_UID", "")
+    if not uid:
+        raise RuntimeError("LAZYBOY_OWNER_UID is unset: no copy can tell Rem's rows from a friend's")
+    return uid
+
+
+def keep_owner_rows(c, rows, own_db):
+    """Delete every row that is not Rem's (see CORE_ROWS). `own_db`: the copy is a user's whole
+    database, which must name Rem in meta.owner_uid. Returns the rows deleted."""
+    owner = owner_uid()
+    unknown = sorted(set(tables(c)) - set(rows))
+    if unknown:
+        raise RuntimeError("unclassified table(s) %s: name each in backup.py's *_ROWS" % json.dumps(unknown))
+    if own_db:
+        got = c.execute("SELECT value FROM meta WHERE key = 'owner_uid'").fetchone()
+        if not got or got[0] != owner:
+            raise RuntimeError("meta.owner_uid is not LAZYBOY_OWNER_UID: not Rem's database")
+    gone = 0
+    for t, col in sorted(rows.items()):
+        if col:
+            gone += c.execute('DELETE FROM "%s" WHERE "%s" IS NOT NULL AND "%s" NOT IN (?, ?)'
+                              % (t, col, col), (owner, NO_USER)).rowcount
+    return gone
+
+
+def strip_and_ship(raw, remote, rows, own_db=False):
+    """Delete token/lock rows and every row not Rem's, VACUUM, gzip, upload.
+    Returns the .gz path, the token/lock rows deleted and the other users' rows deleted."""
     c = sqlite3.connect(raw)
-    if "meta" in tables(c):
-        n = c.execute(STRIP).rowcount
+    try:
+        dropped = keep_owner_rows(c, rows, own_db)
+        n = c.execute(STRIP).rowcount if "meta" in tables(c) else 0
         c.commit()
-    else:
-        n = 0
-    c.execute("PRAGMA journal_mode=DELETE")
-    c.execute("VACUUM")
-    c.close()
+        c.execute("PRAGMA journal_mode=DELETE")
+        c.execute("VACUUM")
+    finally:
+        c.close()
     gz = raw + ".gz"
     with open(raw, "rb") as f_in, gzip.open(gz, "wb", compresslevel=6) as f_out:
         shutil.copyfileobj(f_in, f_out)
@@ -84,7 +126,7 @@ def strip_and_ship(raw, remote):
     up = subprocess.run(["rclone", "copy", gz, remote, "--retries", "3"], capture_output=True, text=True)
     if up.returncode != 0:
         raise RuntimeError("rclone " + up.stderr.strip()[:200])
-    return gz, n
+    return gz, n, dropped
 
 
 def integrity(raw):
@@ -95,7 +137,7 @@ def integrity(raw):
         c.close()
 
 
-def sqlite_file(name, src, local_dir, remote, slack):
+def sqlite_file(name, src, local_dir, remote, slack, rows):
     """Online-backup copy of a live SQLite file. `slack`: rows the live file may gain or lose
     while the copy runs (it keeps taking writes)."""
     raw = os.path.join(local_dir, "%s-%s.db" % (name, time.strftime("%Y%m%d-%H%M", time.gmtime())))
@@ -113,9 +155,9 @@ def sqlite_file(name, src, local_dir, remote, slack):
     off = {t: (live[t], copy.get(t)) for t in live if copy.get(t) is None or abs(copy[t] - live[t]) > slack}
     if off:
         raise RuntimeError("counts live vs copy " + json.dumps(off))
-    gz, n = strip_and_ship(raw, remote)
-    return "%s %dKB stripped=%d %s" % (os.path.basename(gz), os.path.getsize(gz) // 1024, n,
-                                       " ".join("%s=%d" % kv for kv in sorted(copy.items())))
+    gz, n, dropped = strip_and_ship(raw, remote, rows)
+    return "%s %dKB stripped=%d dropped=%d %s" % (os.path.basename(gz), os.path.getsize(gz) // 1024, n, dropped,
+                                                  " ".join("%s=%d" % kv for kv in sorted(copy.items())))
 
 
 def turso_counts(url, token):
@@ -168,9 +210,9 @@ def turso(db, local_dir, remote):
     extra = sorted(set(copy) - set(after))
     if off or extra:
         raise RuntimeError("counts turso vs dump " + json.dumps(off) + " extra=" + json.dumps(extra))
-    gz, n = strip_and_ship(raw, remote)
-    return "%s %dKB stripped=%d %s" % (os.path.basename(gz), os.path.getsize(gz) // 1024, n,
-                                       " ".join("%s=%d" % kv for kv in sorted(copy.items())))
+    gz, n, dropped = strip_and_ship(raw, remote, CORE_ROWS, own_db=True)
+    return "%s %dKB stripped=%d dropped=%d %s" % (os.path.basename(gz), os.path.getsize(gz) // 1024, n, dropped,
+                                                  " ".join("%s=%d" % kv for kv in sorted(copy.items())))
 
 
 def main():
@@ -180,10 +222,10 @@ def main():
         jobs.append(("turso:" + db, d, rem, keep, lambda db=db, d=d, rem=rem: turso(db, d, rem)))
     d = os.path.join(HOME, "snapshots")
     jobs.append(("zenbook", d, ZENBOOK_REMOTE, ZENBOOK_KEEP,
-                 lambda d=d: sqlite_file("zenbook", ZENBOOK_SRC, d, ZENBOOK_REMOTE, 50)))
+                 lambda d=d: sqlite_file("zenbook", ZENBOOK_SRC, d, ZENBOOK_REMOTE, 50, TELEMETRY_ROWS)))
     d = os.path.join(HOME, "backstop")
     jobs.append(("backstop", d, BACKSTOP_REMOTE, BACKSTOP_KEEP,
-                 lambda d=d: sqlite_file("backstop", BACKSTOP_SRC, d, BACKSTOP_REMOTE, 5)))
+                 lambda d=d: sqlite_file("backstop", BACKSTOP_SRC, d, BACKSTOP_REMOTE, 5, BACKSTOP_ROWS)))
 
     for name, d, rem, keep, _ in jobs:
         prune(name, d, rem, keep)

@@ -1,0 +1,198 @@
+"""Known answers for backup.py's per-user filter: a backup keeps Rem's rows and no friend's.
+
+Synthetic SQLite files only, built here from the schema in src/lib/db.ts; no store, no dump.
+rclone is a stub on PATH that copies the upload into a temp directory, so each case reads the
+bytes that would have gone to OneDrive. Run: python3 -m unittest discover -s ops/zenbook-backup
+"""
+import gzip, os, re, sqlite3, stat, tempfile, unittest
+
+import backup
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DB_TS = os.path.join(HERE, "..", "..", "src", "lib", "db.ts")
+REM, FRIEND = "rem-uid-0001", "friend-uid-0002"
+
+
+def schema(name):
+    """A schema template literal from db.ts (CORE_SCHEMA or TELEMETRY_SCHEMA), as SQL."""
+    with open(DB_TS) as f:
+        m = re.search(r"const %s = `(.*?)`;" % name, f.read(), re.S)
+    return m.group(1)
+
+
+def user_id_tables():
+    """Every table db.ts gives a user_id column, in its CREATE TABLE or a migration's ALTER."""
+    with open(DB_TS) as f:
+        src = f.read()
+    created = {t for t, body in re.findall(r"CREATE TABLE IF NOT EXISTS (\w+) \((.*?)\);", src, re.S)
+               if re.search(r"^\s*user_id\b", body, re.M)}
+    return created | set(re.findall(r"ALTER TABLE (\w+) ADD COLUMN user_id\b", src))
+
+
+def rows(path, table, where="1"):
+    """Every row of `table` matching `where`, each column as SQLite's quote() of it, so a value
+    that changed type or bytes compares unequal."""
+    c = sqlite3.connect(path)
+    try:
+        cols = [r[1] for r in c.execute('PRAGMA table_info("%s")' % table)]
+        sel = ", ".join('quote("%s")' % col for col in cols)
+        return c.execute('SELECT %s FROM "%s" WHERE %s ORDER BY %s'
+                         % (sel, table, where, ", ".join(str(i + 1) for i in range(len(cols))))).fetchall()
+    finally:
+        c.close()
+
+
+def telemetry_db(path):
+    c = sqlite3.connect(path)
+    c.executescript(schema("TELEMETRY_SCHEMA"))
+    c.executescript("ALTER TABLE api_log ADD COLUMN source TEXT;"
+                    "ALTER TABLE api_log ADD COLUMN user_id TEXT;"
+                    "ALTER TABLE client_metrics ADD COLUMN user_id TEXT;")
+    for uid in (REM, FRIEND, None):
+        c.execute("INSERT INTO api_log (ts, method, path, status, retry_after, source, user_id) "
+                  "VALUES (?, 'GET', '/v1/me/player', 200, NULL, 'now-playing', ?)", (1760000000123, uid))
+        c.execute("INSERT INTO client_metrics (ts, session, page, event, value, meta, user_id) "
+                  "VALUES ('2026-10-24T12:00:00Z', 's1', '/home', 'lcp', 1234.5, ?, ?)", (b"\x00\xffblob", uid))
+    for uid in (REM, FRIEND, "-"):
+        c.execute("INSERT INTO cpu_meter (day, route, user_id, invocations, cpu_us, wall_ms, bytes, updated_at) "
+                  "VALUES ('2026-10-24', '/api/now-playing', ?, 7, 81234, 912, 40960, 1761300000)", (uid,))
+    c.execute("INSERT INTO usage_ledger VALUES ('2026-10-24', 'history-payload', 3, 47000)")
+    c.execute("INSERT INTO budget_days VALUES ('2026-10-24', 'cpu', 0.25, 0.75, 4.0, 'normal', 1761300000)")
+    c.commit()
+    c.close()
+
+
+def core_db(path, owner):
+    c = sqlite3.connect(path)
+    c.executescript(schema("CORE_SCHEMA"))
+    c.execute("INSERT INTO tracks VALUES ('t1', 'Song', 'Artist', 'spotify:track:t1', 'Album', NULL, 201000)")
+    c.execute("INSERT INTO plays (track_id, played_at) VALUES ('t1', '2026-10-24T12:00:00.000Z')")
+    c.execute("INSERT INTO contexts VALUES ('spotify:playlist:p1', 'Mix', 'playlist')")
+    c.execute("INSERT INTO playlists VALUES ('p1', 'Mix', ?, NULL, 1, 0)", (owner,))
+    c.execute("INSERT INTO playlist_tracks VALUES ('p1', 0, 't1', '2026-10-01T00:00:00Z')")
+    c.execute("INSERT INTO saved_tracks VALUES ('t1', '2026-10-02T00:00:00Z', 0)")
+    c.executemany("INSERT INTO meta VALUES (?, ?)",
+                  [("owner_uid", owner), ("schema_version", "1"), ("spotify_tokens", "secret"), ("lock:sync", "1")])
+    c.commit()
+    c.close()
+
+
+class Filter(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        t = self.tmp.name
+        self.remote = os.path.join(t, "remote")
+        bindir = os.path.join(t, "bin")
+        os.makedirs(self.remote)
+        os.makedirs(bindir)
+        rclone = os.path.join(bindir, "rclone")
+        with open(rclone, "w") as f:
+            f.write('#!/bin/sh\n[ "$1" = copy ] || exit 2\ncp "$2" "%s/"\n' % self.remote)
+        os.chmod(rclone, os.stat(rclone).st_mode | stat.S_IXUSR)
+        self.env = {k: os.environ.get(k) for k in ("PATH", "LAZYBOY_OWNER_UID")}
+        os.environ["PATH"] = bindir + os.pathsep + os.environ["PATH"]
+        os.environ["LAZYBOY_OWNER_UID"] = REM
+
+    def tearDown(self):
+        for k, v in self.env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        self.tmp.cleanup()
+
+    def raw(self, name):
+        return os.path.join(self.tmp.name, name)
+
+    def shipped(self, gz):
+        """The uploaded copy, decompressed beside the test's files. Returns (path, bytes)."""
+        up = os.path.join(self.remote, os.path.basename(gz))
+        with gzip.open(up) as f:
+            data = f.read()
+        out = self.raw("shipped.db")
+        with open(out, "wb") as f:
+            f.write(data)
+        return out, data
+
+    def test_telemetry_keeps_rems_rows_byte_identical_and_drops_a_friends(self):
+        raw = self.raw("zenbook.db")
+        telemetry_db(raw)
+        mine = {t: rows(raw, t, "user_id = '%s' OR user_id IS NULL OR user_id = '-'" % REM)
+                for t in ("api_log", "client_metrics", "cpu_meter")}
+        whole = {t: rows(raw, t) for t in ("usage_ledger", "budget_days")}
+        gz, stripped, dropped = backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
+        out, data = self.shipped(gz)
+        self.assertEqual(dropped, 3)
+        for t, want in mine.items():
+            self.assertEqual(len(want), 2, t)
+            self.assertEqual(rows(out, t), want, t)
+            self.assertEqual(rows(out, t, "user_id = '%s'" % FRIEND), [], t)
+        for t, want in whole.items():
+            self.assertEqual(rows(out, t), want, t)
+        # VACUUM leaves no free page holding a deleted row
+        self.assertNotIn(FRIEND.encode(), data)
+
+    def test_an_unknown_table_fails_the_copy_and_nothing_is_uploaded(self):
+        for ddl in ("CREATE TABLE friend_notes (id INTEGER PRIMARY KEY, user_id TEXT, note TEXT)",
+                    "CREATE TABLE app_rows (id INTEGER PRIMARY KEY, uid TEXT)",
+                    "CREATE TABLE shared_cache (k TEXT PRIMARY KEY, v TEXT)"):
+            with self.subTest(ddl=ddl):
+                raw = self.raw("zenbook.db")
+                telemetry_db(raw)
+                c = sqlite3.connect(raw)
+                c.execute(ddl)
+                c.commit()
+                c.close()
+                with self.assertRaisesRegex(RuntimeError, "unclassified table"):
+                    backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
+                self.assertEqual(os.listdir(self.remote), [])
+                os.remove(raw)
+
+    def test_rems_database_is_copied_whole_less_its_token_rows(self):
+        raw = self.raw("lazyboy.db")
+        core_db(raw, REM)
+        tables = backup.tables(sqlite3.connect(raw))
+        before = {t: rows(raw, t) for t in tables if t != "meta"}
+        meta = rows(raw, "meta", "key NOT LIKE 'spotify_tokens%' AND key NOT LIKE 'lock:%'")
+        gz, stripped, dropped = backup.strip_and_ship(raw, "remote:x", backup.CORE_ROWS, own_db=True)
+        out, _ = self.shipped(gz)
+        self.assertEqual((stripped, dropped), (2, 0))
+        for t, want in before.items():
+            self.assertEqual(rows(out, t), want, t)
+        self.assertEqual(rows(out, "meta"), meta)
+
+    def test_a_friends_database_or_one_naming_no_owner_is_never_uploaded(self):
+        for owner in (FRIEND, None):
+            with self.subTest(owner=owner):
+                raw = self.raw("lazyboy.db")
+                core_db(raw, owner)
+                with self.assertRaisesRegex(RuntimeError, "owner_uid"):
+                    backup.strip_and_ship(raw, "remote:x", backup.CORE_ROWS, own_db=True)
+                self.assertEqual(os.listdir(self.remote), [])
+                os.remove(raw)
+
+    def test_no_owner_uid_in_the_environment_fails_every_copy(self):
+        for v in (None, ""):
+            with self.subTest(v=v):
+                if v is None:
+                    os.environ.pop("LAZYBOY_OWNER_UID")
+                else:
+                    os.environ["LAZYBOY_OWNER_UID"] = v
+                raw = self.raw("zenbook.db")
+                telemetry_db(raw)
+                with self.assertRaisesRegex(RuntimeError, "LAZYBOY_OWNER_UID"):
+                    backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
+                self.assertEqual(os.listdir(self.remote), [])
+                os.remove(raw)
+
+    def test_the_filter_classifies_every_table_db_ts_creates(self):
+        def created(sql):
+            return set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", sql))
+        self.assertEqual(set(backup.CORE_ROWS), created(schema("CORE_SCHEMA")))
+        self.assertEqual(set(backup.TELEMETRY_ROWS), created(schema("TELEMETRY_SCHEMA")))
+        self.assertEqual({t for t, col in backup.TELEMETRY_ROWS.items() if col}, user_id_tables())
+        self.assertFalse(any(backup.CORE_ROWS.values()))
+
+
+if __name__ == "__main__":
+    unittest.main()
