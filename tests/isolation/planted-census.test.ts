@@ -37,6 +37,10 @@ const PLANTS = [
   "planted: a now-playing memo keyed by nobody",
   // Lane 1970's review of /join's counter.
   "planted: a /join that counts the places whatever SIGNUPS says",
+  // Lane 0515: the deletion job's name refusals and its list of databases.
+  "planted: a destroy that takes any name holding lb-u-<uid>",
+  "planted: a deletion whose name check takes any name holding lb-u-<uid>",
+  "planted: a list of databases that answers [] when Turso fails",
 ];
 
 type Plant = { title: string; failing: number; passing: number };
