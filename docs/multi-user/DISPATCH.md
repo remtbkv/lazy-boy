@@ -21,7 +21,7 @@ live in `~/.claude/broke/scratch/lazyboy_mu/markers/`.
 | 7 | 0512_lb_np_l3_deploy | L4: L3 deployed onto 4a. L3_DECISION §5.3's off and mute run while Rem has a focused tab; then Rem's sitting line | `np_l3_ship.ok`, 0511, 24, 29 (V5 is 4a's verification, RULES 10); step 0 keeps it out of lane 30's hour | Oct 25 evening or Oct 26 |
 | 8 | 1946_lb_capacity_03_shares_build | per-user shares of Turso reads and Spotify player calls, and the background pacer, on `cap/shares` | 24, 37 | Oct 25 morning |
 | 9 | 1946_lb_capacity_04_shares_review_deploy | review and deploy of `cap/shares` | cap03, 30 | Oct 25 night or Oct 26 |
-| 10 | 1946_lb_capacity_05_remeasure | the five-user projection from measured use: `room`, `offload` or the limit that must change first. Lane 0500 restored it from `wavequeue/parked_ci1_1024/`, where `release_parked.py` had kept it | 37 + 72 h, 30, `rem_friend_email` + 72 h | Oct 28 at the earliest |
+| 10 | 1946_lb_capacity_05_remeasure | the five-user projection from measured use: `room`, `offload` or the limit that must change first. Lane 0500 restored it from `wavequeue/parked_ci1_1024/`, where `release_parked.py` had kept it | 37 + 72 h, 30, `rem_friend_email` + 72 h, `rem_dashboard_reads_2` | Oct 28 at the earliest |
 | – | PLAN §11.4 step 6 | delete the plaintext token and moved `meta` keys from `lazyboy` (`.claude/QUEUE.md`) | Oct 29 | Oct 29 |
 | – | L5, not queued | the now-playing 7-day proof (L3_DECISION §5.2) | 7 days after lane 0512, and `rem_np_sitting` | about Nov 2 |
 
@@ -41,7 +41,11 @@ Rem plays five songs in the morning, and he approves the friend's request once l
    - the lane manager then touches `rem_friend_email`.
 4. After lane 0512: one sitting of about 30 minutes for the now-playing proof. Lane 0512 writes the exact line, with
    the marker `rem_np_sitting`.
-5. Friends two to four: steps 1 and 3 again, one at a time, when the waits below allow.
+5. About 72 hours into the first friend's use (Oct 28 at the earliest): one screenshot of vercel.com → remtbkvs-projects
+   → Usage, last 30 days (Fluid Active CPU for the team, plus lazy-boy's share if the page shows it). The lane manager
+   writes it into `rem_dashboard_reads_2`. Rem's Oct 21 reading predates the meter (live 10:47 PM that night), so only
+   a second reading can calibrate it, and cap05 waits for one.
+6. Friends two to four: steps 1 and 3 again, one at a time, when the waits below allow.
 
 **The 72-hour waits.**
 - Lane cap05 starts 72 hours after lane 37's marker (Oct 25, 1:05 PM) and 72 hours into the first friend's use
