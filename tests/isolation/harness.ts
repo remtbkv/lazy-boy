@@ -314,6 +314,91 @@ export async function expectDeletionRefusesAdmin(raw: Client, run: (uid: string)
   expect(a).toEqual({ status: "active", session_epoch: 0 });
 }
 
+// The names the deletion job takes (PLAN.md §12.3, §12.5): a uid's `lb-u-<uid>` and a restore's
+// `lb-u-<uid>-r<N>`, N of one to three digits, the uid twelve of a-z and 2-7.
+export const USERS_DB_NAMES = [`lb-u-${B}`, `lb-u-${B}-r1`, `lb-u-${B}-r42`, `lb-u-${B}-r999`];
+/** Names no destroy takes: every other shape, a uid outside the alphabet (0, 1, 8, 9) included. */
+export const NOT_USERS_DB_NAMES = [
+  "lazyboy",
+  "lazyboy-app",
+  "lazy-boy",
+  "lazyboy-r1",
+  `lb-u-${B}-r1000`,
+  `lb-u-${B}-r`,
+  `lb-u-${B}-rx`,
+  `lb-u-${B}-r1-old`,
+  `lb-u-${B}-r1\n`,
+  `lb-u-${B}x`,
+  "lb-u-bbbbbbbbbbb",
+  "lb-u-BBBBBBBBBBBB",
+  `x-lb-u-${B}`,
+  `x-lb-u-${B}-r1`,
+  "lb-u-bbbbbbbbbbb1",
+  "lb-u-0bbbbbbbbbbb",
+  "lb-u-bbbbbbbbbb89-r1",
+];
+
+/** Both Platform API clients' destroy (turso-platform.ts, scripts/turso-mac.mjs): every name but a
+ *  uid's database refused before any call to Turso. The global fetch is stubbed here and records. */
+export async function expectDestroyRefusesOtherNames(destroy: (name: string) => Promise<void>): Promise<void> {
+  const calls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${String(url)}`);
+    return Response.json({});
+  });
+  for (const name of NOT_USERS_DB_NAMES) await expect(destroy(name), JSON.stringify(name)).rejects.toThrow(/only a friend's/);
+  expect(calls).toEqual([]);
+}
+
+/** Both clients' list of the organization's databases: any answer but a 200 with a `databases` array
+ *  throws, never an empty or partial list, so the deletion job waits rather than miss one of the
+ *  uid's databases (a user marked `deleted` is never looked at again). */
+export async function expectListFailsLoudly(list: () => Promise<string[]>): Promise<void> {
+  const answers: [number, unknown][] = [
+    [500, { error: "internal" }],
+    [503, { databases: [{ Name: `lb-u-${B}` }] }],
+    [401, { databases: [] }],
+    [502, "bad gateway"],
+    [200, { error: "no list" }],
+    [200, { databases: null }],
+  ];
+  for (const [status, body] of answers) {
+    vi.stubGlobal("fetch", async () => (typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status })));
+    await expect(list(), `${status} ${JSON.stringify(body)}`).rejects.toThrow();
+  }
+  vi.stubGlobal("fetch", async () => Response.json({ databases: [{ Name: "lazyboy" }, { Name: `lb-u-${B}-r1` }] }));
+  expect(await list()).toEqual(["lazyboy", `lb-u-${B}-r1`]);
+}
+
+/** Row names no deletion of B's takes (`users.db_name` is UNIQUE, so not the admin's `lazyboy`). */
+export const NOT_B_ROW_NAMES = [
+  ...NOT_USERS_DB_NAMES.filter((n) => n !== "lazyboy"),
+  "lazyboy-copy",
+  "lb-u-dddddddddddd",
+  "lb-u-cccccccccccc-r1",
+  `lb-u-${B}-r1x`,
+];
+
+/** The deletion job's name refusal (PLAN.md §12.3): B's row naming anything but `lb-u-B` or a
+ *  restore's `lb-u-B-r<N>` is refused, and so is a uid outside the alphabet naming its own
+ *  `lb-u-<uid>`, each before anything changes. B is seeded `active` at epoch 0; its name is put back. */
+export async function expectDeletionRefusesOtherNames(raw: Client, run: (uid: string) => Promise<{ kind: string; reason?: string }>): Promise<void> {
+  const refused = async (uid: string, name: string) => {
+    expect(await run(uid), JSON.stringify(name)).toEqual({ kind: "refused", reason: "name" });
+    const [u] = (await raw.execute({ sql: "SELECT status, session_epoch FROM users WHERE uid = ?", args: [uid] })).rows;
+    expect(u, JSON.stringify(name)).toEqual({ status: "active", session_epoch: 0 });
+  };
+  for (const name of NOT_B_ROW_NAMES) {
+    await raw.execute({ sql: "UPDATE users SET db_name = ? WHERE uid = ?", args: [name, B] });
+    await refused(B, name);
+  }
+  await raw.execute({ sql: "UPDATE users SET db_name = ? WHERE uid = ?", args: [`lb-u-${B}`, B] });
+  const odd = "bbbbbbbbbbb1";
+  await seedUser(raw, { uid: odd, status: "active" });
+  await refused(odd, `lb-u-${odd}`);
+  await raw.execute({ sql: "DELETE FROM users WHERE uid = ?", args: [odd] });
+}
+
 /** /usage, the admin's page (PLAN.md §6.2 layer 7): a friend's telemetry counts in the per-page
  *  numbers, but none of their opens or error messages is listed; the admin's are. `admin` is the
  *  admin's uid, `friend` another's; `read` is the page's client-timings read for the admin. */

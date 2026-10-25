@@ -6,6 +6,7 @@
 // The owner read opens the database with the runtime's group token over the store fetch.
 import "server-only";
 import { createClient } from "@libsql/client";
+import { readOwner } from "@/lib/deletion";
 import { makeStoreFetch } from "@/lib/store-fetch";
 
 const API = "https://api.turso.tech/v1";
@@ -36,7 +37,8 @@ export async function listDatabaseNames(): Promise<string[]> {
   return dbs.map((d) => String((d as { Name?: unknown }).Name));
 }
 
-/** `meta.owner_uid` of a user database; null when Turso has no database by that name. */
+/** `meta.owner_uid` of a user database, read as the Mac reads it (deletion.ts readOwner): "" for
+ *  none; null when Turso has no database by that name. */
 export async function userDatabaseOwner(dbName: string): Promise<string | null> {
   const r = await call("GET", `/databases/${encodeURIComponent(dbName)}`);
   if (r.status === 404) return null;
@@ -44,8 +46,7 @@ export async function userDatabaseOwner(dbName: string): Promise<string | null> 
   if (r.status !== 200 || !host) throw new Error(`platform: GET ${dbName} answered ${r.status}`);
   const c = createClient({ url: `https://${host}`, authToken: process.env.TURSO_AUTH_TOKEN, intMode: "number", fetch: makeStoreFetch() });
   try {
-    const rs = await c.execute("SELECT value FROM meta WHERE key = 'owner_uid'");
-    return rs.rows[0]?.value == null ? "" : String(rs.rows[0].value);
+    return await readOwner((sql) => c.execute(sql));
   } finally {
     c.close();
   }

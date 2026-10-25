@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { disconnect, disconnectRefusal, logOutEverywhere, logOutFrom } from "@/lib/account";
+import { disconnect, disconnectError, disconnectRefusal, logOutEverywhere, logOutFrom } from "@/lib/account";
 import { forUser } from "@/lib/db";
 import { mintUid } from "@/lib/identity";
 import { readIdentity } from "@/lib/identity-read";
@@ -116,6 +116,13 @@ describe("Disconnect", () => {
     expect(run).not.toHaveBeenCalled();
     expect(await disconnect(gate(B), fresh, run)).toEqual({ ok: true, outcome: { kind: "done" } });
     expect(run).toHaveBeenCalledWith(B);
+  });
+
+  it("a job that could not start or refused leaves the person signed in with an error; one that started does not", () => {
+    expect(disconnectError({ kind: "refused", reason: "owner-mismatch" })).toBe("Couldn't disconnect this account. Ask Rem.");
+    expect(disconnectError({ kind: "pending", step: "check" })).toBe("Couldn't disconnect just now, and nothing was changed. Try again in a few minutes.");
+    for (const step of ["destroy", "telemetry", "window"] as const) expect(disconnectError({ kind: "pending", step }), step).toBeNull();
+    expect(disconnectError({ kind: "done" })).toBeNull();
   });
 
   it("the page after it tells the person to remove the app at Spotify", async () => {

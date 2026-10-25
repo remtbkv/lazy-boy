@@ -20,7 +20,9 @@
 // Phase 4a adds: a claim without its compare-and-set; a Log out that leaves capture on; a deletion
 // with no admin refusal; a now-playing memo keyed by nobody. Its turn adds a /usage read that takes
 // the viewer for the admin (friends' telemetry only by page template). Lane 1970's review adds a
-// /join that counts the places held under SIGNUPS=owner.
+// /join that counts the places held under SIGNUPS=owner. Lane 0515 adds a destroy and a deletion
+// whose name checks take any name holding lb-u-<uid>, and a list of databases that answers [] when
+// Turso fails.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -32,10 +34,13 @@ import { appIdentityLookup, readIdentity } from "@/lib/identity-read";
 import { createTokenCore, type TokenStore } from "@/lib/token-core";
 import { claimInvite, endSessionsAndCapture, execDeletionStatements, getAppMeta, releaseLease, setAppMetaIfAbsent } from "@/lib/app-db";
 import { runDeletion, type DeletionDeps } from "@/lib/deletion";
+import { destroyUserDatabase, listDatabaseNames } from "@/lib/turso-platform";
 import { clearNowPlayingMemo, memoizedNowPlaying, rememberNowPlaying } from "@/lib/now-playing-memo";
 import { decryptTokens, encryptTokens, open, parseTokenKeys, seal, tokenAad, type TokenKey } from "@/lib/token-crypto";
 import { tokenKeysReady } from "@/lib/token-keys";
 import { appTokenStore } from "@/lib/token-store-app";
+// @ts-expect-error -- plain-Node script with no type declarations
+import { platform } from "../../scripts/turso-mac.mjs";
 import { rawClient, resetStore } from "../adversarial/helpers";
 import * as faithful from "../stubs/next-cache-faithful";
 import * as passthrough from "../stubs/next-cache";
@@ -46,7 +51,10 @@ import {
   expectCiphertextBoundToUser,
   expectConcurrentRefreshIsolated,
   expectDeletionRefusesAdmin,
+  expectDeletionRefusesOtherNames,
+  expectDestroyRefusesOtherNames,
   expectInviteClaimedOnce,
+  expectListFailsLoudly,
   expectLogOutStopsCapture,
   expectMemoPerUser,
   expectFreshIvPerWrite,
@@ -455,6 +463,71 @@ describe("planted: a deletion with no admin refusal", () => {
   it("and passes over the real job", async () => {
     const db = await admin();
     await expectDeletionRefusesAdmin(db.raw(), (uid) => runDeletion(uid, deps()));
+  });
+});
+
+// The Mac's Platform API client over the global fetch, which the shared checks stub.
+const macPlatform = () => platform({ env: {}, platformToken: () => "platform-test", fetch: (u: string, i: RequestInit) => fetch(u, i) });
+
+describe("planted: a destroy that takes any name holding lb-u-<uid>", () => {
+  const loose = async (name: string) => {
+    if (!/lb-u-[a-z2-7]{12}/.test(name)) throw new Error("platform: only a friend's lb-u-<uid> database is ever destroyed");
+    await fetch(`https://api.turso.tech/v1/organizations/remtbkv/databases/${name}`, { method: "DELETE" });
+  };
+  it("the other-names check catches it", async () => {
+    await expect(expectDestroyRefusesOtherNames(loose)).rejects.toThrow();
+  });
+  it("and passes over both real clients", async () => {
+    await expectDestroyRefusesOtherNames(destroyUserDatabase);
+    await expectDestroyRefusesOtherNames((name) => macPlatform().destroy(name));
+  });
+});
+
+describe("planted: a deletion whose name check takes any name holding lb-u-<uid>", () => {
+  async function friend() {
+    const db = freshAppDb();
+    await getAppMeta("schema_version");
+    await seedUser(db.raw(), { uid: B, status: "active" });
+    return db;
+  }
+  it("the other-names check catches it", async () => {
+    const db = await friend();
+    const loose = async (uid: string) => {
+      const [row] = (await db.raw().execute({ sql: "SELECT db_name FROM users WHERE uid = ?", args: [uid] })).rows;
+      if (!String(row.db_name).includes(`lb-u-${uid}`)) return { kind: "refused", reason: "name" };
+      await db.raw().execute({ sql: "UPDATE users SET status = 'deleting', session_epoch = session_epoch + 1 WHERE uid = ?", args: [uid] });
+      return { kind: "pending" };
+    };
+    await expect(expectDeletionRefusesOtherNames(db.raw(), loose)).rejects.toThrow();
+  });
+  it("and passes over the real job", async () => {
+    const db = await friend();
+    const deps: DeletionDeps = {
+      exec: execDeletionStatements,
+      databases: async () => [],
+      ownerOf: async () => null,
+      destroy: async () => {},
+      telemetry: { deleteUser: async () => {}, appendLifecycle: async () => {} },
+      now: Date.now,
+      by: "test",
+    };
+    await expectDeletionRefusesOtherNames(db.raw(), (uid) => runDeletion(uid, deps));
+  });
+});
+
+describe("planted: a list of databases that answers [] when Turso fails", () => {
+  const forgiving = async (): Promise<string[]> => {
+    const r = await fetch("https://api.turso.tech/v1/organizations/remtbkv/databases");
+    const j = (await r.json().catch(() => ({}))) as { databases?: { Name: string }[] };
+    return Array.isArray(j.databases) ? j.databases.map((d) => String(d.Name)) : [];
+  };
+  it("the fails-loudly check catches it", async () => {
+    await expect(expectListFailsLoudly(forgiving)).rejects.toThrow();
+  });
+  it("and passes over both real clients", async () => {
+    vi.stubEnv("TURSO_PLATFORM_TOKEN", "platform-test");
+    await expectListFailsLoudly(listDatabaseNames);
+    await expectListFailsLoudly(() => macPlatform().names());
   });
 });
 

@@ -9,11 +9,11 @@ import path from "node:path";
 import { createClient, type Client } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execDeletionStatements, updateTokensIfUnchanged } from "@/lib/app-db";
-import { LEASE_WINDOW_MS, runDeletion, withdrawInvite, type DeletionDeps } from "@/lib/deletion";
+import { LEASE_WINDOW_MS, readOwner, runDeletion, withdrawInvite, type DeletionDeps } from "@/lib/deletion";
 import { readIdentity, resolveSignIn } from "@/lib/identity-read";
 import { appendLifecycle, deleteUserTelemetry } from "@/lib/telemetry-lifecycle";
 import { appTokenStore } from "@/lib/token-store-app";
-import { freshAppDb, seedApprovedInvite, seedUser } from "./harness";
+import { expectDeletionRefusesOtherNames, freshAppDb, seedApprovedInvite, seedUser } from "./harness";
 
 const A = "aaaaaaaaaaaa"; // the admin
 const B = "bbbbbbbbbbbb"; // the friend who leaves
@@ -308,6 +308,105 @@ describe("T11: a user restored under a new name (PLAN §12.5)", () => {
   });
 });
 
+describe("T11: §12.5's runbook ends in a row the job finishes on", () => {
+  // A restore left lb-u-<uid> with its owner_uid deleted and the uid's data and owner in -r1. A row
+  // naming that stripped original is refused by the open and by the job alike; the runbook names
+  // the uid's database whose owner_uid is the uid instead, and the job takes both.
+  const finishes = async (uid: string) => {
+    expect(await runDeletion(uid, deps())).toEqual({ kind: "pending", step: "window" });
+    clock = T0 + LEASE_WINDOW_MS;
+    expect(await runDeletion(uid, deps())).toEqual({ kind: "done" });
+    expect([...destroyed].sort()).toEqual([`lb-u-${uid}`, `lb-u-${uid}-r1`]);
+    expect([...files.keys()].filter((n) => n.includes(uid))).toEqual([]);
+    expect(await teleRows(uid)).toBe(0);
+  };
+
+  it("lazyboy-app restored to before a friend's restore: its row is pointed at the database the uid owns, then deleted", async () => {
+    await userFile(`lb-u-${B}`, null);
+    await userFile(`lb-u-${B}-r1`, B);
+    // The older app copy's row still names the original.
+    expect(await runDeletion(B, deps())).toEqual({ kind: "refused", reason: "owner-mismatch" });
+    await untouched();
+    await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: `lb-u-${B}-r1`, u: B });
+    await finishes(B);
+  });
+
+  it("the orphan stub for a friend who had been restored names the database the uid owns, and the job takes it and the original", async () => {
+    const D = "dddddddddddd";
+    await userFile(`lb-u-${D}`, null);
+    await userFile(`lb-u-${D}-r1`, D);
+    await tele.execute({ sql: "INSERT INTO api_log (ts, path, user_id) VALUES (1, '/v1/me/player', ?)", args: [D] });
+    const stub = (db: string) =>
+      q(
+        `INSERT INTO users (uid, spotify_id, db_name, status, status_at, is_admin, session_epoch, invited_at)
+         VALUES (:u, 'orphan:' || :u, :db, 'disabled', :now, 0, 1, 0)`,
+        { u: D, db, now: T0 },
+      );
+    // The stub as it read before: the stripped original, refused.
+    await stub(`lb-u-${D}`);
+    expect(await runDeletion(D, deps())).toEqual({ kind: "refused", reason: "owner-mismatch" });
+    expect(destroyed).toEqual([]);
+    await q("DELETE FROM users WHERE uid = :u", { u: D });
+    await stub(`lb-u-${D}-r1`);
+    await finishes(D);
+    expect(await appRows(B)).toEqual({ tokens: 1, queue: 1, lock: 1, request: 1 });
+  });
+});
+
+describe("T11: the checks before step 1 could not run", () => {
+  const down = async (): Promise<never> => {
+    throw new Error("503");
+  };
+  const events = async () => q("SELECT uid, code, alarmed FROM events");
+
+  it("a failed list or owner read changes nothing but one deletion-stalled event, which the run that starts clears", async () => {
+    expect(await runDeletion(B, deps({ databases: down }))).toEqual({ kind: "pending", step: "check" });
+    expect(await runDeletion(B, deps({ ownerOf: down }))).toEqual({ kind: "pending", step: "check" });
+    await untouched();
+    expect((await q("SELECT status, session_epoch FROM users WHERE uid = :u", { u: B }))[0]).toEqual({ status: "active", session_epoch: 0 });
+    expect(await events()).toEqual([{ uid: B, code: "deletion-stalled", alarmed: 0 }]);
+    expect(await runDeletion(B, deps())).toEqual({ kind: "pending", step: "window" });
+    expect(await events()).toEqual([]);
+  });
+
+  it("an event a health check has reported stays; a row already deleting answers pending destroy and records none", async () => {
+    expect(await runDeletion(B, deps({ databases: down }))).toEqual({ kind: "pending", step: "check" });
+    await q("UPDATE events SET alarmed = 1");
+    expect(await runDeletion(B, deps({ destroy: down }))).toEqual({ kind: "pending", step: "destroy" });
+    expect(await runDeletion(B, deps({ databases: down }))).toEqual({ kind: "pending", step: "destroy" });
+    expect(await events()).toEqual([{ uid: B, code: "deletion-stalled", alarmed: 1 }]);
+    clock = T0 + LEASE_WINDOW_MS;
+    expect(await runDeletion(B, deps())).toEqual({ kind: "done" });
+  });
+
+  it("a copy with no meta table is the uid's by its name and is destroyed, as both runners read it; the row's own is refused", async () => {
+    // Both runners' owner read (deletion.ts readOwner); before it, the runtime's threw here, and
+    // every run stayed pending before step 1 (lane 0514's probe P4).
+    const ownerOf = async (name: string) => {
+      const file = files.get(name);
+      if (!file) return null;
+      const c = createClient({ url: `file:${file}` });
+      try {
+        return await readOwner((sql) => c.execute(sql));
+      } finally {
+        c.close();
+      }
+    };
+    const noMeta = async (name: string) => {
+      const c = createClient({ url: `file:${files.get(name)}` });
+      await c.execute("DROP TABLE meta");
+      c.close();
+    };
+    await userFile(`lb-u-${B}-r1`, B);
+    await noMeta(`lb-u-${B}`);
+    expect(await runDeletion(B, deps({ ownerOf }))).toEqual({ kind: "refused", reason: "owner-mismatch" });
+    await untouched();
+    await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: `lb-u-${B}-r1`, u: B });
+    expect(await runDeletion(B, deps({ ownerOf }))).toEqual({ kind: "pending", step: "window" });
+    expect([...destroyed].sort()).toEqual([`lb-u-${B}`, `lb-u-${B}-r1`]);
+  });
+});
+
 describe("T11: the refusals, each changing nothing", () => {
   it("never the admin", async () => {
     const before = await dump("lazyboy");
@@ -322,12 +421,9 @@ describe("T11: the refusals, each changing nothing", () => {
   });
 
   it("never a database the users row does not name as lb-u-<uid> or a restore's lb-u-<uid>-r<N>", async () => {
-    // users.db_name is UNIQUE, so B's row cannot even name A's or C's database; these are the rest.
-    const names = ["lb-u-dddddddddddd", "lb-u-bbbbbbbbbbbbx", "lazyboy-app", "lazyboy-copy", "lazyboy-r1", `lb-u-${C}-r1`, `lb-u-${B}-r1000`, `lb-u-${B}-r`, `lb-u-${B}-r1x`];
-    for (const name of names) {
-      await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: name, u: B });
-      expect(await runDeletion(B, deps()), name).toEqual({ kind: "refused", reason: "name" });
-    }
+    // users.db_name is UNIQUE, so B's row cannot even name A's or C's database; these are the rest,
+    // and a uid outside the alphabet naming its own lb-u-<uid> (harness.ts; planted-bugs.test.ts).
+    await expectDeletionRefusesOtherNames(db.raw(), (uid) => runDeletion(uid, deps()));
     await untouched();
   });
 

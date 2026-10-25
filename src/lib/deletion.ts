@@ -8,7 +8,12 @@
 // each restore (§12.5 restores under a new name and leaves the original, its `owner_uid` deleted).
 // Before it touches anything it refuses the admin (nothing ever deletes Rem's data), any row whose
 // database is not one of the uid's, any database of the uid's whose `owner_uid` names someone else,
-// and the row's own database unless its `owner_uid` is that uid.
+// and the row's own database unless its `owner_uid` is that uid. Those reads (Turso's list, each
+// database's owner) come before step 1. When one fails on a row step 1 has not moved, nothing has
+// changed: the job answers `pending: check` and records a `deletion-stalled` event, which the hourly
+// health check reports, since no daily run retries such a row; step 1 clears the event if no check
+// has reported it yet. On a row already `deleting` it answers `pending: destroy`, and the daily
+// chores retry it.
 //   1. status `deleting` and session_epoch + 1 (every session dies at its next request); the queue
 //      row, the token row, the refresh lock and the request (it holds the e-mail) go. Token writes
 //      land only for a live owner (app-db.ts LIVE), so a refresh in flight stores nothing after this.
@@ -31,7 +36,7 @@ export type DeletionDeps = {
   exec: (stmts: Stmt[]) => Promise<ExecResult[]>;
   /** The name of every database in the organization (Turso's list). */
   databases: () => Promise<string[]>;
-  /** The `owner_uid` in a user database's `meta`; null when the database does not exist. */
+  /** The `owner_uid` in a user database's `meta` (`readOwner`); null when the database does not exist. */
   ownerOf: (dbName: string) => Promise<string | null>;
   /** Destroy a user database; resolves when it is gone (already absent counts). */
   destroy: (dbName: string) => Promise<void>;
@@ -49,7 +54,7 @@ export type LifecycleEntry = { at: number; uid: string; action: string; by: stri
 export type DeletionRefusal = "unknown" | "admin" | "name" | "owner-mismatch" | "status";
 export type DeletionOutcome =
   | { kind: "refused"; reason: DeletionRefusal }
-  | { kind: "pending"; step: "destroy" | "telemetry" | "window" }
+  | { kind: "pending"; step: "check" | "destroy" | "telemetry" | "window" }
   | { kind: "done" };
 
 /** The lease window (app-db.ts LEASE_MS): a step that leased the user before step 1 has finished
@@ -72,6 +77,7 @@ const isUsersDb = (uid: string, name: string) => /^(lb-u-[a-z2-7]{12})(-r[0-9]{1
 const lockKey = (uid: string) => `lock:spotify_refresh:${uid}`;
 const telemetryMark = (uid: string) => `deleted_telemetry:${uid}`;
 const IF_DELETING = "EXISTS (SELECT 1 FROM users WHERE uid = :uid AND status = 'deleting')";
+const STALLED = "uid = :uid AND code = 'deletion-stalled' AND alarmed = 0";
 
 export const DELETION_SQL = {
   readUser: "SELECT uid, db_name, is_admin, status, status_at, account_id FROM users WHERE uid = :uid",
@@ -90,6 +96,8 @@ export const DELETION_SQL = {
                        terms_version = NULL, terms_accepted_at = NULL, claimed_at = NULL, last_sign_in = NULL
                 WHERE uid = :uid AND status = 'deleting'`,
   dropMark: "DELETE FROM app_meta WHERE key = :mark",
+  stalled: `INSERT INTO events (at, uid, code) SELECT :now, :uid, 'deletion-stalled' WHERE NOT EXISTS (SELECT 1 FROM events WHERE ${STALLED})`,
+  clearStalled: `DELETE FROM events WHERE ${STALLED} AND ${IF_DELETING}`,
   withdraw: `DELETE FROM users WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
   withdrawRequest: `DELETE FROM requests WHERE uid = :uid AND status IN ('pending', 'approved')`,
 } as const;
@@ -117,6 +125,25 @@ type TelemetryExec = (stmt: string | { sql: string; args: Record<string, string>
 export async function deleteTelemetryRows(uid: string, execute: TelemetryExec): Promise<void> {
   const tables = Array.from((await execute(TELEMETRY_SQL.userTables)).rows, (r) => String(r.name));
   for (const table of tables) await execute({ sql: TELEMETRY_SQL.deleteRows(table), args: { uid } });
+}
+
+// The owner read both runners make (turso-platform.ts userDatabaseOwner, scripts/turso-mac.mjs), so
+// they answer alike: the value; "" for none, whether the `owner_uid` row is missing, NULL or there is
+// no `meta` table at all (a copy whose import failed); any other failure throws, and the job waits.
+export const OWNER_SQL = {
+  read: "SELECT value FROM meta WHERE key = 'owner_uid'",
+  hasMeta: "SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'meta'",
+} as const;
+
+export async function readOwner(execute: (sql: string) => Promise<{ rows: ArrayLike<Record<string, unknown>> }>): Promise<string> {
+  let rows: ArrayLike<Record<string, unknown>>;
+  try {
+    rows = (await execute(OWNER_SQL.read)).rows;
+  } catch (e) {
+    if (Number((await execute(OWNER_SQL.hasMeta)).rows[0]?.n) === 0) return "";
+    throw e;
+  }
+  return rows[0]?.value == null ? "" : String(rows[0].value);
 }
 
 // Each statement gets exactly the names its SQL uses: Turso refuses an arg it does not name
@@ -159,7 +186,9 @@ export async function runDeletion(uid: string, deps: DeletionDeps): Promise<Dele
   try {
     g = await guard(deps, uid, row);
   } catch {
-    return { kind: "pending", step: "destroy" };
+    if (row.status === "deleting") return { kind: "pending", step: "destroy" };
+    await deps.exec([s(DELETION_SQL.stalled, { uid, now: deps.now() })]);
+    return { kind: "pending", step: "check" };
   }
   if ("refused" in g) return { kind: "refused", reason: g.refused };
 
@@ -173,6 +202,7 @@ export async function runDeletion(uid: string, deps: DeletionDeps): Promise<Dele
       s(DELETION_SQL.dropTokens, { uid }),
       s(DELETION_SQL.dropLock, { uid, lock: lockKey(uid) }),
       s(DELETION_SQL.dropRequest, { uid }),
+      s(DELETION_SQL.clearStalled, { uid }),
     ]);
     if (moved.rowsAffected !== 1) return { kind: "refused", reason: "status" };
     row = { ...row, status: "deleting", statusAt: now };

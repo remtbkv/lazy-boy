@@ -7,7 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createClient } from "@libsql/client";
-import { deleteTelemetryRows, TELEMETRY_SQL } from "../src/lib/deletion.ts";
+import { deleteTelemetryRows, readOwner, TELEMETRY_SQL } from "../src/lib/deletion.ts";
 import { makeStoreFetch } from "../src/lib/store-fetch.ts";
 
 export const API = "https://api.turso.tech/v1";
@@ -106,10 +106,7 @@ export function macDeletionDeps(deps, plat, app, tele, by) {
       const c = await openByName(deps, plat, name);
       if (!c) return null;
       try {
-        const r = await c.execute("SELECT value FROM meta WHERE key = 'owner_uid'");
-        return r.rows[0] ? String(r.rows[0].value) : "";
-      } catch {
-        return "";
+        return await readOwner((sql) => c.execute(sql));
       } finally {
         c.close();
       }

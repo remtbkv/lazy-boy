@@ -1,30 +1,43 @@
 // The two Platform API clients the deletion job runs over (src/lib/turso-platform.ts in the runtime,
 // scripts/turso-mac.mjs from the Mac; PLAN.md §12.3, §12.5): each destroys a friend's lb-u-<uid> and a
 // restore's lb-u-<uid>-r<N>, nothing looser, refusing before any call; each lists every database's
-// name for the job to pick the departing uid's out of.
+// name for the job to pick the departing uid's out of, and a failed list throws; each reads a
+// database's owner the same way (deletion.ts readOwner).
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createClient } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runtimeDeletionDeps } from "@/lib/deletion-runtime";
-import { destroyUserDatabase, listDatabaseNames } from "@/lib/turso-platform";
+import { destroyUserDatabase, listDatabaseNames, userDatabaseOwner } from "@/lib/turso-platform";
 // @ts-expect-error -- plain-Node script with no type declarations
-import { platform } from "../../scripts/turso-mac.mjs";
+import { macDeletionDeps, platform } from "../../scripts/turso-mac.mjs";
+import { expectDestroyRefusesOtherNames, expectListFailsLoudly, USERS_DB_NAMES } from "./harness";
+
+// Both runners open a user database at https://<Hostname>. Here each host is a local file, and the
+// host `down.example` a client whose every statement fails, as a dropped connection does.
+const hosts = vi.hoisted(() => new Map<string, string>());
+vi.mock("@libsql/client", async (orig) => {
+  const real = await orig<typeof import("@libsql/client")>();
+  return {
+    ...real,
+    createClient: (cfg: Parameters<typeof real.createClient>[0]) => {
+      if (!cfg.url.startsWith("https://")) return real.createClient(cfg);
+      const host = cfg.url.slice("https://".length);
+      if (host === "down.example") {
+        return {
+          execute: async () => {
+            throw new Error("fetch failed");
+          },
+          close: () => {},
+        };
+      }
+      return real.createClient({ url: hosts.get(host)!, intMode: "number" });
+    },
+  };
+});
 
 const B = "bbbbbbbbbbbb";
-const TAKEN = [`lb-u-${B}`, `lb-u-${B}-r1`, `lb-u-${B}-r42`, `lb-u-${B}-r999`];
-const REFUSED = [
-  "lazyboy",
-  "lazyboy-app",
-  "lazy-boy",
-  "lazyboy-r1",
-  `lb-u-${B}-r1000`,
-  `lb-u-${B}-r`,
-  `lb-u-${B}-rx`,
-  `lb-u-${B}-r1-old`,
-  `lb-u-${B}-r1\n`,
-  `lb-u-${B}x`,
-  "lb-u-bbbbbbbbbbb",
-  "lb-u-BBBBBBBBBBBB",
-  `x-lb-u-${B}`,
-];
 
 let calls: string[];
 const fakeFetch = async (url: string | URL, init?: RequestInit) => {
@@ -47,21 +60,26 @@ afterEach(() => {
 });
 
 const mac = () => platform({ env: {}, platformToken: () => "platform-test", fetch: fakeFetch });
+// The Mac's client over whatever the global fetch is at the time of the call (the shared checks stub it).
+const macViaGlobal = () => platform({ env: {}, platformToken: () => "platform-test", fetch: (u: string, i: RequestInit) => fetch(u, i) });
 
 describe("the runtime's client (turso-platform.ts)", () => {
   it("destroys lb-u-<uid> and a restore's lb-u-<uid>-r<N>", async () => {
-    for (const name of TAKEN) await destroyUserDatabase(name);
-    expect(calls).toEqual(TAKEN.map((n) => `DELETE /databases/${n}`));
+    for (const name of USERS_DB_NAMES) await destroyUserDatabase(name);
+    expect(calls).toEqual(USERS_DB_NAMES.map((n) => `DELETE /databases/${n}`));
   });
 
   it("refuses every other name before any call", async () => {
-    for (const name of REFUSED) await expect(destroyUserDatabase(name), JSON.stringify(name)).rejects.toThrow(/only a friend's/);
-    expect(calls).toEqual([]);
+    await expectDestroyRefusesOtherNames(destroyUserDatabase);
   });
 
   it("lists every database's name", async () => {
     expect(await listDatabaseNames()).toEqual(["lazyboy", `lb-u-${B}-r1`]);
     expect(calls).toEqual(["GET /databases"]);
+  });
+
+  it("a list Turso did not answer in full throws, whatever its body", async () => {
+    await expectListFailsLoudly(listDatabaseNames);
   });
 
   it("is what the runtime's deletion job lists and destroys through", async () => {
@@ -74,17 +92,85 @@ describe("the runtime's client (turso-platform.ts)", () => {
 
 describe("the Mac's client (turso-mac.mjs)", () => {
   it("destroys lb-u-<uid> and a restore's lb-u-<uid>-r<N>", async () => {
-    for (const name of TAKEN) await mac().destroy(name);
-    expect(calls).toEqual(TAKEN.map((n) => `DELETE /databases/${n}`));
+    for (const name of USERS_DB_NAMES) await mac().destroy(name);
+    expect(calls).toEqual(USERS_DB_NAMES.map((n) => `DELETE /databases/${n}`));
   });
 
   it("refuses every other name before any call", async () => {
-    for (const name of REFUSED) await expect(mac().destroy(name), JSON.stringify(name)).rejects.toThrow(/only a friend's/);
-    expect(calls).toEqual([]);
+    await expectDestroyRefusesOtherNames((name) => macViaGlobal().destroy(name));
   });
 
   it("lists every database's name", async () => {
     expect(await mac().names()).toEqual(["lazyboy", `lb-u-${B}-r1`]);
     expect(calls).toEqual(["GET /databases"]);
   });
+
+  it("a list Turso did not answer in full throws, whatever its body", async () => {
+    await expectListFailsLoudly(() => macViaGlobal().names());
+  });
+});
+
+describe("the owner read, the same in both runners (deletion.ts readOwner)", () => {
+  // Each database Turso knows, by name: its host, and how its file is made. lb-u-<B>-r4's host is
+  // down; lb-u-<B>-r5 does not exist.
+  const META = "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)";
+  const made: Record<string, string[] | "down"> = {
+    [`lb-u-${B}`]: [META, `INSERT INTO meta VALUES ('owner_uid', '${B}')`],
+    [`lb-u-${B}-r1`]: [META, "INSERT INTO meta VALUES ('store_epoch', 'e1')"],
+    [`lb-u-${B}-r2`]: [META, "INSERT INTO meta VALUES ('owner_uid', NULL)"],
+    [`lb-u-${B}-r3`]: ["CREATE TABLE plays (played_at TEXT, track_id TEXT)"],
+    [`lb-u-${B}-r4`]: "down",
+  };
+  const expected: [string, string | null | Error][] = [
+    [`lb-u-${B}`, B],
+    [`lb-u-${B}-r1`, ""], // no owner_uid row: §12.5 deleted it from the original a restore replaced
+    [`lb-u-${B}-r2`, ""], // a NULL owner_uid, the same
+    [`lb-u-${B}-r3`, ""], // no meta table at all: a copy whose import failed
+    [`lb-u-${B}-r4`, new Error("fetch failed")], // unreadable: not an answer, so the job waits
+    [`lb-u-${B}-r5`, null], // no such database
+  ];
+  let dir: string;
+  const hostOf = (name: string) => (made[name] === "down" ? "down.example" : `${name}.example`);
+  const turso = async (url: string | URL, init?: RequestInit) => {
+    const p = String(url).replace("https://api.turso.tech/v1/organizations/remtbkv", "");
+    const name = decodeURIComponent(/^\/databases\/([^/?]+)/.exec(p)?.[1] ?? "");
+    if (!(name in made)) return Response.json({ error: "not found" }, { status: 404 });
+    if (init?.method === "POST" && p.includes("/auth/tokens")) return Response.json({ jwt: `jwt-${name}` });
+    return Response.json({ database: { Name: name, Hostname: hostOf(name) } });
+  };
+
+  beforeEach(async () => {
+    dir = mkdtempSync(path.join(tmpdir(), "lazyboy-owner-"));
+    hosts.clear();
+    for (const [name, sql] of Object.entries(made)) {
+      if (sql === "down") continue;
+      const url = `file:${path.join(dir, `${name}.db`)}`;
+      const c = createClient({ url });
+      for (const s of sql) await c.execute(s);
+      c.close();
+      hosts.set(hostOf(name), url);
+    }
+    vi.stubGlobal("fetch", turso);
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const runners: [string, (name: string) => Promise<string | null>][] = [
+    ["runtime", userDatabaseOwner],
+    [
+      "mac",
+      (name) => {
+        const deps = { env: {}, platformToken: () => "platform-test", fetch: turso, open: (url: string) => createClient({ url }) };
+        return macDeletionDeps(deps, platform(deps), null, null, "test").ownerOf(name);
+      },
+    ],
+  ];
+
+  for (const [runner, ownerOf] of runners) {
+    it(`${runner}: the value; "" for a missing, NULL or tableless owner; null for no database; a throw when unreadable`, async () => {
+      for (const [name, want] of expected) {
+        if (want instanceof Error) await expect(ownerOf(name), name).rejects.toThrow(want.message);
+        else expect(await ownerOf(name), name).toBe(want);
+      }
+    });
+  }
 });

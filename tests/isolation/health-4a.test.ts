@@ -3,7 +3,8 @@
 // health check red once (each event e-mails once), and the red verdict is recorded with its time and
 // reasons in app_meta, where lanes 28 and 29 read that the planted probe's alarm went out.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAppMeta } from "@/lib/app-db";
+import { execDeletionStatements, getAppMeta } from "@/lib/app-db";
+import { runDeletion } from "@/lib/deletion";
 import { healthVerdict } from "@/lib/health";
 import { freshAppDb, seedUser } from "./harness";
 
@@ -95,6 +96,20 @@ describe("Phase 4a's conditions", () => {
       expect(r.body.reasons, reason).toEqual(expect.arrayContaining([reason]));
       expect(JSON.stringify(r.body)).not.toMatch(/[a-z2-7]{12}/);
     }
+  });
+
+  it("a deletion whose checks could not run turns it red once, as an event, naming no uid", async () => {
+    await seedUser(db.raw(), { uid: "bbbbbbbbbbbb", status: "active" });
+    const down = async (): Promise<never> => {
+      throw new Error("503");
+    };
+    const deps = { exec: execDeletionStatements, databases: down, ownerOf: down, destroy: down, telemetry: { deleteUser: down, appendLifecycle: down }, now: Date.now, by: "test" };
+    expect(await runDeletion("bbbbbbbbbbbb", deps)).toEqual({ kind: "pending", step: "check" });
+    const red = await call();
+    expect(red.status).toBe(500);
+    expect(red.body.reasons).toEqual(["event"]);
+    expect(JSON.stringify(red.body)).not.toContain("bbbbbbbbbbbb");
+    expect((await call()).status).toBe(200);
   });
 
   it("inside the windows, and for the admin, nothing is red", async () => {

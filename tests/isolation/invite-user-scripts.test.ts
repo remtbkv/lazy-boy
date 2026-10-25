@@ -27,6 +27,7 @@ let calls: { method: string; path: string; auth: string | null }[];
 let logs: string[];
 let clock: number;
 let failCreate: number;
+let failList: boolean;
 let tele: Client;
 const q = async (sql: string, args: Record<string, string | number | null> = {}) => (await db.raw().execute({ sql, args })).rows;
 const fileFor = (host: string) => (host.startsWith("lazyboy-app-") ? db.url : `file:${path.join(dir, `${host}.db`)}`);
@@ -40,7 +41,10 @@ function deps(env: Record<string, string> = {}) {
       const p = url.replace("https://api.turso.tech/v1/organizations/remtbkv", "");
       const body = init.body ? JSON.parse(String(init.body)) : null;
       calls.push({ method: init.method ?? "GET", path: p, auth: new Headers(init.headers).get("authorization") });
-      if (init.method === "GET" && p === "/databases") return Response.json({ databases: Object.entries(dbs).map(([Name, d]) => ({ Name, ...d })) });
+      if (init.method === "GET" && p === "/databases") {
+        if (failList) return Response.json({ error: "unavailable" }, { status: 503 });
+        return Response.json({ databases: Object.entries(dbs).map(([Name, d]) => ({ Name, ...d })) });
+      }
       const one = /^\/databases\/([^/?]+)$/.exec(p);
       if (init.method === "GET" && one) {
         const d = dbs[one[1]];
@@ -84,6 +88,7 @@ beforeEach(async () => {
   logs = [];
   clock = Date.now();
   failCreate = 0;
+  failList = false;
   vi.stubEnv("TOKEN_KEYS", `v1:${randomBytes(32).toString("base64")}`);
   vi.stubEnv("SIGNUPS", "invite");
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -240,6 +245,25 @@ describe("user.mjs", () => {
     expect(dbs[`lb-u-${uid}`]).toBeUndefined();
     expect(await lifecycle()).toEqual([`deleted:${uid}:user.mjs`]);
     expect(await user(["--remove", ADMIN], deps())).toBe(1);
+  });
+
+  it("--remove whose checks cannot run says nothing changed, and the health check's event stands until a run starts", async () => {
+    const [B, C] = ["bbbbbbbbbbbb", "cccccccccccc"];
+    await seedUser(db.raw(), { uid: B, status: "disabled" });
+    await seedUser(db.raw(), { uid: C, status: "deleting" });
+    failList = true;
+    expect(await user(["--remove", B], deps())).toBe(1);
+    expect(logs.filter((l) => l === `${B}: check pending, retrying`)).toHaveLength(4);
+    expect(logs.at(-1)).toMatch(new RegExp(`^${B}: not started, nothing changed: .*run --remove again$`));
+    expect((await q("SELECT status, session_epoch FROM users WHERE uid = :u", { u: B }))[0]).toEqual({ status: "disabled", session_epoch: 0 });
+    expect(await q("SELECT uid, code, alarmed FROM events")).toEqual([{ uid: B, code: "deletion-stalled", alarmed: 0 }]);
+    // A row step 1 already moved keeps the line it had: the daily chores retry it.
+    expect(await user(["--remove", C], deps())).toBe(1);
+    expect(logs.at(-1)).toBe(`${C}: still deleting; the daily chores retry it, or run --remove again`);
+    failList = false;
+    expect(await user(["--remove", B], deps())).toBe(0);
+    expect((await q("SELECT status FROM users WHERE uid = :u", { u: B }))[0].status).toBe("deleted");
+    expect(await q("SELECT uid FROM events")).toEqual([]);
   });
 
   it("--remove deletes a user restored under a new name, and the original the restore left behind (PLAN §12.5)", async () => {
