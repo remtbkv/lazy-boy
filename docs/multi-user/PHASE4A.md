@@ -71,9 +71,11 @@ Numbered as the brief's items.
 6. **The deletion job.** `src/lib/deletion.ts` holds the steps and their statements as data, so the runtime
    (`deletion-runtime.ts`: `app-db.ts execDeletionStatements`, which runs only those statements;
    `turso-platform.ts`, the one reader of `TURSO_PLATFORM_TOKEN` in `src/`; `telemetry-lifecycle.ts`) and
-   `user.mjs` run the same SQL. Refusals first: the admin, a row not naming `lb-u-<uid>`, a database whose
-   `owner_uid` is not that uid (an empty one included). Step 1 is a compare-and-set to `deleting` with epoch + 1,
-   and the queue, token, lock and request rows deleted only once that landed; 2 destroys; 3 deletes the uid's
+   `user.mjs` run the same SQL. Refusals first: the admin, a row not naming `lb-u-<uid>` or a restore's
+   `lb-u-<uid>-r<N>`, the named database unless its `owner_uid` is that uid (an empty one included), another of
+   the uid's whose `owner_uid` names someone else. Step 1 is a compare-and-set to `deleting` with epoch + 1,
+   and the queue, token, lock and request rows deleted only once that landed; 2 destroys every database of the
+   uid's in Turso's list (the original a restore left included; PLAN §12.5); 3 deletes the uid's
    telemetry rows and appends one lifecycle line, once (`app_meta deleted_telemetry:<uid>`); 4 is nothing to wait
    for (friends are never backed up); 5 waits out the 50-s lease window, deletes again, asserts nothing remains,
    and leaves `deleted` with uid, account_id, status and status_at. Every step resumes; a retry never resets the

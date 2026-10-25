@@ -1987,10 +1987,13 @@ minutes (§5.4); Rem's `user.mjs --remove`, after a friend asks or after the hea
 friend `removed` from the allowlist for seven days; day 4 of `revoked`, unless the person signs in
 first (§5.4); and twelve months without a sign-in. The friend's own request and Rem's removal run at
 once; the rest run from the daily chores, which also retry. No trigger fires automatically while an
-app-wide `invalid_grant` event stands (§5.4). Before it touches anything, the job refuses the admin
-(`is_admin`), any database the `users` row does not name, and any database that is not `lb-u-<uid>`
-for the departing uid with a matching `owner_uid`; test T11 pins the refusals. The job is one module,
-run in the runtime for a disconnect and the daily triggers and from `user.mjs` for a removal.
+app-wide `invalid_grant` event stands (§5.4). A user's databases are the ones whose name holds their
+uid: `lb-u-<uid>`, and `lb-u-<uid>-r<N>` for each restore (§12.5). Before it touches anything, the job
+refuses the admin (`is_admin`), a `users` row that does not name one of the departing uid's databases,
+the named database unless its `owner_uid` is that uid, and any other of the uid's databases whose
+`owner_uid` names someone else (a restore deletes the original's, so an empty one passes there); test
+T11 pins the refusals. The job is one module, run in the runtime for a disconnect and the daily
+triggers and from `user.mjs` for a removal.
 
 0. Offer the export: "Disconnect and delete" first offers a download of the user's own history, built
    in the browser from the segments it already holds (§9.1). Before an automatic deletion, the notice
@@ -1998,7 +2001,9 @@ run in the runtime for a disconnect and the daily triggers and from `user.mjs` f
 1. `status = 'deleting'` and `session_epoch + 1`, so every session dies; delete the `sync_state` row,
    so the cron stops; delete the token row, so every Spotify call stops. Token writes are conditional
    on a live owner (§5.2), so a refresh in flight lands nothing after this step.
-2. Destroy `lb-u-<uid>` through Turso's Platform API.
+2. Destroy every database of the uid's through Turso's Platform API, found in its list of the
+   organization's databases: `lb-u-<uid>` and each `lb-u-<uid>-r<N>`, the original a restore left
+   behind included. The destroy takes no other name (`^lb-u-[a-z2-7]{12}(-r[0-9]{1,3})?$`).
 3. Delete the user's `api_log` and `client_metrics` rows on the telemetry store, and append a one-line
    record of the deletion there (§12.5 reads it after an app-database restore); if the Zenbook is
    down, every tick retries until it succeeds (§7.11).
@@ -2099,7 +2104,10 @@ restore re-issues (§4.5). The runbook, per kind of database (migration 1):
   `owner_uid`; write a new `store_epoch`; set the user's `sync_state` to `paused`; move `users.db_name`;
   delete the old database's `owner_uid`, so any process still holding it refuses it at the next open;
   resume. Warm instances pick up the new name at their next identity read or claim. Rem's restored from
-  a nightly backup holds no plaintext token, so he signs in once (§12.4).
+  a nightly backup holds no plaintext token, so he signs in once (§12.4). A friend's new name is
+  `lb-u-<uid>-r<N>`, N from 1 to 999 and not yet in `turso db list`: the deletion job destroys those
+  names and `lb-u-<uid>` and no others (§12.3), so it takes the restored database and the original,
+  which stays until then.
 - **`lazyboy-app`**: restored state revives what changed since the copy, so before the pingers resume:
   delete every `users` row whose `lb-u-<uid>` no longer appears in `turso db list`, re-run their
   telemetry deletion, and re-apply every deletion and disable recorded since the copy in the telemetry
@@ -2107,8 +2115,8 @@ restore re-issues (§4.5). The runbook, per kind of database (migration 1):
   `session_epoch`, so sessions ended since the copy stay ended; then resume. Without this, a deleted
   friend's row and token would come back `active`, and the tick would refresh their grant before
   anything noticed their database was gone.
-- **Rehearsed** before the canary (§13.2): restore the throwaway invite's database under a new name,
-  see the app serve from it, then destroy it.
+- **Rehearsed** before the canary (§13.2): restore the throwaway invite's database under
+  `lb-u-<uid>-r1`, see the app serve from it, then run the deletion job and see both databases go.
 
 ### 12.6 What a friend gets
 
@@ -2176,8 +2184,9 @@ rows and is undone from its snapshot. The Oct 14 version's deletion of foreign p
   create or add going forward", 01f §1.2), the canary included.
 - **The Turso plan** decided, before the canary's first sync (§15, §18).
 - **Deletion and restore proven** on a throwaway invite: create the row and its database, restore the
-  database under a new name by §12.5's runbook and see the app serve from it, then run the deletion
-  job and see the database gone from `turso db list` and the rows gone.
+  database under `lb-u-<uid>-r1` by §12.5's runbook and see the app serve from it, then run the
+  deletion job and see both databases, the restored one and the original the restore left, gone from
+  `turso db list` and the rows gone.
 - **Preview without store variables, dev on its own app database, no platform token in `.env.local`**,
   all confirmed.
 - **Old builds out of reach**: every production deployment built before Phase 1 deleted; Deployment

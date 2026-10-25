@@ -135,7 +135,9 @@ and the app follows `users.db_name` on every request, so a new name is safe.
   still holding it refuses it at its next open; resume. A warm instance reaches the new name at
   the user's next identity read (or claim): `forUserAt` drops the old name's client and open
   verdict and checks the new database's owner. Rem's database restored from a nightly backup
-  holds no plaintext token; his token is in `user_tokens`, which the restore does not touch.
+  holds no plaintext token; his token is in `user_tokens`, which the restore does not touch. A
+  friend's new name is `lb-u-<uid>-r<N>` (N from 1 to 999, unused): the deletion job destroys
+  those names and `lb-u-<uid>`, so it takes the restored database and the original together.
 - **`lazyboy-app`**: the restored copy revives what changed since it was taken, so before the
   pingers resume: delete every `users` row whose `lb-u-<uid>` database no longer exists
   (`turso db list`), re-run their telemetry deletion, re-apply every deletion and disable
@@ -155,8 +157,8 @@ and the app follows `users.db_name` on every request, so a new name is safe.
   run `node scripts/user.mjs --remove <uid>`, which destroys the database, deletes the uid's
   telemetry and logs it (`tests/isolation/t11-deletion.test.ts` runs this stub through the job).
   A friend who wants back is invited again, with a new uid and an empty history.
-- **Rehearsed** before the first friend: restore a throwaway user's database under a new name,
-  see the app serve from it, destroy it.
+- **Rehearsed** before the first friend: restore a throwaway user's database under
+  `lb-u-<uid>-r1`, see the app serve from it, then delete the user and see both databases go.
 
 ## Rollback (multi-user PLAN §13.5)
 
