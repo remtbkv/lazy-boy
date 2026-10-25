@@ -73,7 +73,11 @@ Numbered as the brief's items.
    `turso-platform.ts`, the one reader of `TURSO_PLATFORM_TOKEN` in `src/`; `telemetry-lifecycle.ts`) and
    `user.mjs` run the same SQL. Refusals first: the admin, a row not naming `lb-u-<uid>` or a restore's
    `lb-u-<uid>-r<N>`, the named database unless its `owner_uid` is that uid (an empty one included), another of
-   the uid's whose `owner_uid` names someone else. Step 1 is a compare-and-set to `deleting` with epoch + 1,
+   the uid's whose `owner_uid` names someone else. Both runners read an owner with `readOwner`: none (no row, NULL,
+   no `meta` table) is empty, any other failed read throws. A failed list or owner read on a row step 1 has not
+   moved answers `pending: check`, changes nothing and records a `deletion-stalled` event for the health check
+   (cleared by step 1 if not yet reported); Disconnect then tells the person to try again (`account.ts`
+   `disconnectError`), and `user.mjs` says nothing changed. Step 1 is a compare-and-set to `deleting` with epoch + 1,
    and the queue, token, lock and request rows deleted only once that landed; 2 destroys every database of the
    uid's in Turso's list (the original a restore left included; PLAN §12.5); 3 deletes the uid's
    telemetry rows and appends one lifecycle line, once (`app_meta deleted_telemetry:<uid>`); 4 is nothing to wait

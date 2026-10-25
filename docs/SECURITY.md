@@ -130,35 +130,45 @@ Every Turso restore makes a database with a new name (point-in-time and dump res
 and the app follows `users.db_name` on every request, so a new name is safe.
 
 - **A user's database** (Rem's or a friend's): create it from point-in-time or a dump; check its
-  `owner_uid`; write a new `store_epoch`; set the user's `sync_state` to `paused` (Phase 3);
-  move `users.db_name` to the new name; delete the old database's `owner_uid`, so any process
-  still holding it refuses it at its next open; resume. A warm instance reaches the new name at
+  `owner_uid`, and destroy a copy that fails the check then and there (`turso db destroy`; the
+  deletion job refuses all of a uid's databases while one names someone else); write a new
+  `store_epoch`; set the user's `sync_state` to `paused` (Phase 3); move `users.db_name` to the
+  new name; delete the old database's `owner_uid`, so any process still holding it refuses it at
+  its next open; resume. A warm instance reaches the new name at
   the user's next identity read (or claim): `forUserAt` drops the old name's client and open
   verdict and checks the new database's owner. Rem's database restored from a nightly backup
   holds no plaintext token; his token is in `user_tokens`, which the restore does not touch. A
   friend's new name is `lb-u-<uid>-r<N>` (N from 1 to 999, unused): the deletion job destroys
   those names and `lb-u-<uid>`, so it takes the restored database and the original together.
 - **`lazyboy-app`**: the restored copy revives what changed since it was taken, so before the
-  pingers resume: delete every `users` row whose `lb-u-<uid>` database no longer exists
-  (`turso db list`), re-run their telemetry deletion, re-apply every deletion and disable
-  recorded since the copy in the telemetry store's lifecycle log, bump every `session_epoch`
-  (sessions ended since the copy stay ended), then resume. Point `APP_DATABASE_URL` at the new
-  name and redeploy. Its `user_tokens` blobs need the same `TOKEN_KEYS`.
+  pingers resume: delete every `users` row none of whose databases (`lb-u-<uid>`,
+  `lb-u-<uid>-r<N>`) still exists (`turso db list`), re-run their telemetry deletion, re-apply
+  every deletion and disable recorded since the copy in the telemetry store's lifecycle log, point
+  each remaining friend's `db_name` at the one of their databases whose `owner_uid` is their uid
+  (after a restore since the copy, the newest `lb-u-<uid>-r<N>`; the copy's row names the original
+  that restore stripped, which the open and the deletion job both refuse), bump every
+  `session_epoch` (sessions ended since the copy stay ended), then resume. Point
+  `APP_DATABASE_URL` at the new name and redeploy. Its `user_tokens` blobs need the same
+  `TOKEN_KEYS`.
 - **Restore `lazyboy-app` from Turso's point-in-time history** (one day on the free plan): it
   holds every user's rows. The nightly copies on the Zenbook and OneDrive hold the admin's rows
   alone (RULINGS Oct 15 6:21 PM; `ops/zenbook-backup/backup.py` `keep_admin_app_rows`), so a
-  restore from one brings back no friend: every `lb-u-<uid>` in `turso db list` is then a database
-  no `users` row names, which no session, tick, Disconnect or daily chore reaches, and nothing
-  ever removes. A friend's data is kept only while they stay connected and goes within five days
-  of leaving, so after such a restore, the same day: list those databases, tell each friend their
-  account was lost, and for each insert a stub row (`INSERT INTO users (uid, spotify_id, db_name,
-  status, status_at, is_admin, session_epoch, invited_at) VALUES ('<uid>', 'orphan:<uid>',
-  'lb-u-<uid>', 'disabled', <now ms>, 0, 1, 0)`; `disabled`, so no tick or session takes it) and
-  run `node scripts/user.mjs --remove <uid>`, which destroys the database, deletes the uid's
-  telemetry and logs it (`tests/isolation/t11-deletion.test.ts` runs this stub through the job).
+  restore from one brings back no friend: every `lb-u-<uid>` and `lb-u-<uid>-r<N>` in `turso db
+  list` is then a database no `users` row names, which no session, tick, Disconnect or daily chore
+  reaches, and nothing ever removes. A friend's data is kept only while they stay connected and
+  goes within five days of leaving, so after such a restore, the same day: list those databases,
+  tell each friend their account was lost, and for each uid insert a stub row naming the one of
+  its databases whose `owner_uid` is the uid: `lb-u-<uid>`, or for a friend who had been restored
+  the newest `lb-u-<uid>-r<N>` (the original that restore stripped is refused by the job). The
+  stub is `INSERT INTO users (uid, spotify_id, db_name, status, status_at, is_admin,
+  session_epoch, invited_at) VALUES ('<uid>', 'orphan:<uid>', '<that database>', 'disabled', <now
+  ms>, 0, 1, 0)` (`disabled`, so no tick or session takes it). Then run `node scripts/user.mjs
+  --remove <uid>`, which destroys every database of the uid's, deletes its telemetry and logs it
+  (`tests/isolation/t11-deletion.test.ts` runs both stubs through the job).
   A friend who wants back is invited again, with a new uid and an empty history.
 - **Rehearsed** before the first friend: restore a throwaway user's database under
-  `lb-u-<uid>-r1`, see the app serve from it, then delete the user and see both databases go.
+  `lb-u-<uid>-r1`, see the app serve from it, then delete the user and see both databases go; and
+  set right a row left on the stripped original, by each of the two lines above, and delete it.
 
 ## Rollback (multi-user PLAN §13.5)
 
@@ -226,18 +236,28 @@ every friend with one redeploy.
 - **Automatic**: day 4 of a confirmed revocation, held while an app-wide `invalid_grant` event
   stands, run by the daily chores (`/api/cron/daily`, and the tick when they are overdue), which
   also retry any deletion still `deleting`.
-- **What it removes**: the sessions (epoch + 1), the token, queue, lock and request rows, the
-  database `lb-u-<uid>` (Turso's Platform API, `TURSO_PLATFORM_TOKEN`, Production only), their
-  rows in every telemetry table with a `user_id` column (api_log, client_metrics, the meter's
-  cpu_meter), then the users row becomes `deleted` (uid, account_id, status, date) for at most five
-  days. While that row is kept, every daily run deletes the uid's telemetry rows again (a request or
-  task in flight writes after the job) and expires the uid's entries in Vercel's Data Cache (the
-  `u:<uid>` tag userCache puts on each). It refuses the admin, any row not naming `lb-u-<uid>`,
-  and any database whose `owner_uid` is someone else's (T11). Backups hold no friend's data to
-  delete (`ops/zenbook-backup`: the nightly job deletes any `lb-u-` copy first and checks that none
-  is left). The browser that disconnects clears its copies before the action runs.
+- **What it removes**: the sessions (epoch + 1), the token, queue, lock and request rows, every
+  database of the uid's, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>`, found in Turso's list
+  (Turso's Platform API, `TURSO_PLATFORM_TOKEN`, Production only), their rows in every telemetry
+  table with a `user_id` column (api_log, client_metrics, the meter's cpu_meter), then the users
+  row becomes `deleted` (uid, account_id, status, date) for at most five days. While that row is
+  kept, every daily run deletes the uid's telemetry rows again (a request or task in flight writes
+  after the job) and expires the uid's entries in Vercel's Data Cache (the `u:<uid>` tag userCache
+  puts on each). It refuses the admin, any row not naming one of the uid's databases, the row's
+  own database unless its `owner_uid` is the uid, and any database of the uid's whose `owner_uid`
+  is someone else's (T11). Backups hold no friend's data to delete (`ops/zenbook-backup`: the
+  nightly job deletes any `lb-u-` copy first and checks that none is left). The browser that
+  disconnects clears its copies before the action runs.
+- **When it cannot read** Turso's list or a database's owner (an owner missing, NULL or with no
+  `meta` table reads as none; any other failed read is not an answer), it changes nothing and
+  records a `deletion-stalled` event, which `/api/cron/health` reports once (`event`), since no
+  daily run retries a row that never left its status. Disconnect tells the person nothing was
+  changed and to try again; `user.mjs` says the same. Once Turso answers, Rem runs `node
+  scripts/user.mjs --remove <uid>` for the uid in `SELECT uid FROM events WHERE code =
+  'deletion-stalled'` whose row has not reached `deleted`.
 - **Check it finished**: `/api/cron/health` turns red (`deletion`) on a user `revoked` or
-  `deleting` for over a day; the users row reads `deleted`; `turso db list` has no `lb-u-<uid>`.
+  `deleting` for over a day; the users row reads `deleted`; `turso db list` has no `lb-u-<uid>`
+  and no `lb-u-<uid>-r<N>`.
 
 ## A suspected cross-user exposure (multi-user PLAN §13.6)
 
