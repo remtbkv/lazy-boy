@@ -1,5 +1,66 @@
 # Multi-user Lazy Boy: the lanes to the first friend
 
+## Remaining, Oct 25
+
+Lane 0500_lb_mu_director wrote this on Oct 25, 2026, at about 1 AM. It answers Rem's 12:22 AM ask: Lazy Boy fully set up
+and deployed for use across multiple accounts, with friends on their own Spotify accounts and Rem adding each one to
+Spotify's User Management by hand. The sign-up page's UI waits until he asks (`.claude/QUEUE.md`, "Rem: later").
+
+Production (`origin/main` 9e120c3) runs Phase 1, the meter, Phase 2 and Phase 3 for Rem alone under `SIGNUPS=owner`.
+Every date below is an estimate; each lane's gate is what moves it. `rem_x` is `markers/rem_x.done`, and the markers
+live in `~/.claude/broke/scratch/lazyboy_mu/markers/`.
+
+| # | lane | does | waits on | rough date |
+|---|---|---|---|---|
+| 1 | 1945_lb_mu_24_p4a_deploy | §13.2's gates, then Phase 4a (`mu/h-p4a`) under `SIGNUPS=owner`. It also installs 4a's `backup.py` on the Zenbook, proves deletion and restore on a throwaway user, re-runs the fault injection and fires the planted probe | running since 12:35 AM; V4's evidence is in (189 plays since Phase 3) | Oct 25, 1-5 AM |
+| 2 | 1945_lb_mu_29_open | V5 (the probe's alarm red then green, ≥5 of Rem's plays after lane 24, the backup prune, the budget record normal), then `freeze.sh`, then `SIGNUPS=invite`: the door opens | 24, 37; Rem's plays | Oct 25, late morning to afternoon |
+| 3 | `rem_friend_email` (Rem) | Rem's step 3 below | lane 29's NEEDS_REM line | Oct 25 afternoon, or when Rem chooses |
+| 4 | 1945_lb_mu_30_first_hour | the first friend's first hour, from aggregates only; `freeze.sh` if a check fails | 29, `rem_friend_email`, then 1 hour | Oct 25 evening |
+| 5 | 0510_lb_np_l3_fix7 | now-playing L3, round 7. First L3 is rebased from `mu/g-p4a` onto `mu/h-p4a` as `np/l3-h` (a trial merge conflicts in `deletion.ts` on lane 40's args rule) and its statements are run on a real sqld. Then review 0253's two findings are fixed as a class | 0253 (present) | Oct 25, 1-5 AM |
+| 6 | 0511_lb_np_l3_fix7_review | a fresh-context review with a stop rule: findings that only cost latency after a request fails become follow-ups. On `ship` it writes `np_l3_ship.ok` | 0510 | Oct 25, 5-8 AM |
+| 7 | 0512_lb_np_l3_deploy | L4: L3 deployed onto 4a. L3_DECISION §5.3's off and mute run while Rem has a focused tab; then Rem's sitting line | `np_l3_ship.ok`, 0511, 24, 29 (V5 is 4a's verification, RULES 10); step 0 keeps it out of lane 30's hour | Oct 25 evening or Oct 26 |
+| 8 | 1946_lb_capacity_03_shares_build | per-user shares of Turso reads and Spotify player calls, and the background pacer, on `cap/shares` | 24, 37 | Oct 25 morning |
+| 9 | 1946_lb_capacity_04_shares_review_deploy | review and deploy of `cap/shares` | cap03, 30 | Oct 25 night or Oct 26 |
+| 10 | 1946_lb_capacity_05_remeasure | the five-user projection from measured use: `room`, `offload` or the limit that must change first. Lane 0500 restored it from `wavequeue/parked_ci1_1024/`, where `release_parked.py` had kept it | 37 + 72 h, 30, `rem_friend_email` + 72 h | Oct 28 at the earliest |
+| – | PLAN §11.4 step 6 | delete the plaintext token and moved `meta` keys from `lazyboy` (`.claude/QUEUE.md`) | Oct 29 | Oct 29 |
+| – | L5, not queued | the now-playing 7-day proof (L3_DECISION §5.2) | 7 days after lane 0512, and `rem_np_sitting` | about Nov 2 |
+
+**The first friend can connect on Sunday, Oct 25, in the afternoon** if three things hold: lane 24 finishes tonight,
+Rem plays five songs in the morning, and he approves the friend's request once lane 29 opens the door.
+
+**Rem's steps, in the order he meets them** (NEEDS_REM item 7 says the same):
+1. Any time now: add the first friend's Spotify e-mail in the Spotify Developer Dashboard's User Management for
+   the app. Development mode allows 5 accounts, Rem's included, and the Oct 17 read found 1 in use.
+2. Sunday morning: listen as usual. Lane 29 needs at least 5 of his plays after lane 24's deploy. One cron-job.org
+   failure e-mail will arrive; it is lane 24's planted probe and is expected.
+3. `rem_friend_email`, once lane 29's line appears in NEEDS_REM:
+   - send the friend https://lazy-spotify.vercel.app/join;
+   - when their request arrives, `cd ~/projects/lazyboy && node scripts/invite.mjs --list`, then
+     `node scripts/invite.mjs --approve <id>`;
+   - the friend connects from the same browser, or with the join link the script prints;
+   - the lane manager then touches `rem_friend_email`.
+4. After lane 0512: one sitting of about 30 minutes for the now-playing proof. Lane 0512 writes the exact line, with
+   the marker `rem_np_sitting`.
+5. Friends two to four: steps 1 and 3 again, one at a time, when the waits below allow.
+
+**The 72-hour waits.**
+- Lane cap05 starts 72 hours after lane 37's marker (Oct 25, 1:05 PM) and 72 hours into the first friend's use
+  (FASTPATH §5: two or three days of measured spend before the next friend). That is Oct 28 at the earliest.
+- Each later friend waits about 72 hours after the one before, with cap04 deployed and cap05 reading `room`. The
+  fourth also waits for P4 (unbuilt and unqueued), unless cap05's measured read projection is under half the free plan.
+- Earliest dates: the second friend Oct 28-29, the third about Nov 1, the fourth about Nov 4.
+
+**Open, and no lane carries it:**
+- The telemetry `after()` fix (b07bd6f on local `main`, 7134de4 on `fix/2964_after_on_p2`) was never re-cut onto
+  Phase 3. Lane 23b left it open, and its fault injection lost one tick's `api_log` row. It needs a code lane on `main`
+  after lane 24.
+- QUEUE.md's "Backups keep only Rem's rows" item: lane 24's step 2 installs 4a's `backup.py`, which never dumps a
+  friend's database and keeps only Rem's rows in every copy, telemetry included. That supersedes ab94d7e's filter, which was written for the
+  single-database layout, so Rem need not deploy ab94d7e. Lane 24 ticks the item.
+- After the first friend (§8): P2, P3 (before mid-December) and P4, the 122-play replay, and friends' history imports.
+
+## The Oct 16 plan
+
 Lane 2015_lb_mu_director wrote this on Oct 15, 2026, at about 9:30 PM, after Rem's 6:21 PM approval of the fast
 path; lane 1949_lb_mu_replan changed it at about 10:15 PM for Rem's 9:27 PM ruling (no canary account). Lane
 1944_lb_mu_speed replanned it on Oct 16 at about 2 AM for Rem's 1:19 AM instruction:
