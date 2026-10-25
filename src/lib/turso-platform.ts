@@ -1,7 +1,8 @@
 // Turso's Platform API in the runtime (docs/multi-user/PLAN.md §5.5, §12.3; decision 24): the
-// deletion job's look at a user database's owner and its destroy. TURSO_PLATFORM_TOKEN is
-// Production only and read here and nowhere else in src/; unset (dev, Preview, tests), every call
-// throws, so a deletion waits as `pending` and the daily chores retry it where the token exists.
+// deletion job's list of databases, its look at a user database's owner and its destroy.
+// TURSO_PLATFORM_TOKEN is Production only and read here and nowhere else in src/; unset (dev,
+// Preview, tests), every call throws, so a deletion waits as `pending` and the daily chores retry
+// it where the token exists.
 // The owner read opens the database with the runtime's group token over the store fetch.
 import "server-only";
 import { createClient } from "@libsql/client";
@@ -27,6 +28,14 @@ async function call(method: "GET" | "DELETE", p: string): Promise<{ status: numb
   return { status: res.status, json: ((await res.json().catch(() => ({}))) ?? {}) as Record<string, unknown> };
 }
 
+/** The name of every database in the organization, in one answer (Turso documents no paging). */
+export async function listDatabaseNames(): Promise<string[]> {
+  const r = await call("GET", "/databases");
+  const dbs = r.json.databases;
+  if (r.status !== 200 || !Array.isArray(dbs)) throw new Error(`platform: GET databases answered ${r.status}`);
+  return dbs.map((d) => String((d as { Name?: unknown }).Name));
+}
+
 /** `meta.owner_uid` of a user database; null when Turso has no database by that name. */
 export async function userDatabaseOwner(dbName: string): Promise<string | null> {
   const r = await call("GET", `/databases/${encodeURIComponent(dbName)}`);
@@ -42,9 +51,10 @@ export async function userDatabaseOwner(dbName: string): Promise<string | null> 
   }
 }
 
-/** Destroy a user database (§12.3 step 2). Already gone counts as done. */
+/** Destroy a user database (§12.3 step 2): `lb-u-<uid>` or a restore's `lb-u-<uid>-r<N>` (§12.5).
+ *  Already gone counts as done. */
 export async function destroyUserDatabase(dbName: string): Promise<void> {
-  if (!/^lb-u-[a-z2-7]{12}$/.test(dbName)) throw new Error("platform: only a friend's lb-u-<uid> database is ever destroyed");
+  if (!/^lb-u-[a-z2-7]{12}(-r[0-9]{1,3})?$/.test(dbName)) throw new Error("platform: only a friend's lb-u-<uid> database is ever destroyed");
   const r = await call("DELETE", `/databases/${encodeURIComponent(dbName)}`);
   if (r.status !== 200 && r.status !== 404) throw new Error(`platform: DELETE ${dbName} answered ${r.status}`);
 }

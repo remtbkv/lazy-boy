@@ -4,12 +4,15 @@
 // caller runs them over its own client (`exec`). Every step is idempotent, so a run cut off
 // anywhere is finished by the next (the daily chores retry every `deleting` user).
 //
+// A user's databases are the ones whose name holds their uid: `lb-u-<uid>`, and `lb-u-<uid>-r<N>` for
+// each restore (§12.5 restores under a new name and leaves the original, its `owner_uid` deleted).
 // Before it touches anything it refuses the admin (nothing ever deletes Rem's data), any row whose
-// database is not `lb-u-<uid>`, and any database whose `owner_uid` is not that uid.
+// database is not one of the uid's, any database of the uid's whose `owner_uid` names someone else,
+// and the row's own database unless its `owner_uid` is that uid.
 //   1. status `deleting` and session_epoch + 1 (every session dies at its next request); the queue
 //      row, the token row, the refresh lock and the request (it holds the e-mail) go. Token writes
 //      land only for a live owner (app-db.ts LIVE), so a refresh in flight stores nothing after this.
-//   2. `lb-u-<uid>` destroyed through Turso's Platform API.
+//   2. every database of the uid's destroyed through Turso's Platform API.
 //   3. the user's telemetry rows deleted, and one line appended to the lifecycle log (§12.5 re-applies
 //      it after an app-database restore).
 //   4. backups: none to wait for. Friends' databases are never dumped and the backup copies keep only
@@ -26,6 +29,8 @@ export type ExecResult = { rows: Record<string, unknown>[]; rowsAffected: number
 export type DeletionDeps = {
   /** Run statements on the app database as one write batch (a transaction). */
   exec: (stmts: Stmt[]) => Promise<ExecResult[]>;
+  /** The name of every database in the organization (Turso's list). */
+  databases: () => Promise<string[]>;
   /** The `owner_uid` in a user database's `meta`; null when the database does not exist. */
   ownerOf: (dbName: string) => Promise<string | null>;
   /** Destroy a user database; resolves when it is gone (already absent counts). */
@@ -61,6 +66,9 @@ export const DELETED_ROW_SWEEP_MS = DELETED_ROW_TTL_MS - 26 * 3_600_000;
 const DELETABLE = ["active", "needs_reconnect", "revoked", "disabled", "removed", "deleting"];
 
 const userDb = (uid: string) => `lb-u-${uid}`;
+/** Whether a database is the uid's: `lb-u-<uid>` or a restore's `lb-u-<uid>-r<N>`. The same names
+ *  the destroy takes (turso-platform.ts, scripts/turso-mac.mjs), and no others. */
+const isUsersDb = (uid: string, name: string) => /^(lb-u-[a-z2-7]{12})(-r[0-9]{1,3})?$/.exec(name)?.[1] === userDb(uid);
 const lockKey = (uid: string) => `lock:spotify_refresh:${uid}`;
 const telemetryMark = (uid: string) => `deleted_telemetry:${uid}`;
 const IF_DELETING = "EXISTS (SELECT 1 FROM users WHERE uid = :uid AND status = 'deleting')";
@@ -122,14 +130,22 @@ async function readRow(deps: DeletionDeps, uid: string): Promise<Row | null> {
   return x ? { db: String(x.db_name), admin: Number(x.is_admin) === 1, status: String(x.status), statusAt: Number(x.status_at) } : null;
 }
 
-/** The refusals every path shares: the admin, a database the row does not name as `lb-u-<uid>`,
- *  a database whose `owner_uid` is someone else's. Returns whether the database still exists. */
-async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refused: DeletionRefusal } | { exists: boolean }> {
+/** The refusals every path shares: the admin, a row that does not name one of the uid's databases,
+ *  a database of the uid's whose `owner_uid` is someone else's, the row's own database without the
+ *  uid as its `owner_uid`. Another of the uid's may have none: §12.5 deletes it from the original a
+ *  restore replaced. Returns the uid's databases that still exist. */
+async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refused: DeletionRefusal } | { existing: string[] }> {
   if (row.admin) return { refused: "admin" };
-  if (row.db !== userDb(uid)) return { refused: "name" };
-  const owner = await deps.ownerOf(row.db);
-  if (owner !== null && owner !== uid) return { refused: "owner-mismatch" };
-  return { exists: owner !== null };
+  if (!isUsersDb(uid, row.db)) return { refused: "name" };
+  const names = [row.db, ...(await deps.databases()).filter((n) => n !== row.db && isUsersDb(uid, n))];
+  const existing: string[] = [];
+  for (const name of names) {
+    const owner = await deps.ownerOf(name);
+    if (owner === null) continue;
+    if (owner !== uid && (name === row.db || owner !== "")) return { refused: "owner-mismatch" };
+    existing.push(name);
+  }
+  return { existing };
 }
 
 /** Delete one user's account and data (§12.3). Resumable: call again until it answers done. */
@@ -163,9 +179,9 @@ export async function runDeletion(uid: string, deps: DeletionDeps): Promise<Dele
   }
 
   // Step 2.
-  if (g.exists) {
+  for (const name of g.existing) {
     try {
-      await deps.destroy(row.db);
+      await deps.destroy(name);
     } catch {
       return { kind: "pending", step: "destroy" };
     }
@@ -199,8 +215,8 @@ export async function runDeletion(uid: string, deps: DeletionDeps): Promise<Dele
   return { kind: "done" };
 }
 
-/** An unclaimed invite withdrawn (`invite.mjs --revoke`, the 14-day expiry, §12.1): its empty
- *  database destroyed and its row and request gone. The same refusals as a deletion. */
+/** An unclaimed invite withdrawn (`invite.mjs --revoke`, the 14-day expiry, §12.1): its databases
+ *  destroyed and its row and request gone. The same refusals as a deletion. */
 export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<DeletionOutcome> {
   const row = await readRow(deps, uid);
   if (!row) return { kind: "done" };
@@ -210,7 +226,7 @@ export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<D
   try {
     g = await guard(deps, uid, row);
     if ("refused" in g) return { kind: "refused", reason: g.refused };
-    if (g.exists) await deps.destroy(row.db);
+    for (const name of g.existing) await deps.destroy(name);
   } catch {
     return { kind: "pending", step: "destroy" };
   }

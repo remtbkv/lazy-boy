@@ -437,6 +437,7 @@ describe("planted: a deletion with no admin refusal", () => {
   }
   const deps = (): DeletionDeps => ({
     exec: execDeletionStatements,
+    databases: async () => [],
     ownerOf: async () => null,
     destroy: async () => {},
     telemetry: { deleteUser: async () => {}, appendLifecycle: async () => {} },

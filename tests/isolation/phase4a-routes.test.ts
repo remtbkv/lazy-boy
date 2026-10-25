@@ -33,6 +33,8 @@ function standInPlatform(): void {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.startsWith("https://api.turso.tech/")) {
       platform.push({ method: (init?.method ?? "GET").toUpperCase(), url });
+      // The organization's list: Rem's database and the app's; every friend's is gone already.
+      if (url.endsWith("/databases")) return Response.json({ databases: [{ Name: "lazyboy" }, { Name: "lazyboy-app" }] });
       return Response.json({ error: "not found" }, { status: 404 });
     }
     return harness(input, init);
@@ -102,9 +104,9 @@ describe("T11 through /api/cron/daily", () => {
       expect((await c.execute({ sql: "SELECT count(*) AS n FROM sync_state WHERE uid = ?", args: [u] })).rows[0].n).toBe(0);
     }
     expect((await c.execute({ sql: "SELECT count(*) AS n FROM user_tokens WHERE uid = ?", args: [H] })).rows[0].n).toBe(1);
-    // Turso was asked only about the two friends' own databases (gone already, so nothing to
-    // destroy), never about Rem's or the friend still inside day 4.
-    const asked = new Set(platform.map((p) => decodeURIComponent(p.url.split("/").pop()!)));
+    // Besides the list, Turso was asked only about the two friends' own databases (gone already, so
+    // nothing to destroy), never about Rem's or the friend still inside day 4.
+    const asked = new Set(platform.filter((p) => !p.url.endsWith("/databases")).map((p) => decodeURIComponent(p.url.split("/").pop()!)));
     expect([...asked].sort()).toEqual([`lb-u-${F}`, `lb-u-${G}`]);
     // Rem: untouched.
     expect((await c.execute({ sql: "SELECT status, session_epoch FROM users WHERE uid = ?", args: [OWNER_UID as string] })).rows).toEqual(remBefore);

@@ -49,13 +49,18 @@ export function platform(deps, org = deps.env.TURSO_ORG || ORG) {
       if (r.status !== 200) throw new Error(`GET database ${name}: ${r.status} ${r.json.error ?? ""}`);
       return r.json.database;
     },
+    async names() {
+      const r = await call("GET", "/databases");
+      if (r.status !== 200 || !Array.isArray(r.json.databases)) throw new Error(`list databases: ${r.status} ${r.json.error ?? ""}`);
+      return r.json.databases.map((d) => String(d.Name));
+    },
     async create(name) {
       const r = await call("POST", "/databases", { name, group: GROUP });
       if (r.status !== 200) throw new Error(`create ${name}: ${r.status} ${r.json.error ?? ""}`);
       return r.json.database;
     },
     async destroy(name) {
-      if (!/^lb-u-[a-z2-7]{12}$/.test(name)) throw new Error(`refusing to destroy ${name}: only a friend's lb-u-<uid>`);
+      if (!/^lb-u-[a-z2-7]{12}(-r[0-9]{1,3})?$/.test(name)) throw new Error(`refusing to destroy ${name}: only a friend's lb-u-<uid> or its restore's lb-u-<uid>-r<N>`);
       const r = await call("DELETE", `/databases/${name}`);
       if (r.status !== 200 && r.status !== 404) throw new Error(`destroy ${name}: ${r.status}`);
     },
@@ -96,6 +101,7 @@ export async function appendLifecycle(tele, e) {
 export function macDeletionDeps(deps, plat, app, tele, by) {
   return {
     exec: async (stmts) => (await app.batch(stmts, "write")).map((r) => ({ rows: r.rows, rowsAffected: r.rowsAffected })),
+    databases: () => plat.names(),
     ownerOf: async (name) => {
       const c = await openByName(deps, plat, name);
       if (!c) return null;

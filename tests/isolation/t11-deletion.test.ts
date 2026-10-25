@@ -49,6 +49,7 @@ async function dump(name: string): Promise<unknown[]> {
 function deps(over: Partial<DeletionDeps> = {}): DeletionDeps {
   return {
     exec: execDeletionStatements,
+    databases: async () => [...files.keys()],
     async ownerOf(name) {
       const file = files.get(name);
       if (!file) return null;
@@ -230,6 +231,83 @@ describe("T11: a friend database a restore left with no users row (docs/SECURITY
   });
 });
 
+describe("T11: a user restored under a new name (PLAN §12.5)", () => {
+  // A restore makes lb-u-<uid>-r<N>, moves users.db_name to it and deletes the original's owner_uid,
+  // leaving the original in place. The job destroys every database bound to the uid by that name, and
+  // then finishes as any deletion does.
+  const restoredTo = async (uid: string, name: string) => {
+    await userFile(name, uid);
+    await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: name, u: uid });
+  };
+  const logged = async () => (await tele.execute({ sql: "SELECT action FROM lifecycle_log WHERE uid = ?", args: [B] })).rows.map((r) => r.action);
+  const deletedAsAnyOther = async () => {
+    const before = await logged();
+    expect(await runDeletion(B, deps())).toEqual({ kind: "pending", step: "window" });
+    clock = T0 + LEASE_WINDOW_MS;
+    expect(await runDeletion(B, deps())).toEqual({ kind: "done" });
+    const [gone] = await q("SELECT * FROM users WHERE uid = :u", { u: B });
+    expect(gone).toMatchObject({ status: "deleted", status_at: T0 + LEASE_WINDOW_MS, account_id: `acct-${B}`, spotify_id: "", db_name: `deleted:${B}` });
+    expect(await appRows(B)).toEqual({ tokens: 0, queue: 0, lock: 0, request: 0 });
+    expect(await teleRows(B)).toBe(0);
+    expect(await logged()).toEqual([...before, "deleted"]);
+  };
+
+  it("db_name is the restored name and the original is gone: the restored database is destroyed", async () => {
+    files.delete(`lb-u-${B}`);
+    await restoredTo(B, `lb-u-${B}-r1`);
+    const before = { a: await dump("lazyboy"), c: await dump(`lb-u-${C}`), cRows: await appRows(C) };
+    await deletedAsAnyOther();
+    expect(destroyed).toEqual([`lb-u-${B}-r1`]);
+    expect(await dump("lazyboy")).toEqual(before.a);
+    expect(await dump(`lb-u-${C}`)).toEqual(before.c);
+    expect(await appRows(C)).toEqual(before.cRows);
+  });
+
+  it("the original a restore left behind, with its owner_uid deleted, and an earlier restore's copy go too; no one else's", async () => {
+    await userFile(`lb-u-${B}`, null);
+    await userFile(`lb-u-${B}-r1`, B);
+    await restoredTo(B, `lb-u-${B}-r2`);
+    await userFile(`lb-u-${C}-r1`, C);
+    // Names no restore makes, outside lb-u-<uid>-r<1-3 digits>: never the job's, whatever they hold.
+    const lookalikes = [`lb-u-${B}-r1000`, `lb-u-${B}-r`, `lb-u-${B}-rx`, `lb-u-${B}x`, `lb-u-${B}-r1-old`];
+    for (const name of lookalikes) await userFile(name, B);
+    const others = ["lazyboy", `lb-u-${C}`, `lb-u-${C}-r1`, ...lookalikes];
+    const before = await Promise.all(others.map(dump));
+    await deletedAsAnyOther();
+    expect([...destroyed].sort()).toEqual([`lb-u-${B}`, `lb-u-${B}-r1`, `lb-u-${B}-r2`]);
+    expect([...files.keys()].filter((n) => n.startsWith(`lb-u-${B}`)).sort()).toEqual([...lookalikes].sort());
+    expect(await Promise.all(others.map(dump))).toEqual(before);
+  });
+
+  it("a restore that never moved db_name leaves its copy: destroyed with the original", async () => {
+    await userFile(`lb-u-${B}-r1`, B);
+    await deletedAsAnyOther();
+    expect([...destroyed].sort()).toEqual([`lb-u-${B}`, `lb-u-${B}-r1`]);
+  });
+
+  it("refuses, changing nothing, when one of the uid's databases is someone else's or the one it names has no owner", async () => {
+    await userFile(`lb-u-${B}-r1`, C);
+    expect(await runDeletion(B, deps())).toEqual({ kind: "refused", reason: "owner-mismatch" });
+    await untouched();
+    await userFile(`lb-u-${B}-r1`, null);
+    await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: `lb-u-${B}-r1`, u: B });
+    expect(await runDeletion(B, deps())).toEqual({ kind: "refused", reason: "owner-mismatch" });
+    await untouched();
+  });
+
+  it("withdrawing a restored invite destroys the restored database and the original", async () => {
+    const D = "dddddddddddd";
+    await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrd', 'd@example.com', 'n', 'pending', 0, 0, 't')");
+    await seedApprovedInvite(db.raw(), { rid: "rrrrrrrrrrrd", uid: D, invitedAt: 0 });
+    await userFile(`lb-u-${D}`, null);
+    await restoredTo(D, `lb-u-${D}-r1`);
+    expect(await withdrawInvite(D, deps())).toEqual({ kind: "done" });
+    expect([...destroyed].sort()).toEqual([`lb-u-${D}`, `lb-u-${D}-r1`]);
+    expect(await q("SELECT uid FROM users WHERE uid = :u", { u: D })).toEqual([]);
+    expect(await q("SELECT id FROM requests WHERE id = 'rrrrrrrrrrrd'")).toEqual([]);
+  });
+});
+
 describe("T11: the refusals, each changing nothing", () => {
   it("never the admin", async () => {
     const before = await dump("lazyboy");
@@ -243,9 +321,10 @@ describe("T11: the refusals, each changing nothing", () => {
     expect(await teleRows(A)).toBe(3);
   });
 
-  it("never a database the users row does not name as lb-u-<uid>", async () => {
+  it("never a database the users row does not name as lb-u-<uid> or a restore's lb-u-<uid>-r<N>", async () => {
     // users.db_name is UNIQUE, so B's row cannot even name A's or C's database; these are the rest.
-    for (const name of ["lb-u-dddddddddddd", "lb-u-bbbbbbbbbbbbx", "lazyboy-app", "lazyboy-copy"]) {
+    const names = ["lb-u-dddddddddddd", "lb-u-bbbbbbbbbbbbx", "lazyboy-app", "lazyboy-copy", "lazyboy-r1", `lb-u-${C}-r1`, `lb-u-${B}-r1000`, `lb-u-${B}-r`, `lb-u-${B}-r1x`];
+    for (const name of names) {
       await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: name, u: B });
       expect(await runDeletion(B, deps()), name).toEqual({ kind: "refused", reason: "name" });
     }

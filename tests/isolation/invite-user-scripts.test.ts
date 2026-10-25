@@ -40,6 +40,7 @@ function deps(env: Record<string, string> = {}) {
       const p = url.replace("https://api.turso.tech/v1/organizations/remtbkv", "");
       const body = init.body ? JSON.parse(String(init.body)) : null;
       calls.push({ method: init.method ?? "GET", path: p, auth: new Headers(init.headers).get("authorization") });
+      if (init.method === "GET" && p === "/databases") return Response.json({ databases: Object.entries(dbs).map(([Name, d]) => ({ Name, ...d })) });
       const one = /^\/databases\/([^/?]+)$/.exec(p);
       if (init.method === "GET" && one) {
         const d = dbs[one[1]];
@@ -239,5 +240,35 @@ describe("user.mjs", () => {
     expect(dbs[`lb-u-${uid}`]).toBeUndefined();
     expect(await lifecycle()).toEqual([`deleted:${uid}:user.mjs`]);
     expect(await user(["--remove", ADMIN], deps())).toBe(1);
+  });
+
+  it("--remove deletes a user restored under a new name, and the original the restore left behind (PLAN §12.5)", async () => {
+    const rid = await request("sam@example.com");
+    await invite(["--approve", rid], deps());
+    const o = await resolveSignIn({ id: "sam-sp", account_id: "acct-sam" }, clock, rid);
+    const uid = o.kind === "allowed" ? o.user.uid : "";
+    // §12.5 on the scripted Turso: the copy under lb-u-<uid>-r1 with a new store_epoch, db_name moved
+    // to it, the original's owner_uid deleted.
+    const from = `lb-u-${uid}`;
+    const to = `${from}-r1`;
+    dbs[to] = { Hostname: `${to}-remtbkv.example`, group: "default" };
+    const orig = createClient({ url: fileFor(dbs[from].Hostname) });
+    await orig.execute({ sql: "VACUUM INTO ?", args: [fileFor(dbs[to].Hostname).slice(5)] });
+    await orig.execute("DELETE FROM meta WHERE key = 'owner_uid'");
+    orig.close();
+    const copy = createClient({ url: fileFor(dbs[to].Hostname) });
+    await copy.execute("UPDATE meta SET value = 'restored' WHERE key = 'store_epoch'");
+    copy.close();
+    await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: to, u: uid });
+
+    expect(await user(["--remove", uid], deps())).toBe(0);
+    expect(logs.join("\n")).toContain(`${uid}: deleted.`);
+    expect(dbs[from]).toBeUndefined();
+    expect(dbs[to]).toBeUndefined();
+    for (const name of [from, to]) expect(existsSync(fileFor(`${name}-remtbkv.example`).slice(5))).toBe(false);
+    expect((await q("SELECT status, db_name FROM users WHERE uid = :u", { u: uid }))[0]).toEqual({ status: "deleted", db_name: `deleted:${uid}` });
+    expect(await q("SELECT count(*) AS n FROM requests")).toEqual([{ n: 0 }]);
+    expect(await lifecycle()).toEqual([`deleted:${uid}:user.mjs`]);
+    expect(Object.keys(dbs)).toEqual(["lazyboy-app"]);
   });
 });
