@@ -1,8 +1,8 @@
 // The two Platform API clients the deletion job runs over (src/lib/turso-platform.ts in the runtime,
 // scripts/turso-mac.mjs from the Mac; PLAN.md §12.3, §12.5): each destroys a friend's lb-u-<uid> and a
 // restore's lb-u-<uid>-r<N>, nothing looser, refusing before any call; each lists every database's
-// name for the job to pick the departing uid's out of, and a failed list throws; each reads a
-// database's owner the same way (deletion.ts readOwner).
+// name for the job to pick the departing uid's out of, and a failed list throws; each looks a database
+// up and reads its owner the same way (deletion.ts readOwner), and only a 404 is "no such database".
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,11 +12,13 @@ import { runtimeDeletionDeps } from "@/lib/deletion-runtime";
 import { destroyUserDatabase, listDatabaseNames, userDatabaseOwner } from "@/lib/turso-platform";
 // @ts-expect-error -- plain-Node script with no type declarations
 import { macDeletionDeps, platform } from "../../scripts/turso-mac.mjs";
-import { expectDestroyRefusesOtherNames, expectListFailsLoudly, USERS_DB_NAMES } from "./harness";
+import { expectDestroyRefusesOtherNames, expectListFailsLoudly, expectOwnerOfFailsLoudly, USERS_DB_NAMES } from "./harness";
 
-// Both runners open a user database at https://<Hostname>. Here each host is a local file, and the
-// host `down.example` a client whose every statement fails, as a dropped connection does.
+// Both runners open a user database at https://<Hostname>. Here each host is a local file, the host
+// `down.example` a client whose every statement fails, as a dropped connection does, and a host in
+// `flaky` a client whose first statement fails, as one dropped request does.
 const hosts = vi.hoisted(() => new Map<string, string>());
+const flaky = vi.hoisted(() => new Set<string>());
 vi.mock("@libsql/client", async (orig) => {
   const real = await orig<typeof import("@libsql/client")>();
   return {
@@ -30,6 +32,20 @@ vi.mock("@libsql/client", async (orig) => {
             throw new Error("fetch failed");
           },
           close: () => {},
+        };
+      }
+      if (flaky.has(host)) {
+        const c = real.createClient({ url: hosts.get(host)!, intMode: "number" });
+        let first = true;
+        return {
+          execute: async (stmt: Parameters<typeof c.execute>[0]) => {
+            if (first) {
+              first = false;
+              throw new Error("fetch failed");
+            }
+            return c.execute(stmt);
+          },
+          close: () => c.close(),
         };
       }
       return real.createClient({ url: hosts.get(host)!, intMode: "number" });
@@ -112,14 +128,15 @@ describe("the Mac's client (turso-mac.mjs)", () => {
 
 describe("the owner read, the same in both runners (deletion.ts readOwner)", () => {
   // Each database Turso knows, by name: its host, and how its file is made. lb-u-<B>-r4's host is
-  // down; lb-u-<B>-r5 does not exist.
+  // down; lb-u-<B>-r5 does not exist; lb-u-<B>-r6's first statement fails.
   const META = "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)";
-  const made: Record<string, string[] | "down"> = {
+  const made: Record<string, string[] | "down" | { flaky: string[] }> = {
     [`lb-u-${B}`]: [META, `INSERT INTO meta VALUES ('owner_uid', '${B}')`],
     [`lb-u-${B}-r1`]: [META, "INSERT INTO meta VALUES ('store_epoch', 'e1')"],
     [`lb-u-${B}-r2`]: [META, "INSERT INTO meta VALUES ('owner_uid', NULL)"],
     [`lb-u-${B}-r3`]: ["CREATE TABLE plays (played_at TEXT, track_id TEXT)"],
     [`lb-u-${B}-r4`]: "down",
+    [`lb-u-${B}-r6`]: { flaky: [META, "INSERT INTO meta VALUES ('owner_uid', 'cccccccccccc')"] },
   };
   const expected: [string, string | null | Error][] = [
     [`lb-u-${B}`, B],
@@ -127,6 +144,7 @@ describe("the owner read, the same in both runners (deletion.ts readOwner)", () 
     [`lb-u-${B}-r2`, ""], // a NULL owner_uid, the same
     [`lb-u-${B}-r3`, ""], // no meta table at all: a copy whose import failed
     [`lb-u-${B}-r4`, new Error("fetch failed")], // unreadable: not an answer, so the job waits
+    [`lb-u-${B}-r6`, new Error("fetch failed")], // its meta table is there and the read failed: not "none" (someone else's copy)
     [`lb-u-${B}-r5`, null], // no such database
   ];
   let dir: string;
@@ -142,13 +160,15 @@ describe("the owner read, the same in both runners (deletion.ts readOwner)", () 
   beforeEach(async () => {
     dir = mkdtempSync(path.join(tmpdir(), "lazyboy-owner-"));
     hosts.clear();
-    for (const [name, sql] of Object.entries(made)) {
-      if (sql === "down") continue;
+    flaky.clear();
+    for (const [name, how] of Object.entries(made)) {
+      if (how === "down") continue;
       const url = `file:${path.join(dir, `${name}.db`)}`;
       const c = createClient({ url });
-      for (const s of sql) await c.execute(s);
+      for (const s of Array.isArray(how) ? how : how.flaky) await c.execute(s);
       c.close();
       hosts.set(hostOf(name), url);
+      if (!Array.isArray(how)) flaky.add(hostOf(name));
     }
     vi.stubGlobal("fetch", turso);
   });
@@ -173,4 +193,19 @@ describe("the owner read, the same in both runners (deletion.ts readOwner)", () 
       }
     });
   }
+});
+
+describe("the look up before the owner read, the same in both runners", () => {
+  // Lane 0516: the Mac read a 200 that was not the database as "no such database", so the job passed
+  // over the row's own lb-u-<uid>-r<N>, finished, and left it.
+  const macOwnerOf = (name: string) => {
+    const deps = { env: {}, platformToken: () => "platform-test", fetch: (u: string, i: RequestInit) => fetch(u, i), open: (url: string) => createClient({ url }) };
+    return macDeletionDeps(deps, platform(deps), null, null, "test").ownerOf(name);
+  };
+  it("runtime: only a 404 is no database; any other answer but the database throws", async () => {
+    await expectOwnerOfFailsLoudly(userDatabaseOwner);
+  });
+  it("mac: the same", async () => {
+    await expectOwnerOfFailsLoudly(macOwnerOf);
+  });
 });

@@ -22,7 +22,8 @@
 // the viewer for the admin (friends' telemetry only by page template). Lane 1970's review adds a
 // /join that counts the places held under SIGNUPS=owner. Lane 0515 adds a destroy and a deletion
 // whose name checks take any name holding lb-u-<uid>, and a list of databases that answers [] when
-// Turso fails.
+// Turso fails. Lane 0517 adds an owner read that takes a failed look up of the database for "no such
+// database".
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -34,13 +35,13 @@ import { appIdentityLookup, readIdentity } from "@/lib/identity-read";
 import { createTokenCore, type TokenStore } from "@/lib/token-core";
 import { claimInvite, endSessionsAndCapture, execDeletionStatements, getAppMeta, releaseLease, setAppMetaIfAbsent } from "@/lib/app-db";
 import { runDeletion, type DeletionDeps } from "@/lib/deletion";
-import { destroyUserDatabase, listDatabaseNames } from "@/lib/turso-platform";
+import { destroyUserDatabase, listDatabaseNames, userDatabaseOwner } from "@/lib/turso-platform";
 import { clearNowPlayingMemo, memoizedNowPlaying, rememberNowPlaying } from "@/lib/now-playing-memo";
 import { decryptTokens, encryptTokens, open, parseTokenKeys, seal, tokenAad, type TokenKey } from "@/lib/token-crypto";
 import { tokenKeysReady } from "@/lib/token-keys";
 import { appTokenStore } from "@/lib/token-store-app";
 // @ts-expect-error -- plain-Node script with no type declarations
-import { platform } from "../../scripts/turso-mac.mjs";
+import { macDeletionDeps, platform } from "../../scripts/turso-mac.mjs";
 import { rawClient, resetStore } from "../adversarial/helpers";
 import * as faithful from "../stubs/next-cache-faithful";
 import * as passthrough from "../stubs/next-cache";
@@ -55,6 +56,7 @@ import {
   expectDestroyRefusesOtherNames,
   expectInviteClaimedOnce,
   expectListFailsLoudly,
+  expectOwnerOfFailsLoudly,
   expectLogOutStopsCapture,
   expectMemoPerUser,
   expectFreshIvPerWrite,
@@ -528,6 +530,27 @@ describe("planted: a list of databases that answers [] when Turso fails", () => 
     vi.stubEnv("TURSO_PLATFORM_TOKEN", "platform-test");
     await expectListFailsLoudly(listDatabaseNames);
     await expectListFailsLoudly(() => macPlatform().names());
+  });
+});
+
+describe("planted: an owner read that takes a failed look up of the database for no database", () => {
+  const forgiving = async (name: string): Promise<string | null> => {
+    const r = await fetch(`https://api.turso.tech/v1/organizations/remtbkv/databases/${name}`);
+    const j = (await r.json().catch(() => ({}))) as { database?: { Hostname?: string } };
+    if (r.status !== 200 || !j.database?.Hostname) return null;
+    return "";
+  };
+  const macOwnerOf = (name: string) => {
+    const deps = { env: {}, platformToken: () => "platform-test", fetch: (u: string, i: RequestInit) => fetch(u, i) };
+    return macDeletionDeps(deps, platform(deps), null, null, "test").ownerOf(name);
+  };
+  it("the fails-loudly check catches it", async () => {
+    await expect(expectOwnerOfFailsLoudly(forgiving)).rejects.toThrow();
+  });
+  it("and passes over both real clients", async () => {
+    vi.stubEnv("TURSO_PLATFORM_TOKEN", "platform-test");
+    await expectOwnerOfFailsLoudly(userDatabaseOwner);
+    await expectOwnerOfFailsLoudly(macOwnerOf);
   });
 });
 

@@ -351,6 +351,53 @@ describe("T11: §12.5's runbook ends in a row the job finishes on", () => {
     await finishes(D);
     expect(await appRows(B)).toEqual({ tokens: 1, queue: 1, lock: 1, request: 1 });
   });
+
+  // Lane 0516's finding 3: a deletion destroyed the restore's copy, the one database carrying the uid,
+  // and stopped on a Turso failure before the original. Step 3 never ran, so the lifecycle log has no
+  // line for it and an app-database restore since then does not re-apply it; no database of the uid's
+  // carries its owner_uid. The runbook names a copy turso db list does not show, which the job passes
+  // over, and the job takes the original.
+  const stoppedAfterTheCopy = async (uid: string) => {
+    await userFile(`lb-u-${uid}`, null);
+    await userFile(`lb-u-${uid}-r1`, uid);
+    await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: `lb-u-${uid}-r1`, u: uid });
+    const originalDown = deps({
+      async destroy(name) {
+        if (name === `lb-u-${uid}`) throw new Error("503");
+        await deps().destroy(name);
+      },
+    });
+    expect(await runDeletion(uid, originalDown)).toEqual({ kind: "pending", step: "destroy" });
+    expect([...files.keys()].filter((n) => n.includes(uid))).toEqual([`lb-u-${uid}`]);
+  };
+
+  it("a deletion stopped after the restore's copy, then lazyboy-app restored: the row names the gone copy and is deleted", async () => {
+    await stoppedAfterTheCopy(B);
+    // The app copy from before the friend's restore: the row active on the stripped original.
+    await q("UPDATE users SET status = 'active', db_name = :n WHERE uid = :u", { n: `lb-u-${B}`, u: B });
+    expect(await runDeletion(B, deps())).toEqual({ kind: "refused", reason: "owner-mismatch" });
+    await q("UPDATE users SET status = 'disabled', db_name = :n WHERE uid = :u", { n: `lb-u-${B}-r1`, u: B });
+    await finishes(B);
+  });
+
+  it("a deletion stopped after the restore's copy, then lazyboy-app restored from a nightly copy: the orphan stub names the gone copy", async () => {
+    const D = "dddddddddddd";
+    await seedUser(db.raw(), { uid: D, status: "active" });
+    await stoppedAfterTheCopy(D);
+    await q("DELETE FROM users WHERE uid = :u", { u: D });
+    const stub = (db: string) =>
+      q(
+        `INSERT INTO users (uid, spotify_id, db_name, status, status_at, is_admin, session_epoch, invited_at)
+         VALUES (:u, 'orphan:' || :u, :db, 'disabled', :now, 0, 1, 0)`,
+        { u: D, db, now: T0 },
+      );
+    await stub(`lb-u-${D}`);
+    expect(await runDeletion(D, deps())).toEqual({ kind: "refused", reason: "owner-mismatch" });
+    await q("DELETE FROM users WHERE uid = :u", { u: D });
+    await stub(`lb-u-${D}-r1`);
+    await finishes(D);
+    expect(await appRows(B)).toEqual({ tokens: 1, queue: 1, lock: 1, request: 1 });
+  });
 });
 
 describe("T11: the checks before step 1 could not run", () => {
@@ -456,6 +503,20 @@ describe("withdrawing an unclaimed invite (invite.mjs --revoke, the 14-day expir
     expect(await withdrawInvite(B, deps())).toEqual({ kind: "refused", reason: "status" });
     expect(await withdrawInvite(A, deps())).toEqual({ kind: "refused", reason: "admin" });
     await untouched();
+  });
+
+  it("refuses, changing nothing, when one of its databases is someone else's", async () => {
+    const D = "dddddddddddd";
+    await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrd', 'd@example.com', 'n', 'pending', 0, 0, 't')");
+    await seedApprovedInvite(db.raw(), { rid: "rrrrrrrrrrrd", uid: D, invitedAt: 0 });
+    await userFile(`lb-u-${D}`, D);
+    await userFile(`lb-u-${D}-r1`, C);
+    const before = await dump(`lb-u-${D}-r1`);
+    expect(await withdrawInvite(D, deps())).toEqual({ kind: "refused", reason: "owner-mismatch" });
+    expect(destroyed).toEqual([]);
+    expect(await dump(`lb-u-${D}-r1`)).toEqual(before);
+    expect(await q("SELECT status, db_name FROM users WHERE uid = :u", { u: D })).toEqual([{ status: "invited", db_name: `lb-u-${D}` }]);
+    expect(await q("SELECT status FROM requests WHERE id = 'rrrrrrrrrrrd'")).toEqual([{ status: "approved" }]);
   });
 
   it("the runtime's statement runner refuses anything but the deletion job's statements", async () => {

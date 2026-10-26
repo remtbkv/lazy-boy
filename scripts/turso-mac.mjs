@@ -43,10 +43,12 @@ export function platform(deps, org = deps.env.TURSO_ORG || ORG) {
     return { status: res.status, json };
   };
   return {
+    // Only a 404 is "no such database", which the deletion job passes over; a 200 that does not carry
+    // the database (a cut or non-JSON body) throws, as the runtime's userDatabaseOwner does.
     async database(name) {
       const r = await call("GET", `/databases/${name}`);
       if (r.status === 404) return null;
-      if (r.status !== 200) throw new Error(`GET database ${name}: ${r.status} ${r.json.error ?? ""}`);
+      if (r.status !== 200 || !r.json.database?.Hostname) throw new Error(`GET database ${name}: ${r.status} ${r.json.error ?? ""}`);
       return r.json.database;
     },
     async names() {

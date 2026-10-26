@@ -370,6 +370,28 @@ export async function expectListFailsLoudly(list: () => Promise<string[]>): Prom
   expect(await list()).toEqual(["lazyboy", `lb-u-${B}-r1`]);
 }
 
+/** Both runners' owner read, at its look up of the database (GET database): only a 404 is "no such
+ *  database", which the deletion job passes over; any other answer that is not a 200 carrying the
+ *  database throws, so the job waits rather than finish and leave that database (lane 0516). */
+export async function expectOwnerOfFailsLoudly(ownerOf: (name: string) => Promise<string | null>): Promise<void> {
+  const name = `lb-u-${B}-r1`;
+  const answers: [number, unknown][] = [
+    [500, { error: "internal" }],
+    [503, { error: "unavailable" }],
+    [401, { error: "unauthorized" }],
+    [502, "bad gateway"],
+    [200, "<html>gateway</html>"],
+    [200, {}],
+    [200, { database: { Name: name } }],
+  ];
+  for (const [status, body] of answers) {
+    vi.stubGlobal("fetch", async () => (typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status })));
+    await expect(ownerOf(name), `${status} ${JSON.stringify(body)}`).rejects.toThrow();
+  }
+  vi.stubGlobal("fetch", async () => Response.json({ error: "not found" }, { status: 404 }));
+  expect(await ownerOf(name)).toBeNull();
+}
+
 /** Row names no deletion of B's takes (`users.db_name` is UNIQUE, so not the admin's `lazyboy`). */
 export const NOT_B_ROW_NAMES = [
   ...NOT_USERS_DB_NAMES.filter((n) => n !== "lazyboy"),

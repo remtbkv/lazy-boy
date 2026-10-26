@@ -41,6 +41,8 @@ const PLANTS = [
   "planted: a destroy that takes any name holding lb-u-<uid>",
   "planted: a deletion whose name check takes any name holding lb-u-<uid>",
   "planted: a list of databases that answers [] when Turso fails",
+  // Lane 0517: the owner read's look up of the database.
+  "planted: an owner read that takes a failed look up of the database for no database",
 ];
 
 type Plant = { title: string; failing: number; passing: number };
