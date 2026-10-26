@@ -8,7 +8,7 @@
 //     deletion during an app-wide event) or they signed in again (the job's compare-and-set); one
 //     whose first failure had another user's (or the admin's) within 24 hours either side was part
 //     of an app-wide event however the failures were ordered, and goes back to needs_reconnect;
-//   - the 14-day invite expiry: an unclaimed invite withdrawn, its empty database destroyed;
+//   - the 14-day invite expiry: an unclaimed invite withdrawn, its databases destroyed (withdrawInvite);
 //   - what a deletion leaves behind it, for every friend whose `deleted` row is still kept: the
 //     telemetry rows a request or task in flight wrote after the job's telemetry step, and the
 //     user's entries in Vercel's Data Cache (deletion-runtime.ts purgeDeparted);

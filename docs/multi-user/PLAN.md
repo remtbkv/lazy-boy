@@ -1992,12 +1992,15 @@ uid: `lb-u-<uid>`, and `lb-u-<uid>-r<N>` for each restore (§12.5). Before it to
 refuses the admin (`is_admin`), a `users` row that does not name one of the departing uid's databases,
 the named database unless its `owner_uid` is that uid, and any other of the uid's databases whose
 `owner_uid` names someone else (a restore deletes the original's, so an empty one passes there); test
-T11 pins the refusals. Both runners read an owner alike (`deletion.ts` `readOwner`): no `owner_uid`
-row, a NULL one, or no `meta` table at all (a copy whose import failed) is empty, and any other failed
-read throws. The list and the owner reads come before step 1, so when one fails on a row step 1 has
-not moved, nothing changes: the job answers `pending: check` and records a `deletion-stalled` event,
-which the hourly health check reports (§7.10), since no daily run retries a row that never left its
-status; Disconnect tells the person nothing was changed and to try again, and `user.mjs` says the same.
+T11 pins the refusals. Both runners look a database up and read its owner alike: only Turso's 404 is
+no database, which the job passes over, and any other answer that does not carry the database throws
+(`turso-mac.mjs` `database()`, `turso-platform.ts` `userDatabaseOwner`); then (`deletion.ts`
+`readOwner`) no `owner_uid` row, a NULL one, or no `meta` table at all (a copy whose import failed) is
+empty, and any other failed read throws. The list and the owner reads come before step 1, so when one
+fails on a row step 1 has not moved, nothing changes: the job answers `pending: check` and records a
+`deletion-stalled` event, which the hourly health check reports (§7.10), since the daily runs retry
+only a `deleting` row and a `revoked` one from its day 4; Disconnect tells the person nothing was
+changed and to try again, and `user.mjs` says the same.
 Step 1 clears the event if no check has reported it yet. The job is one module, run in the runtime for
 a disconnect and the daily triggers and from `user.mjs` for a removal.
 
@@ -2113,9 +2116,9 @@ restore re-issues (§4.5). The runbook, per kind of database (migration 1):
   database's `owner_uid`, so any process still holding it refuses it at the next open; resume. Warm
   instances pick up the new name at their next identity read or claim. Rem's restored from a nightly
   backup holds no plaintext token, so he signs in once (§12.4). A friend's new name is
-  `lb-u-<uid>-r<N>`, N from 1 to 999 and not yet in `turso db list`: the deletion job destroys those
-  names and `lb-u-<uid>` and no others (§12.3), so it takes the restored database and the original,
-  which stays until then.
+  `lb-u-<uid>-r<N>`, N from 1 to 999 and not yet in `turso db list`: the deletion job destroys
+  `lb-u-<uid>` and every `lb-u-<uid>-r` with one to three digits (`-r0` and `-r007` too) and no others
+  (§12.3), so it takes the restored database and the original, which stays until then.
 - **`lazyboy-app`**: restored state revives what changed since the copy, so before the pingers resume:
   delete every `users` row none of whose databases (`lb-u-<uid>`, `lb-u-<uid>-r<N>`) still appears in
   `turso db list`, re-run their telemetry deletion, and re-apply every deletion and disable recorded
@@ -2123,12 +2126,18 @@ restore re-issues (§4.5). The runbook, per kind of database (migration 1):
   does not touch; point each remaining friend's `db_name` at the one of their databases whose
   `owner_uid` is their uid (after a restore since the copy, the newest `lb-u-<uid>-r<N>`: the copy's
   row names the original that restore stripped, which the open and the deletion job both refuse, so
-  the friend could be neither served nor deleted); bump every `session_epoch`, so sessions ended since
-  the copy stay ended; then resume. Without this, a deleted friend's row and token would come back
-  `active`, and the tick would refresh their grant before anything noticed their database was gone.
+  the friend could be neither served nor deleted); a friend none of whose databases carries their uid
+  was being deleted (the job destroyed their `lb-u-<uid>-r<N>` and stopped before the original, and
+  its lifecycle line, written at step 3, is not there to re-apply): set their row `disabled` with
+  `db_name` a `lb-u-<uid>-r<N>` that `turso db list` does not show (the copy the job destroyed), which
+  the job passes over, and run `user.mjs --remove`, which takes the rest; bump every `session_epoch`,
+  so sessions ended since the copy stay ended; then resume. Without this, a deleted friend's row and
+  token would come back `active`, and the tick would refresh their grant before anything noticed
+  their database was gone.
 - **Rehearsed** before the canary (§13.2): restore the throwaway invite's database under
-  `lb-u-<uid>-r1`, see the app serve from it, then run the deletion job and see both databases go; and
-  a row left on the stripped original, pointed back as above, served and deleted the same way.
+  `lb-u-<uid>-r1`, see the app serve from it, then run the deletion job and see both databases go; a
+  row left on the stripped original, pointed back as above, served and deleted the same way; and a
+  deletion stopped after it destroyed the restored copy, its row set right as above and finished.
 
 ### 12.6 What a friend gets
 
@@ -2200,7 +2209,9 @@ rows and is undone from its snapshot. The Oct 14 version's deletion of foreign p
   deletion job and see both databases, the restored one and the original the restore left, gone from
   `turso db list` and the rows gone. Then the two rows §12.5 and SECURITY.md's Restores can leave on
   the stripped original, each set right by its runbook and deleted the same way: a row an app-database
-  restore took back to the original, and the stub for a friend an app-database copy did not hold.
+  restore took back to the original, and the stub for a friend an app-database copy did not hold. Then
+  a deletion stopped after it destroyed the restored copy, which leaves no database carrying the uid:
+  the row set right by the runbook (named for the gone copy) and the deletion finished.
 - **Preview without store variables, dev on its own app database, no platform token in `.env.local`**,
   all confirmed.
 - **Old builds out of reach**: every production deployment built before Phase 1 deleted; Deployment

@@ -376,7 +376,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 - Calls (from the source): via `disconnect`, `disconnectError`, `signOut`, `deleteAccount`, `gateFromSession`.
 - `anon`: D — the session gate refuses → { ok: false } before anything is read
 - `rem`: D — decision 21 as ruled: nothing deletes Rem's data; disconnect() refuses the admin before the deletion job, with the word typed and a fresh sign-in
-- `friendA`, `friendB`: I — a friend's own account only (the job refuses any row but `lb-u-<uid>` for the caller's uid); no row in the harness, so refused
+- `friendA`, `friendB`: I — a friend's own account only (the job takes only the caller's uid's databases, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>`); the harness runs SIGNUPS=owner, so the identity read refuses the cookie
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`: D — carries no session cookie; user entry points read only the cookie, so auth() is null and the Authorization header is never consulted
 - `staleSecret`, `forged`: D — the JWE does not decrypt under the current AUTH_SECRET, so Auth.js answers no session (auth() null)

@@ -11,9 +11,9 @@
 // and the row's own database unless its `owner_uid` is that uid. Those reads (Turso's list, each
 // database's owner) come before step 1. When one fails on a row step 1 has not moved, nothing has
 // changed: the job answers `pending: check` and records a `deletion-stalled` event, which the hourly
-// health check reports, since no daily run retries such a row; step 1 clears the event if no check
-// has reported it yet. On a row already `deleting` it answers `pending: destroy`, and the daily
-// chores retry it.
+// health check reports, since the daily chores retry only `deleting` and day-4 `revoked` rows; step 1
+// clears the event if no check has reported it yet. On a row already `deleting` it answers `pending:
+// destroy`, and the daily chores retry it.
 //   1. status `deleting` and session_epoch + 1 (every session dies at its next request); the queue
 //      row, the token row, the refresh lock and the request (it holds the e-mail) go. Token writes
 //      land only for a live owner (app-db.ts LIVE), so a refresh in flight stores nothing after this.
@@ -36,7 +36,7 @@ export type DeletionDeps = {
   exec: (stmts: Stmt[]) => Promise<ExecResult[]>;
   /** The name of every database in the organization (Turso's list). */
   databases: () => Promise<string[]>;
-  /** The `owner_uid` in a user database's `meta` (`readOwner`); null when the database does not exist. */
+  /** The `owner_uid` in a user database's `meta` (`readOwner`); null only when Turso answers 404 for the name. */
   ownerOf: (dbName: string) => Promise<string | null>;
   /** Destroy a user database; resolves when it is gone (already absent counts). */
   destroy: (dbName: string) => Promise<void>;

@@ -139,14 +139,19 @@ and the app follows `users.db_name` on every request, so a new name is safe.
   verdict and checks the new database's owner. Rem's database restored from a nightly backup
   holds no plaintext token; his token is in `user_tokens`, which the restore does not touch. A
   friend's new name is `lb-u-<uid>-r<N>` (N from 1 to 999, unused): the deletion job destroys
-  those names and `lb-u-<uid>`, so it takes the restored database and the original together.
+  `lb-u-<uid>` and every `lb-u-<uid>-r` with one to three digits (`-r0` and `-r007` too), so it
+  takes the restored database and the original together.
 - **`lazyboy-app`**: the restored copy revives what changed since it was taken, so before the
   pingers resume: delete every `users` row none of whose databases (`lb-u-<uid>`,
   `lb-u-<uid>-r<N>`) still exists (`turso db list`), re-run their telemetry deletion, re-apply
   every deletion and disable recorded since the copy in the telemetry store's lifecycle log, point
   each remaining friend's `db_name` at the one of their databases whose `owner_uid` is their uid
   (after a restore since the copy, the newest `lb-u-<uid>-r<N>`; the copy's row names the original
-  that restore stripped, which the open and the deletion job both refuse), bump every
+  that restore stripped, which the open and the deletion job both refuse); a friend none of whose
+  databases carries their uid was being deleted (the job destroyed their `lb-u-<uid>-r<N>` and
+  stopped before the original, so the log has no line for it): set their row `disabled` with
+  `db_name` a `lb-u-<uid>-r<N>` that `turso db list` does not show (the copy the job destroyed),
+  which the job passes over, and run `node scripts/user.mjs --remove <uid>`; bump every
   `session_epoch` (sessions ended since the copy stay ended), then resume. Point
   `APP_DATABASE_URL` at the new name and redeploy. Its `user_tokens` blobs need the same
   `TOKEN_KEYS`.
@@ -159,16 +164,19 @@ and the app follows `users.db_name` on every request, so a new name is safe.
   goes within five days of leaving, so after such a restore, the same day: list those databases,
   tell each friend their account was lost, and for each uid insert a stub row naming the one of
   its databases whose `owner_uid` is the uid: `lb-u-<uid>`, or for a friend who had been restored
-  the newest `lb-u-<uid>-r<N>` (the original that restore stripped is refused by the job). The
+  the newest `lb-u-<uid>-r<N>` (the original that restore stripped is refused by the job); when
+  none carries the uid (a deletion destroyed the restored copy and stopped before the original), a
+  `lb-u-<uid>-r<N>` that `turso db list` does not show, which the job passes over. The
   stub is `INSERT INTO users (uid, spotify_id, db_name, status, status_at, is_admin,
   session_epoch, invited_at) VALUES ('<uid>', 'orphan:<uid>', '<that database>', 'disabled', <now
   ms>, 0, 1, 0)` (`disabled`, so no tick or session takes it). Then run `node scripts/user.mjs
   --remove <uid>`, which destroys every database of the uid's, deletes its telemetry and logs it
-  (`tests/isolation/t11-deletion.test.ts` runs both stubs through the job).
+  (`tests/isolation/t11-deletion.test.ts` runs the three stubs through the job).
   A friend who wants back is invited again, with a new uid and an empty history.
 - **Rehearsed** before the first friend: restore a throwaway user's database under
-  `lb-u-<uid>-r1`, see the app serve from it, then delete the user and see both databases go; and
-  set right a row left on the stripped original, by each of the two lines above, and delete it.
+  `lb-u-<uid>-r1`, see the app serve from it, then delete the user and see both databases go;
+  set right a row left on the stripped original, by each of the two lines above, and delete it; and
+  finish a deletion stopped after it destroyed the restored copy, by the same lines.
 
 ## Rollback (multi-user PLAN §13.5)
 
@@ -249,9 +257,10 @@ every friend with one redeploy.
   nightly job deletes any `lb-u-` copy first and checks that none is left). The browser that
   disconnects clears its copies before the action runs.
 - **When it cannot read** Turso's list or a database's owner (an owner missing, NULL or with no
-  `meta` table reads as none; any other failed read is not an answer), it changes nothing and
-  records a `deletion-stalled` event, which `/api/cron/health` reports once (`event`), since no
-  daily run retries a row that never left its status. Disconnect tells the person nothing was
+  `meta` table reads as none; only a 404 is no database; any other failed look up or read is not an
+  answer), it changes nothing and records a `deletion-stalled` event, which `/api/cron/health`
+  reports once (`event`), since the daily runs retry only a `deleting` row and a `revoked` one
+  from its day 4. Disconnect tells the person nothing was
   changed and to try again; `user.mjs` says the same. Once Turso answers, Rem runs `node
   scripts/user.mjs --remove <uid>` for the uid in `SELECT uid FROM events WHERE code =
   'deletion-stalled'` whose row has not reached `deleted`.
