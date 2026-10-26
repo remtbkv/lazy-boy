@@ -392,6 +392,35 @@ export async function expectOwnerOfFailsLoudly(ownerOf: (name: string) => Promis
   expect(await ownerOf(name)).toBeNull();
 }
 
+/** Both runners' destroy, at Turso's answer to the DELETE: a 200, or a 404 for a database already
+ *  gone, resolves; any other answer throws, so the deletion job waits rather than finish with the
+ *  database left, which nothing reaches again once the row is `deleted` (lane 0518). */
+export async function expectDestroyFailsLoudly(destroy: (name: string) => Promise<void>): Promise<void> {
+  const name = `lb-u-${B}`;
+  const answers: [number, unknown][] = [
+    [500, { error: "internal" }],
+    [503, { error: "unavailable" }],
+    [401, { error: "unauthorized" }],
+    [403, { error: "forbidden" }],
+    [200, { database: name }],
+    [404, { error: "not found" }],
+  ];
+  const calls: string[] = [];
+  const got: Record<number, string> = {};
+  for (const [status, body] of answers) {
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${String(url).replace(/^.*\/databases\//, "")}`);
+      return Response.json(body, { status });
+    });
+    got[status] = await destroy(name).then(
+      () => "resolves",
+      () => "throws",
+    );
+  }
+  expect(got).toEqual({ 500: "throws", 503: "throws", 401: "throws", 403: "throws", 200: "resolves", 404: "resolves" });
+  expect(calls).toEqual(answers.map(() => `DELETE ${name}`));
+}
+
 /** Row names no deletion of B's takes (`users.db_name` is UNIQUE, so not the admin's `lazyboy`). */
 export const NOT_B_ROW_NAMES = [
   ...NOT_USERS_DB_NAMES.filter((n) => n !== "lazyboy"),

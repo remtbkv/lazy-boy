@@ -23,7 +23,7 @@
 // /join that counts the places held under SIGNUPS=owner. Lane 0515 adds a destroy and a deletion
 // whose name checks take any name holding lb-u-<uid>, and a list of databases that answers [] when
 // Turso fails. Lane 0517 adds an owner read that takes a failed look up of the database for "no such
-// database".
+// database". Lane 0519 adds a destroy that takes any answer from Turso for destroyed.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -53,6 +53,7 @@ import {
   expectConcurrentRefreshIsolated,
   expectDeletionRefusesAdmin,
   expectDeletionRefusesOtherNames,
+  expectDestroyFailsLoudly,
   expectDestroyRefusesOtherNames,
   expectInviteClaimedOnce,
   expectListFailsLoudly,
@@ -551,6 +552,20 @@ describe("planted: an owner read that takes a failed look up of the database for
     vi.stubEnv("TURSO_PLATFORM_TOKEN", "platform-test");
     await expectOwnerOfFailsLoudly(userDatabaseOwner);
     await expectOwnerOfFailsLoudly(macOwnerOf);
+  });
+});
+
+describe("planted: a destroy that takes any answer from Turso for destroyed", () => {
+  const forgiving = async (name: string): Promise<void> => {
+    await fetch(`https://api.turso.tech/v1/organizations/remtbkv/databases/${name}`, { method: "DELETE" });
+  };
+  it("the fails-loudly check catches it", async () => {
+    await expect(expectDestroyFailsLoudly(forgiving)).rejects.toThrow();
+  });
+  it("and passes over both real clients", async () => {
+    vi.stubEnv("TURSO_PLATFORM_TOKEN", "platform-test");
+    await expectDestroyFailsLoudly(destroyUserDatabase);
+    await expectDestroyFailsLoudly((name) => macPlatform().destroy(name));
   });
 });
 

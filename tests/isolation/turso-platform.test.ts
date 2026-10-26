@@ -1,8 +1,10 @@
 // The two Platform API clients the deletion job runs over (src/lib/turso-platform.ts in the runtime,
 // scripts/turso-mac.mjs from the Mac; PLAN.md §12.3, §12.5): each destroys a friend's lb-u-<uid> and a
-// restore's lb-u-<uid>-r<N>, nothing looser, refusing before any call; each lists every database's
-// name for the job to pick the departing uid's out of, and a failed list throws; each looks a database
-// up and reads its owner the same way (deletion.ts readOwner), and only a 404 is "no such database".
+// restore's lb-u-<uid>-r<N>, nothing looser, refusing before any call, and a DELETE Turso answers
+// with anything but a 200 or a 404 throws; each lists every database's name for the job to pick the
+// departing uid's out of, and a failed list throws; each looks a database up and reads its owner the
+// same way (deletion.ts readOwner), and only a 404 is "no such database". The job's deps in each
+// runner fail where these do.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -12,7 +14,7 @@ import { runtimeDeletionDeps } from "@/lib/deletion-runtime";
 import { destroyUserDatabase, listDatabaseNames, userDatabaseOwner } from "@/lib/turso-platform";
 // @ts-expect-error -- plain-Node script with no type declarations
 import { macDeletionDeps, platform } from "../../scripts/turso-mac.mjs";
-import { expectDestroyRefusesOtherNames, expectListFailsLoudly, expectOwnerOfFailsLoudly, USERS_DB_NAMES } from "./harness";
+import { expectDestroyFailsLoudly, expectDestroyRefusesOtherNames, expectListFailsLoudly, expectOwnerOfFailsLoudly, USERS_DB_NAMES } from "./harness";
 
 // Both runners open a user database at https://<Hostname>. Here each host is a local file, the host
 // `down.example` a client whose every statement fails, as a dropped connection does, and a host in
@@ -176,6 +178,7 @@ describe("the owner read, the same in both runners (deletion.ts readOwner)", () 
 
   const runners: [string, (name: string) => Promise<string | null>][] = [
     ["runtime", userDatabaseOwner],
+    ["runtime's deletion deps", (name) => runtimeDeletionDeps().ownerOf(name)],
     [
       "mac",
       (name) => {
@@ -207,5 +210,32 @@ describe("the look up before the owner read, the same in both runners", () => {
   });
   it("mac: the same", async () => {
     await expectOwnerOfFailsLoudly(macOwnerOf);
+  });
+});
+
+describe("the destroy's answer, the same in both runners", () => {
+  // Lane 0518: no test gave either destroy a failed DELETE, so a destroy that took any answer, or a 401
+  // or 403, for "destroyed" went unseen, and the job finished with the database left.
+  it("runtime: a 200 or a 404 resolves; a 500, 503, 401 or 403 throws", async () => {
+    await expectDestroyFailsLoudly(destroyUserDatabase);
+  });
+  it("mac: the same", async () => {
+    await expectDestroyFailsLoudly((name) => macViaGlobal().destroy(name));
+  });
+});
+
+describe("the deletion job's deps fail where their clients do, in both runners", () => {
+  // Lane 0518: the runtime's deps could wrap the owner read in a catch with no test seeing it; a
+  // failed look up then read as "no such database", and the job left that database.
+  const checks = async (d: { databases: () => Promise<string[]>; ownerOf: (n: string) => Promise<string | null>; destroy: (n: string) => Promise<void> }) => {
+    await expectListFailsLoudly(() => d.databases());
+    await expectOwnerOfFailsLoudly((name) => d.ownerOf(name));
+    await expectDestroyFailsLoudly((name) => d.destroy(name));
+  };
+  it("runtime: the list, the owner read and the destroy", async () => {
+    await checks(runtimeDeletionDeps());
+  });
+  it("mac: the same", async () => {
+    await checks(macDeletionDeps({ env: {} }, macViaGlobal(), null, null, "test"));
   });
 });
