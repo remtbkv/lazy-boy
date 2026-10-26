@@ -1896,7 +1896,7 @@ the cost control.
   with the platform token from the Keychain, applies the user schema and writes the four keys of §4.5;
   sets the row to `invited`; prints the join link, the reminder to add the person on the dashboard, and
   §12.6's text to send them. A crash leaves a `provisioning` row the script resumes or removes.
-  `invite.mjs --revoke <uid>` withdraws an unclaimed invite and destroys its empty database, and the
+  `invite.mjs --revoke <uid>` withdraws an unclaimed invite and destroys its databases (a restore's too), and the
   daily chores do the same for an invite unclaimed after 14 days (completeness M5). Provisioning stays a
   script because it happens four times, ever, at five users, and it keeps database creation out of the
   sign-in path (A §10.1, B §14).

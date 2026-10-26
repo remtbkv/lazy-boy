@@ -227,7 +227,7 @@ every friend with one redeploy.
 4. `node scripts/invite.mjs --approve <request id>`: reserves the uid, creates `lb-u-<uid>`
    with the Keychain's platform token, applies the user schema and its four `meta` keys, marks
    the row `invited` and prints the join link (14 days). `--decline <request id>` drops a
-   request; `--revoke <uid>` withdraws an unclaimed invite and destroys its empty database.
+   request; `--revoke <uid>` withdraws an unclaimed invite and destroys its databases (a restore's too).
 5. The friend connects, from the browser that filled in the form or through the link; their
    sign-in claims the invite once, by compare-and-set (`claimInvite`; T9,
    `tests/isolation/claim-signin.test.ts`). An unclaimed invite expires on its 14th day.
@@ -260,7 +260,7 @@ every friend with one redeploy.
   `meta` table reads as none; only a 404 is no database; any other failed look up or read is not an
   answer), it changes nothing and records a `deletion-stalled` event, which `/api/cron/health`
   reports once (`event`), since the daily runs retry only a `deleting` row and a `revoked` one
-  from its day 4. Disconnect tells the person nothing was
+  from its day 4; a row already `deleting` records none and waits for them. Disconnect tells the person nothing was
   changed and to try again; `user.mjs` says the same. Once Turso answers, Rem runs `node
   scripts/user.mjs --remove <uid>` for the uid in `SELECT uid FROM events WHERE code =
   'deletion-stalled'` whose row has not reached `deleted`.
