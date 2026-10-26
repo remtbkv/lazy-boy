@@ -519,6 +519,47 @@ describe("withdrawing an unclaimed invite (invite.mjs --revoke, the 14-day expir
     expect(await q("SELECT status FROM requests WHERE id = 'rrrrrrrrrrrd'")).toEqual([{ status: "approved" }]);
   });
 
+  // Lane 0518: no test failed a withdrawal's check or destroy, so one that withdrew anyway went unseen,
+  // leaving the invite's databases with no row to reach them again. A restored invite, so the failed
+  // destroy comes after the copy's.
+  const D = "dddddddddddd";
+  const down = async (): Promise<never> => {
+    throw new Error("503");
+  };
+  const failures: [string, () => DeletionDeps, string[]][] = [
+    ["the list", () => deps({ databases: down }), []],
+    ["an owner read", () => deps({ ownerOf: down }), []],
+    [
+      "the original's destroy",
+      () =>
+        deps({
+          async destroy(name) {
+            if (name === `lb-u-${D}`) throw new Error("503");
+            await deps().destroy(name);
+          },
+        }),
+      [`lb-u-${D}-r1`],
+    ],
+  ];
+  for (const [what, failing, gone] of failures) {
+    it(`waits, keeping its row and request, when ${what} fails; the next run withdraws it`, async () => {
+      await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrd', 'd@example.com', 'n', 'pending', 0, 0, 't')");
+      await seedApprovedInvite(db.raw(), { rid: "rrrrrrrrrrrd", uid: D, invitedAt: 0 });
+      await userFile(`lb-u-${D}`, null);
+      await userFile(`lb-u-${D}-r1`, D);
+      await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: `lb-u-${D}-r1`, u: D });
+      expect(await withdrawInvite(D, failing())).toEqual({ kind: "pending", step: "destroy" });
+      expect(destroyed).toEqual(gone);
+      expect(files.has(`lb-u-${D}`)).toBe(true);
+      expect(await q("SELECT status, db_name FROM users WHERE uid = :u", { u: D })).toEqual([{ status: "invited", db_name: `lb-u-${D}-r1` }]);
+      expect(await q("SELECT status FROM requests WHERE id = 'rrrrrrrrrrrd'")).toEqual([{ status: "approved" }]);
+      expect(await withdrawInvite(D, deps())).toEqual({ kind: "done" });
+      expect([...files.keys()].filter((n) => n.includes(D))).toEqual([]);
+      expect(await q("SELECT uid FROM users WHERE uid = :u", { u: D })).toEqual([]);
+      expect(await q("SELECT id FROM requests WHERE id = 'rrrrrrrrrrrd'")).toEqual([]);
+    });
+  }
+
   it("the runtime's statement runner refuses anything but the deletion job's statements", async () => {
     await expect(execDeletionStatements([{ sql: "DELETE FROM users", args: {} }])).rejects.toThrow(/not a deletion statement/);
     expect((await q("SELECT count(*) AS n FROM users"))[0].n).toBe(3);
