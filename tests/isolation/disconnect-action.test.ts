@@ -11,6 +11,12 @@ vi.mock("next/server", async (orig) => (await import("./authz-context")).nextSer
 
 import { become, installSpotify, seedRem } from "./authz-harness";
 
+// Loaded after the harness has set the environment, and here rather than in the test, so their
+// transform is not timed with it.
+const { auth } = await import("@/lib/auth");
+const { disconnectAction } = await import("@/app/(app)/actions");
+const { appDatabaseUrl } = await import("@/lib/app-db");
+
 const B = "bbbbbbbbbbbb"; // friend B's uid in the harness, with a row and a token row (seedRem)
 
 beforeAll(() => installSpotify());
@@ -33,18 +39,16 @@ describe("Disconnect when the deletion job's checks cannot run", () => {
       if (url.startsWith("https://api.turso.tech/")) return Response.json({ error: "unavailable" }, { status: 503 });
       return harness(input, init);
     });
-    const { auth } = await import("@/lib/auth");
     expect((await auth())?.uid).toBe(B);
 
     const fd = new FormData();
     fd.set("confirm", "disconnect");
-    const { disconnectAction } = await import("@/app/(app)/actions");
     const out = await disconnectAction(fd).catch((e: unknown) => e);
     expect(out).toEqual({ ok: false, error: "Couldn't disconnect just now, and nothing was changed. Try again in a few minutes." });
 
     // Still signed in: the same cookie names B, whose row, session epoch and grant are as they were.
     expect((await auth())?.uid).toBe(B);
-    const app = createClient({ url: (await import("@/lib/app-db")).appDatabaseUrl(), intMode: "number" });
+    const app = createClient({ url: appDatabaseUrl(), intMode: "number" });
     try {
       const rows = async (sql: string) => (await app.execute({ sql, args: [B] })).rows.map((r) => ({ ...r }));
       expect(await rows("SELECT status, session_epoch FROM users WHERE uid = ?")).toEqual([{ status: "active", session_epoch: 0 }]);
