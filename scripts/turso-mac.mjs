@@ -51,10 +51,14 @@ export function platform(deps, org = deps.env.TURSO_ORG || ORG) {
       if (r.status !== 200 || !r.json.database?.Hostname) throw new Error(`GET database ${name}: ${r.status} ${r.json.error ?? ""}`);
       return r.json.database;
     },
+    // An entry without its `Name` names no database, so it throws, as a failed list does.
     async names() {
       const r = await call("GET", "/databases");
       if (r.status !== 200 || !Array.isArray(r.json.databases)) throw new Error(`list databases: ${r.status} ${r.json.error ?? ""}`);
-      return r.json.databases.map((d) => String(d.Name));
+      return r.json.databases.map((d) => {
+        if (typeof d?.Name !== "string") throw new Error(`list databases: an entry without a Name`);
+        return d.Name;
+      });
     },
     async create(name) {
       const r = await call("POST", "/databases", { name, group: GROUP });

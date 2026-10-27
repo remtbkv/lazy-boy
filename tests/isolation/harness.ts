@@ -351,8 +351,10 @@ export async function expectDestroyRefusesOtherNames(destroy: (name: string) => 
 }
 
 /** Both clients' list of the organization's databases: any answer but a 200 with a `databases` array
- *  throws, never an empty or partial list, so the deletion job waits rather than miss one of the
- *  uid's databases (a user marked `deleted` is never looked at again). */
+ *  whose every entry carries its `Name` as a string throws, never an empty or partial list, so the
+ *  deletion job waits rather than miss one of the uid's databases (a user marked `deleted` is never
+ *  looked at again). An entry without one named no database, and the job passed over the stripped
+ *  original (lane 0522). */
 export async function expectListFailsLoudly(list: () => Promise<string[]>): Promise<void> {
   const answers: [number, unknown][] = [
     [500, { error: "internal" }],
@@ -361,6 +363,10 @@ export async function expectListFailsLoudly(list: () => Promise<string[]>): Prom
     [502, "bad gateway"],
     [200, { error: "no list" }],
     [200, { databases: null }],
+    [200, { databases: [{ name: "lazyboy" }, { name: `lb-u-${B}` }] }],
+    [200, { databases: [{ Name: "lazyboy" }, { group: "default" }] }],
+    [200, { databases: [{ Name: "lazyboy" }, { Name: 7 }] }],
+    [200, { databases: [{ Name: "lazyboy" }, null] }],
   ];
   for (const [status, body] of answers) {
     vi.stubGlobal("fetch", async () => (typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status })));
@@ -478,6 +484,20 @@ export function failingLookUpsAndDeletes(uid: string): { call: string; what: str
     ...[...answers, page200].map(([what, answer]) => ({ call: `GET ${name}`, what, answer, kept: [orig, copy] })),
     ...answers.map(([what, answer]) => ({ call: `DELETE ${name}`, what, answer, kept: name === copy ? [orig, copy] : [orig] })),
   ]);
+}
+
+/** Lists Turso answers with a 200 that name none of a uid's databases (lane 0522's G4): entries keyed
+ *  `name`, entries without a name, an empty array, and a list cut to the other databases. `names` is
+ *  what Turso holds, read when the list is asked for. The deletion job waits on each: the clients
+ *  throw on the first two, and the job on a list that leaves out the row's own database while Turso
+ *  has it. */
+export function listsWithoutTheUid(names: () => string[], uid: string): [string, () => Response][] {
+  return [
+    ["entries keyed `name`", () => Response.json({ databases: names().map((name) => ({ name, group: "default" })) })],
+    ["entries without a name", () => Response.json({ databases: names().map(() => ({ group: "default" })) })],
+    ["an empty array", () => Response.json({ databases: [] })],
+    ["the other databases only", () => Response.json({ databases: names().filter((n) => !n.includes(uid)).map((Name) => ({ Name, group: "default" })) })],
+  ];
 }
 
 /** Row names no deletion of B's takes (`users.db_name` is UNIQUE, so not the admin's `lazyboy`). */

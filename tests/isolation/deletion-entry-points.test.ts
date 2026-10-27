@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAppMeta } from "@/lib/app-db";
 import { LEASE_WINDOW_MS } from "@/lib/deletion";
 import { deleteAccount, withdrawExpiredInvite } from "@/lib/deletion-runtime";
-import { failingLookUpsAndDeletes, freshAppDb, seedApprovedInvite, seedUser } from "./harness";
+import { failingLookUpsAndDeletes, freshAppDb, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
 
 // Turso's databases by name, each a local file; a database's Hostname is its name, and the owner
 // read's client on https://<Hostname> opens that file.
@@ -40,14 +40,14 @@ const D = "dddddddddddd"; // an unclaimed invite restored the same, which expire
 const ORG = "https://api.turso.tech/v1/organizations/remtbkv";
 let db: ReturnType<typeof freshAppDb>;
 let dir: string;
-let failing: Map<string, () => Response>; // "GET <name>" or "DELETE <name>": Turso's answer instead
+let failing: Map<string, () => Response>; // "GET <name>", "DELETE <name>" or "GET /databases": Turso's answer instead
 const q = async (sql: string, args: Record<string, string | number> = {}) => (await db.raw().execute({ sql, args })).rows;
 const left = (uid: string) => [...files.keys()].filter((n) => n.includes(uid)).sort();
 
 async function turso(url: string | URL, init: RequestInit = {}): Promise<Response> {
   const p = String(url).replace(ORG, "");
   const method = init.method ?? "GET";
-  if (method === "GET" && p === "/databases") return Response.json({ databases: [...files.keys()].map((Name) => ({ Name })) });
+  if (method === "GET" && p === "/databases") return failing.get("GET /databases")?.() ?? Response.json({ databases: [...files.keys()].map((Name) => ({ Name })) });
   const name = decodeURIComponent(/^\/databases\/([^/?]+)$/.exec(p)?.[1] ?? "");
   const fail = failing.get(`${method} ${name}`);
   if (fail) return fail();
@@ -152,6 +152,36 @@ describe("withdrawExpiredInvite (the 14-day expiry) over a Turso that answers th
       failing.clear();
       expect(await withdrawExpiredInvite(D)).toEqual({ kind: "done" });
       expect(await rows()).toEqual([]);
+      expect(left(D)).toEqual([]);
+    });
+  }
+});
+
+describe("deleteAccount and withdrawExpiredInvite under a list Turso answers with a 200 naming none of the uid's databases", () => {
+  // Lane 0522: the job looks the row's own lb-u-<uid>-r1 up by name and finds the others only in the
+  // list, so a list naming nothing hid the stripped original, and the job finished with it left.
+  for (const [what, answer] of listsWithoutTheUid(() => [...files.keys()], B)) {
+    it(`deleteAccount changes nothing but one deletion-stalled event when the list answers ${what}; the next run finishes`, async () => {
+      failing.set("GET /databases", answer);
+      expect(await deleteAccount(B)).toEqual({ kind: "pending", step: "check" });
+      expect(await q("SELECT status, db_name FROM users WHERE uid = :u", { u: B })).toEqual([{ status: "active", db_name: `lb-u-${B}-r1` }]);
+      expect(left(B)).toEqual([`lb-u-${B}`, `lb-u-${B}-r1`]);
+      expect(await q("SELECT uid, code FROM events")).toEqual([{ uid: B, code: "deletion-stalled" }]);
+      failing.clear();
+      expect(await deleteAccount(B)).toEqual({ kind: "pending", step: "window" });
+      expect(left(B)).toEqual([]);
+    });
+  }
+
+  for (const [what, answer] of listsWithoutTheUid(() => [...files.keys()], D)) {
+    it(`withdrawExpiredInvite waits, keeping its row, request and databases, when the list answers ${what}; the next run withdraws it`, async () => {
+      failing.set("GET /databases", answer);
+      expect(await withdrawExpiredInvite(D)).toEqual({ kind: "pending", step: "destroy" });
+      expect(await q("SELECT status FROM users WHERE uid = :u", { u: D })).toEqual([{ status: "invited" }]);
+      expect(await q("SELECT status FROM requests WHERE id = 'rrrrrrrrrrrd'")).toEqual([{ status: "approved" }]);
+      expect(left(D)).toEqual([`lb-u-${D}`, `lb-u-${D}-r1`]);
+      failing.clear();
+      expect(await withdrawExpiredInvite(D)).toEqual({ kind: "done" });
       expect(left(D)).toEqual([]);
     });
   }

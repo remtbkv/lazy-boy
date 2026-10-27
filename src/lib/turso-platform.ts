@@ -29,12 +29,17 @@ async function call(method: "GET" | "DELETE", p: string): Promise<{ status: numb
   return { status: res.status, json: ((await res.json().catch(() => ({}))) ?? {}) as Record<string, unknown> };
 }
 
-/** The name of every database in the organization, in one answer (Turso documents no paging). */
+/** The name of every database in the organization, in one answer (Turso documents no paging). An
+ *  entry without its `Name` names no database, so it throws, as a failed list does. */
 export async function listDatabaseNames(): Promise<string[]> {
   const r = await call("GET", "/databases");
   const dbs = r.json.databases;
   if (r.status !== 200 || !Array.isArray(dbs)) throw new Error(`platform: GET databases answered ${r.status}`);
-  return dbs.map((d) => String((d as { Name?: unknown }).Name));
+  return dbs.map((d) => {
+    const name = (d as { Name?: unknown } | null)?.Name;
+    if (typeof name !== "string") throw new Error(`platform: GET databases answered an entry without a Name`);
+    return name;
+  });
 }
 
 /** `meta.owner_uid` of a user database, read as the Mac reads it (deletion.ts readOwner): "" for

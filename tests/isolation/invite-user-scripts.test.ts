@@ -16,7 +16,7 @@ import { appTokenStore } from "@/lib/token-store-app";
 import { main as invite } from "../../scripts/invite.mjs";
 // @ts-expect-error -- plain-Node scripts with no type declarations
 import { main as user } from "../../scripts/user.mjs";
-import { failingLookUpsAndDeletes, freshAppDb, seedApprovedInvite, seedUser } from "./harness";
+import { failingLookUpsAndDeletes, freshAppDb, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
 
 const SECRET = "PLATFORM-SECRET-do-not-print";
 const ADMIN = "aaaaaaaaaaaa";
@@ -28,7 +28,7 @@ let logs: string[];
 let clock: number;
 let failCreate: number;
 let failList: boolean;
-let failing: Map<string, () => Response>; // "GET <name>" or "DELETE <name>": Turso's answer instead
+let failing: Map<string, () => Response>; // "GET <name>", "DELETE <name>" or "GET /databases": Turso's answer instead
 let tele: Client;
 const q = async (sql: string, args: Record<string, string | number | null> = {}) => (await db.raw().execute({ sql, args })).rows;
 const fileFor = (host: string) => (host.startsWith("lazyboy-app-") ? db.url : `file:${path.join(dir, `${host}.db`)}`);
@@ -44,6 +44,8 @@ function deps(env: Record<string, string> = {}) {
       calls.push({ method: init.method ?? "GET", path: p, auth: new Headers(init.headers).get("authorization") });
       if (init.method === "GET" && p === "/databases") {
         if (failList) return Response.json({ error: "unavailable" }, { status: 503 });
+        const list = failing.get("GET /databases");
+        if (list) return list();
         return Response.json({ databases: Object.entries(dbs).map(([Name, d]) => ({ Name, ...d })) });
       }
       const one = /^\/databases\/([^/?]+)$/.exec(p);
@@ -357,6 +359,40 @@ describe("--remove and --revoke over a Turso that answers the list and fails a l
       expect(await invite(["--revoke", D], deps())).toBe(0);
       expect(logs.at(-1)).toBe(`withdrew ${D}`);
       expect(await rows()).toEqual([]);
+      expect(left(D)).toEqual([]);
+    });
+  }
+
+  // Lane 0522: a list Turso answers with a 200 naming none of the uid's databases hid the stripped
+  // original from both scripts, which said "deleted" or "withdrew" with it left.
+  for (const [what, answer] of listsWithoutTheUid(() => Object.keys(dbs), B)) {
+    it(`--remove says nothing changed, keeping both databases, when the list answers ${what}; then deletes`, async () => {
+      await seedUser(db.raw(), { uid: B, status: "disabled" });
+      await restored(B);
+      failing.set("GET /databases", answer);
+      expect(await user(["--remove", B], deps())).toBe(1);
+      expect(logs.at(-1)).toMatch(new RegExp(`^${B}: not started, nothing changed: `));
+      expect(await bRow()).toEqual({ status: "disabled", db_name: `lb-u-${B}-r1` });
+      expect(left(B)).toEqual([`lb-u-${B}`, `lb-u-${B}-r1`]);
+      failing.clear();
+      expect(await user(["--remove", B], deps())).toBe(0);
+      expect(await bRow()).toEqual({ status: "deleted", db_name: `deleted:${B}` });
+      expect(left(B)).toEqual([]);
+    });
+  }
+
+  for (const [what, answer] of listsWithoutTheUid(() => Object.keys(dbs), D)) {
+    it(`--revoke withdraws nothing, exiting 1, when the list answers ${what}; then withdraws`, async () => {
+      await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrd', 'd@example.com', 'n', 'pending', 0, 0, 't')");
+      await seedApprovedInvite(db.raw(), { rid: "rrrrrrrrrrrd", uid: D, invitedAt: 0 });
+      await restored(D);
+      failing.set("GET /databases", answer);
+      expect(await invite(["--revoke", D], deps())).toBe(1);
+      expect(logs.at(-1)).toBe("not withdrawn: pending destroy");
+      expect(await q("SELECT status FROM requests WHERE id = 'rrrrrrrrrrrd'")).toEqual([{ status: "approved" }]);
+      expect(left(D)).toEqual([`lb-u-${D}`, `lb-u-${D}-r1`]);
+      failing.clear();
+      expect(await invite(["--revoke", D], deps())).toBe(0);
       expect(left(D)).toEqual([]);
     });
   }
