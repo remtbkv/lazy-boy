@@ -16,7 +16,7 @@ import { appTokenStore } from "@/lib/token-store-app";
 import { main as invite } from "../../scripts/invite.mjs";
 // @ts-expect-error -- plain-Node scripts with no type declarations
 import { main as user } from "../../scripts/user.mjs";
-import { freshAppDb, seedUser } from "./harness";
+import { freshAppDb, seedApprovedInvite, seedUser } from "./harness";
 
 const SECRET = "PLATFORM-SECRET-do-not-print";
 const ADMIN = "aaaaaaaaaaaa";
@@ -28,6 +28,7 @@ let logs: string[];
 let clock: number;
 let failCreate: number;
 let failList: boolean;
+let failing: Map<string, () => Response>; // "GET <name>" or "DELETE <name>": Turso's answer instead
 let tele: Client;
 const q = async (sql: string, args: Record<string, string | number | null> = {}) => (await db.raw().execute({ sql, args })).rows;
 const fileFor = (host: string) => (host.startsWith("lazyboy-app-") ? db.url : `file:${path.join(dir, `${host}.db`)}`);
@@ -46,6 +47,8 @@ function deps(env: Record<string, string> = {}) {
         return Response.json({ databases: Object.entries(dbs).map(([Name, d]) => ({ Name, ...d })) });
       }
       const one = /^\/databases\/([^/?]+)$/.exec(p);
+      const fail = one && failing.get(`${init.method ?? "GET"} ${one[1]}`);
+      if (fail) return fail();
       if (init.method === "GET" && one) {
         const d = dbs[one[1]];
         return d ? Response.json({ database: { Name: one[1], ...d } }) : Response.json({ error: "not found" }, { status: 404 });
@@ -89,6 +92,7 @@ beforeEach(async () => {
   clock = Date.now();
   failCreate = 0;
   failList = false;
+  failing = new Map();
   vi.stubEnv("TOKEN_KEYS", `v1:${randomBytes(32).toString("base64")}`);
   vi.stubEnv("SIGNUPS", "invite");
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -295,4 +299,86 @@ describe("user.mjs", () => {
     expect(await lifecycle()).toEqual([`deleted:${uid}:user.mjs`]);
     expect(Object.keys(dbs)).toEqual(["lazyboy-app"]);
   });
+});
+
+describe("--remove and --revoke over a Turso that answers the list and fails one look up or one DELETE", () => {
+  // Lane 0520: each script builds its own deps over the Mac's client, and only a failed list was
+  // tested, so a catch here on one database's look up or DELETE went unseen: the script said
+  // "deleted" or "withdrew" with a friend's database left. A friend restored onto lb-u-<uid>-r1
+  // (§12.5), the stripped original left.
+  const [B, D] = ["bbbbbbbbbbbb", "dddddddddddd"];
+  async function userDb(name: string, owner: string | null): Promise<void> {
+    dbs[name] = { Hostname: `${name}-remtbkv.example`, group: "default" };
+    const c = createClient({ url: fileFor(dbs[name].Hostname) });
+    await c.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)");
+    if (owner !== null) await c.execute({ sql: "INSERT INTO meta VALUES ('owner_uid', ?)", args: [owner] });
+    c.close();
+  }
+  const restored = async (uid: string) => {
+    await userDb(`lb-u-${uid}`, null);
+    await userDb(`lb-u-${uid}-r1`, uid);
+    await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: `lb-u-${uid}-r1`, u: uid });
+  };
+  const left = (uid: string) => Object.keys(dbs).filter((n) => n.includes(uid)).sort();
+  const page502 = () => new Response("bad gateway", { status: 502 });
+  const page503 = () => new Response("<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", { status: 503 });
+  const json429 = () => Response.json({ error: "rate limited" }, { status: 429 });
+  const bRow = async () => (await q("SELECT status, db_name FROM users WHERE uid = :u", { u: B }))[0];
+
+  it("--remove says nothing changed when the original's look up answers 502, then deletes", async () => {
+    await seedUser(db.raw(), { uid: B, status: "disabled" });
+    await restored(B);
+    failing.set(`GET lb-u-${B}`, page502);
+    expect(await user(["--remove", B], deps())).toBe(1);
+    expect(logs.at(-1)).toMatch(new RegExp(`^${B}: not started, nothing changed: `));
+    expect(await bRow()).toEqual({ status: "disabled", db_name: `lb-u-${B}-r1` });
+    expect(left(B)).toEqual([`lb-u-${B}`, `lb-u-${B}-r1`]);
+    failing.clear();
+    expect(await user(["--remove", B], deps())).toBe(0);
+    expect(left(B)).toEqual([]);
+  });
+
+  const deletes: [string, string, () => Response, string[]][] = [
+    ["the original's DELETE answers a 503 page", `lb-u-${B}`, page503, [`lb-u-${B}`]],
+    ["the restored copy's DELETE answers 429", `lb-u-${B}-r1`, json429, [`lb-u-${B}`, `lb-u-${B}-r1`]],
+  ];
+  for (const [what, name, answer, kept] of deletes) {
+    it(`--remove says still deleting, keeping the database, when ${what}; then deletes`, async () => {
+      await seedUser(db.raw(), { uid: B, status: "disabled" });
+      await restored(B);
+      failing.set(`DELETE ${name}`, answer);
+      expect(await user(["--remove", B], deps())).toBe(1);
+      expect(logs.at(-1)).toBe(`${B}: still deleting; the daily chores retry it, or run --remove again`);
+      expect(await bRow()).toEqual({ status: "deleting", db_name: `lb-u-${B}-r1` });
+      expect(left(B)).toEqual(kept);
+      failing.clear();
+      expect(await user(["--remove", B], deps())).toBe(0);
+      expect(await bRow()).toEqual({ status: "deleted", db_name: `deleted:${B}` });
+      expect(left(B)).toEqual([]);
+    });
+  }
+
+  const revokes: [string, string, () => Response, string[]][] = [
+    ["the original's look up answers 502", `GET lb-u-${D}`, page502, [`lb-u-${D}`, `lb-u-${D}-r1`]],
+    ["the original's DELETE answers a 503 page", `DELETE lb-u-${D}`, page503, [`lb-u-${D}`]],
+    ["the original's DELETE answers 429", `DELETE lb-u-${D}`, json429, [`lb-u-${D}`]],
+  ];
+  for (const [what, call, answer, kept] of revokes) {
+    it(`--revoke withdraws nothing, exiting 1, when ${what}; then withdraws`, async () => {
+      await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrd', 'd@example.com', 'n', 'pending', 0, 0, 't')");
+      await seedApprovedInvite(db.raw(), { rid: "rrrrrrrrrrrd", uid: D, invitedAt: 0 });
+      await restored(D);
+      const rows = async () => [...(await q("SELECT status FROM users WHERE uid = :u", { u: D })), ...(await q("SELECT status FROM requests WHERE id = 'rrrrrrrrrrrd'"))];
+      failing.set(call, answer);
+      expect(await invite(["--revoke", D], deps())).toBe(1);
+      expect(logs.at(-1)).toBe("not withdrawn: pending destroy");
+      expect(await rows()).toEqual([{ status: "invited" }, { status: "approved" }]);
+      expect(left(D)).toEqual(kept);
+      failing.clear();
+      expect(await invite(["--revoke", D], deps())).toBe(0);
+      expect(logs.at(-1)).toBe(`withdrew ${D}`);
+      expect(await rows()).toEqual([]);
+      expect(left(D)).toEqual([]);
+    });
+  }
 });
