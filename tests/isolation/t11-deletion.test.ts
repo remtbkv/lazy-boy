@@ -560,6 +560,24 @@ describe("withdrawing an unclaimed invite (invite.mjs --revoke, the 14-day expir
     });
   }
 
+  // Lane 0523: since a list without the row's own database waits, a failed list read as [] waits too
+  // while that database exists, so the case above no longer sees it. After a stopped withdrawal has
+  // destroyed the row's -r1, the original is found only in the list: a failed list must still wait.
+  it("waits, keeping its row, request and original, when the list fails after a stopped withdrawal destroyed its -r1; the next run withdraws it", async () => {
+    await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrd', 'd@example.com', 'n', 'pending', 0, 0, 't')");
+    await seedApprovedInvite(db.raw(), { rid: "rrrrrrrrrrrd", uid: D, invitedAt: 0 });
+    await userFile(`lb-u-${D}`, null);
+    await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: `lb-u-${D}-r1`, u: D });
+    expect(await withdrawInvite(D, deps({ databases: down }))).toEqual({ kind: "pending", step: "destroy" });
+    expect(destroyed).toEqual([]);
+    expect([...files.keys()].filter((n) => n.includes(D))).toEqual([`lb-u-${D}`]);
+    expect(await q("SELECT status, db_name FROM users WHERE uid = :u", { u: D })).toEqual([{ status: "invited", db_name: `lb-u-${D}-r1` }]);
+    expect(await q("SELECT status FROM requests WHERE id = 'rrrrrrrrrrrd'")).toEqual([{ status: "approved" }]);
+    expect(await withdrawInvite(D, deps())).toEqual({ kind: "done" });
+    expect(destroyed).toEqual([`lb-u-${D}`]);
+    expect(await q("SELECT uid FROM users WHERE uid = :u", { u: D })).toEqual([]);
+  });
+
   // Lane 0520: none of the three fails the destroy of the database the row names, which for an
   // invite never restored is its only one.
   it("waits, keeping its row and request, when a plain invite's one destroy fails; the next run withdraws it", async () => {
