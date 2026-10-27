@@ -215,8 +215,10 @@ describe("the look up before the owner read, the same in both runners", () => {
 
 describe("the destroy's answer, the same in both runners", () => {
   // Lane 0518: no test gave either destroy a failed DELETE, so a destroy that took any answer, or a 401
-  // or 403, for "destroyed" went unseen, and the job finished with the database left.
-  it("runtime: a 200 or a 404 resolves; a 500, 503, 401 or 403 throws", async () => {
+  // or 403, for "destroyed" went unseen, and the job finished with the database left. Lane 0520: the
+  // table held four failing statuses, each with a JSON error, for lb-u-<uid> alone, so a check keyed
+  // on the error body, one listing the failing statuses, or one skipping a restore's name went unseen.
+  it("runtime: a 200 or a 404 resolves; any other answer throws, whatever its body, for lb-u-<uid> and lb-u-<uid>-r1", async () => {
     await expectDestroyFailsLoudly(destroyUserDatabase);
   });
   it("mac: the same", async () => {

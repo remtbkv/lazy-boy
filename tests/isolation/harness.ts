@@ -393,32 +393,46 @@ export async function expectOwnerOfFailsLoudly(ownerOf: (name: string) => Promis
 }
 
 /** Both runners' destroy, at Turso's answer to the DELETE: a 200, or a 404 for a database already
- *  gone, resolves; any other answer throws, so the deletion job waits rather than finish with the
- *  database left, which nothing reaches again once the row is `deleted` (lane 0518). */
+ *  gone, resolves; any other answer throws, whatever its body and for a restore's name as for the
+ *  original's, so the deletion job waits rather than finish with the database left, which nothing
+ *  reaches again once the row is `deleted` (lanes 0518, 0520). A body is JSON, sent as text (a
+ *  gateway's page), or none (null). */
 export async function expectDestroyFailsLoudly(destroy: (name: string) => Promise<void>): Promise<void> {
-  const name = `lb-u-${B}`;
-  const answers: [number, unknown][] = [
-    [500, { error: "internal" }],
-    [503, { error: "unavailable" }],
-    [401, { error: "unauthorized" }],
-    [403, { error: "forbidden" }],
-    [200, { database: name }],
-    [404, { error: "not found" }],
+  const names = [`lb-u-${B}`, `lb-u-${B}-r1`];
+  const answers = (name: string): [number, unknown, "throws" | "resolves"][] => [
+    [500, { error: "internal" }, "throws"],
+    [503, { error: "unavailable" }, "throws"],
+    [503, "<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", "throws"],
+    [502, "bad gateway", "throws"],
+    [401, { error: "unauthorized" }, "throws"],
+    [403, { error: "forbidden" }, "throws"],
+    [403, null, "throws"],
+    [429, { error: "rate limited" }, "throws"],
+    [429, null, "throws"],
+    [400, { error: "bad request" }, "throws"],
+    [409, { error: "conflict" }, "throws"],
+    [200, { database: name }, "resolves"],
+    [404, { error: "not found" }, "resolves"],
   ];
   const calls: string[] = [];
-  const got: Record<number, string> = {};
-  for (const [status, body] of answers) {
-    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
-      calls.push(`${init?.method ?? "GET"} ${String(url).replace(/^.*\/databases\//, "")}`);
-      return Response.json(body, { status });
-    });
-    got[status] = await destroy(name).then(
-      () => "resolves",
-      () => "throws",
-    );
+  const got: Record<string, string> = {};
+  const want: Record<string, string> = {};
+  for (const name of names) {
+    for (const [status, body, outcome] of answers(name)) {
+      vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+        calls.push(`${init?.method ?? "GET"} ${String(url).replace(/^.*\/databases\//, "")}`);
+        return body === null || typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status });
+      });
+      const row = `${name} ${status} ${JSON.stringify(body)}`;
+      want[row] = outcome;
+      got[row] = await destroy(name).then(
+        () => "resolves",
+        () => "throws",
+      );
+    }
   }
-  expect(got).toEqual({ 500: "throws", 503: "throws", 401: "throws", 403: "throws", 200: "resolves", 404: "resolves" });
-  expect(calls).toEqual(answers.map(() => `DELETE ${name}`));
+  expect(got).toEqual(want);
+  expect(calls).toEqual(names.flatMap((name) => answers(name).map(() => `DELETE ${name}`)));
 }
 
 /** Row names no deletion of B's takes (`users.db_name` is UNIQUE, so not the admin's `lazyboy`). */
