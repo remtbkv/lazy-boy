@@ -16,7 +16,7 @@ import { appTokenStore } from "@/lib/token-store-app";
 import { main as invite } from "../../scripts/invite.mjs";
 // @ts-expect-error -- plain-Node scripts with no type declarations
 import { main as user } from "../../scripts/user.mjs";
-import { freshAppDb, seedApprovedInvite, seedUser } from "./harness";
+import { failingLookUpsAndDeletes, freshAppDb, seedApprovedInvite, seedUser } from "./harness";
 
 const SECRET = "PLATFORM-SECRET-do-not-print";
 const ADMIN = "aaaaaaaaaaaa";
@@ -301,11 +301,13 @@ describe("user.mjs", () => {
   });
 });
 
-describe("--remove and --revoke over a Turso that answers the list and fails one look up or one DELETE", () => {
+describe("--remove and --revoke over a Turso that answers the list and fails a look up or a DELETE", () => {
   // Lane 0520: each script builds its own deps over the Mac's client, and only a failed list was
   // tested, so a catch here on one database's look up or DELETE went unseen: the script said
-  // "deleted" or "withdrew" with a friend's database left. A friend restored onto lb-u-<uid>-r1
-  // (§12.5), the stripped original left.
+  // "deleted" or "withdrew" with a friend's database left. Lane 0522: the cases then failed one name
+  // and one answer per call, so such a catch keyed on a restore's name or on the answer went unseen.
+  // A friend restored onto lb-u-<uid>-r1 (§12.5), the stripped original left; each look up and each
+  // DELETE of the two failed a few ways (harness.ts failingLookUpsAndDeletes).
   const [B, D] = ["bbbbbbbbbbbb", "dddddddddddd"];
   async function userDb(name: string, owner: string | null): Promise<void> {
     dbs[name] = { Hostname: `${name}-remtbkv.example`, group: "default" };
@@ -320,36 +322,18 @@ describe("--remove and --revoke over a Turso that answers the list and fails one
     await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: `lb-u-${uid}-r1`, u: uid });
   };
   const left = (uid: string) => Object.keys(dbs).filter((n) => n.includes(uid)).sort();
-  const page502 = () => new Response("bad gateway", { status: 502 });
-  const page503 = () => new Response("<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", { status: 503 });
-  const json429 = () => Response.json({ error: "rate limited" }, { status: 429 });
   const bRow = async () => (await q("SELECT status, db_name FROM users WHERE uid = :u", { u: B }))[0];
 
-  it("--remove says nothing changed when the original's look up answers 502, then deletes", async () => {
-    await seedUser(db.raw(), { uid: B, status: "disabled" });
-    await restored(B);
-    failing.set(`GET lb-u-${B}`, page502);
-    expect(await user(["--remove", B], deps())).toBe(1);
-    expect(logs.at(-1)).toMatch(new RegExp(`^${B}: not started, nothing changed: `));
-    expect(await bRow()).toEqual({ status: "disabled", db_name: `lb-u-${B}-r1` });
-    expect(left(B)).toEqual([`lb-u-${B}`, `lb-u-${B}-r1`]);
-    failing.clear();
-    expect(await user(["--remove", B], deps())).toBe(0);
-    expect(left(B)).toEqual([]);
-  });
-
-  const deletes: [string, string, () => Response, string[]][] = [
-    ["the original's DELETE answers a 503 page", `lb-u-${B}`, page503, [`lb-u-${B}`]],
-    ["the restored copy's DELETE answers 429", `lb-u-${B}-r1`, json429, [`lb-u-${B}`, `lb-u-${B}-r1`]],
-  ];
-  for (const [what, name, answer, kept] of deletes) {
-    it(`--remove says still deleting, keeping the database, when ${what}; then deletes`, async () => {
+  for (const { call, what, answer, kept } of failingLookUpsAndDeletes(B)) {
+    const lookUp = call.startsWith("GET ");
+    it(`--remove says ${lookUp ? "nothing changed" : "still deleting"}, keeping the database, when ${call} answers ${what}; then deletes`, async () => {
       await seedUser(db.raw(), { uid: B, status: "disabled" });
       await restored(B);
-      failing.set(`DELETE ${name}`, answer);
+      failing.set(call, answer);
       expect(await user(["--remove", B], deps())).toBe(1);
-      expect(logs.at(-1)).toBe(`${B}: still deleting; the daily chores retry it, or run --remove again`);
-      expect(await bRow()).toEqual({ status: "deleting", db_name: `lb-u-${B}-r1` });
+      if (lookUp) expect(logs.at(-1)).toMatch(new RegExp(`^${B}: not started, nothing changed: `));
+      else expect(logs.at(-1)).toBe(`${B}: still deleting; the daily chores retry it, or run --remove again`);
+      expect(await bRow()).toEqual({ status: lookUp ? "disabled" : "deleting", db_name: `lb-u-${B}-r1` });
       expect(left(B)).toEqual(kept);
       failing.clear();
       expect(await user(["--remove", B], deps())).toBe(0);
@@ -358,13 +342,8 @@ describe("--remove and --revoke over a Turso that answers the list and fails one
     });
   }
 
-  const revokes: [string, string, () => Response, string[]][] = [
-    ["the original's look up answers 502", `GET lb-u-${D}`, page502, [`lb-u-${D}`, `lb-u-${D}-r1`]],
-    ["the original's DELETE answers a 503 page", `DELETE lb-u-${D}`, page503, [`lb-u-${D}`]],
-    ["the original's DELETE answers 429", `DELETE lb-u-${D}`, json429, [`lb-u-${D}`]],
-  ];
-  for (const [what, call, answer, kept] of revokes) {
-    it(`--revoke withdraws nothing, exiting 1, when ${what}; then withdraws`, async () => {
+  for (const { call, what, answer, kept } of failingLookUpsAndDeletes(D)) {
+    it(`--revoke withdraws nothing, exiting 1, when ${call} answers ${what}; then withdraws`, async () => {
       await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrd', 'd@example.com', 'n', 'pending', 0, 0, 't')");
       await seedApprovedInvite(db.raw(), { rid: "rrrrrrrrrrrd", uid: D, invitedAt: 0 });
       await restored(D);

@@ -458,6 +458,28 @@ export async function expectDestroyFailsLoudly(destroy: (name: string) => Promis
   expect(calls).toEqual(names.flatMap((name) => answers(name).map(() => `DELETE ${name}`)));
 }
 
+/** Every look up (GET) and DELETE of a restored uid's two databases, `lb-u-<uid>` and the row's own
+ *  `lb-u-<uid>-r1` (PLAN.md §12.5), failed a few ways: a gateway's page or text, a 429, a 403 with no
+ *  body, and for a look up a 200 page. The entry points' tables run every one, in the runtime
+ *  (deletion-entry-points) and on the Mac (invite-user-scripts), so a catch keyed on a restore's name
+ *  or on the answer is seen there (lane 0522). `kept` is what a run stopped there leaves: both for a
+ *  look up, which comes before any destroy, and for the row's own -r1, destroyed first; the original
+ *  alone for its own DELETE. */
+export function failingLookUpsAndDeletes(uid: string): { call: string; what: string; answer: () => Response; kept: string[] }[] {
+  const [orig, copy] = [`lb-u-${uid}`, `lb-u-${uid}-r1`];
+  const answers: [string, () => Response][] = [
+    ["a 503 page", () => new Response("<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", { status: 503 })],
+    ["a 502 text", () => new Response("bad gateway", { status: 502 })],
+    ["a 429", () => Response.json({ error: "rate limited" }, { status: 429 })],
+    ["a 403 with no body", () => new Response(null, { status: 403 })],
+  ];
+  const page200: [string, () => Response] = ["a 200 page", () => new Response("<html><body>gateway</body></html>", { status: 200 })];
+  return [orig, copy].flatMap((name) => [
+    ...[...answers, page200].map(([what, answer]) => ({ call: `GET ${name}`, what, answer, kept: [orig, copy] })),
+    ...answers.map(([what, answer]) => ({ call: `DELETE ${name}`, what, answer, kept: name === copy ? [orig, copy] : [orig] })),
+  ]);
+}
+
 /** Row names no deletion of B's takes (`users.db_name` is UNIQUE, so not the admin's `lazyboy`). */
 export const NOT_B_ROW_NAMES = [
   ...NOT_USERS_DB_NAMES.filter((n) => n !== "lazyboy"),
