@@ -424,7 +424,8 @@ export async function expectOwnerOfFailsLoudly(ownerOf: (name: string) => Promis
 /** Both runners' destroy, at Turso's answer to the DELETE: a 200, or a 404 for a database already
  *  gone, resolves; any other answer throws, whatever its body and for a restore's name as for the
  *  original's, so the deletion job waits rather than finish with the database left, which nothing
- *  reaches again once the row is `deleted` (lanes 0518, 0520). A body is JSON, sent as text (a
+ *  reaches again once the row is `deleted` (lanes 0518, 0520). Another 2xx throws too: Turso
+ *  documents a 200, and a 202 is accepted, not done (lane 0522). A body is JSON, sent as text (a
  *  gateway's page), or none (null). */
 export async function expectDestroyFailsLoudly(destroy: (name: string) => Promise<void>): Promise<void> {
   const names = [`lb-u-${B}`, `lb-u-${B}-r1`];
@@ -440,6 +441,9 @@ export async function expectDestroyFailsLoudly(destroy: (name: string) => Promis
     [429, null, "throws"],
     [400, { error: "bad request" }, "throws"],
     [409, { error: "conflict" }, "throws"],
+    [201, { database: name }, "throws"],
+    [202, { database: name }, "throws"],
+    [204, null, "throws"],
     [200, { database: name }, "resolves"],
     [404, { error: "not found" }, "resolves"],
   ];

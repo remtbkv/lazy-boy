@@ -15,6 +15,7 @@ import path from "node:path";
 import { createClient } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAppMeta } from "@/lib/app-db";
+import { phase4aChores } from "@/lib/daily-4a";
 import { LEASE_WINDOW_MS } from "@/lib/deletion";
 import { deleteAccount, withdrawExpiredInvite } from "@/lib/deletion-runtime";
 import { failingLookUpsAndDeletes, freshAppDb, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
@@ -155,6 +156,30 @@ describe("withdrawExpiredInvite (the 14-day expiry) over a Turso that answers th
       expect(left(D)).toEqual([]);
     });
   }
+});
+
+describe("the daily chores over their own runtime deps (daily-4a.ts phase4aChores())", () => {
+  // Lane 0522 (Y15, Y16): the chores pass deleteAccount and withdrawExpiredInvite by reference, and no
+  // test ran them over a failing Turso, so deps built there with a destroy that swallowed a failure
+  // went unseen, and the chores reported done with the original left.
+  it("the retry and the expiry wait while each original's DELETE answers a 503 page, keeping it; the next run finishes both", async () => {
+    await q("UPDATE users SET status = 'deleting', status_at = 0 WHERE uid = :u", { u: B });
+    const page503 = () => new Response("<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", { status: 503 });
+    failing.set(`DELETE lb-u-${B}`, page503);
+    failing.set(`DELETE lb-u-${D}`, page503);
+    const deletions = () => phase4aChores().find(([name]) => name === "deletions")![1]();
+    const rows = () => q("SELECT uid, status FROM users WHERE uid IN (:b, :d) ORDER BY uid", { b: B, d: D });
+    expect(await deletions()).toBe("retried pending:destroy; day4 none; invites pending:destroy");
+    expect(await rows()).toEqual([
+      { uid: B, status: "deleting" },
+      { uid: D, status: "invited" },
+    ]);
+    expect([...left(B), ...left(D)]).toEqual([`lb-u-${B}`, `lb-u-${D}`]);
+    failing.clear();
+    expect(await deletions()).toBe("retried done; day4 none; invites done");
+    expect(await rows()).toEqual([{ uid: B, status: "deleted" }]);
+    expect([...left(B), ...left(D)]).toEqual([]);
+  });
 });
 
 describe("deleteAccount and withdrawExpiredInvite under a list Turso answers with a 200 naming none of the uid's databases", () => {
