@@ -560,6 +560,21 @@ describe("withdrawing an unclaimed invite (invite.mjs --revoke, the 14-day expir
     });
   }
 
+  // Lane 0520: none of the three fails the destroy of the database the row names, which for an
+  // invite never restored is its only one.
+  it("waits, keeping its row and request, when a plain invite's one destroy fails; the next run withdraws it", async () => {
+    await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrd', 'd@example.com', 'n', 'pending', 0, 0, 't')");
+    await seedApprovedInvite(db.raw(), { rid: "rrrrrrrrrrrd", uid: D, invitedAt: 0 });
+    await userFile(`lb-u-${D}`, D);
+    expect(await withdrawInvite(D, deps({ destroy: down }))).toEqual({ kind: "pending", step: "destroy" });
+    expect(files.has(`lb-u-${D}`)).toBe(true);
+    expect(await q("SELECT status, db_name FROM users WHERE uid = :u", { u: D })).toEqual([{ status: "invited", db_name: `lb-u-${D}` }]);
+    expect(await q("SELECT status FROM requests WHERE id = 'rrrrrrrrrrrd'")).toEqual([{ status: "approved" }]);
+    expect(await withdrawInvite(D, deps())).toEqual({ kind: "done" });
+    expect(destroyed).toEqual([`lb-u-${D}`]);
+    expect(await q("SELECT uid FROM users WHERE uid = :u", { u: D })).toEqual([]);
+  });
+
   it("the runtime's statement runner refuses anything but the deletion job's statements", async () => {
     await expect(execDeletionStatements([{ sql: "DELETE FROM users", args: {} }])).rejects.toThrow(/not a deletion statement/);
     expect((await q("SELECT count(*) AS n FROM users"))[0].n).toBe(3);
