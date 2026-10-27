@@ -200,12 +200,14 @@ describe("the owner read, the same in both runners (deletion.ts readOwner)", () 
 
 describe("the look up before the owner read, the same in both runners", () => {
   // Lane 0516: the Mac read a 200 that was not the database as "no such database", so the job passed
-  // over the row's own lb-u-<uid>-r<N>, finished, and left it.
+  // over the row's own lb-u-<uid>-r<N>, finished, and left it. Lane 0522: the table held 500, 503,
+  // 401, a 502 and three 200s, for lb-u-<uid>-r1 alone, so a check reading a 403 or 429 as no
+  // database went unseen.
   const macOwnerOf = (name: string) => {
     const deps = { env: {}, platformToken: () => "platform-test", fetch: (u: string, i: RequestInit) => fetch(u, i), open: (url: string) => createClient({ url }) };
     return macDeletionDeps(deps, platform(deps), null, null, "test").ownerOf(name);
   };
-  it("runtime: only a 404 is no database; any other answer but the database throws", async () => {
+  it("runtime: only a 404 is no database; any other answer but the database throws, whatever its body, for lb-u-<uid> and lb-u-<uid>-r1", async () => {
     await expectOwnerOfFailsLoudly(userDatabaseOwner);
   });
   it("mac: the same", async () => {

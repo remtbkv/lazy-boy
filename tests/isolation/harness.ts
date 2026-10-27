@@ -372,24 +372,47 @@ export async function expectListFailsLoudly(list: () => Promise<string[]>): Prom
 
 /** Both runners' owner read, at its look up of the database (GET database): only a 404 is "no such
  *  database", which the deletion job passes over; any other answer that is not a 200 carrying the
- *  database throws, so the job waits rather than finish and leave that database (lane 0516). */
+ *  database throws, whatever its body and for a restore's name as for the original's, so the job
+ *  waits rather than finish and leave that database (lanes 0516, 0522). A body is JSON, sent as text
+ *  (a gateway's page), or none (null). */
 export async function expectOwnerOfFailsLoudly(ownerOf: (name: string) => Promise<string | null>): Promise<void> {
-  const name = `lb-u-${B}-r1`;
-  const answers: [number, unknown][] = [
-    [500, { error: "internal" }],
-    [503, { error: "unavailable" }],
-    [401, { error: "unauthorized" }],
-    [502, "bad gateway"],
-    [200, "<html>gateway</html>"],
-    [200, {}],
-    [200, { database: { Name: name } }],
+  const names = [`lb-u-${B}`, `lb-u-${B}-r1`];
+  const answers = (name: string): [number, unknown, "throws" | "null"][] => [
+    [500, { error: "internal" }, "throws"],
+    [503, { error: "unavailable" }, "throws"],
+    [503, "<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", "throws"],
+    [502, "bad gateway", "throws"],
+    [401, { error: "unauthorized" }, "throws"],
+    [403, { error: "forbidden" }, "throws"],
+    [403, null, "throws"],
+    [429, { error: "rate limited" }, "throws"],
+    [429, null, "throws"],
+    [400, { error: "bad request" }, "throws"],
+    [409, { error: "conflict" }, "throws"],
+    [200, "<html>gateway</html>", "throws"],
+    [200, {}, "throws"],
+    [200, { database: { Name: name } }, "throws"],
+    [404, { error: "not found" }, "null"],
   ];
-  for (const [status, body] of answers) {
-    vi.stubGlobal("fetch", async () => (typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status })));
-    await expect(ownerOf(name), `${status} ${JSON.stringify(body)}`).rejects.toThrow();
+  const calls: string[] = [];
+  const got: Record<string, string> = {};
+  const want: Record<string, string> = {};
+  for (const name of names) {
+    for (const [status, body, outcome] of answers(name)) {
+      vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+        calls.push(`${init?.method ?? "GET"} ${String(url).replace(/^.*\/databases\//, "")}`);
+        return body === null || typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status });
+      });
+      const row = `${name} ${status} ${JSON.stringify(body)}`;
+      want[row] = outcome;
+      got[row] = await ownerOf(name).then(
+        (owner) => (owner === null ? "null" : `reads ${JSON.stringify(owner)}`),
+        () => "throws",
+      );
+    }
   }
-  vi.stubGlobal("fetch", async () => Response.json({ error: "not found" }, { status: 404 }));
-  expect(await ownerOf(name)).toBeNull();
+  expect(got).toEqual(want);
+  expect(calls).toEqual(names.flatMap((name) => answers(name).map(() => `GET ${name}`)));
 }
 
 /** Both runners' destroy, at Turso's answer to the DELETE: a 200, or a 404 for a database already
