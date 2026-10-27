@@ -140,7 +140,9 @@ and the app follows `users.db_name` on every request, so a new name is safe.
   holds no plaintext token; his token is in `user_tokens`, which the restore does not touch. A
   friend's new name is `lb-u-<uid>-r<N>` (N from 1 to 999, unused): the deletion job destroys
   `lb-u-<uid>` and every `lb-u-<uid>-r` with one to three digits (`-r0` and `-r007` too), so it
-  takes the restored database and the original together.
+  takes the restored database and the original together when Turso's list names the original: the
+  job looks the row's own database up by name and finds the others only in the list, and it waits
+  on a list whose entries carry no `Name` or that leaves out the row's own database.
 - **`lazyboy-app`**: the restored copy revives what changed since it was taken, so before the
   pingers resume: delete every `users` row none of whose databases (`lb-u-<uid>`,
   `lb-u-<uid>-r<N>`) still exists (`turso db list`), re-run their telemetry deletion, re-apply
@@ -258,8 +260,9 @@ every friend with one redeploy.
   disconnects clears its copies before the action runs.
 - **When it cannot read** Turso's list or a database's owner (an owner missing, NULL or with no
   `meta` table reads as none; only a 404 is no database; any other failed look up or read is not an
-  answer), it changes nothing and records a `deletion-stalled` event, which `/api/cron/health`
-  reports once (`event`), since the daily runs retry only a `deleting` row and a `revoked` one
+  answer, and neither is a list whose entries carry no `Name` or that leaves out the row's own
+  database while Turso has it), it changes nothing and records a `deletion-stalled` event, which
+  `/api/cron/health` reports once (`event`), since the daily runs retry only a `deleting` row and a `revoked` one
   from its day 4; a row already `deleting` records none and waits for them. Disconnect tells the person nothing was
   changed and to try again; `user.mjs` says the same. Once Turso answers, Rem runs `node
   scripts/user.mjs --remove <uid>` for the uid in `SELECT uid FROM events WHERE code =

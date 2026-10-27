@@ -81,7 +81,9 @@ Numbered as the brief's items.
    (cleared by step 1 if not yet reported); Disconnect then tells the person to try again (`account.ts`
    `disconnectError`), and `user.mjs` says nothing changed. Step 1 is a compare-and-set to `deleting` with epoch + 1,
    and the queue, token, lock and request rows deleted only once that landed; 2 destroys every database of the
-   uid's in Turso's list (the original a restore left included; PLAN §12.5); 3 deletes the uid's
+   uid's in Turso's list (the original a restore left included; PLAN §12.5), where both clients throw on an entry
+   without a `Name` and a list leaving out the row's own database while Turso has it fails the check, as a
+   failed list does; 3 deletes the uid's
    telemetry rows and appends one lifecycle line, once (`app_meta deleted_telemetry:<uid>`); 4 is nothing to wait
    for (friends are never backed up); 5 waits out the 50-s lease window, deletes again, asserts nothing remains,
    and leaves `deleted` with uid, account_id, status and status_at. Every step resumes; a retry never resets the

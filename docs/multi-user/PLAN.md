@@ -1996,7 +1996,10 @@ T11 pins the refusals. Both runners look a database up and read its owner alike:
 no database, which the job passes over, and any other answer that does not carry the database throws
 (`turso-mac.mjs` `database()`, `turso-platform.ts` `userDatabaseOwner`); then (`deletion.ts`
 `readOwner`) no `owner_uid` row, a NULL one, or no `meta` table at all (a copy whose import failed) is
-empty, and any other failed read throws. The list and the owner reads come before step 1, so when one
+empty, and any other failed read throws. Both read Turso's list alike too: any answer but a 200 with a
+`databases` array whose every entry carries its `Name` throws (`turso-platform.ts` `listDatabaseNames`,
+`turso-mac.mjs` `names()`), and a list that leaves out the row's own database while its look up finds
+it counts as failed (step 2). The list and the owner reads come before step 1, so when one
 fails on a row step 1 has not moved, nothing changes: the job answers `pending: check` and records a
 `deletion-stalled` event, which the hourly health check reports (§7.10), since the daily runs retry
 only a `deleting` row and a `revoked` one from its day 4; Disconnect tells the person nothing was
@@ -2012,7 +2015,13 @@ a disconnect and the daily triggers and from `user.mjs` for a removal.
    on a live owner (§5.2), so a refresh in flight lands nothing after this step.
 2. Destroy every database of the uid's through Turso's Platform API, found in its list of the
    organization's databases: `lb-u-<uid>` and each `lb-u-<uid>-r<N>`, the original a restore left
-   behind included. The destroy takes no other name (`^lb-u-[a-z2-7]{12}(-r[0-9]{1,3})?$`).
+   behind included. The destroy takes no other name (`^lb-u-[a-z2-7]{12}(-r[0-9]{1,3})?$`). The
+   row's own database is looked up by name and the others are found only in the list, so a list
+   whose entries carry no `Name`, or one that leaves out the row's own database while Turso has it
+   (empty, or cut short), makes the job wait as a failed list does; a row's database Turso answers
+   404 for is passed over, listed or not. A list that names the row's own database and leaves out
+   another of the uid's is believed, and that one is left (Turso documents the list as one answer,
+   with no paging).
 3. Delete the user's `api_log` and `client_metrics` rows on the telemetry store, and append a one-line
    record of the deletion there (§12.5 reads it after an app-database restore); if the Zenbook is
    down, every tick retries until it succeeds (§7.11).
@@ -2118,7 +2127,9 @@ restore re-issues (§4.5). The runbook, per kind of database (migration 1):
   backup holds no plaintext token, so he signs in once (§12.4). A friend's new name is
   `lb-u-<uid>-r<N>`, N from 1 to 999 and not yet in `turso db list`: the deletion job destroys
   `lb-u-<uid>` and every `lb-u-<uid>-r` with one to three digits (`-r0` and `-r007` too) and no others
-  (§12.3), so it takes the restored database and the original, which stays until then.
+  (§12.3), so it takes the restored database and the original, which stays until then, when Turso's
+  list names the original: the job finds every database but the row's own in that list, and waits on
+  a list whose entries carry no `Name` or that leaves out the row's own database (§12.3 step 2).
 - **`lazyboy-app`**: restored state revives what changed since the copy, so before the pingers resume:
   delete every `users` row none of whose databases (`lb-u-<uid>`, `lb-u-<uid>-r<N>`) still appears in
   `turso db list`, re-run their telemetry deletion, and re-apply every deletion and disable recorded
