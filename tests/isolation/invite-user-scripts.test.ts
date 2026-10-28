@@ -16,7 +16,7 @@ import { appTokenStore } from "@/lib/token-store-app";
 import { main as invite } from "../../scripts/invite.mjs";
 // @ts-expect-error -- plain-Node scripts with no type declarations
 import { main as user } from "../../scripts/user.mjs";
-import { failingLookUpsAndDeletes, freshAppDb, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
+import { failingLookUpsAndDeletes, freshAppDb, listsAfterAStoppedRun, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
 
 const SECRET = "PLATFORM-SECRET-do-not-print";
 const ADMIN = "aaaaaaaaaaaa";
@@ -393,6 +393,91 @@ describe("--remove and --revoke over a Turso that answers the list and fails a l
       expect(left(D)).toEqual([`lb-u-${D}`, `lb-u-${D}-r1`]);
       failing.clear();
       expect(await invite(["--revoke", D], deps())).toBe(0);
+      expect(left(D)).toEqual([]);
+    });
+  }
+
+  // Lane 0524 (M7): a list naming the row's own -r1 but not the original was believed.
+  const withoutTheOriginal = (uid: string) => () =>
+    Response.json({ databases: Object.entries(dbs).filter(([n]) => n !== `lb-u-${uid}`).map(([Name, d]) => ({ Name, ...d })) });
+  it("--remove says nothing changed, keeping both databases, when the list names the row's own -r1 and leaves out the original; then deletes", async () => {
+    await seedUser(db.raw(), { uid: B, status: "disabled" });
+    await restored(B);
+    failing.set("GET /databases", withoutTheOriginal(B));
+    expect(await user(["--remove", B], deps())).toBe(1);
+    expect(logs.at(-1)).toMatch(new RegExp(`^${B}: not started, nothing changed: `));
+    expect(await bRow()).toEqual({ status: "disabled", db_name: `lb-u-${B}-r1` });
+    expect(left(B)).toEqual([`lb-u-${B}`, `lb-u-${B}-r1`]);
+    failing.clear();
+    expect(await user(["--remove", B], deps())).toBe(0);
+    expect(left(B)).toEqual([]);
+  });
+
+  it("--revoke withdraws nothing, exiting 1, when the list names the row's own -r1 and leaves out the original; then withdraws", async () => {
+    await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrd', 'd@example.com', 'n', 'pending', 0, 0, 't')");
+    await seedApprovedInvite(db.raw(), { rid: "rrrrrrrrrrrd", uid: D, invitedAt: 0 });
+    await restored(D);
+    failing.set("GET /databases", withoutTheOriginal(D));
+    expect(await invite(["--revoke", D], deps())).toBe(1);
+    expect(logs.at(-1)).toBe("not withdrawn: pending destroy");
+    expect(left(D)).toEqual([`lb-u-${D}`, `lb-u-${D}-r1`]);
+    failing.clear();
+    expect(await invite(["--revoke", D], deps())).toBe(0);
+    expect(left(D)).toEqual([]);
+  });
+
+  // Lane 0524: step 2 destroys the row's own database first, and only that one was looked up by
+  // name. So once one DELETE of the original had failed, the original was found only in the list,
+  // and a list without it was believed: --remove said "deleted" and --revoke "withdrew" with the
+  // original left. No test ran a list in that state, so a list failure swallowed into [] here went
+  // unseen too. The original is now looked up by name whatever the list says. One DELETE of the
+  // original fails, then the list answers each way (harness.ts listsAfterAStoppedRun).
+  const page503 = () => new Response("<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", { status: 503 });
+  const dRows = async () => [...(await q("SELECT status FROM users WHERE uid = :u", { u: D })), ...(await q("SELECT status FROM requests WHERE id = 'rrrrrrrrrrrd'"))];
+  const invited = async () => {
+    await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrd', 'd@example.com', 'n', 'pending', 0, 0, 't')");
+    await seedApprovedInvite(db.raw(), { rid: "rrrrrrrrrrrd", uid: D, invitedAt: 0 });
+  };
+
+  for (const { what, answer } of listsAfterAStoppedRun(() => Object.keys(dbs), B)) {
+    it(`--remove says still deleting, keeping the original, when its DELETE fails once and the list then answers ${what}; then deletes`, async () => {
+      await seedUser(db.raw(), { uid: B, status: "disabled" });
+      await restored(B);
+      // The first DELETE of the original fails, after -r1's; from then on the list answers `what`.
+      failing.set(`DELETE lb-u-${B}`, () => {
+        failing.delete(`DELETE lb-u-${B}`);
+        failing.set("GET /databases", answer);
+        return page503();
+      });
+      expect(await user(["--remove", B], deps())).toBe(1);
+      expect(logs.filter((l) => l === `${B}: destroy pending, retrying`)).toHaveLength(4);
+      expect(logs.at(-1)).toBe(`${B}: still deleting; the daily chores retry it, or run --remove again`);
+      expect(await bRow()).toEqual({ status: "deleting", db_name: `lb-u-${B}-r1` });
+      expect(left(B)).toEqual([`lb-u-${B}`]);
+      failing.clear();
+      expect(await user(["--remove", B], deps())).toBe(0);
+      expect(await bRow()).toEqual({ status: "deleted", db_name: `deleted:${B}` });
+      expect(left(B)).toEqual([]);
+    });
+  }
+
+  for (const { what, answer } of listsAfterAStoppedRun(() => Object.keys(dbs), D)) {
+    it(`--revoke withdraws nothing, exiting 1, when the last run's DELETE of the original failed and the list answers ${what}; then withdraws`, async () => {
+      await invited();
+      await restored(D);
+      failing.set(`DELETE lb-u-${D}`, page503);
+      expect(await invite(["--revoke", D], deps())).toBe(1);
+      expect(left(D)).toEqual([`lb-u-${D}`]);
+      failing.clear();
+      failing.set("GET /databases", answer);
+      expect(await invite(["--revoke", D], deps())).toBe(1);
+      expect(logs.at(-1)).toBe("not withdrawn: pending destroy");
+      expect(await dRows()).toEqual([{ status: "invited" }, { status: "approved" }]);
+      expect(left(D)).toEqual([`lb-u-${D}`]);
+      failing.clear();
+      expect(await invite(["--revoke", D], deps())).toBe(0);
+      expect(logs.at(-1)).toBe(`withdrew ${D}`);
+      expect(await dRows()).toEqual([]);
       expect(left(D)).toEqual([]);
     });
   }

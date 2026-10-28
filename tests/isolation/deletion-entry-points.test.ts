@@ -18,7 +18,7 @@ import { getAppMeta } from "@/lib/app-db";
 import { phase4aChores } from "@/lib/daily-4a";
 import { LEASE_WINDOW_MS } from "@/lib/deletion";
 import { deleteAccount, withdrawExpiredInvite } from "@/lib/deletion-runtime";
-import { failingLookUpsAndDeletes, freshAppDb, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
+import { failingLookUpsAndDeletes, freshAppDb, listsAfterAStoppedRun, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
 
 // Turso's databases by name, each a local file; a database's Hostname is its name, and the owner
 // read's client on https://<Hostname> opens that file.
@@ -208,6 +208,103 @@ describe("deleteAccount and withdrawExpiredInvite under a list Turso answers wit
       failing.clear();
       expect(await withdrawExpiredInvite(D)).toEqual({ kind: "done" });
       expect(left(D)).toEqual([]);
+    });
+  }
+
+  // Lane 0524 (N5): a list naming the row's own -r1 but not the original was believed.
+  const withoutTheOriginals = () => Response.json({ databases: [...files.keys()].filter((n) => n !== `lb-u-${B}` && n !== `lb-u-${D}`).map((Name) => ({ Name })) });
+  it("deleteAccount changes nothing but one deletion-stalled event when the list names the row's own -r1 and leaves out the original; the next run finishes", async () => {
+    failing.set("GET /databases", withoutTheOriginals);
+    expect(await deleteAccount(B)).toEqual({ kind: "pending", step: "check" });
+    expect(await q("SELECT status, db_name FROM users WHERE uid = :u", { u: B })).toEqual([{ status: "active", db_name: `lb-u-${B}-r1` }]);
+    expect(left(B)).toEqual([`lb-u-${B}`, `lb-u-${B}-r1`]);
+    expect(await q("SELECT uid, code FROM events")).toEqual([{ uid: B, code: "deletion-stalled" }]);
+    failing.clear();
+    expect(await deleteAccount(B)).toEqual({ kind: "pending", step: "window" });
+    expect(left(B)).toEqual([]);
+  });
+
+  it("withdrawExpiredInvite waits, keeping its row, request and databases, when the list names the row's own -r1 and leaves out the original; the next run withdraws it", async () => {
+    failing.set("GET /databases", withoutTheOriginals);
+    expect(await withdrawExpiredInvite(D)).toEqual({ kind: "pending", step: "destroy" });
+    expect(await q("SELECT status FROM requests WHERE id = 'rrrrrrrrrrrd'")).toEqual([{ status: "approved" }]);
+    expect(left(D)).toEqual([`lb-u-${D}`, `lb-u-${D}-r1`]);
+    failing.clear();
+    expect(await withdrawExpiredInvite(D)).toEqual({ kind: "done" });
+    expect(left(D)).toEqual([]);
+  });
+});
+
+describe("deleteAccount, withdrawExpiredInvite and the daily chores after a stopped run destroyed the row's -r1 and left the original", () => {
+  // Lane 0524: step 2 destroys the row's own database first, and only that one was looked up by
+  // name. So once one DELETE of the original had failed, the row named a gone -r1, the original was
+  // found only in the list, and a list without it was believed: the job finished with the original
+  // left. No test ran a list in that state, so a list failure swallowed into [] here went unseen too.
+  // The original is now looked up by name whatever the list says. One DELETE of each original fails,
+  // then the list answers each way (harness.ts listsAfterAStoppedRun): each run waits, keeping the
+  // row and the original, and the next, Turso answering, finishes.
+  const page503 = () => new Response("<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", { status: 503 });
+  const rowOf = async (uid: string) => (await q("SELECT status, db_name FROM users WHERE uid = :u", { u: uid }))[0] ?? null;
+  const requestD = async () => (await q("SELECT status FROM requests WHERE id = 'rrrrrrrrrrrd'"))[0] ?? null;
+  const pastTheWindow = (uid: string) => q("UPDATE users SET status_at = status_at - :w WHERE uid = :u", { w: LEASE_WINDOW_MS, u: uid });
+
+  for (const { what, answer } of listsAfterAStoppedRun(() => [...files.keys()], B)) {
+    it(`deleteAccount waits, keeping the row and the original, when the list then answers ${what}; the next run finishes`, async () => {
+      failing.set(`DELETE lb-u-${B}`, page503);
+      expect(await deleteAccount(B)).toEqual({ kind: "pending", step: "destroy" });
+      expect(left(B)).toEqual([`lb-u-${B}`]);
+      failing.clear();
+      failing.set("GET /databases", answer);
+      expect(await deleteAccount(B)).toEqual({ kind: "pending", step: "destroy" });
+      await pastTheWindow(B);
+      expect(await deleteAccount(B)).toEqual({ kind: "pending", step: "destroy" });
+      expect(await rowOf(B)).toEqual({ status: "deleting", db_name: `lb-u-${B}-r1` });
+      expect(left(B)).toEqual([`lb-u-${B}`]);
+      failing.clear();
+      expect(await deleteAccount(B)).toEqual({ kind: "done" });
+      expect(await rowOf(B)).toEqual({ status: "deleted", db_name: `deleted:${B}` });
+      expect(left(B)).toEqual([]);
+    });
+  }
+
+  for (const { what, answer } of listsAfterAStoppedRun(() => [...files.keys()], D)) {
+    it(`withdrawExpiredInvite waits, keeping its row, request and original, when the list then answers ${what}; the next run withdraws it`, async () => {
+      failing.set(`DELETE lb-u-${D}`, page503);
+      expect(await withdrawExpiredInvite(D)).toEqual({ kind: "pending", step: "destroy" });
+      expect(left(D)).toEqual([`lb-u-${D}`]);
+      failing.clear();
+      failing.set("GET /databases", answer);
+      expect(await withdrawExpiredInvite(D)).toEqual({ kind: "pending", step: "destroy" });
+      expect(await rowOf(D)).toEqual({ status: "invited", db_name: `lb-u-${D}-r1` });
+      expect(await requestD()).toEqual({ status: "approved" });
+      expect(left(D)).toEqual([`lb-u-${D}`]);
+      failing.clear();
+      expect(await withdrawExpiredInvite(D)).toEqual({ kind: "done" });
+      expect([await rowOf(D), await requestD()]).toEqual([null, null]);
+      expect(left(D)).toEqual([]);
+    });
+  }
+
+  for (const { what, answer } of listsAfterAStoppedRun(() => [...files.keys()], B, D)) {
+    it(`phase4aChores()'s retry and expiry wait, keeping each row and original, when the list then answers ${what}; the next run finishes both`, async () => {
+      await q("UPDATE users SET status = 'deleting', status_at = 0 WHERE uid = :u", { u: B });
+      failing.set(`DELETE lb-u-${B}`, page503);
+      failing.set(`DELETE lb-u-${D}`, page503);
+      const deletions = () => phase4aChores().find(([name]) => name === "deletions")![1]();
+      expect(await deletions()).toBe("retried pending:destroy; day4 none; invites pending:destroy");
+      expect([...left(B), ...left(D)]).toEqual([`lb-u-${B}`, `lb-u-${D}`]);
+      failing.clear();
+      failing.set("GET /databases", answer);
+      expect(await deletions()).toBe("retried pending:destroy; day4 none; invites pending:destroy");
+      expect([await rowOf(B), await rowOf(D)]).toEqual([
+        { status: "deleting", db_name: `lb-u-${B}-r1` },
+        { status: "invited", db_name: `lb-u-${D}-r1` },
+      ]);
+      expect([...left(B), ...left(D)]).toEqual([`lb-u-${B}`, `lb-u-${D}`]);
+      failing.clear();
+      expect(await deletions()).toBe("retried done; day4 none; invites done");
+      expect([await rowOf(B), await rowOf(D)]).toEqual([{ status: "deleted", db_name: `deleted:${B}` }, null]);
+      expect([...left(B), ...left(D)]).toEqual([]);
     });
   }
 });

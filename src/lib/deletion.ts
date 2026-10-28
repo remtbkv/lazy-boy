@@ -9,12 +9,12 @@
 // Before it touches anything it refuses the admin (nothing ever deletes Rem's data), any row whose
 // database is not one of the uid's, any database of the uid's whose `owner_uid` names someone else,
 // and the row's own database unless its `owner_uid` is that uid. Those reads (Turso's list, each
-// database's owner) come before step 1; a list that leaves out the row's own database while Turso
-// has it counts as failed. When one fails on a row step 1 has not moved, nothing has
-// changed: the job answers `pending: check` and records a `deletion-stalled` event, which the hourly
-// health check reports, since the daily chores retry only `deleting` and day-4 `revoked` rows; step 1
-// clears the event if no check has reported it yet. On a row already `deleting` it answers `pending:
-// destroy`, and the daily chores retry it.
+// database's owner) come before step 1; a list that leaves out the row's own database or the
+// original `lb-u-<uid>` while Turso has it counts as failed. When one fails on a row step 1 has not
+// moved, nothing has changed: the job answers `pending: check` and records a `deletion-stalled`
+// event, which the hourly health check reports, since the daily chores retry only `deleting` and
+// day-4 `revoked` rows; step 1 clears the event if no check has reported it yet. On a row already
+// `deleting` it answers `pending: destroy`, and the daily chores retry it.
 //   1. status `deleting` and session_epoch + 1 (every session dies at its next request); the queue
 //      row, the token row, the refresh lock and the request (it holds the e-mail) go. Token writes
 //      land only for a live owner (app-db.ts LIVE), so a refresh in flight stores nothing after this.
@@ -161,20 +161,23 @@ async function readRow(deps: DeletionDeps, uid: string): Promise<Row | null> {
 /** The refusals every path shares: the admin, a row that does not name one of the uid's databases,
  *  a database of the uid's whose `owner_uid` is someone else's, the row's own database without the
  *  uid as its `owner_uid`. Another of the uid's may have none: §12.5 deletes it from the original a
- *  restore replaced. Returns the uid's databases that still exist. The row's own database is looked
- *  up by name and the others are found only in Turso's list, so a list that leaves out the row's
- *  own while Turso has it is cut short and throws, and the job waits (lane 0522); a row's database
- *  Turso does not have is passed over, listed or not. */
+ *  restore replaced. Returns the uid's databases that still exist. The row's own database and the
+ *  original `lb-u-<uid>` are looked up by name whatever the list says, since a run stopped after
+ *  step 2 destroyed the row's own `-r<N>` leaves the original with the row naming a gone database
+ *  (lane 0524); a list that leaves out either while Turso has it is cut short and throws, and the job
+ *  waits (lane 0522). Any other restore of the uid's is found only in the list. A database Turso
+ *  does not have is passed over, listed or not. */
 async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refused: DeletionRefusal } | { existing: string[] }> {
   if (row.admin) return { refused: "admin" };
   if (!isUsersDb(uid, row.db)) return { refused: "name" };
   const listed = await deps.databases();
-  const names = [row.db, ...listed.filter((n) => n !== row.db && isUsersDb(uid, n))];
+  const byName = [...new Set([row.db, userDb(uid)])];
+  const names = [...byName, ...listed.filter((n) => !byName.includes(n) && isUsersDb(uid, n))];
   const existing: string[] = [];
   for (const name of names) {
     const owner = await deps.ownerOf(name);
     if (owner === null) continue;
-    if (name === row.db && !listed.includes(name)) throw new Error(`deletion ${uid}: Turso's list does not name ${name}`);
+    if (byName.includes(name) && !listed.includes(name)) throw new Error(`deletion ${uid}: Turso's list does not name ${name}`);
     if (owner !== uid && (name === row.db || owner !== "")) return { refused: "owner-mismatch" };
     existing.push(name);
   }

@@ -493,14 +493,36 @@ export function failingLookUpsAndDeletes(uid: string): { call: string; what: str
 /** Lists Turso answers with a 200 that name none of a uid's databases (lane 0522's G4): entries keyed
  *  `name`, entries without a name, an empty array, and a list cut to the other databases. `names` is
  *  what Turso holds, read when the list is asked for. The deletion job waits on each: the clients
- *  throw on the first two, and the job on a list that leaves out the row's own database while Turso
- *  has it. */
+ *  throw on the first two, and the job on a list that leaves out the row's own database (or, since
+ *  lane 0524, the original `lb-u-<uid>`) while Turso has it. */
 export function listsWithoutTheUid(names: () => string[], uid: string): [string, () => Response][] {
   return [
     ["entries keyed `name`", () => Response.json({ databases: names().map((name) => ({ name, group: "default" })) })],
     ["entries without a name", () => Response.json({ databases: names().map(() => ({ group: "default" })) })],
     ["an empty array", () => Response.json({ databases: [] })],
     ["the other databases only", () => Response.json({ databases: names().filter((n) => !n.includes(uid)).map((Name) => ({ Name, group: "default" })) })],
+  ];
+}
+
+/** Lists Turso answers after a stopped run of a restored uid's deletion or withdrawal destroyed the
+ *  row's own `lb-u-<uid>-r1` and left its original (lane 0524): the list fails (a 503 page, a 429,
+ *  entries without a name), or answers a 200 without the original (an empty array, the other
+ *  databases only, the gone `-r1` alone). `fails` marks the first three. The job waits on each while
+ *  Turso has the original, which it looks up by name whatever the list says. `names` is what Turso
+ *  holds, read when the list is asked for; more than one uid builds the lists for each at once. */
+export function listsAfterAStoppedRun(names: () => string[], ...uids: string[]): { what: string; answer: () => Response; fails: boolean }[] {
+  const theUids = (n: string) => uids.some((uid) => n.includes(uid));
+  return [
+    { what: "a 503 page", answer: () => new Response("<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", { status: 503 }), fails: true },
+    { what: "a 429", answer: () => Response.json({ error: "rate limited" }, { status: 429 }), fails: true },
+    { what: "entries without a name", answer: () => Response.json({ databases: names().map(() => ({ group: "default" })) }), fails: true },
+    { what: "an empty array", answer: () => Response.json({ databases: [] }), fails: false },
+    {
+      what: "the other databases only",
+      answer: () => Response.json({ databases: names().filter((n) => !theUids(n)).map((Name) => ({ Name, group: "default" })) }),
+      fails: false,
+    },
+    { what: "the gone -r1 alone", answer: () => Response.json({ databases: uids.map((uid) => ({ Name: `lb-u-${uid}-r1`, group: "default" })) }), fails: false },
   ];
 }
 
