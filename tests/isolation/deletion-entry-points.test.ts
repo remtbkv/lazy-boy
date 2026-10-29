@@ -18,7 +18,7 @@ import { getAppMeta } from "@/lib/app-db";
 import { phase4aChores } from "@/lib/daily-4a";
 import { LEASE_WINDOW_MS } from "@/lib/deletion";
 import { deleteAccount, withdrawExpiredInvite } from "@/lib/deletion-runtime";
-import { failingLookUpsAndDeletes, freshAppDb, listsAfterAStoppedRun, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
+import { failingLookUpsAndDeletes, freshAppDb, listsAfterACopysDeleteFailed, listsAfterAStoppedRun, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
 
 // Turso's databases by name, each a local file; a database's Hostname is its name, and the owner
 // read's client on https://<Hostname> opens that file.
@@ -318,17 +318,31 @@ describe("deleteAccount, withdrawExpiredInvite and the daily chores after a stop
   }
 });
 
-describe("deleteAccount and withdrawExpiredInvite after a stopped run of a friend restored twice left only the -r1 the list finds", () => {
+// A list Turso answers with a 200 naming every database it holds but the uid's first restore's -r1,
+// which the job believes (PLAN §12.3 step 2), and a DELETE that Turso carries out and then answers
+// with a 503 page.
+const withoutTheCopy = (...uids: string[]) => () =>
+  Response.json({ databases: [...files.keys()].filter((n) => !uids.some((uid) => n === `lb-u-${uid}-r1`)).map((Name) => ({ Name })) });
+const goneThen503 = (name: string) => () => {
+  rmSync(files.get(name)!, { force: true });
+  files.delete(name);
+  return page503();
+};
+
+describe("deleteAccount and withdrawExpiredInvite after a run of a friend restored twice believed a list without the first restore's -r1", () => {
   // Lane 0524 (K1, K2, K12): the row's own database and the original are looked up by name, so a
-  // list failure swallowed into [] waits while either is there, as the failure would. A friend
-  // restored twice has a third, the first restore's -r1, which only the list finds. A run that
-  // destroyed the row's -r2 and the original and stopped on -r1's DELETE leaves -r1 alone, and a
-  // failed list must still wait there, keeping it.
+  // list failure swallowed into [] waits while either is there, as the failure would. Lane 0528:
+  // step 2 destroys a copy only the list finds (here the first restore's -r1) before those two, so
+  // no stopped run leaves -r1 without them. A run that believed a list leaving -r1 out does: it
+  // destroys the row's -r2 and the original, and a deletion then waits out the lease window, so its
+  // next run (Disconnect's after() retry, the daily one) lists again. A withdrawal has no window; it
+  // is left there when Turso also answered the original's DELETE with a 503 page after carrying it
+  // out. A failed list must still wait there, keeping -r1, and the list then finds it.
   for (const { what, answer } of listsAfterAStoppedRun(() => [...files.keys()], B).filter((l) => l.fails)) {
-    it(`deleteAccount waits, keeping the row and -r1, when the list then answers ${what}; the next run finishes`, async () => {
+    it(`deleteAccount waits, keeping the row and -r1, when the next run's list answers ${what}; the run after finds -r1 and finishes`, async () => {
       await restoredAgain(B);
-      failing.set(`DELETE lb-u-${B}-r1`, page503);
-      expect(await deleteAccount(B)).toEqual({ kind: "pending", step: "destroy" });
+      failing.set("GET /databases", withoutTheCopy(B));
+      expect(await deleteAccount(B)).toEqual({ kind: "pending", step: "window" });
       expect(left(B)).toEqual([`lb-u-${B}-r1`]);
       failing.clear();
       failing.set("GET /databases", answer);
@@ -344,9 +358,10 @@ describe("deleteAccount and withdrawExpiredInvite after a stopped run of a frien
   }
 
   for (const { what, answer } of listsAfterAStoppedRun(() => [...files.keys()], D).filter((l) => l.fails)) {
-    it(`withdrawExpiredInvite waits, keeping its row, request and -r1, when the list then answers ${what}; the next run withdraws it`, async () => {
+    it(`withdrawExpiredInvite waits, keeping its row, request and -r1, when the original's DELETE was carried out but answered a 503 page and the list then answers ${what}; the next run finds -r1 and withdraws it`, async () => {
       await restoredAgain(D);
-      failing.set(`DELETE lb-u-${D}-r1`, page503);
+      failing.set("GET /databases", withoutTheCopy(D));
+      failing.set(`DELETE lb-u-${D}`, goneThen503(`lb-u-${D}`));
       expect(await withdrawExpiredInvite(D)).toEqual({ kind: "pending", step: "destroy" });
       expect(left(D)).toEqual([`lb-u-${D}-r1`]);
       failing.clear();
@@ -377,12 +392,14 @@ describe("the daily chores' own wiring after a stopped run (daily-4a.ts phase4aC
   };
   beforeEach(() => q("UPDATE users SET status = 'deleting', status_at = 0 WHERE uid = :u", { u: B }));
 
-  it("each restored twice, each -r1's DELETE failed once, then the list a 503 page: the retry and the expiry wait, keeping each -r1; the next run finishes both", async () => {
+  it("each restored twice, a list without each -r1 believed and each original's DELETE carried out but answered a 503 page, then the list a 503 page: the retry and the expiry wait, keeping each -r1; the next run finishes both", async () => {
     await restoredAgain(B);
     await restoredAgain(D);
-    failing.set(`DELETE lb-u-${B}-r1`, page503);
-    failing.set(`DELETE lb-u-${D}-r1`, page503);
+    failing.set("GET /databases", withoutTheCopy(B, D));
+    failing.set(`DELETE lb-u-${B}`, goneThen503(`lb-u-${B}`));
+    failing.set(`DELETE lb-u-${D}`, goneThen503(`lb-u-${D}`));
     expect(await deletions()).toBe("retried pending:destroy; day4 none; invites pending:destroy");
+    expect([...left(B), ...left(D)]).toEqual([`lb-u-${B}-r1`, `lb-u-${D}-r1`]);
     failing.clear();
     failing.set("GET /databases", page503);
     expect(await deletions()).toBe("retried pending:destroy; day4 none; invites pending:destroy");
@@ -409,4 +426,104 @@ describe("the daily chores' own wiring after a stopped run (daily-4a.ts phase4aC
     expect([...left(B), ...left(D)]).toEqual([`lb-u-${B}`, `lb-u-${D}`]);
     await finishBoth();
   });
+});
+
+describe("deleteAccount, withdrawExpiredInvite and the daily chores after a run failed on the DELETE of a copy only the list finds", () => {
+  // Lane 0528: the job looks up only the row's own database and the original by name, and step 2
+  // destroyed those two first. So a run that failed on the DELETE of another copy of the uid's left
+  // that copy with neither, and a 200 list without it, [] included, was believed: the job finished
+  // with a friend's database left. Step 2 now destroys such copies first, so that run leaves every
+  // database, and the next run waits on a list that leaves out one looked up by name. Three states
+  // hold such a copy: a friend restored twice (the first restore's stripped -r1), a §12.5 restore in
+  // flight on a friend never restored (-r1 made, db_name not yet moved), and one in flight on a friend
+  // restored once (-r2). With the row on the original, a list naming only the original is believed
+  // and the copy left (PLAN §12.3 step 2: the first run's case), so that state skips that list.
+  const setOwner = async (name: string, owner: string) => {
+    const c = createClient({ url: `file:${files.get(name)}` });
+    await c.execute({ sql: "INSERT OR REPLACE INTO meta VALUES ('owner_uid', ?)", args: [owner] });
+    c.close();
+  };
+  const STATES: { state: string; build: (uid: string) => Promise<void>; copy: string; row: string; rowAlone: boolean }[] = [
+    { state: "restored twice", build: restoredAgain, copy: "-r1", row: "-r2", rowAlone: true },
+    {
+      state: "with a restore in flight on the original",
+      build: async (uid) => {
+        await setOwner(`lb-u-${uid}`, uid);
+        await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: `lb-u-${uid}`, u: uid });
+      },
+      copy: "-r1",
+      row: "",
+      rowAlone: false,
+    },
+    { state: "restored once with a second restore in flight", build: (uid) => userDb(`lb-u-${uid}-r2`, uid), copy: "-r2", row: "-r1", rowAlone: true },
+  ];
+  const lists = (s: (typeof STATES)[number], ...uids: string[]) =>
+    listsAfterACopysDeleteFailed(() => [...files.keys()], Object.fromEntries(uids.map((uid) => [uid, `lb-u-${uid}${s.row}`]))).filter(
+      (l) => s.rowAlone || l.what !== "the row's own database alone",
+    );
+
+  for (const s of STATES) {
+    for (const { what, answer } of lists(s, B)) {
+      it(`deleteAccount of a friend ${s.state} waits, keeping every database, when the copy's DELETE failed once and the list then answers ${what}; the next run finishes`, async () => {
+        await s.build(B);
+        const all = left(B);
+        failing.set(`DELETE lb-u-${B}${s.copy}`, page503);
+        expect(await deleteAccount(B)).toEqual({ kind: "pending", step: "destroy" });
+        failing.clear();
+        failing.set("GET /databases", answer);
+        await pastTheWindow(B);
+        expect(await deleteAccount(B)).toEqual({ kind: "pending", step: "destroy" });
+        expect(await rowOf(B)).toEqual({ status: "deleting", db_name: `lb-u-${B}${s.row}` });
+        expect(left(B)).toEqual(all);
+        failing.clear();
+        expect(await deleteAccount(B)).toEqual({ kind: "done" });
+        expect(await rowOf(B)).toEqual({ status: "deleted", db_name: `deleted:${B}` });
+        expect(left(B)).toEqual([]);
+      });
+    }
+
+    for (const { what, answer } of lists(s, D)) {
+      it(`withdrawExpiredInvite of an invite ${s.state} waits, keeping its row, request and every database, when the copy's DELETE failed once and the list then answers ${what}; the next run withdraws it`, async () => {
+        await s.build(D);
+        const all = left(D);
+        failing.set(`DELETE lb-u-${D}${s.copy}`, page503);
+        expect(await withdrawExpiredInvite(D)).toEqual({ kind: "pending", step: "destroy" });
+        failing.clear();
+        failing.set("GET /databases", answer);
+        expect(await withdrawExpiredInvite(D)).toEqual({ kind: "pending", step: "destroy" });
+        expect(await rowOf(D)).toEqual({ status: "invited", db_name: `lb-u-${D}${s.row}` });
+        expect(await requestD()).toEqual({ status: "approved" });
+        expect(left(D)).toEqual(all);
+        failing.clear();
+        expect(await withdrawExpiredInvite(D)).toEqual({ kind: "done" });
+        expect([await rowOf(D), await requestD()]).toEqual([null, null]);
+        expect(left(D)).toEqual([]);
+      });
+    }
+
+    for (const { what, answer } of lists(s, B, D)) {
+      it(`phase4aChores()'s retry and expiry, each ${s.state}, wait, keeping each row and every database, when each copy's DELETE failed once and the list then answers ${what}; the next run finishes both`, async () => {
+        await q("UPDATE users SET status = 'deleting', status_at = 0 WHERE uid = :u", { u: B });
+        await s.build(B);
+        await s.build(D);
+        const all = [...left(B), ...left(D)];
+        failing.set(`DELETE lb-u-${B}${s.copy}`, page503);
+        failing.set(`DELETE lb-u-${D}${s.copy}`, page503);
+        const deletions = () => phase4aChores().find(([name]) => name === "deletions")![1]();
+        expect(await deletions()).toBe("retried pending:destroy; day4 none; invites pending:destroy");
+        failing.clear();
+        failing.set("GET /databases", answer);
+        expect(await deletions()).toBe("retried pending:destroy; day4 none; invites pending:destroy");
+        expect([await rowOf(B), await rowOf(D)]).toEqual([
+          { status: "deleting", db_name: `lb-u-${B}${s.row}` },
+          { status: "invited", db_name: `lb-u-${D}${s.row}` },
+        ]);
+        expect([...left(B), ...left(D)]).toEqual(all);
+        failing.clear();
+        expect(await deletions()).toBe("retried done; day4 none; invites done");
+        expect([await rowOf(B), await rowOf(D)]).toEqual([{ status: "deleted", db_name: `deleted:${B}` }, null]);
+        expect([...left(B), ...left(D)]).toEqual([]);
+      });
+    }
+  }
 });

@@ -18,7 +18,8 @@
 //   1. status `deleting` and session_epoch + 1 (every session dies at its next request); the queue
 //      row, the token row, the refresh lock and the request (it holds the e-mail) go. Token writes
 //      land only for a live owner (app-db.ts LIVE), so a refresh in flight stores nothing after this.
-//   2. every database of the uid's destroyed through Turso's Platform API.
+//   2. every database of the uid's destroyed through Turso's Platform API, the row's own and the
+//      original `lb-u-<uid>` last.
 //   3. the user's telemetry rows deleted, and one line appended to the lifecycle log (§12.5 re-applies
 //      it after an app-database restore).
 //   4. backups: none to wait for. Friends' databases are never dumped and the backup copies keep only
@@ -166,13 +167,15 @@ async function readRow(deps: DeletionDeps, uid: string): Promise<Row | null> {
  *  step 2 destroyed the row's own `-r<N>` leaves the original with the row naming a gone database
  *  (lane 0524); a list that leaves out either while Turso has it is cut short and throws, and the job
  *  waits (lane 0522). Any other restore of the uid's is found only in the list. A database Turso
- *  does not have is passed over, listed or not. */
+ *  does not have is passed over, listed or not. The list's others come first and those two last, so
+ *  step 2 destroys them in that order and a run stopped on any DELETE leaves one of the two for the
+ *  next run's check (lane 0528). */
 async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refused: DeletionRefusal } | { existing: string[] }> {
   if (row.admin) return { refused: "admin" };
   if (!isUsersDb(uid, row.db)) return { refused: "name" };
   const listed = await deps.databases();
   const byName = [...new Set([row.db, userDb(uid)])];
-  const names = [...byName, ...listed.filter((n) => !byName.includes(n) && isUsersDb(uid, n))];
+  const names = [...listed.filter((n) => !byName.includes(n) && isUsersDb(uid, n)), ...byName];
   const existing: string[] = [];
   for (const name of names) {
     const owner = await deps.ownerOf(name);

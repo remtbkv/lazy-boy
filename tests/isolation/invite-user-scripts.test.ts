@@ -16,7 +16,7 @@ import { appTokenStore } from "@/lib/token-store-app";
 import { main as invite } from "../../scripts/invite.mjs";
 // @ts-expect-error -- plain-Node scripts with no type declarations
 import { main as user } from "../../scripts/user.mjs";
-import { failingLookUpsAndDeletes, freshAppDb, listsAfterAStoppedRun, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
+import { failingLookUpsAndDeletes, freshAppDb, listsAfterACopysDeleteFailed, listsAfterAStoppedRun, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
 
 const SECRET = "PLATFORM-SECRET-do-not-print";
 const ADMIN = "aaaaaaaaaaaa";
@@ -484,25 +484,38 @@ describe("--remove and --revoke over a Turso that answers the list and fails a l
 
   // Lane 0524 (K3, K4): with the original looked up by name, a list failure swallowed into [] waits
   // while it or the row's own database is there. A friend restored twice has a third, the first
-  // restore's -r1, which only the list finds: a run that destroyed the row's -r2 and the original
-  // and stopped on -r1's DELETE leaves -r1 alone, and a failed list must still wait there.
+  // restore's -r1, which only the list finds. Lane 0528: step 2 destroys it before those two, so no
+  // stopped run leaves it without them; a run that believed a list leaving it out does (PLAN §12.3
+  // step 2). --remove's first attempt then waits out the lease window and its next lists again; a
+  // withdrawal is left there when Turso also answered the original's DELETE with a 503 page after
+  // carrying it out. A failed list must still wait there, keeping -r1, and the list then finds it.
   const restoredTwice = async (uid: string) => {
     await userDb(`lb-u-${uid}`, null);
     await userDb(`lb-u-${uid}-r1`, null);
     await userDb(`lb-u-${uid}-r2`, uid);
     await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: `lb-u-${uid}-r2`, u: uid });
   };
+  const withoutTheCopy = (uid: string) => () =>
+    Response.json({ databases: Object.entries(dbs).filter(([n]) => n !== `lb-u-${uid}-r1`).map(([Name, d]) => ({ Name, ...d })) });
+  const goneThen503 = (name: string) => () => {
+    rmSync(fileFor(dbs[name].Hostname).slice(5), { force: true });
+    delete dbs[name];
+    return page503();
+  };
 
   for (const { what, answer } of listsAfterAStoppedRun(() => Object.keys(dbs), B).filter((l) => l.fails)) {
-    it(`--remove of a friend restored twice says still deleting, keeping -r1, when its DELETE fails once and the list then answers ${what}; then deletes`, async () => {
+    it(`--remove of a friend restored twice says still deleting, keeping -r1, when its first list leaves -r1 out and the next answers ${what}; then finds -r1 and deletes`, async () => {
       await seedUser(db.raw(), { uid: B, status: "disabled" });
       await restoredTwice(B);
-      failing.set(`DELETE lb-u-${B}-r1`, () => {
-        failing.delete(`DELETE lb-u-${B}-r1`);
+      failing.set("GET /databases", () => {
         failing.set("GET /databases", answer);
-        return page503();
+        return withoutTheCopy(B)();
       });
       expect(await user(["--remove", B], deps())).toBe(1);
+      expect(logs.filter((l) => l.startsWith(`${B}: `)).slice(0, 4)).toEqual([
+        `${B}: window pending, waiting out the lease window`,
+        ...Array(3).fill(`${B}: destroy pending, retrying`),
+      ]);
       expect(logs.at(-1)).toBe(`${B}: still deleting; the daily chores retry it, or run --remove again`);
       expect(await bRow()).toEqual({ status: "deleting", db_name: `lb-u-${B}-r2` });
       expect(left(B)).toEqual([`lb-u-${B}-r1`]);
@@ -514,10 +527,11 @@ describe("--remove and --revoke over a Turso that answers the list and fails a l
   }
 
   for (const { what, answer } of listsAfterAStoppedRun(() => Object.keys(dbs), D).filter((l) => l.fails)) {
-    it(`--revoke of an invite restored twice withdraws nothing, exiting 1, when the last run's DELETE of -r1 failed and the list answers ${what}; then withdraws`, async () => {
+    it(`--revoke of an invite restored twice withdraws nothing, exiting 1, when the last run believed a list without -r1 and its DELETE of the original was carried out but answered a 503 page, and the list answers ${what}; then finds -r1 and withdraws`, async () => {
       await invited();
       await restoredTwice(D);
-      failing.set(`DELETE lb-u-${D}-r1`, page503);
+      failing.set("GET /databases", withoutTheCopy(D));
+      failing.set(`DELETE lb-u-${D}`, goneThen503(`lb-u-${D}`));
       expect(await invite(["--revoke", D], deps())).toBe(1);
       expect(left(D)).toEqual([`lb-u-${D}-r1`]);
       failing.clear();
@@ -531,5 +545,81 @@ describe("--remove and --revoke over a Turso that answers the list and fails a l
       expect(await dRows()).toEqual([]);
       expect(left(D)).toEqual([]);
     });
+  }
+
+  // Lane 0528: step 2 destroyed the two databases the job looks up by name first, so a run that
+  // failed on the DELETE of a copy only the list finds left that copy alone, and a 200 list without
+  // it, [] included, was believed: --remove said "deleted" and --revoke "withdrew" with it left. Such
+  // copies now go first, so that run leaves every database, and the next waits on a list that leaves
+  // out one looked up by name. The states are deletion-entry-points.test.ts's: restored twice, a
+  // restore in flight on the original (which skips the list naming only the original, believed as
+  // PLAN §12.3 step 2 says), and a second restore in flight.
+  const STATES: { state: string; build: (uid: string) => Promise<void>; copy: string; row: string; rowAlone: boolean }[] = [
+    { state: "restored twice", build: restoredTwice, copy: "-r1", row: "-r2", rowAlone: true },
+    {
+      state: "with a restore in flight on the original",
+      build: async (uid) => {
+        await userDb(`lb-u-${uid}`, uid);
+        await userDb(`lb-u-${uid}-r1`, uid);
+      },
+      copy: "-r1",
+      row: "",
+      rowAlone: false,
+    },
+    {
+      state: "restored once with a second restore in flight",
+      build: async (uid) => {
+        await restored(uid);
+        await userDb(`lb-u-${uid}-r2`, uid);
+      },
+      copy: "-r2",
+      row: "-r1",
+      rowAlone: true,
+    },
+  ];
+  for (const s of STATES) {
+    const lists = (uid: string) =>
+      listsAfterACopysDeleteFailed(() => Object.keys(dbs), { [uid]: `lb-u-${uid}${s.row}` }).filter((l) => s.rowAlone || l.what !== "the row's own database alone");
+
+    for (const { what, answer } of lists(B)) {
+      it(`--remove of a friend ${s.state} says still deleting, keeping every database, when the copy's DELETE fails once and the list then answers ${what}; then deletes`, async () => {
+        await seedUser(db.raw(), { uid: B, status: "disabled" });
+        await s.build(B);
+        const all = left(B);
+        failing.set(`DELETE lb-u-${B}${s.copy}`, () => {
+          failing.delete(`DELETE lb-u-${B}${s.copy}`);
+          failing.set("GET /databases", answer);
+          return page503();
+        });
+        expect(await user(["--remove", B], deps())).toBe(1);
+        expect(logs.at(-1)).toBe(`${B}: still deleting; the daily chores retry it, or run --remove again`);
+        expect(await bRow()).toEqual({ status: "deleting", db_name: `lb-u-${B}${s.row}` });
+        expect(left(B)).toEqual(all);
+        failing.clear();
+        expect(await user(["--remove", B], deps())).toBe(0);
+        expect(await bRow()).toEqual({ status: "deleted", db_name: `deleted:${B}` });
+        expect(left(B)).toEqual([]);
+      });
+    }
+
+    for (const { what, answer } of lists(D)) {
+      it(`--revoke of an invite ${s.state} withdraws nothing, exiting 1, when the last run's DELETE of the copy failed and the list answers ${what}; then withdraws`, async () => {
+        await invited();
+        await s.build(D);
+        const all = left(D);
+        failing.set(`DELETE lb-u-${D}${s.copy}`, page503);
+        expect(await invite(["--revoke", D], deps())).toBe(1);
+        failing.clear();
+        failing.set("GET /databases", answer);
+        expect(await invite(["--revoke", D], deps())).toBe(1);
+        expect(logs.at(-1)).toBe("not withdrawn: pending destroy");
+        expect(await dRows()).toEqual([{ status: "invited" }, { status: "approved" }]);
+        expect(left(D)).toEqual(all);
+        failing.clear();
+        expect(await invite(["--revoke", D], deps())).toBe(0);
+        expect(await dRows()).toEqual([]);
+        expect(left(D)).toEqual([]);
+      });
+    }
   }
 });

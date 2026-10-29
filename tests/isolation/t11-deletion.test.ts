@@ -581,7 +581,8 @@ describe("withdrawing an unclaimed invite (invite.mjs --revoke, the 14-day expir
   // Lane 0524: the original is now looked up by name too, so a failed list read as [] waits in the
   // case above as well. An invite restored twice has a third database, the first restore's -r1,
   // which only the list finds: after a stopped withdrawal has destroyed the row's -r2 and the
-  // original, a failed list must still wait.
+  // original, a failed list must still wait. Since lane 0528 step 2 destroys -r1 before those two, a
+  // withdrawal stops there only when its list left -r1 out (PLAN §12.3 step 2).
   it("waits, keeping its row, request and -r1, when the list fails after a stopped withdrawal of an invite restored twice left only -r1; the next run withdraws it", async () => {
     await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrd', 'd@example.com', 'n', 'pending', 0, 0, 't')");
     await seedApprovedInvite(db.raw(), { rid: "rrrrrrrrrrrd", uid: D, invitedAt: 0 });

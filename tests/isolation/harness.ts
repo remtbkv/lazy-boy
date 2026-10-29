@@ -526,6 +526,22 @@ export function listsAfterAStoppedRun(names: () => string[], ...uids: string[]):
   ];
 }
 
+/** Lists Turso answers with a 200 after a run failed on the DELETE of a copy only the list finds
+ *  (lane 0528): a uid restored twice (the first restore's stripped `-r1`) or a §12.5 restore in
+ *  flight (its copy made, `db_name` not yet moved). Step 2 destroys such copies before the row's own
+ *  database and the original, so that run left every database of the uid's, and each list leaves out
+ *  one of the two the job looks up by name: an empty array, the other databases only, the row's own
+ *  database alone (`rows`: each uid's `db_name`). The job waits on each. `names` is what Turso holds,
+ *  read when the list is asked for; more than one uid builds the lists for each at once. */
+export function listsAfterACopysDeleteFailed(names: () => string[], rows: Record<string, string>): { what: string; answer: () => Response }[] {
+  const theUids = (n: string) => Object.keys(rows).some((uid) => n.includes(uid));
+  return [
+    { what: "an empty array", answer: () => Response.json({ databases: [] }) },
+    { what: "the other databases only", answer: () => Response.json({ databases: names().filter((n) => !theUids(n)).map((Name) => ({ Name, group: "default" })) }) },
+    { what: "the row's own database alone", answer: () => Response.json({ databases: Object.values(rows).map((Name) => ({ Name, group: "default" })) }) },
+  ];
+}
+
 /** Row names no deletion of B's takes (`users.db_name` is UNIQUE, so not the admin's `lazyboy`). */
 export const NOT_B_ROW_NAMES = [
   ...NOT_USERS_DB_NAMES.filter((n) => n !== "lazyboy"),
