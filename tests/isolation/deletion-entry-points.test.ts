@@ -362,3 +362,51 @@ describe("deleteAccount and withdrawExpiredInvite after a stopped run of a frien
     });
   }
 });
+
+describe("the daily chores' own wiring after a stopped run (daily-4a.ts phase4aChores())", () => {
+  // Lane 0524's notes (K5, K6, K14, K15): deps built in daily-4a.ts with a list or a look up that
+  // swallowed a failure went unseen, since the chores' cases failed only DELETEs or a list that a
+  // swallowed [] answers the same. B deleting and D expired, each in a stopped run's state.
+  const deletions = () => phase4aChores().find(([name]) => name === "deletions")![1]();
+  const rows = async () => [await rowOf(B), await rowOf(D)];
+  const finishBoth = async () => {
+    failing.clear();
+    expect(await deletions()).toBe("retried done; day4 none; invites done");
+    expect(await rows()).toEqual([{ status: "deleted", db_name: `deleted:${B}` }, null]);
+    expect([...left(B), ...left(D)]).toEqual([]);
+  };
+  beforeEach(() => q("UPDATE users SET status = 'deleting', status_at = 0 WHERE uid = :u", { u: B }));
+
+  it("each restored twice, each -r1's DELETE failed once, then the list a 503 page: the retry and the expiry wait, keeping each -r1; the next run finishes both", async () => {
+    await restoredAgain(B);
+    await restoredAgain(D);
+    failing.set(`DELETE lb-u-${B}-r1`, page503);
+    failing.set(`DELETE lb-u-${D}-r1`, page503);
+    expect(await deletions()).toBe("retried pending:destroy; day4 none; invites pending:destroy");
+    failing.clear();
+    failing.set("GET /databases", page503);
+    expect(await deletions()).toBe("retried pending:destroy; day4 none; invites pending:destroy");
+    expect(await rows()).toEqual([
+      { status: "deleting", db_name: `lb-u-${B}-r2` },
+      { status: "invited", db_name: `lb-u-${D}-r2` },
+    ]);
+    expect([...left(B), ...left(D)]).toEqual([`lb-u-${B}-r1`, `lb-u-${D}-r1`]);
+    await finishBoth();
+  });
+
+  it("each original's DELETE failed once, then each original's look up a 503 page: the retry and the expiry wait, keeping each original; the next run finishes both", async () => {
+    failing.set(`DELETE lb-u-${B}`, page503);
+    failing.set(`DELETE lb-u-${D}`, page503);
+    expect(await deletions()).toBe("retried pending:destroy; day4 none; invites pending:destroy");
+    failing.clear();
+    failing.set(`GET lb-u-${B}`, page503);
+    failing.set(`GET lb-u-${D}`, page503);
+    expect(await deletions()).toBe("retried pending:destroy; day4 none; invites pending:destroy");
+    expect(await rows()).toEqual([
+      { status: "deleting", db_name: `lb-u-${B}-r1` },
+      { status: "invited", db_name: `lb-u-${D}-r1` },
+    ]);
+    expect([...left(B), ...left(D)]).toEqual([`lb-u-${B}`, `lb-u-${D}`]);
+    await finishBoth();
+  });
+});
