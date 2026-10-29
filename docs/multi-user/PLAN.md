@@ -1998,8 +1998,8 @@ no database, which the job passes over, and any other answer that does not carry
 `readOwner`) no `owner_uid` row, a NULL one, or no `meta` table at all (a copy whose import failed) is
 empty, and any other failed read throws. Both read Turso's list alike too: any answer but a 200 with a
 `databases` array whose every entry carries its `Name` throws (`turso-platform.ts` `listDatabaseNames`,
-`turso-mac.mjs` `names()`), and a list that leaves out the row's own database while its look up finds
-it counts as failed (step 2). The list and the owner reads come before step 1, so when one
+`turso-mac.mjs` `names()`), and a list that leaves out the row's own database or the original
+`lb-u-<uid>` while its look up finds it counts as failed (step 2). The list and the owner reads come before step 1, so when one
 fails on a row step 1 has not moved, nothing changes: the job answers `pending: check` and records a
 `deletion-stalled` event, which the hourly health check reports (§7.10), since the daily runs retry
 only a `deleting` row and a `revoked` one from its day 4; Disconnect tells the person nothing was
@@ -2013,15 +2013,22 @@ a disconnect and the daily triggers and from `user.mjs` for a removal.
 1. `status = 'deleting'` and `session_epoch + 1`, so every session dies; delete the `sync_state` row,
    so the cron stops; delete the token row, so every Spotify call stops. Token writes are conditional
    on a live owner (§5.2), so a refresh in flight lands nothing after this step.
-2. Destroy every database of the uid's through Turso's Platform API, found in its list of the
-   organization's databases: `lb-u-<uid>` and each `lb-u-<uid>-r<N>`, the original a restore left
-   behind included. The destroy takes no other name (`^lb-u-[a-z2-7]{12}(-r[0-9]{1,3})?$`). The
-   row's own database is looked up by name and the others are found only in the list, so a list
-   whose entries carry no `Name`, or one that leaves out the row's own database while Turso has it
-   (empty, or cut short), makes the job wait as a failed list does; a row's database Turso answers
-   404 for is passed over, listed or not. A list that names the row's own database and leaves out
-   another of the uid's is believed, and that one is left (Turso documents the list as one answer,
-   with no paging).
+2. Destroy every database of the uid's through Turso's Platform API: `lb-u-<uid>` and each
+   `lb-u-<uid>-r<N>`, the original a restore left behind included, the row's own first. The destroy
+   takes no other name (`^lb-u-[a-z2-7]{12}(-r[0-9]{1,3})?$`). The row's own database and the
+   original `lb-u-<uid>` are looked up by name whatever the list says, and any other
+   `lb-u-<uid>-r<N>` is found only in Turso's list of the organization's databases, so a list whose
+   entries carry no `Name`, or one that leaves out the row's own database or the original while
+   Turso has it (empty, or cut short), makes the job wait as a failed list does; a database Turso
+   answers 404 for is passed over, listed or not. That holds in the stopped state too: a run that
+   destroyed a restored row's own `lb-u-<uid>-r<N>` and failed on the original leaves the row
+   naming a database Turso no longer has, and the next run still finds the original by name, so it
+   waits on such a list instead of finishing with the original left (lane 0524). A list that names
+   those two (or whichever of them Turso has) and leaves out another of the uid's is believed, and
+   that one is left (Turso documents the list as one answer, with no paging). For a friend restored
+   twice, that other is the first restore's copy: once a stopped run has destroyed the row's own
+   database and the original, a list that fails still makes the job wait, but a 200 list without
+   the copy, an empty one included, is believed and the copy is left.
 3. Delete the user's `api_log` and `client_metrics` rows on the telemetry store, and append a one-line
    record of the deletion there (§12.5 reads it after an app-database restore); if the Zenbook is
    down, every tick retries until it succeeds (§7.11).
@@ -2128,8 +2135,10 @@ restore re-issues (§4.5). The runbook, per kind of database (migration 1):
   `lb-u-<uid>-r<N>`, N from 1 to 999 and not yet in `turso db list`: the deletion job destroys
   `lb-u-<uid>` and every `lb-u-<uid>-r` with one to three digits (`-r0` and `-r007` too) and no others
   (§12.3), so it takes the restored database and the original, which stays until then, when Turso's
-  list names the original: the job finds every database but the row's own in that list, and waits on
-  a list whose entries carry no `Name` or that leaves out the row's own database (§12.3 step 2).
+  list names the original: the job looks both up by name and finds any other `lb-u-<uid>-r<N>` only in
+  that list, and waits on a list whose entries carry no `Name` or that leaves out the row's own
+  database or the original while Turso has it, the next run of a deletion stopped between the two
+  included (§12.3 step 2).
 - **`lazyboy-app`**: restored state revives what changed since the copy, so before the pingers resume:
   delete every `users` row none of whose databases (`lb-u-<uid>`, `lb-u-<uid>-r<N>`) still appears in
   `turso db list`, re-run their telemetry deletion, and re-apply every deletion and disable recorded
@@ -2222,7 +2231,9 @@ rows and is undone from its snapshot. The Oct 14 version's deletion of foreign p
   the stripped original, each set right by its runbook and deleted the same way: a row an app-database
   restore took back to the original, and the stub for a friend an app-database copy did not hold. Then
   a deletion stopped after it destroyed the restored copy, which leaves no database carrying the uid:
-  the row set right by the runbook (named for the gone copy) and the deletion finished.
+  the row set right by the runbook (named for the gone copy) and the deletion finished. The stopped
+  deletion's next run finds the original by name (§12.3 step 2), so it destroys the original, and it
+  waits instead while Turso's list leaves the original out.
 - **Preview without store variables, dev on its own app database, no platform token in `.env.local`**,
   all confirmed.
 - **Old builds out of reach**: every production deployment built before Phase 1 deleted; Deployment

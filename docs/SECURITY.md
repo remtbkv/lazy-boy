@@ -141,8 +141,14 @@ and the app follows `users.db_name` on every request, so a new name is safe.
   friend's new name is `lb-u-<uid>-r<N>` (N from 1 to 999, unused): the deletion job destroys
   `lb-u-<uid>` and every `lb-u-<uid>-r` with one to three digits (`-r0` and `-r007` too), so it
   takes the restored database and the original together when Turso's list names the original: the
-  job looks the row's own database up by name and finds the others only in the list, and it waits
-  on a list whose entries carry no `Name` or that leaves out the row's own database.
+  job looks the row's own database and the original `lb-u-<uid>` up by name and finds any other
+  `lb-u-<uid>-r<N>` only in the list, and it waits on a list whose entries carry no `Name` or that
+  leaves out the row's own database or the original while Turso has it. That includes the next run
+  of a deletion stopped after it destroyed the row's own restored copy and before the original: the
+  row then names a database Turso no longer has, and the original is still found by name. A 200
+  list is believed about any other copy: for a friend restored twice whose stopped deletion left
+  only the first restore's copy, a list without that copy, an empty one included, ends the job with
+  it left (multi-user PLAN §12.3 step 2).
 - **`lazyboy-app`**: the restored copy revives what changed since it was taken, so before the
   pingers resume: delete every `users` row none of whose databases (`lb-u-<uid>`,
   `lb-u-<uid>-r<N>`) still exists (`turso db list`), re-run their telemetry deletion, re-apply
@@ -247,8 +253,9 @@ every friend with one redeploy.
   stands, run by the daily chores (`/api/cron/daily`, and the tick when they are overdue), which
   also retry any deletion still `deleting`.
 - **What it removes**: the sessions (epoch + 1), the token, queue, lock and request rows, every
-  database of the uid's, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>`, found in Turso's list
-  (Turso's Platform API, `TURSO_PLATFORM_TOKEN`, Production only), their rows in every telemetry
+  database of the uid's, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>` (the row's own and
+  `lb-u-<uid>` looked up by name, any other found in Turso's list; Turso's Platform API,
+  `TURSO_PLATFORM_TOKEN`, Production only), their rows in every telemetry
   table with a `user_id` column (api_log, client_metrics, the meter's cpu_meter), then the users
   row becomes `deleted` (uid, account_id, status, date) for at most five days. While that row is
   kept, every daily run deletes the uid's telemetry rows again (a request or task in flight writes
@@ -261,7 +268,7 @@ every friend with one redeploy.
 - **When it cannot read** Turso's list or a database's owner (an owner missing, NULL or with no
   `meta` table reads as none; only a 404 is no database; any other failed look up or read is not an
   answer, and neither is a list whose entries carry no `Name` or that leaves out the row's own
-  database while Turso has it), it changes nothing and records a `deletion-stalled` event, which
+  database or the original `lb-u-<uid>` while Turso has it), it changes nothing and records a `deletion-stalled` event, which
   `/api/cron/health` reports once (`event`), since the daily runs retry only a `deleting` row and a `revoked` one
   from its day 4; a row already `deleting` records none and waits for them. Disconnect tells the person nothing was
   changed and to try again; `user.mjs` says the same. Once Turso answers, Rem runs `node
