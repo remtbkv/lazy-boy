@@ -14,10 +14,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { disconnect, DISCONNECT_WORD } from "@/lib/account";
 import { getAppMeta } from "@/lib/app-db";
 import { phase4aChores } from "@/lib/daily-4a";
 import { LEASE_WINDOW_MS } from "@/lib/deletion";
 import { deleteAccount, withdrawExpiredInvite } from "@/lib/deletion-runtime";
+import { mintUid } from "@/lib/identity";
 import { failingLookUpsAndDeletes, freshAppDb, listsAfterACopysDeleteFailed, listsAfterAStoppedRun, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
 
 // Turso's databases by name, each a local file; a database's Hostname is its name, and the owner
@@ -170,6 +172,21 @@ describe("withdrawExpiredInvite (the 14-day expiry) over a Turso that answers th
       expect(left(D)).toEqual([]);
     });
   }
+});
+
+describe("Disconnect's own run (account.ts disconnect, its default run)", () => {
+  // Lane 0528's note J15: no test ran disconnect() over its default run, so deps built there whose
+  // look up of the original read a failure as no database went unseen: the run destroyed the row's
+  // -r1 and left the original, and the person was told the account was closed.
+  it("changes nothing but one deletion-stalled event when the original's look up answers a 503 page", async () => {
+    failing.set(`GET lb-u-${B}`, page503);
+    const now = Date.now();
+    const o = await disconnect({ uid: mintUid(B), admin: false }, { typed: DISCONNECT_WORD, authTime: Math.floor(now / 1000) - 60, nowMs: now });
+    expect(o).toEqual({ ok: true, outcome: { kind: "pending", step: "check" } });
+    expect(await rowOf(B)).toEqual({ status: "active", db_name: `lb-u-${B}-r1` });
+    expect(left(B)).toEqual([`lb-u-${B}`, `lb-u-${B}-r1`]);
+    expect(await q("SELECT uid, code FROM events")).toEqual([{ uid: B, code: "deletion-stalled" }]);
+  });
 });
 
 describe("the daily chores over their own runtime deps (daily-4a.ts phase4aChores())", () => {
