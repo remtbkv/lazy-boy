@@ -481,4 +481,55 @@ describe("--remove and --revoke over a Turso that answers the list and fails a l
       expect(left(D)).toEqual([]);
     });
   }
+
+  // Lane 0524 (K3, K4): with the original looked up by name, a list failure swallowed into [] waits
+  // while it or the row's own database is there. A friend restored twice has a third, the first
+  // restore's -r1, which only the list finds: a run that destroyed the row's -r2 and the original
+  // and stopped on -r1's DELETE leaves -r1 alone, and a failed list must still wait there.
+  const restoredTwice = async (uid: string) => {
+    await userDb(`lb-u-${uid}`, null);
+    await userDb(`lb-u-${uid}-r1`, null);
+    await userDb(`lb-u-${uid}-r2`, uid);
+    await q("UPDATE users SET db_name = :n WHERE uid = :u", { n: `lb-u-${uid}-r2`, u: uid });
+  };
+
+  for (const { what, answer } of listsAfterAStoppedRun(() => Object.keys(dbs), B).filter((l) => l.fails)) {
+    it(`--remove of a friend restored twice says still deleting, keeping -r1, when its DELETE fails once and the list then answers ${what}; then deletes`, async () => {
+      await seedUser(db.raw(), { uid: B, status: "disabled" });
+      await restoredTwice(B);
+      failing.set(`DELETE lb-u-${B}-r1`, () => {
+        failing.delete(`DELETE lb-u-${B}-r1`);
+        failing.set("GET /databases", answer);
+        return page503();
+      });
+      expect(await user(["--remove", B], deps())).toBe(1);
+      expect(logs.at(-1)).toBe(`${B}: still deleting; the daily chores retry it, or run --remove again`);
+      expect(await bRow()).toEqual({ status: "deleting", db_name: `lb-u-${B}-r2` });
+      expect(left(B)).toEqual([`lb-u-${B}-r1`]);
+      failing.clear();
+      expect(await user(["--remove", B], deps())).toBe(0);
+      expect(await bRow()).toEqual({ status: "deleted", db_name: `deleted:${B}` });
+      expect(left(B)).toEqual([]);
+    });
+  }
+
+  for (const { what, answer } of listsAfterAStoppedRun(() => Object.keys(dbs), D).filter((l) => l.fails)) {
+    it(`--revoke of an invite restored twice withdraws nothing, exiting 1, when the last run's DELETE of -r1 failed and the list answers ${what}; then withdraws`, async () => {
+      await invited();
+      await restoredTwice(D);
+      failing.set(`DELETE lb-u-${D}-r1`, page503);
+      expect(await invite(["--revoke", D], deps())).toBe(1);
+      expect(left(D)).toEqual([`lb-u-${D}-r1`]);
+      failing.clear();
+      failing.set("GET /databases", answer);
+      expect(await invite(["--revoke", D], deps())).toBe(1);
+      expect(logs.at(-1)).toBe("not withdrawn: pending destroy");
+      expect(await dRows()).toEqual([{ status: "invited" }, { status: "approved" }]);
+      expect(left(D)).toEqual([`lb-u-${D}-r1`]);
+      failing.clear();
+      expect(await invite(["--revoke", D], deps())).toBe(0);
+      expect(await dRows()).toEqual([]);
+      expect(left(D)).toEqual([]);
+    });
+  }
 });
