@@ -45,8 +45,11 @@ export async function dumpDb(dbName: string): Promise<string> {
   }
 }
 
-// One clock for both users, so their plays collide on (track id, played_at).
-const T0 = Date.UTC(2026, 9, 14, 18, 0, 0);
+// One clock for both users, so their plays collide on (track id, played_at). 18:00 UTC seven
+// days ago, relative to now: PLAY_DAY is past FROZEN_AFTER_DAYS (2; cached-reads' frozen read)
+// and inside HOME_DAILY_DAYS (14; the Home payload's positive control) on any run date, and
+// every seeded play (T0 - 60..10 min) is on one UTC day whatever the hour of the run.
+const T0 = Math.floor(Date.now() / 86_400_000) * 86_400_000 - 6 * 86_400_000 - 6 * 3_600_000;
 export const PLAY_DAY = new Date(T0 - 50 * 60_000).toISOString().slice(0, 10);
 const at = (minAgo: number) => new Date(T0 - minAgo * 60_000).toISOString();
 

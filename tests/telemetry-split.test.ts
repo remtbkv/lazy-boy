@@ -63,7 +63,8 @@ describe("two stores: core and telemetry", () => {
     await store.rebuildHomePayload();
     await logSpotifyRequest({ method: "GET", path: "/me/player", status: 200, retryAfter: null, source: "test" });
     await ledgerAdd("day_strip", 12);
-    await ledgerSet("2026-10-01", "_platform_total", 99);
+    // Today's UTC day, so readLedger(30)'s now-relative window below still holds it.
+    await ledgerSet(new Date().toISOString().slice(0, 10), "_platform_total", 99);
     await recordClientMetrics([{ session: "s", page: "/home", event: "pageview" }]);
 
     const core = await tablesIn(coreUrl);
