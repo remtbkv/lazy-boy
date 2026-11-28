@@ -40,7 +40,7 @@ src/app/(app)/           authed shell: layout gates (requirePageUser), renders t
                          history-actions.ts  Home's listen-history reads + the Spotify sync
 src/app/api/auth/        Auth.js route handler (NextAuth catch-all)
 src/app/api/tasks/       background-task progress polling endpoint
-src/app/api/metrics/     the browser's timings (lib/metrics-client.ts beacon) → client_metrics under the session's uid; always 204
+src/app/api/metrics/     the browser's timings (lib/metrics-client.ts beacon) → client_metrics under the session's uid; 204 whether or not the insert lands, 413 over 16 KiB or 50 events, 401/503 from the gate
 src/app/api/playlists/sync  one full library scan → DB, as a background task (the cron tick
                          keeps the store fresh; the client only fires this on a cold/empty store)
 src/app/api/playlists/[id]/tracks/  one playlist's freshness check: re-pages its tracks into the DB only when the snapshot_id changed
