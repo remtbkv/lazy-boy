@@ -15,7 +15,7 @@ const OWNER = "aaaaaaaaaaaa";
 process.env.OWNER_UID = OWNER;
 
 const state = vi.hoisted(() => ({
-  tokenRead: "ok" as "ok" | "fail",
+  tokenRead: "ok" as "ok" | "fail" | "none",
   spotifyCalls: 0,
 }));
 
@@ -27,6 +27,7 @@ vi.mock("@/lib/token-store-owner", () => ({
   ownerTokenStore: () => ({
     async get(uid: string) {
       if (state.tokenRead === "fail") throw new Error("store unavailable (stub)");
+      if (state.tokenRead === "none") return null;
       return { uid, accessToken: "tok", refreshToken: "r", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
     },
     async set() {},
@@ -84,5 +85,28 @@ describe("/api/now-playing when the signed-in user's token read fails (7758-1)",
     expect(state.spotifyCalls).toBe(0);
     expect({ status: res.status, playing: body.playing }).not.toEqual({ status: 200, playing: null });
     expect(res.status).toBe(503);
+  });
+
+  // Lane 7793. An allowed session whose row reads as nothing (cleared between the gate and the
+  // route, e.g. a sign-out in another tab) is the same "could not tell" as a thrown read: the
+  // route cannot tell the two apart, and a missing row on the next request is refused at the gate.
+  it("a token read that answers nothing past the gate is also 503, never 200 {playing:null}", async () => {
+    state.tokenRead = "none";
+    const res = await GET();
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "unavailable" });
+    expect(state.spotifyCalls).toBe(0);
+  });
+
+  // Lane 7793. The failure is this request's only: the next poll whose read succeeds serves the
+  // track, so nothing memoizes the rejected read across requests.
+  it("a 503 on a failed read, then the next good read serves the playing track", async () => {
+    state.tokenRead = "fail";
+    expect((await GET()).status).toBe(503);
+    state.tokenRead = "ok";
+    const res = await GET();
+    expect(res.status).toBe(200);
+    expect((await res.json()).playing?.track?.id).toBe("t1");
+    expect(state.spotifyCalls).toBe(1);
   });
 });
