@@ -120,4 +120,20 @@ describe("the meter's trailing flush (lane 7647, F5)", () => {
     expect(pendingInvocations()).toBe(1);
     expect(hooks.attempts).toBe(0);
   });
+
+  // Lane 7735: the guard's 10 s of room, from both sides. A wait ending at 295 s (inside the
+  // last 10 s) leaves the counts; one ending at 285 s holds and flushes them.
+  it.each([
+    [235_000, false],
+    [225_000, true],
+  ])("a finish after %i ms, its wait ending 60 s later: flushed %s", async (ranMs, flushes) => {
+    hooks.work.run({ route: "/api/cron/sync", isStaticGeneration: false }, () => meterRequest(meterStart(), "-"));
+    await vi.advanceTimersByTimeAsync(ranMs);
+    appMeter.reset(Date.now()); // as if a flush just ran: its counts are due in 60 s
+    const running = hooks.tasks.splice(0).map((t) => t());
+    await vi.advanceTimersByTimeAsync(FLUSH_EVERY_MS);
+    await Promise.all(running);
+    expect(hooks.flushes).toEqual(flushes ? [1] : []);
+    expect(pendingInvocations()).toBe(flushes ? 0 : 1);
+  });
 });
