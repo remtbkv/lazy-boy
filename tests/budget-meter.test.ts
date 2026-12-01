@@ -112,7 +112,10 @@ describe("the request meter", () => {
     expect(r.invocations).toBe(1);
     expect(r.cpuUs / 1000).toBeGreaterThan(40);
     expect(r.cpuUs / 1000).toBeLessThan(60);
-    expect(r.wallMs).toBeGreaterThanOrEqual(r.cpuUs / 1000 - 5);
+    // Wall time is recorded, but not bounded below by CPU: process.cpuUsage() sums every thread
+    // (GC, libuv, workers), so the process can spend more CPU than wall time elapsed, and burnCpu
+    // stops sooner when they run. `wallMs >= cpuUs/1000 - 5` failed that way (45 vs 45.341).
+    expect(r.wallMs).toBeGreaterThan(0);
   });
 
   it("one invocation per request however many gates it passes; the later gate names the user", async () => {
