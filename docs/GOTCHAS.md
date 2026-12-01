@@ -530,8 +530,11 @@ are easy to break:
   payload still in flight lands after it and would put the copy back.
 - **Every network-built set sets `fresh`.** The mount read can resolve seconds late (a slow or busy
   IndexedDB), and it yields only to `fresh`. The refresh's patch path once set `entries` without it
-  (the pair's handler bails when the history ref is replaced), so a late read replaced the patched
-  set with the stored one (L6 review, 2026-10-16).
+  (the pair's handler bailed when the history ref was replaced), so a late read replaced the patched
+  set with the stored one (L6 review, 2026-10-16). That bail also skipped the pair's whole settle
+  step when the patch landed mid-pair: a failed library half got no stored copy and no retry
+  (audit F3). The pair (`search-pair.ts`) now supersedes only on a drop or refetch of the history
+  request, and settles a patched one on the patched payload (lane 7643).
 - **Storage failures are silent misses** (private mode, quota, no IndexedDB): the page then behaves
   exactly as before the copy existed. Sizes and main-thread cost are in the module header.
 

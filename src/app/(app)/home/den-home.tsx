@@ -22,9 +22,9 @@ import {
   persistableDay,
   settleDayFetch,
   settlePayloads,
-  settleWithStored,
   type DaySettle,
 } from "@/lib/home-recovery";
+import { SearchPair } from "@/lib/search-pair";
 import { toast } from "@/lib/toast";
 import { addPlay, reconcilePlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
@@ -633,8 +633,6 @@ export function DenHome({
   /** Set once the network pair has built `entries`; a slower IndexedDB read must not undo it. */
   const fresh = useRef(false);
   const markIdb = useRef(false);
-  const libReq = useRef<Promise<LibraryPayload | null> | null>(null);
-  const histReq = useRef<Promise<HistoryPayload | null> | null>(null);
   // Whether `entries` can be trusted about PLAYS. False when the library half loaded and the
   // history half did not: the set then finds songs but knows nothing about listening, and a
   // row that renders "Never played" off it is stating a fact it does not have. Rem hit exactly
@@ -644,8 +642,7 @@ export function DenHome({
   // When a failed half may be retried. A failed half used to be permanent for the visit —
   // the refs are the idempotence guard, so a null result stuck (the library half until the
   // burn review 2026-10-03, U1). Bounded so a run of keystrokes can't turn one failure into a
-  // request loop.
-  const retryAt = useRef(0);
+  // request loop. The retry window lives in the pair (search-pair.ts).
   const RETRY_MS = 30_000;
   // Where a query would be answered from right now. Only the perf readout reads it.
   const indexStatus = useRef<IndexStatus>("fallback");
@@ -653,42 +650,27 @@ export function DenHome({
   // that must not re-run (see its note), and the uid does not change within a page.
   const uidRef = useRef(uid);
 
-  const loadIndex = () => {
-    // Idempotent, and it HAS to be: this is called from an effect that also reads `entries`, so
-    // a call that re-attached a handler to the already-resolved requests would rebuild the set,
-    // hand back a new array identity, re-run the effect and call this again — a render loop
-    // that pins the tab. One handler per pair of requests; a re-fetch only happens after a
-    // ref is cleared (new plays landed).
-    // A half that failed earlier is allowed one retry per window — otherwise a single 500
-    // leaves the whole visit without play data (the 2026-08-22 outage) or without every
-    // never-played library song.
-    if ((!libReq.current || !histReq.current) && Date.now() < retryAt.current) return;
-    if (libReq.current && histReq.current) return;
-    // A set built from the browser's copy is already answering; it stays "idb" until this lands.
-    if (!libReq.current && indexStatus.current !== "idb") indexStatus.current = "fetching";
+  // The pair of payload requests, the retry window and the settle step (search-pair.ts). Created
+  // once, by the first effect below (effects run in order, so before any effect that loads or
+  // refreshes, and never during render); its callbacks read only refs and state setters.
+  const pairRef = useRef<SearchPair<LibraryPayload, HistoryPayload> | null>(null);
+  useEffect(() => {
     // The validators are search-cache.ts's, so a stored body is held to the same checks. Every
     // route body carries its version as `v` (api/search/*/route.ts).
     const keep = (kind: Kind) => (text: string, d: unknown) => {
       const v = (d as { v?: string | null }).v ?? null;
       void writeStored(idbKV(uidRef.current), slotFor(uidRef.current, kind), v, text);
     };
-    libReq.current ??= fetchPayload<LibraryPayload>(
-      "/api/search/library",
-      uidRef.current,
-      libraryOk,
-      keep("library"),
-    );
-    histReq.current ??= fetchPayload<HistoryPayload>(
-      "/api/search/history",
-      uidRef.current,
-      historyOk,
-      keep("history"),
-    );
-    const [lib, hist] = [libReq.current, histReq.current];
-    void Promise.all([lib, hist]).then(([l, h]) => {
-      // A refresh that found new plays drops the history request to force a re-fetch; ignore a
-      // pair that was superseded while in flight.
-      if (libReq.current !== lib || histReq.current !== hist) return;
+    pairRef.current ??= new SearchPair<LibraryPayload, HistoryPayload>({
+      fetchLib: () =>
+        fetchPayload<LibraryPayload>("/api/search/library", uidRef.current, libraryOk, keep("library")),
+      fetchHist: () =>
+        fetchPayload<HistoryPayload>("/api/search/history", uidRef.current, historyOk, keep("history")),
+      stored: () => stored.current,
+      // A set built from the browser's copy is already answering; it stays "idb" until this lands.
+      onStart: (libStarting) => {
+        if (libStarting && indexStatus.current !== "idb") indexStatus.current = "fetching";
+      },
       // home-recovery.ts settlePayloads owns the rules: a failed half drops its ref and arms a
       // retry; both failed or both EMPTY → server fallback (an empty set is truthy and used to
       // render "No songs match" for the visit, audit 2026-08-19 T2.6), keeping any earlier
@@ -696,21 +678,30 @@ export function DenHome({
       // says so rather than rendering its silence as "never".
       // settleWithStored adds the browser's copy: it answers a half the network failed to
       // deliver (the retry still runs for that half).
-      const s = settleWithStored(l, h, stored.current.lib, stored.current.hist);
-      indexStatus.current = s.status;
-      if (s.clearLib) libReq.current = null;
-      if (s.clearHist) histReq.current = null;
-      if (s.armRetry) retryAt.current = Date.now() + RETRY_MS;
-      if (!s.build) return;
-      fresh.current = true;
-      markIdb.current = false;
-      setPlaysKnown(s.playsKnown);
-      setEntries(buildEntries(s.lib, s.hist));
-      // The history half also feeds the day list (buildDays). Only set on success: a failed
-      // history fetch must leave an earlier payload — and the days derived from it — standing.
-      if (h) setHistory(h);
+      onSettle: (s, h) => {
+        indexStatus.current = s.status;
+        if (!s.build) return;
+        fresh.current = true;
+        markIdb.current = false;
+        setPlaysKnown(s.playsKnown);
+        setEntries(buildEntries(s.lib, s.hist));
+        // The history half also feeds the day list (buildDays). Only set on success: a failed
+        // history fetch must leave an earlier payload — and the days derived from it — standing.
+        if (h) setHistory(h);
+      },
+      retryMs: RETRY_MS,
     });
-  };
+  }, []);
+
+  // Idempotent, and it HAS to be: this is called from an effect that also reads `entries`, so
+  // a call that re-attached a handler to the already-resolved requests would rebuild the set,
+  // hand back a new array identity, re-run the effect and call this again — a render loop
+  // that pins the tab. One handler per pair of requests; a re-fetch only happens after a
+  // ref is cleared (new plays landed).
+  // A half that failed earlier is allowed one retry per window — otherwise a single 500
+  // leaves the whole visit without play data (the 2026-08-22 outage) or without every
+  // never-played library song.
+  const loadIndex = () => pairRef.current?.load();
 
   // Opt-in timing readout (lib/search-perf.ts): one console line per query, off unless the
   // `lb-perf` flag is set. Keyed on the query alone — the search effect below also re-runs when
@@ -859,38 +850,36 @@ export function DenHome({
       // Tell the server the newest play minute the in-memory index holds, so it can hand
       // back exactly the plays the index is missing — including ones the cron tick synced
       // (those return added=0 here and would otherwise slip through until the next payload).
-      const held = histReq.current ? await histReq.current : null;
+      const held = (await pairRef.current?.held()) ?? null;
       const r = await refreshHistoryAction(want, daily.length, held?.plays[0]?.[1] ?? null);
       // New plays the index is missing. The server payload only rebuilds every 10 min (the
       // slow marker), so a refetch would come back without them — instead PATCH the copy in
       // memory with the delta, and search knows the play instantly. The next cold load
       // reconciles from the server. Only the history half — the library payload does not
       // move when you listen, which is the whole reason the two are separate.
+      // No payload in memory yet (still fetching or failed) — the pair drops the history
+      // request and refetches it: the old drop-and-refetch is the right fallback; the
+      // ≤10-min-stale copy beats none.
       if (r.newPlays?.length) {
-        const hist = histReq.current ? await histReq.current : null;
-        if (hist) {
-          const patched = patchHistoryPayload(hist, r.newPlays);
+        const newPlays = r.newPlays;
+        const p = await pairRef.current?.patchHistory((hist) => {
+          const patched = patchHistoryPayload(hist, newPlays);
           // The delta can re-deliver the boundary minute (the server filters `>=` now);
           // when everything deduped away, `plays` is the same reference — skip the
           // re-render entirely.
-          if (patched.plays !== hist.plays) {
-            histReq.current = Promise.resolve(patched);
-            const lib = libReq.current ? await libReq.current : null;
-            // This set is fresher than the browser's copy, and the pair's own handler, which
-            // would have said so, bails once the history ref is replaced: a late IndexedDB
-            // read must not undo it, nor mark index-idb for it.
-            fresh.current = true;
-            markIdb.current = false;
-            setEntries(buildEntries(lib, patched));
-            // Same delta, same object: the derived days re-group off the patched payload, so a
-            // play that just landed is in yesterday's rows too if that is where it belongs.
-            setHistory(patched);
-          }
-        } else {
-          // No payload in memory yet (still fetching or failed) — the old drop-and-refetch
-          // is the right fallback; the ≤10-min-stale copy beats none.
-          histReq.current = null;
-          loadIndex();
+          return patched.plays !== hist.plays ? patched : null;
+        });
+        if (p && p !== "refetch") {
+          // This set is fresher than the browser's copy, and the pair's own handler, which
+          // says so, may not have run yet (a pair still in flight settles after this, on the
+          // patched payload, lane 7643): a late IndexedDB read must not undo it, nor mark
+          // index-idb for it.
+          fresh.current = true;
+          markIdb.current = false;
+          setEntries(buildEntries(p.lib, p.hist));
+          // Same delta, same object: the derived days re-group off the patched payload, so a
+          // play that just landed is in yesterday's rows too if that is where it belongs.
+          setHistory(p.hist);
         }
       }
       if (!r.ok || selRef.current !== at || refreshRun.current !== run) return;
