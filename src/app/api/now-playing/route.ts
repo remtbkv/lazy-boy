@@ -61,11 +61,16 @@ export async function GET() {
         // Never cached — resolve once and cache. `null` (negative-cached, known 403/404)
         // deliberately falls through with no name and no Spotify call: re-hitting it every
         // 6s poll is what the negative cache exists to prevent.
-        const resolved = await sp.contextName(playing.context.uri);
+        // A transient failure (429, 5xx, timeout: contextName rethrows all but 403/404) is
+        // `undefined`: the player read succeeded, so answer the track with no name and cache
+        // nothing, and the next poll retries. Throwing here made the whole answer a 503 (or a
+        // 429) and the chip held its last state while the context kept failing (lane 7651).
+        // A 429 has already set the client's shared cooldown, so the next poll still backs off.
+        const resolved = await sp.contextName(playing.context.uri).catch(() => undefined);
         if (resolved) {
           await store.recordContexts([{ uri: playing.context.uri, name: resolved.name, type: resolved.type }]);
           context = { name: resolved.name, type: resolved.type };
-        } else {
+        } else if (resolved === null) {
           // Cache the FAILURE too. Only the sync path wrote negative rows, so a 403'd
           // context playing right now (a friend's playlist, dev mode) cost ~2 forbidden
           // Spotify calls per 6s poll until a sync happened to carry the URI — ~1,200
