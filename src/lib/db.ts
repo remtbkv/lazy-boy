@@ -855,10 +855,25 @@ function trackUpsertStmt(t: TrackFields): InStatement {
   };
 }
 
+/** The harvest's `last_sync` stamp, which capture health (capture-health.ts) reads. */
+function lastSyncStmt(): InStatement {
+  return {
+    sql: `INSERT INTO meta (key, value) VALUES ('last_sync', :v)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    args: { v: new Date().toISOString() },
+  };
+}
+
 /** Insert plays, deduped on (track, played_at). Returns how many were new. */
 async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
-  if (plays.length === 0) return 0;
   const client = await u.client();
+  // An empty list is still a successful read of recently-played, so it is a harvest and
+  // stamps last_sync; returning before the stamp read as "History capture stopped" for an
+  // account with no recent plays (lane 7650). A failed read never gets here.
+  if (plays.length === 0) {
+    await client.execute(lastSyncStmt());
+    return 0;
+  }
   // Diff before writing: the sync hands us the same ~50 recently-played rows every couple
   // of minutes, and blindly upserting them burned ~50 billed row writes per tick on
   // identical data. Two small indexed reads find what actually changed; a no-change tick
@@ -917,11 +932,7 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   const changed = stmts.length > 0;
   if (changed) stmts.push(writeSeqStmt());
   // Stamp last_sync atomically with the plays.
-  stmts.push({
-    sql: `INSERT INTO meta (key, value) VALUES ('last_sync', :v)
-          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-    args: { v: new Date().toISOString() },
-  });
+  stmts.push(lastSyncStmt());
   const results = await client.batch(stmts, "write");
   // A renamed song can move the verdict of older plays, from any playlist.
   if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });

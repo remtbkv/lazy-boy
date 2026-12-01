@@ -89,7 +89,8 @@ describe("T8: a users row pointing B at A's database", () => {
     const asB = forUserAt(B, "t8");
     await expect(asB.searchHistory("")).rejects.toBeInstanceOf(StoreRefusedError);
     await expect(asB.setUserTzOffset(60)).rejects.toMatchObject({ code: "owner-mismatch" });
-    await expect(asB.recordPlays([])).resolves.toBe(0); // no statement at all: nothing to refuse
+    // An empty harvest still writes the last_sync stamp (lane 7650), so the open refuses it too.
+    await expect(asB.recordPlays([])).rejects.toMatchObject({ code: "owner-mismatch" });
     expect(await dumpDb("t8")).toBe(before);
     expect(await isolationEvents()).toContain(`owner-mismatch|${B}/${B}`);
     // A, already open in this process, is unaffected.
