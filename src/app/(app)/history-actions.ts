@@ -5,7 +5,9 @@ import { afterResponse } from "@/lib/after-response";
 import { requireActionUser } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
 import { syncRecentPlays } from "@/lib/sync/history";
-import { forUser, type DayStats, type StoredPlaylist, type TrackStats, type UserStore } from "@/lib/db";
+import { forUser, ledgerAdd, type DayStats, type StoredPlaylist, type TrackStats, type UserStore } from "@/lib/db";
+import { currentMode } from "@/lib/budget/mode";
+import { SYNC_ON_LOAD } from "@/lib/budget/modes";
 import { HISTORY_REFRESH_EXTRA_ROWS } from "@/lib/read-costs";
 import { tzOffsetMinutes } from "@/lib/tz";
 
@@ -124,13 +126,22 @@ export async function refreshHistoryAction(
   const store = await gated();
   if (!store) return NO_REFRESH;
   try {
-    const sp = await getSpotify(store.uid, "home-sync");
-    const { added } = await syncRecentPlays(sp, store);
+    // In freeze the harvest is the cron tick's alone, as on /api/sync (CAPACITY §6): no token
+    // read, no recently-played call, and the answer below comes from the store as it stands.
+    const harvest = SYNC_ON_LOAD[await currentMode()];
+    const { added } = harvest
+      ? await syncRecentPlays(await getSpotify(store.uid, "home-sync"), store)
+      : { added: 0 };
     // This fires every 120 s from an open tab, twice per track change and on visibility, so
     // it is the term an open tab contributes. Only the sync plus this action's own bounded
     // head/delta check are charged here — the strip, the day and the all-time list below are
     // ledgered under their own readers, and counting them twice would hide a real residual.
-    afterResponse(() => store.ledgerSyncCall("history_refresh", added, HISTORY_REFRESH_EXTRA_ROWS));
+    // A frozen call ran no sync, so only the head/delta check is charged.
+    afterResponse(() =>
+      harvest
+        ? store.ledgerSyncCall("history_refresh", added, HISTORY_REFRESH_EXTRA_ROWS)
+        : ledgerAdd("history_refresh", HISTORY_REFRESH_EXTRA_ROWS),
+    );
     const tz = await tzOffsetMinutes(store);
     const [daily, allTime, newPlays] = await Promise.all([
       store.getDailyStats(tz, Math.max(14, Math.min(days, 100000))),
