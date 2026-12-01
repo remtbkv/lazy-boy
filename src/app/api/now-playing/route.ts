@@ -43,7 +43,10 @@ export async function GET() {
   // signed-out answer is indistinguishable from "nothing playing".
   if (user.kind !== "allowed") return reply(null);
   const uid = user.gate.uid;
-  if (!accessToken) return reply(null, uid);
+  // The gate let the user in but the token could not be read (spotifyAccessTokenFor turns a
+  // failed store read into undefined; a missing row is refused at the gate): could not tell,
+  // the same non-200 as the catch below, never "nothing playing" (7758-1, lane 7782).
+  if (!accessToken) return Response.json({ error: "unavailable" }, { status: 503 });
   const store = forUser(uid);
   // Read beside the Spotify call, not before it: the mode's cache misses once per 10 minutes.
   const floor = currentMode().then((m) => NOW_PLAYING_MIN_POLL_MS[m]);
