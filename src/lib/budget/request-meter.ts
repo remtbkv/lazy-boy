@@ -45,6 +45,8 @@ type Open = { route: string; uid: string; start: MeterStart; bytes: number };
 // requests. The top-up stops where the oldest in-flight request began, whose own record will
 // hold what follows; so the rows never hold less than the process spent, and the top-up never
 // counts a microsecond a request's record also counts.
+//
+// `trailing` is set while one finish holds the trailing flush (below) for counts not yet due.
 type MeterGlobals = {
   __lbMeter?: {
     meter: MeterAggregate;
@@ -52,6 +54,7 @@ type MeterGlobals = {
     booted: boolean;
     bookedUs: number;
     inflight: Set<Open>;
+    trailing: boolean;
   };
 };
 const g = globalThis as unknown as MeterGlobals;
@@ -61,6 +64,7 @@ const shared = (g.__lbMeter ??= {
   booted: false,
   bookedUs: 0,
   inflight: new Set(),
+  trailing: false,
 });
 /** This process's counts since its last flush. */
 export const appMeter = shared.meter;
@@ -152,8 +156,32 @@ async function finish(rec: Open): Promise<void> {
     shared.bookedUs += cpuUs;
     topUp(day, total);
     if (appMeter.due(now)) await appMeter.flush(meterFlush, now);
+    else if (!shared.trailing) await trailingFlush(rec.start.at);
   } catch {
     /* counts that could not be taken are lost; the request is long answered */
+  }
+}
+
+/** The tail of a burst (lane 7647, F5): counts not yet due used to wait for the instance's next
+ *  request, and an instance retired first took them with it, so the meter erred low. One finish
+ *  at a time holds its after() open until the counts are due and flushes them there; the rest
+ *  leave theirs to it. It writes only when `due` would, so a burst costs at most one flush more
+ *  than the due rule. A refused flush ends it (the counts stay for the next request), and it
+ *  stops short of its request's function limit, after which the next finish takes over. */
+async function trailingFlush(startedAt: number): Promise<void> {
+  shared.trailing = true;
+  try {
+    for (let at = appMeter.dueAt(); at !== undefined; at = appMeter.dueAt()) {
+      // At least a second: a wake that finds another flush still out does not spin.
+      const wait = Math.max(1_000, at - Date.now());
+      // Room for the flush's one 4-second telemetry attempt (store-fetch.ts) inside the limit.
+      if (performance.now() + wait - startedAt > MAX_FUNCTION_MS - 10_000) return;
+      await new Promise((r) => setTimeout(r, wait));
+      const now = Date.now();
+      if (appMeter.due(now) && !(await appMeter.flush(meterFlush, now))) return;
+    }
+  } finally {
+    shared.trailing = false;
   }
 }
 

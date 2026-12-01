@@ -57,6 +57,12 @@ export class MeterAggregate {
     return this.invocationsSinceFlush >= FLUSH_EVERY_INVOCATIONS || now - this.lastAttemptAt >= FLUSH_EVERY_MS;
   }
 
+  /** When the clock alone makes `due` true (a minute after the last attempt); undefined with
+   *  nothing pending. */
+  dueAt(): number | undefined {
+    return this.pending.size === 0 ? undefined : this.lastAttemptAt + FLUSH_EVERY_MS;
+  }
+
   /** Write everything pending as one batch. False (and the counts kept) if `write` rejects. */
   async flush(write: (rows: MeterSample[]) => Promise<void>, now: number): Promise<boolean> {
     if (this.flushing) return false;

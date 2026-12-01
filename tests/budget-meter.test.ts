@@ -65,6 +65,9 @@ beforeEach(async () => {
   // As if a flush just ran: the requests below stay in the aggregate, where the tests read them.
   appMeter.reset(Date.now());
   rebase();
+  // As if a trailing flush were already waiting, so drainAfter() does not wait out its minute
+  // (tests/lane7647-meter-trailing-flush.test.ts holds the trailing flush on a fake clock).
+  (globalThis as unknown as { __lbMeter: { trailing: boolean } }).__lbMeter.trailing = true;
 });
 
 describe("the request meter", () => {
