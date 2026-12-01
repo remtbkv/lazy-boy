@@ -305,7 +305,9 @@ itself and backs off before a limit (docs/multi-user/CAPACITY.md §6).
   store's `cpu_meter`; a failed flush keeps its counts for the next. Counts not yet due are not
   left for the instance's next request: one finish at a time holds its `after()` open until they
   are due and flushes them (the trailing flush, lane 7647), so a burst's last minute is written
-  even when no request follows, at most one flush more than the due rule.
+  even when no request follows, at most one flush more than the due rule. A refused flush, or a
+  wait that would end within 10 s of its request's 300 s function limit, still leaves them for
+  the next request.
 - **The guard** (`budget.ts`, pure). Six dimensions: Vercel Active CPU (4 h), invocations (1M),
   Fast Origin Transfer (10 GB), CDN requests (1M); Turso rows read (500M) and written (10M). Each
   is projected to the end of the UTC month from month-to-date, with the meter's CPU calibration
