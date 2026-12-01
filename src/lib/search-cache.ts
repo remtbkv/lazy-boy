@@ -23,14 +23,18 @@
 //
 // The body is stored as the response TEXT, which is what the network path already holds; a read
 // parses it and runs the same validators as that path (fetchPayload), and a body that fails them is
-// deleted. Measured 2026-10-16 in headless Chromium on the M-series Mac with production's bodies
+// deleted. The record also keeps the ETag the route served the body with: it is the copy's
+// validator (PayloadCopy). Both routes answer `private, no-store`, so the browser's HTTP cache holds
+// nothing to revalidate; the next load sends this ETag as If-None-Match by hand and a 304 answers
+// from the copy (lane 7659, audit F2). The body's version alone cannot stand in for it: the ETag
+// also carries the server's store epoch and the UTC day it was served, which nothing here knows. Measured 2026-10-16 in headless Chromium on the M-series Mac with production's bodies
 // (library 807,930 B, history 1,797,528 B as UTF-8): put() holds the main thread 1.7 ms / 3.7 ms
 // (median of 5), 7.3 / 15.4 ms at 4x CPU throttle, which is why each half gets its own transaction
 // (both in one: 22 ms at 4x, over a 60 Hz frame). Putting the parsed history object instead cost
 // about the same (4.8 ms), so text is a simplicity choice, not a speed one. Every storage failure (private mode, quota, no IndexedDB) reads as a
 // miss and is otherwise silent: the page then behaves exactly as it did before this existed.
 import { HISTORY_INDEX_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
-import { bodyIsFor, userStorageName } from "@/lib/user-storage";
+import { bodyIsFor, clearIfSignedOut, userStorageName } from "@/lib/user-storage";
 
 export type Kind = "library" | "history";
 export type Slot = { userKey: string; epoch: string; kind: Kind; segment: string; shape: string };
@@ -44,7 +48,11 @@ export interface SearchKV {
   clear(): Promise<void>;
 }
 
-type Stored = { u: string; text: string };
+// `etag` is absent on a record written before lane 7659, and when the route sent none.
+type Stored = { u: string; text: string; etag?: string };
+
+/** A slot's body and the ETag the route served it with (null: none known). */
+export type Copy<T> = { body: T; etag: string | null };
 
 const STORE_EPOCH = "0";
 const SEGMENT = "all";
@@ -73,7 +81,7 @@ function decode(key: string): Tuple | null {
   }
 }
 
-/** The network path's checks (den-home.tsx fetchPayload), shared so a stored body passes exactly
+/** The network path's checks (fetchPayload below), shared so a stored body passes exactly
  *  what a fresh one must. A 200 is not "a payload this build can read" (GOTCHAS). */
 type Shaped = { tracks?: unknown; plays?: unknown } | null | undefined;
 const fiveSlot = (tracks: unknown[]) => !tracks.length || (tracks[0] as unknown[])?.length >= 5;
@@ -89,6 +97,11 @@ export const historyOk = (d: unknown): boolean => {
 
 /** The slot's last good body, or null. Clears the store when it holds another user's key. */
 export async function readStored<T>(kv: SearchKV, slot: Slot, ok: (d: unknown) => boolean): Promise<T | null> {
+  return (await readStoredCopy<T>(kv, slot, ok))?.body ?? null;
+}
+
+/** readStored, with the ETag the body was served with. */
+export async function readStoredCopy<T>(kv: SearchKV, slot: Slot, ok: (d: unknown) => boolean): Promise<Copy<T> | null> {
   try {
     const keys = await kv.keys();
     const decoded = keys.map((k) => [k, decode(k)] as const);
@@ -116,7 +129,7 @@ export async function readStored<T>(kv: SearchKV, slot: Slot, ok: (d: unknown) =
       await kv.del([hit[0]]);
       return null;
     }
-    return body as T;
+    return { body: body as T, etag: typeof rec?.etag === "string" ? rec.etag : null };
   } catch {
     return null;
   }
@@ -127,12 +140,19 @@ export async function readStored<T>(kv: SearchKV, slot: Slot, ok: (d: unknown) =
  *  load; signing in again is a full navigation (the OAuth round trip). */
 let ended = false;
 
-/** Store a validated body as the slot's last good copy, replacing any other version of it. */
-export async function writeStored(kv: SearchKV, slot: Slot, version: string | null, text: string): Promise<void> {
+/** Store a validated body as the slot's last good copy, replacing any other version of it.
+ *  `etag` is the one the route served it with, the copy's validator (null: it sent none). */
+export async function writeStored(
+  kv: SearchKV,
+  slot: Slot,
+  version: string | null,
+  text: string,
+  etag: string | null = null,
+): Promise<void> {
   if (ended) return;
   try {
     const key = encode(slot, version);
-    await kv.put(key, { u: slot.userKey, text } satisfies Stored);
+    await kv.put(key, { u: slot.userKey, text, ...(etag ? { etag } : {}) } satisfies Stored);
     const others = (await kv.keys()).filter((k) => {
       const t = decode(k);
       return k !== key && t?.[0] === slot.userKey && t[1] === slot.epoch && t[2] === slot.kind && t[3] === slot.segment;
@@ -149,6 +169,77 @@ export async function clearStored(kv: SearchKV): Promise<void> {
     await kv.clear();
   } catch {
     /* nothing stored, or nothing reachable */
+  }
+}
+
+// ---- The network path ----------------------------------------------------------------------
+// A 200 does NOT mean a payload this build can read. A cache one layer up — the browser's, or
+// Vercel's Data Cache, which outlives a deployment — can hand back a body written by an older
+// shape of the route; that is what broke production on 2026-08-05. The shape tokens make that
+// a miss rather than a hit, and this is the last line: an unreadable payload counts as NO
+// payload (the other half, or the server, answers), never as an empty or half-built one.
+// `keep` gets the body's text and its ETag once it has passed: the browser's copy stores that
+// text, so only a body this build could read is ever stored.
+// A body that names another user (`u`) is no body either: it came from another session's
+// copy, and this page renders only its own user's data (multi-user PLAN §6.2 layer 6, T7).
+// The app's signed-out 401 clears this browser's stored user data (user-storage.ts).
+// `held` is the copy this page already has: its ETag goes out as If-None-Match, and the route's
+// 304 answers with its body. A fetch with that header set skips the HTTP cache (Fetch Standard
+// §2.2.5), so the 304 reaches this code rather than being swapped for a cached body.
+export async function fetchPayload<T>(
+  url: string,
+  uid: string,
+  ok: (d: unknown) => boolean,
+  held: Copy<T> | null,
+  keep: (text: string, d: T, etag: string | null) => void,
+): Promise<T | null> {
+  try {
+    const r = await fetch(url, held?.etag ? { headers: { "If-None-Match": held.etag } } : undefined);
+    clearIfSignedOut(r, uid);
+    if (r.status === 304 && held?.etag) return held.body;
+    if (!r.ok) throw new Error(String(r.status));
+    const text = await r.text();
+    const d: unknown = JSON.parse(text);
+    if (!bodyIsFor(d, uid)) throw new Error(`${url}: a payload for another user`);
+    if (!ok(d)) throw new Error(`${url}: unrecognised payload shape`);
+    keep(text, d as T, r.headers.get("etag"));
+    return d as T;
+  } catch {
+    return null;
+  }
+}
+
+/** One half's copy for a page load: the stored record, read once, then each body a 200 delivers.
+ *  `fetch` revalidates against whichever is newer, so a retry or a refetch later in the visit
+ *  sends the ETag of the body it last got, and a 304 answers with that body. */
+export class PayloadCopy<T> {
+  private held: Promise<Copy<T> | null> | null = null;
+
+  constructor(
+    private readonly kv: SearchKV,
+    private readonly slot: Slot,
+    private readonly ok: (d: unknown) => boolean,
+  ) {}
+
+  private copy(): Promise<Copy<T> | null> {
+    return (this.held ??= readStoredCopy<T>(this.kv, this.slot, this.ok));
+  }
+
+  /** The stored body (null: none). Reads storage once; a later call answers from that read. */
+  async read(): Promise<T | null> {
+    return (await this.copy())?.body ?? null;
+  }
+
+  /** The route's payload. Waits for the stored read, so a slow IndexedDB still gets its validator
+   *  sent; the read is issued at mount, before the idle fetch, so the wait is usually nothing. */
+  async fetch(url: string, uid: string): Promise<T | null> {
+    const held = await this.copy();
+    return fetchPayload<T>(url, uid, this.ok, held, (text, d, etag) => {
+      this.held = Promise.resolve({ body: d, etag });
+      // Every route body carries its version as `v` (api/search/*/route.ts).
+      const v = (d as { v?: string | null }).v ?? null;
+      void writeStored(this.kv, this.slot, v, text, etag);
+    });
   }
 }
 

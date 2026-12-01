@@ -515,10 +515,19 @@ the ones quoted in the commit history.
 
 Home keeps the last good body of `/api/search/library` and `/api/search/history` in IndexedDB
 (`lb-search@<uid>`, `src/lib/search-cache.ts`) and builds the search set from it on mount, then swaps in
-the network pair (`lb:index-idb` on /usage when the stored copy got there first). Five rules that
+the network pair (`lb:index-idb` on /usage when the stored copy got there first). Six rules that
 are easy to break:
 - **It feeds search, never the day list.** The stored history can be hours old; a day derived from
-  it could replace a fresher day the page holds. `setHistory` takes network bodies only.
+  it could replace a fresher day the page holds. `setHistory` takes network bodies only. A copy the
+  route answered 304 for counts as a network body: the 304 says its ETag (version, epoch, day) is
+  the one the route would serve now.
+- **It is the payloads' validator; the HTTP cache never is.** Both routes answer `private, no-store`
+  (multi-user PLAN §6.2 layer 6), so the browser stores nothing and never sends If-None-Match on its
+  own; until lane 7659 (audit F2) the routes' 304 branches never ran and every visit downloaded both
+  bodies. The record keeps the ETag its body was served with, `PayloadCopy` sends it by hand, a 304
+  answers from the copy and a 200 replaces it. The body's `v` cannot stand in for the ETag: the tag
+  also carries the store epoch and the UTC day, and rebuilding the day client-side would void the
+  library route's day-bucket backstop.
 - **The key carries the shape** (`search-shape.ts`, the same token as the Data Cache key and the
   ETag), so a deploy that bumps a shape makes every stored body a miss, deleted on read. Bump the
   token, never reuse it. A stored body also passes the network path's validators or is deleted.

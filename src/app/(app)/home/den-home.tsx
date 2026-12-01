@@ -28,19 +28,11 @@ import { SearchPair } from "@/lib/search-pair";
 import { toast } from "@/lib/toast";
 import { addPlay, reconcilePlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
-import {
-  historyOk,
-  idbKV,
-  libraryOk,
-  readStored,
-  slotFor,
-  writeStored,
-  type Kind,
-} from "@/lib/search-cache";
+import { historyOk, idbKV, libraryOk, PayloadCopy, slotFor } from "@/lib/search-cache";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { useUid } from "@/components/user-context";
-import { bodyIsFor, clearIfSignedOut, userStorageName } from "@/lib/user-storage";
+import { userStorageName } from "@/lib/user-storage";
 import { ambientGapMs, syncIntervalMs, trackChangeRefresh } from "@/lib/budget/sync-interval";
 import { usePhone, useSearchMode } from "../use-search-mode";
 import {
@@ -171,35 +163,9 @@ const NO_FALLBACK = { key: "", rows: [] as TrackStats[], failed: false };
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 
 
-// A 200 does NOT mean a payload this build can read. A cache one layer up — the browser's, or
-// Vercel's Data Cache, which outlives a deployment — can hand back a body written by an older
-// shape of the route; that is what broke production on 2026-08-05. The shape tokens make that
-// a miss rather than a hit, and this is the last line: an unreadable payload counts as NO
-// payload (the other half, or the server, answers), never as an empty or half-built one.
-// `keep` gets the body's text once it has passed: the browser's copy (search-cache.ts) stores
-// that text, so only a body this build could read is ever stored.
-// A body that names another user (`u`) is no body either: it came from another session's
-// copy, and this page renders only its own user's data (multi-user PLAN §6.2 layer 6, T7).
-// The app's signed-out 401 clears this browser's stored user data (user-storage.ts).
-const fetchPayload = <T,>(
-  url: string,
-  uid: string,
-  ok: (d: unknown) => boolean,
-  keep: (text: string, d: T) => void,
-): Promise<T | null> =>
-  fetch(url)
-    .then((r) => {
-      clearIfSignedOut(r, uid);
-      return r.ok ? r.text() : Promise.reject(new Error(String(r.status)));
-    })
-    .then((text) => {
-      const d: unknown = JSON.parse(text);
-      if (!bodyIsFor(d, uid)) throw new Error(`${url}: a payload for another user`);
-      if (!ok(d)) throw new Error(`${url}: unrecognised payload shape`);
-      keep(text, d as T);
-      return d as T;
-    })
-    .catch(() => null);
+// The payload requests (fetchPayload: a 200 is not a payload this build can read, a body naming
+// another user is no body, the signed-out 401 clears) and their revalidation against the
+// browser's copy live in search-cache.ts (PayloadCopy).
 
 /** Merge the two payloads into the searchable set. Either may be missing — each payload is
  *  self-contained, so the library alone gives songs with no play data and the history alone
@@ -614,11 +580,13 @@ export function DenHome({
   }, [searchMode]);
 
   // The payloads are fetched off the render path and then held in memory for the rest of the
-  // visit. Persistence across visits is the browser's HTTP cache plus each route's ETag: the
-  // library half revalidates in one 304 with no body unless a playlist changed. On top of that,
-  // the last good body of each half sits in IndexedDB (search-cache.ts, STORE_MIGRATION §10):
-  // on mount the set is built from that copy before the network is asked, so a repeat visit can
-  // search at once, and the fresh pair replaces it when it lands.
+  // visit. Persistence across visits is the last good body of each half in IndexedDB
+  // (search-cache.ts, STORE_MIGRATION §10), never the browser's HTTP cache: both routes answer
+  // `private, no-store`, so that cache holds nothing. On mount the set is built from the stored
+  // copy before the network is asked, so a repeat visit can search at once. Each request then
+  // sends the copy's ETag as If-None-Match (PayloadCopy): a 304 answers from the copy with no
+  // body sent (the library half, unless a playlist changed or the UTC day turned; the history
+  // half, unless a play landed), and a 200 replaces the copy (lane 7659, audit F2).
   //
   // The stored copy feeds SEARCH only, never the day list (`history` stays network-only): it can
   // be hours old, and a day derived from it could replace a fresher day the page already holds
@@ -654,18 +622,19 @@ export function DenHome({
   // once, by the first effect below (effects run in order, so before any effect that loads or
   // refreshes, and never during render); its callbacks read only refs and state setters.
   const pairRef = useRef<SearchPair<LibraryPayload, HistoryPayload> | null>(null);
+  // Each half's browser copy (search-cache.ts PayloadCopy): read on mount, the validator of every
+  // request for that half, replaced by each 200. Created with the pair, in the first effect below.
+  const copies = useRef<{ lib: PayloadCopy<LibraryPayload>; hist: PayloadCopy<HistoryPayload> } | null>(null);
   useEffect(() => {
-    // The validators are search-cache.ts's, so a stored body is held to the same checks. Every
-    // route body carries its version as `v` (api/search/*/route.ts).
-    const keep = (kind: Kind) => (text: string, d: unknown) => {
-      const v = (d as { v?: string | null }).v ?? null;
-      void writeStored(idbKV(uidRef.current), slotFor(uidRef.current, kind), v, text);
-    };
+    // The validators are search-cache.ts's, so a stored body is held to the same checks.
+    const kv = idbKV(uidRef.current);
+    const c = (copies.current ??= {
+      lib: new PayloadCopy<LibraryPayload>(kv, slotFor(uidRef.current, "library"), libraryOk),
+      hist: new PayloadCopy<HistoryPayload>(kv, slotFor(uidRef.current, "history"), historyOk),
+    });
     pairRef.current ??= new SearchPair<LibraryPayload, HistoryPayload>({
-      fetchLib: () =>
-        fetchPayload<LibraryPayload>("/api/search/library", uidRef.current, libraryOk, keep("library")),
-      fetchHist: () =>
-        fetchPayload<HistoryPayload>("/api/search/history", uidRef.current, historyOk, keep("history")),
+      fetchLib: () => c.lib.fetch("/api/search/library", uidRef.current),
+      fetchHist: () => c.hist.fetch("/api/search/history", uidRef.current),
       stored: () => stored.current,
       // A set built from the browser's copy is already answering; it stays "idb" until this lands.
       onStart: (libStarting) => {
@@ -716,13 +685,9 @@ export function DenHome({
   // Declared above that effect on purpose: effects run in order, so the read is issued first.
   useEffect(() => {
     // Keyed by the page's user, the uid the (app) layout renders: the database is theirs
-    // (userStorageName), and a body whose `u` is anyone else's is dropped (readStored).
-    const key = uidRef.current;
-    const kv = idbKV(key);
-    void Promise.all([
-      readStored<LibraryPayload>(kv, slotFor(key, "library"), libraryOk),
-      readStored<HistoryPayload>(kv, slotFor(key, "history"), historyOk),
-    ]).then(([l, h]) => {
+    // (userStorageName), and a body whose `u` is anyone else's is dropped (readStoredCopy).
+    const c = copies.current!;
+    void Promise.all([c.lib.read(), c.hist.read()]).then(([l, h]) => {
       stored.current = { lib: l, hist: h };
       // Same rules as the network pair: nothing or nothing but empties → no set from it.
       const s = settlePayloads(l, h);

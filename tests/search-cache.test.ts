@@ -121,7 +121,7 @@ describe("readStored / writeStored", () => {
 
   it("a stored body whose `u` is not the page's user is a miss and is deleted (T7's browser half)", async () => {
     // Under this user's key and stamp, a body another session's network answer wrote: the
-    // network path refuses it (den-home.tsx fetchPayload), and so does the copy.
+    // network path refuses it (search-cache.ts fetchPayload), and so does the copy.
     const kv = memoryKV();
     await writeStored(kv, lib(), "41", JSON.stringify({ ...LIB, u: "bbbbbbbbbbbb" }));
     await writeStored(kv, hist(), "907", JSON.stringify({ ...HIST, u: undefined }));
