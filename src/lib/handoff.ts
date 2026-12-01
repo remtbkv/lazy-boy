@@ -125,14 +125,18 @@ export type HandoffFold = {
  *  judges `finished` (judgeFinished). Every instant is this tab's receipt minus Spotify's own
  *  progress (a duration); nothing subtracts a stamp from another machine's clock. `sampledAt` is
  *  when the provider took the state (never after its receipt); its progress is already aged to
- *  the receipt. */
+ *  the receipt. `held`: the state the provider already held when Home mounted, whose progress is
+ *  as of its sample, not of the mount, so the sample is its receipt (lane 7644, F4: mount −
+ *  progress dated the start late by the state's age, and the same-song branch kept it). */
 export function foldHandoff(
   prev: HandoffTrack | null,
   playing: HandoffAnswer,
   receivedAt: number,
   lastChangeAt: number | null,
   sampledAt: number = receivedAt,
+  held = false,
 ): HandoffFold {
+  if (held) receivedAt = Math.min(sampledAt, receivedAt);
   const sampled = Math.min(sampledAt, receivedAt);
   // The previous song stopped being current at `changeAt` (the next song's start, or now):
   // never before it started, never in the future.

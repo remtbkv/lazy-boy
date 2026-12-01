@@ -969,6 +969,9 @@ export function DenHome({
   // When the last song this tab watched stopped being current. The next song cannot have
   // started before it; a seek before our first look would otherwise date its start earlier.
   const lastChangeAtRef = useRef<number | null>(null);
+  // False until the fold's first run, Home's mount: the state the provider holds then is as old
+  // as playingAt(), and its progress with it (handoff.ts foldHandoff `held`; lane 7644, F4).
+  const foldedRef = useRef(false);
   // The last song this tab finished, for the handoff beacon's `pred`.
   const predIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1046,8 +1049,10 @@ export function DenHome({
     };
     // The fold (handoff.ts foldHandoff, tested on poll sequences): the answer, its receipt on
     // this tab's clock and when the provider took it → the song on the bar, and the song it
-    // ended with the instant it stopped.
-    const fold = foldHandoff(lastPlayingRef.current, playing, Date.now(), lastChangeAtRef.current, playingAt());
+    // ended with the instant it stopped. On mount the held state's sample is its receipt.
+    const held = !foldedRef.current;
+    foldedRef.current = true;
+    const fold = foldHandoff(lastPlayingRef.current, playing, Date.now(), lastChangeAtRef.current, playingAt(), held);
     lastPlayingRef.current = fold.current;
     lastChangeAtRef.current = fold.lastChangeAt;
     if (fold.finished) finish(fold.finished.p, fold.finished.endedAt);
