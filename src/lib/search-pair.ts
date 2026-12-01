@@ -93,7 +93,10 @@ export class SearchPair<L extends Payload, H extends Payload> {
     if (!patched) return null;
     this.hist = Promise.resolve(patched);
     this.histPatched = patched;
-    const lib = this.lib ? await this.lib : null;
+    // A failed library half answers from the browser's copy, as in the settle: the settle clears
+    // the failed half's ref for its retry, and a patch after it built the set without every
+    // never-played library song until the retry landed (F3b, lane 7657).
+    const lib = (this.lib ? await this.lib : null) ?? this.d.stored().lib;
     return { lib, hist: patched };
   }
 }
