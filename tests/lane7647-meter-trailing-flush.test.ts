@@ -94,4 +94,30 @@ describe("the meter's trailing flush (lane 7647, F5)", () => {
     await vi.advanceTimersByTimeAsync(5 * FLUSH_EVERY_MS);
     expect(hooks.attempts).toBe(1); // the instance's next request carries them
   });
+
+  // Lane 7675: the trailing flush writes only when `due` would. A 200-invocation flush at ~20 s
+  // moves the last attempt while the trailing flush sleeps toward 60 s; on waking it must wait
+  // for a minute past that flush, not write the remaining 100 early.
+  it("a count flush during the wait moves the trailing flush a minute past it", async () => {
+    const running = await burst(300, 100); // the 200th finish flushes at 19.9 s; the burst ends at 30 s
+    expect(hooks.flushes).toEqual([200]);
+    await vi.advanceTimersByTimeAsync(31_000); // 61 s: the trailing flush woke at 60 s, 40 s after the last attempt
+    expect(hooks.flushes).toEqual([200]);
+    await vi.advanceTimersByTimeAsync(20_000); // 81 s: a minute past the count flush
+    await Promise.all(running);
+    expect(hooks.flushes).toEqual([200, 100]);
+  });
+
+  // Lane 7675: a finish late in its function's run does not hold after() past the limit.
+  it("a finish too near its function's limit leaves its counts and settles at once", async () => {
+    hooks.work.run({ route: "/api/cron/sync", isStaticGeneration: false }, () => meterRequest(meterStart(), "-"));
+    await vi.advanceTimersByTimeAsync(250_000); // the request ran 250 s of its 300 s
+    appMeter.reset(Date.now()); // as if a flush just ran: its counts are not due for a minute
+    let settled = false;
+    void Promise.all(hooks.tasks.splice(0).map((t) => t())).then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    expect(pendingInvocations()).toBe(1);
+    expect(hooks.attempts).toBe(0);
+  });
 });
