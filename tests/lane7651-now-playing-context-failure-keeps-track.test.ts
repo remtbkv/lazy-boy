@@ -66,6 +66,45 @@ describe("/api/now-playing: a failed context-name lookup keeps the track", () =>
     expect(await store.getContextName(URI)).toBeUndefined();
   });
 
+  // Lane 7679 (review of 7651): the other transient failures the comment names take the same
+  // path, and a 404 is still the one failure the route negative-caches. Each case plays its own
+  // context URI: the file shares one store, and a cached row would read as the next case's answer.
+  async function trackNoContext(uri: string, context: () => Promise<Response>) {
+    const player = { ...PLAYER, context: { type: "playlist", uri } };
+    vi.stubGlobal("fetch", async (url: RequestInfo | URL) =>
+      new URL(String(url)).pathname === "/v1/me/player"
+        ? new Response(JSON.stringify(player), { status: 200 })
+        : context(),
+    );
+    const { GET, store } = await load();
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.playing.track.id).toBe("t1");
+    expect(body.playing.context).toBeNull();
+    return store;
+  }
+
+  it("context lookup answers 200 with a non-JSON body: the track, nothing cached", async () => {
+    const uri = "spotify:playlist:p7679html";
+    const store = await trackNoContext(uri, async () => new Response("<html>edge error</html>", { status: 200 }));
+    expect(await store.getContextName(uri)).toBeUndefined();
+  });
+
+  it("context lookup times out on every attempt: the track, nothing cached", async () => {
+    const uri = "spotify:playlist:p7679timeout";
+    const store = await trackNoContext(uri, async () => {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    });
+    expect(await store.getContextName(uri)).toBeUndefined();
+  }, 15_000);
+
+  it("context lookup 404: the track, and the context negative-cached as before", async () => {
+    const uri = "spotify:playlist:p7679gone";
+    const store = await trackNoContext(uri, async () => new Response("gone", { status: 404 }));
+    expect(await store.getContextName(uri)).toBeNull();
+  });
+
   // Last: the 429 leaves this module instance's cooldown set (resetModules isolates the rest).
   it("context lookup 429: 200 with the track and a null context, the cooldown still set", async () => {
     scriptFetch({ status: 429, headers: { "Retry-After": "600" } });

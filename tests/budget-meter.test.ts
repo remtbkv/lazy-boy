@@ -101,21 +101,29 @@ describe("the request meter", () => {
   });
 
   it("a 50 ms busy loop is metered within 20%", async () => {
+    let loopMs = 0;
+    const t0 = performance.now();
     await inRequest(scope("/api/busy"), async () => {
       meterRequest(meterStart(), "u1");
+      const a = performance.now();
       burnCpu(50);
+      loopMs = performance.now() - a;
     });
     // Counted when after() runs, as the request ends.
     expect(row("/api/busy", "u1")).toBeUndefined();
     await drainAfter();
+    const outerMs = performance.now() - t0;
     const r = row("/api/busy", "u1")!;
     expect(r.invocations).toBe(1);
     expect(r.cpuUs / 1000).toBeGreaterThan(40);
     expect(r.cpuUs / 1000).toBeLessThan(60);
-    // Wall time is recorded, but not bounded below by CPU: process.cpuUsage() sums every thread
-    // (GC, libuv, workers), so the process can spend more CPU than wall time elapsed, and burnCpu
-    // stops sooner when they run. `wallMs >= cpuUs/1000 - 5` failed that way (45 vs 45.341).
-    expect(r.wallMs).toBeGreaterThan(0);
+    // Wall time is not bounded below by CPU: process.cpuUsage() sums every thread (GC, libuv,
+    // workers), so the process can spend more CPU than wall time elapsed, and burnCpu stops
+    // sooner when they run. `wallMs >= cpuUs/1000 - 5` failed that way (45 vs 45.341). It is
+    // bounded by the clock instead: the meter opens before the loop and closes after it, inside
+    // the request and its after() (lane 7679).
+    expect(r.wallMs).toBeGreaterThanOrEqual(Math.floor(loopMs));
+    expect(r.wallMs).toBeLessThanOrEqual(Math.ceil(outerMs));
   });
 
   it("one invocation per request however many gates it passes; the later gate names the user", async () => {
