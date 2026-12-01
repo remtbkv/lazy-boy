@@ -1,7 +1,7 @@
 // The open tab's sync cadence, as /api/sync last said it (docs/multi-user/CAPACITY.md §6):
 // 2 minutes normally, 5 in economy and freeze. SyncOnLoad's loop (below) is the one caller of
 // /api/sync and records each reply's interval here; Home's open-tab refresh (den-home.tsx) reads
-// it for its own timer and focus throttle. Browser module: one tab, one value. Framework-free
+// it for its own timer, focus throttle and song-change refreshes (trackChangeRefresh). Browser module: one tab, one value. Framework-free
 // so the timing is known-answer tested with fake timers (tests/budget-modes.test.ts).
 import { SYNC_INTERVAL_MS } from "@/lib/budget/modes";
 
@@ -24,6 +24,33 @@ export function noteSyncReply(body: unknown): void {
  *  timer firing on the interval is never the one skipped. */
 export function ambientGapMs(normalGapMs: number): number {
   return current > DEFAULT_SYNC_INTERVAL_MS ? current - 30_000 : normalGapMs;
+}
+
+/** A song change's history refreshes on Home (den-home.tsx): at once and the echo 4 s later,
+ *  for Spotify's recently-played lag. Under a longer server interval (economy, freeze) each
+ *  waits until that interval has passed since the last refresh (`lastAt`, which `run` stamps),
+ *  so song changes cost no more than the open-tab refresh; one that comes due on a hidden tab
+ *  is dropped, and the return to the tab catches up. Returns the cancel. */
+export function trackChangeRefresh(
+  run: () => void,
+  lastAt: () => number,
+  visible: () => boolean,
+): () => void {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const at = (deferred: boolean, then?: () => void) => {
+    const wait = current > DEFAULT_SYNC_INTERVAL_MS ? lastAt() + current - Date.now() : 0;
+    if (wait > 0) {
+      t = setTimeout(() => at(true, then), wait);
+      return;
+    }
+    if (deferred && !visible()) return;
+    run();
+    then?.();
+  };
+  at(false, () => {
+    t = setTimeout(() => at(false), 4000);
+  });
+  return () => clearTimeout(t);
 }
 
 /** SyncOnLoad's loop: sync on start, then one interval after each sync, and on a return to

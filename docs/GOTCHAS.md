@@ -647,10 +647,13 @@ ARCHITECTURE.md "The budget" has the design. What bites:
   dashboard reading corrects what is left.
 - **The month is the UTC calendar month.** Turso resets on it. Whether Vercel Hobby counts a
   calendar month or a rolling 30 days is not settled here; lane 05 reads it off the dashboard.
-- **Economy and freeze do not touch track changes.** The now-playing floor holds scheduled polls
-  (the track-end poll, bursts, backoffs) but a kick (the tab coming back, an in-app player
-  action) polls at once; Home's forced refresh on a track change also still runs. Only the
-  ambient timers and focus returns follow `/api/sync`'s interval.
+- **Economy and freeze do not touch track changes' now-playing polls.** The now-playing floor
+  holds scheduled polls (the track-end poll, bursts, backoffs) but a kick (the tab coming back, an in-app player
+  action) polls at once. Only the ambient timers, focus returns and, since lane 7658, Home's
+  song-change history refresh follow `/api/sync`'s interval: that refresh (at once and 4 s later
+  in normal) waits until the interval has passed since the last refresh (`trackChangeRefresh`
+  in sync-interval.ts), and in freeze `refreshHistoryAction` harvests nothing, as `/api/sync`
+  does; the cron tick alone captures.
 - **Freeze stops the cron's library rescans, including a never-scanned library.** A new user's
   first scan then comes from the playlists page's own kick (`/api/playlists/sync`), which the
   modes do not gate.

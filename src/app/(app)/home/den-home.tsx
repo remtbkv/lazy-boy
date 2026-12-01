@@ -41,7 +41,7 @@ import { IdentityTrackMenu } from "@/components/identity-track-menu";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { useUid } from "@/components/user-context";
 import { bodyIsFor, clearIfSignedOut, userStorageName } from "@/lib/user-storage";
-import { ambientGapMs, syncIntervalMs } from "@/lib/budget/sync-interval";
+import { ambientGapMs, syncIntervalMs, trackChangeRefresh } from "@/lib/budget/sync-interval";
 import { usePhone, useSearchMode } from "../use-search-mode";
 import {
   allTimePlaysAction,
@@ -932,10 +932,13 @@ export function DenHome({
   useEffect(() => {
     if (document.visibilityState !== "visible") return;
     // Track changes force through the sync throttle (this is the just-finished play the
-    // shortcut exists for); the 4s echo covers Spotify's recently-played lag.
-    void doRefresh.current(true);
-    const t = setTimeout(() => void doRefresh.current(true), 4000);
-    return () => clearTimeout(t);
+    // shortcut exists for); the 4s echo covers Spotify's recently-played lag. Under the
+    // budget's economy and freeze both wait out /api/sync's interval (sync-interval.ts).
+    return trackChangeRefresh(
+      () => void doRefresh.current(true),
+      () => lastRefreshAt.current,
+      () => document.visibilityState === "visible",
+    );
   }, [nowPlayingId]);
 
   // ---- The play handoff: bar → today's list, same update ----

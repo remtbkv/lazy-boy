@@ -318,7 +318,8 @@ itself and backs off before a limit (docs/multi-user/CAPACITY.md §6).
 - **The modes** (`modes.ts`, CAPACITY §6's app-wide column). Now-playing replies carry
   `minPollMs` (0, 30 s, 60 s), a floor under every scheduled poll (`planNextPoll`); `/api/sync`
   replies carry `intervalMs` (2, 5, 5 minutes), which SyncOnLoad's loop and Home's open-tab
-  refresh follow (`sync-interval.ts`), and in freeze it syncs nothing; the cron tick's library
+  and song-change refreshes follow (`sync-interval.ts`), and in freeze it syncs nothing (nor
+  does Home's `refreshHistoryAction`); the cron tick's library
   rescan runs every 30 minutes, 2 hours, never; the all-time recompute's gate is 10, 30, 30
   minutes.
 - **Reporting.** `/usage` shows each dimension's month-to-date, projection, share and mode. The
