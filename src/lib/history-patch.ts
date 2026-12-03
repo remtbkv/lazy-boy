@@ -29,8 +29,9 @@ export type NewPlayRow = {
 };
 
 /** Returns a NEW payload with `newPlays` (newest-first, as searchHistory returns them)
- *  merged in front; plays already present — matched on (track identity, epoch minute) —
- *  are skipped, so re-applying an overlapping delta is idempotent. */
+ *  merged in front; plays already present — matched on (track identity, epoch minute),
+ *  counted per key so a second play of a song in the same minute still lands — are
+ *  skipped, so re-applying an overlapping delta is idempotent. */
 export function patchHistoryPayload(
   hist: HistoryPayloadShape,
   newPlays: NewPlayRow[],
@@ -60,7 +61,20 @@ export function patchHistoryPayload(
   const idxKey = out.tracks.map(
     ([name, artist]) => `${artist.toLowerCase()}\n${name.toLowerCase()}`,
   );
-  const seen = new Set(out.plays.map(([t, m]) => `${idxKey[t] ?? t}:${m}`));
+  // COUNTS per IDENTITY:minute, not a set: the payload carries only the minute, so a replay of
+  // one song ending in the same minute as a play it holds shares that key, and a set dropped it
+  // (finding 8026-3, lane 8057). A delta play lands only once the delta's distinct plays under
+  // its key outnumber the payload's, so each key ends at max(payload, delta) plays: the
+  // re-delivered boundary minute adds nothing, a same-minute replay adds one, and neither side
+  // holds a play the store lacks. Distinct = the exact lastPlayed (the store keeps one play per
+  // played_at), so a row repeated inside one delta still counts once.
+  const held = new Map<string, number>();
+  for (const [t, m] of out.plays) {
+    const id = `${idxKey[t] ?? t}:${m}`;
+    held.set(id, (held.get(id) ?? 0) + 1);
+  }
+  const inDelta = new Map<string, number>();
+  const seenExact = new Set<string>();
 
   const fresh: [number, number, number][] = [];
   for (const p of newPlays) {
@@ -78,10 +92,14 @@ export function patchHistoryPayload(
       ]);
       trackAt.set(key, t);
     }
-    const minute = Math.floor(Date.parse(p.lastPlayed) / 60000);
+    const at = Date.parse(p.lastPlayed);
+    const minute = Math.floor(at / 60000);
     const id = `${key}:${minute}`;
-    if (seen.has(id)) continue;
-    seen.add(id);
+    if (seenExact.has(`${key}:${at}`)) continue;
+    seenExact.add(`${key}:${at}`);
+    const n = (inDelta.get(id) ?? 0) + 1;
+    inDelta.set(id, n);
+    if (n <= (held.get(id) ?? 0)) continue;
     fresh.push([t, minute, intern(out.sources, p.source)]);
   }
   if (fresh.length === 0) return out;

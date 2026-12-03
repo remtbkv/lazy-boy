@@ -169,7 +169,8 @@ export async function refreshHistoryAction(
         // `>=` on the boundary minute, not `>`: a second play landing in the SAME minute
         // the client already holds was strictly-greater-filtered out of every delta and
         // stayed missing until the next cold payload (audit 2026-08-19, T2.5). The client
-        // patch dedupes on (identity, minute), so re-delivering the boundary is free.
+        // patch dedupes on (identity, minute), so re-delivering the boundary is free; it
+        // counts per key, so a replay of the same song in that minute still lands (8026-3).
         if (newest == null || newest < sinceMinute) return null;
         const rows = await store.searchHistory("", 50);
         const fresh = rows.filter(
