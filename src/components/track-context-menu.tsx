@@ -12,6 +12,7 @@ import {
 } from "@/app/(app)/actions";
 import type { Track } from "@/lib/spotify";
 import { useNowPlaying } from "@/components/now-playing-context";
+import { settleAction } from "@/lib/home-recovery";
 import { playThenShow } from "@/lib/np-change";
 
 // "Play from <playlist>" lists at most this many before it stops being a menu.
@@ -91,8 +92,10 @@ export function TrackContextMenu({
     onOk?: () => void,
   ) {
     onClose();
+    // settleAction: a transport failure (deploy skew, a dropped connection) rejects, and a
+    // rejection inside a transition goes to the error boundary instead of a toast.
     start(async () => {
-      const r = await fn();
+      const r = await settleAction(fn());
       if (r.ok) {
         toast.success(okMessage);
         onOk?.();

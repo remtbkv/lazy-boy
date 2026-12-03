@@ -11,6 +11,7 @@ import { SortMenu } from "@/components/sort-menu";
 import { TrackContextMenu } from "@/components/track-context-menu";
 import { Badge } from "@/components/ui/badge";
 import { formatDuration } from "@/lib/format";
+import { settleAction } from "@/lib/home-recovery";
 import { playThenShow } from "@/lib/np-change";
 import type { Track } from "@/lib/spotify";
 
@@ -92,8 +93,9 @@ export function TrackList({
     window.getSelection?.()?.removeAllRanges();
     // On success, show the now-playing highlight on this row right away; the poll confirms.
     // playThenShow stamps when the action went out, for the np-change beacon's click → render.
+    // settleAction turns a transport failure into {ok:false}, so it is a toast, not a rejection.
     void playThenShow(
-      () => playPlaylistTrackAction(playlistId, t.uri),
+      () => settleAction(playPlaylistTrackAction(playlistId, t.uri)),
       (startedAt) =>
         playOptimistic(
           { id: t.id, title: t.title, artist: t.artist, albumImage: t.albumImage ?? null },

@@ -18,6 +18,7 @@ import {
   type SkewSource,
   type SkewStreak,
 } from "@/lib/build-skew";
+import { settleAction } from "@/lib/home-recovery";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { npChange, npChangeMeta, npInApp } from "@/lib/np-change";
 import {
@@ -620,7 +621,9 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       lastAppliedAt.current = at;
       setPlaying(optimistic);
       broadcast({ type: "optimistic", playing: optimistic, until, at });
-      const r = await playerSetPlayingAction(nextPlaying);
+      // settleAction: a transport failure answers {ok:false} like the action's own failures, so
+      // the flip is dropped and the callers (the chip, the playing row's button) show a toast.
+      const r = await settleAction(playerSetPlayingAction(nextPlaying));
       if (!r.ok) {
         moveSuppression(suppressUntil, holdUntil, { kind: "failed" }); // failed → drop the optimistic flip, show real state (a hold stays)
         refresh();
