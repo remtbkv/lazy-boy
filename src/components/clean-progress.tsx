@@ -24,6 +24,10 @@ export function CleanProgressWatcher() {
     // One tick at a time: a response slower than the 1s interval would otherwise
     // overlap the next tick and both could see "done" → duplicate success toasts.
     let inFlight = false;
+    // The gate's 503 "unavailable" names a Retry-After (require-user.ts); ticks before it runs
+    // out send nothing, so a store outage costs one poll per Retry-After, not one a second.
+    // The interval keeps running, so once an answer is ok the next tick polls again 1 s later.
+    let holdUntil = 0;
 
     function stop() {
       if (timer.current) {
@@ -38,7 +42,7 @@ export function CleanProgressWatcher() {
     }
 
     async function tick() {
-      if (inFlight) return;
+      if (inFlight || Date.now() < holdUntil) return;
       inFlight = true;
       try {
         await poll();
@@ -69,6 +73,10 @@ export function CleanProgressWatcher() {
         return;
       }
       misses.current = 0;
+      if (res.status === 503) {
+        const retryAfterS = Number(res.headers.get("Retry-After"));
+        if (Number.isFinite(retryAfterS) && retryAfterS > 0) holdUntil = Date.now() + retryAfterS * 1000;
+      }
       if (!res.ok) return;
 
       const task = (await res.json()) as Task<ReconcileResult>;
