@@ -372,8 +372,9 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
     WAL (6,667 of 6,670 plays, measured). This one still applies to `data/replica.db`, which
     survives on the Mac as a local data copy that `bench-reads.mjs` measures against.
 - **Metered stores block on ANY dimension — optimizing one silently loads another, twice
-  over.** Historical as of 2026-08-08 (the self-hosted store meters nothing) and the reason the
-  fallback to Turso is not a flip of one env var. Rows read, rows written, syncs and storage
+  over.** Historical from 2026-08-08 (the self-hosted store meters nothing) to 2026-10-16, when
+  the app's data moved to Turso `lazyboy` and its dimensions meter again; it is the reason the
+  fallback to Turso was not a flip of one env var. Rows read, rows written, syncs and storage
   each had their own cap, and exceeding any single one blocked every query until the calendar
   month reset. Incident
   one (Aug 3): the eager replica warm was burning the 3 GB syncs quota → replica turned off
@@ -383,7 +384,8 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   the cron tick, the second ~5-min pinger (later found to be the Zenbook's root
   `lazyboy-sync.timer`, which 401s before any read), and the open tab's 2-min refresh), replica-less.
   It was invisible because it is milliseconds on a local file and its cost lives on a
-  dashboard nobody re-visits. The rules this bought, of which only the first is now dormant:
+  dashboard nobody re-visits. The rules this bought, of which only the first was dormant while the store was
+  self-hosted (all three apply again since 2026-10-16):
   (1) any change that moves traffic between the store and the cache states its expected cost on
   *every* metered dimension before it ships — the model and per-path costs live in
   `docs/READ_QUOTA.md`; (2) **still live and store-independent** — a per-call read may not scan

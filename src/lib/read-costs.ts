@@ -8,10 +8,13 @@
 // platform counter — so the UNEXPLAINED part of the burn is a number on /usage instead of a
 // surprise on a dashboard.
 //
-// The store moved to self-hosted sqld on 2026-08-08 and meters nothing, so nobody bills these
-// rows any more. The model stays because rows scanned is still what a read COSTS: this is the
-// instrument that names the path behind a regression, and the reconciliation against Turso's
-// counter is the half that goes dormant, not the accounting.
+// The store moved to self-hosted sqld on 2026-08-08 and metered nothing, so nobody billed these
+// rows until 2026-10-16, when the app's data moved to Turso `lazyboy` and its rows are counted
+// against the quota again (docs/READ_QUOTA.md, "Status, 2026-10-16"). The model stayed through
+// those months because rows scanned is still what a read COSTS: this is the instrument that
+// names the path behind a regression, and the reconciliation against Turso's counter was the
+// half that went dormant, not the accounting. The reconciliation is wired again, and records
+// `_platform_error` until its parser matches the usage endpoint (READ_QUOTA, "The reconciliation").
 //
 // EVERY FIGURE HERE IS A MODEL, not a measurement of the call that just ran. Each one states
 // what it was calibrated against and when. Two consequences, stated rather than buried:
@@ -55,8 +58,9 @@ const SCAN_PLUS_PROBE = 2;
  *  the on-load POST when the debounce lets it through.
  *
  *  MEASURED, not modeled: 159 rows, from the 15-second counter-vs-tick timeline run against
- *  the live counter on 2026-08-07 11:50 AM–12:00 PM ET (docs/READ_QUOTA.md, "Measurement
- *  outcomes"). Its parts — `unseenContexts` over ≤50 indexed URIs, `recordPlays`' cached-
+ *  the live counter on 2026-08-07 11:50 AM–12:00 PM ET (docs/READ_QUOTA.md's "Measurement
+ *  outcomes", a section 241f276 removed: `git show 241f276^:docs/READ_QUOTA.md`; the 159 is
+ *  also quoted in docs/quota-forensic/BRIDGE.md). Its parts — `unseenContexts` over ≤50 indexed URIs, `recordPlays`' cached-
  *  tracks and existing-plays probes (~120), a handful of single-key meta reads — sum to the
  *  same order, but the 159 is the observed figure and stays the constant. Pre-fix this same
  *  call was ~14.25K. */

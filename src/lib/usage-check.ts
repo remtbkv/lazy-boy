@@ -4,12 +4,17 @@ import { monthSpan } from "@/lib/budget/budget";
 import { ledgerAdd, ledgerDayModeledTotal, ledgerSet } from "@/lib/db";
 import { USAGE_CHECK_ROWS, residualVerdict } from "@/lib/read-costs";
 
-// DORMANT since 2026-08-08, and deliberately still wired. Production's store is a self-hosted
-// sqld on the Zenbook (docs/quota-forensic/BRIDGE.md) which meters nothing, so the pace check
-// below watches a Turso database the app no longer reads or writes. It stays because it is the
-// guard a fallback to Turso would need on its first day, and because its second half — the
-// reconciliation — is what writes the platform total and the residual into the read-cost ledger
-// that /usage renders. Only the pace half is dormant; the ledger is live (docs/READ_QUOTA.md).
+// LIVE again since 2026-10-16, when the app's data moved to Turso `lazyboy`
+// (docs/STORE_MIGRATION.md; docs/READ_QUOTA.md, "Status, 2026-10-16"): the pace check below
+// watches the org counter that blocks that database. From 2026-08-08 to 2026-10-16 it was
+// DORMANT, and deliberately still wired: production's store was a self-hosted sqld on the
+// Zenbook (docs/quota-forensic/BRIDGE.md) which meters nothing, so the pace check watched a
+// Turso database the app no longer read or wrote. It stayed because it is the guard a fallback
+// to Turso would need on its first day, and because its second half — the reconciliation — is
+// what writes the platform total and the residual into the read-cost ledger that /usage
+// renders. Only the pace half was dormant; the ledger stayed live. The reconciliation records
+// `_platform_error` each day until its parser matches the usage endpoint's shape
+// (docs/READ_QUOTA.md, "The reconciliation").
 //
 // The quota guard. Twice in one week a metered Turso dimension was discovered at 86% by
 // accident (syncs on Aug 3, rows read on Aug 6, both from a dashboard visit) — this route

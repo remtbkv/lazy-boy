@@ -79,10 +79,11 @@ import {
 // 2026-08-03 and deleted on 2026-08-11 (git history holds the code; docs/GOTCHAS.md keeps the
 // post-mortem of why it could not work on serverless).
 // The figures below are medians (min–max), n=15×2 interleaved / n=9 local, 2026-08-01,
-// scripts/bench-reads.mjs — measured against TURSO CLOUD, which this store no longer runs on.
-// The self-hosted sqld it moved to on 2026-08-08 answers the same scanning reads 5-8× faster
-// and meters nothing (docs/quota-forensic/BRIDGE.md), so read them as the SHAPE of the cost,
-// not as current constants. Follow these when adding queries:
+// scripts/bench-reads.mjs — measured against TURSO CLOUD in August, against the database the
+// store left on 2026-08-08. The self-hosted sqld it moved to then answered the same scanning
+// reads 5-8× faster and metered nothing (docs/quota-forensic/BRIDGE.md); since 2026-10-16 the
+// app's data is on Turso again, in the `lazyboy` database, so read them as the SHAPE of the
+// cost, not as current constants. Follow these when adding queries:
 //  • A scan is still the expensive kind of read, so no render path does one. Home reads a
 //    materialized payload out of `meta` ("The Home payload"), and the day list + search filter
 //    a payload the browser already holds ("The client-side search payloads"). A new render-path
@@ -3350,10 +3351,11 @@ export async function getApiLogSummary(): Promise<{
 // ── The read-cost ledger (`usage_ledger`) ───────────────────────────────────────────────
 // Continuous attribution for read cost. It was built against a metered quota — Turso reports
 // ONE counter per organization and cannot say which read path spent it, which is how a month of
-// burn went unattributed (docs/READ_QUOTA.md). The self-hosted store meters nothing, so the
-// ledger is now an efficiency instrument rather than a quota defence: it is the only thing that
-// says which path a regression came from, and it is what the Turso fallback would need on day
-// one. So every named read path records what it MODELS itself
+// burn went unattributed (docs/READ_QUOTA.md). While the store was self-hosted (2026-08-08 to
+// 2026-10-16) it metered nothing, so the ledger was an efficiency instrument rather than a
+// quota defence: it is the only thing that says which path a regression came from, and it is
+// what the Turso fallback would need on day one. Since the 2026-10-16 move to Turso `lazyboy`
+// it is a quota defence again as well. So every named read path records what it MODELS itself
 // to cost as it runs — src/lib/read-costs.ts owns the model — and /api/cron/usage-check
 // diffs a day's total against the platform counter, writing the platform number and the
 // unexplained residual back into this same table.

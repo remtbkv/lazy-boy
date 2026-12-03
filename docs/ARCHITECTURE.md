@@ -240,10 +240,12 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   never touches Turso; `scripts/backfill-from-backstop.mjs` replays what the primary missed
   (verified: byte-identical rows to sync-written ones, idempotent). Adopted the dev token
   chain 2026-08-06 — next local-dev session will hit one forced re-login and mint its own.
-- **The quota guard `/api/cron/usage-check` is DORMANT**, and kept for the fallback. It reads
+- **The quota guard `/api/cron/usage-check` is live again since 2026-10-16**, when the app's
+  data moved to Turso `lazyboy`; from 2026-08-08 until then it was DORMANT, and kept for the
+  fallback. It reads
   the org's real usage from Turso's platform API and returns 500 when any metered dimension
-  runs ahead of 1.5× the even month pace (or 90% absolute) — a check about a database
-  production no longer reads or writes. It stays wired because it is the guard that would have
+  runs ahead of 1.5× the even month pace (or 90% absolute) — while dormant, a check about a
+  database production no longer read or wrote. It stayed wired because it is the guard that would have
   to exist on day one of a fallback to Turso, and because its reconciliation half is what
   writes the platform total and the residual into the ledger `/usage` renders. Its logic lives
   in `src/lib/usage-check.ts`; `/api/cron/daily` runs it every day and only records the result
@@ -251,8 +253,8 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   deliberately a 500 — a guard that silently skips is the failure mode it exists to kill.
 - **The read-cost ledger outlives the quota it was built for.** `usage_ledger` + `read-costs.ts`
   still charge every named read path its modeled cost on every call, and `/usage` still renders
-  it. The quota that made it urgent is gone; what it measures — which path a cost regression
-  came from — is not. See `docs/READ_QUOTA.md`.
+  it. The quota that made it urgent was gone from 2026-08-08 and is back since 2026-10-16; what
+  it measures — which path a cost regression came from — held through both. See `docs/READ_QUOTA.md`.
 - **Token refresh coordination:** the `meta` table doubles as a cross-instance mutex
   (`acquireLock`/`releaseLock`, a TTL compare-and-set) so concurrent serverless instances
   don't race Spotify's rotating refresh token into `invalid_grant`. See `src/lib/auth.ts`.
@@ -274,7 +276,7 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   UTC reboot, since the prunes and ledger rows go to the telemetry store on it): all-time heal,
   Home payload rebuild, `api_log` + `client_metrics` prunes, the `played_at` convention check,
   the usage check. Each isolated; answers 200 with every chore's outcome; notifies nobody.
-- `cron/usage-check` (GET) — the dormant Turso quota guard + the ledger reconciliation (see
+- `cron/usage-check` (GET) — the Turso quota guard (dormant 2026-08-08 to 2026-10-16) + the ledger reconciliation (see
   the listen-history section; logic in `src/lib/usage-check.ts`); 500 on breach or
   misconfiguration so a calling job's failure e-mail is the alarm.
 - `cron/store-bench` (GET) — store round trips from inside a function: `?store=core` (`SELECT 1`
