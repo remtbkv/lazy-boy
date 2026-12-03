@@ -1,5 +1,6 @@
 import "server-only";
 import { afterResponse } from "@/lib/after-response";
+import { monthSpan } from "@/lib/budget/budget";
 import { ledgerAdd, ledgerDayModeledTotal, ledgerSet } from "@/lib/db";
 import { USAGE_CHECK_ROWS, residualVerdict } from "@/lib/read-costs";
 
@@ -35,10 +36,13 @@ const LIMITS: Record<string, number> = {
   storage_bytes: 5 * 1024 ** 3,
 };
 // A dimension breaches when its used fraction exceeds the elapsed fraction of the month
+// (storage_bytes: the share of the month's days begun, see runUsageCheck)
 // times this allowance (burning faster than 1.5× the even pace), or 90% absolute. The
 // trip test overrides allowance via ?allowance= so the breach path is provable on demand.
 const DEFAULT_ALLOWANCE = 1.5;
 const ABSOLUTE_CEILING = 0.9;
+/** The least of the month the line counts as elapsed (budget.ts's projection floor). */
+const MIN_ELAPSED_MS = 60 * 60 * 1000;
 
 // The database whose per-day usage is reconciled. Named rather than derived from
 // TURSO_DATABASE_URL so a URL format change can't silently point the reconciliation at
@@ -154,21 +158,29 @@ export async function runUsageCheck(allowance = DEFAULT_ALLOWANCE): Promise<Usag
       body: { ok: false, error: e instanceof Error ? e.message : "usage fetch failed" },
     };
   }
-  // Turso quotas reset on the calendar month (UTC).
-  const now = new Date();
-  const day = now.getUTCDate();
+  // Turso quotas reset on the calendar month (UTC). The line is the elapsed share of the
+  // month's time, floored at an hour as budget.ts's projection is, so 00:00 on the 1st is not
+  // a line of 0 that every dimension crosses (finding 8025-2).
+  const nowMs = Date.now();
+  const { start, end } = monthSpan(nowMs);
+  const monthFrac = Math.max(nowMs - start, MIN_ELAPSED_MS) / (end - start);
+  // storage_bytes is a level, not a counter that resets on the 1st, and keeps the whole-day
+  // line it had: on the elapsed line, data stored above 1.8% of 5 GiB would read as a breach
+  // at 09:00 on the 1st. Whether storage is paced at all is Rem's open question (lane 8075).
+  const now = new Date(nowMs);
   const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
-  const monthFrac = day / daysInMonth;
+  const storageFrac = now.getUTCDate() / daysInMonth;
 
   const dims = Object.entries(LIMITS).map(([key, limit]) => {
     const used = Number(usage[key]) || 0;
     const frac = used / limit;
+    const line = key === "storage_bytes" ? storageFrac : monthFrac;
     return {
       key,
       used,
       limit,
       frac: Number(frac.toFixed(4)),
-      breach: frac >= Math.min(monthFrac * allowance, ABSOLUTE_CEILING),
+      breach: frac >= Math.min(line * allowance, ABSOLUTE_CEILING),
     };
   });
   const breached = dims.filter((d) => d.breach).map((d) => d.key);
