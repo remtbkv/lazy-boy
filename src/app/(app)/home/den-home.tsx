@@ -26,7 +26,7 @@ import {
 } from "@/lib/home-recovery";
 import { SearchPair } from "@/lib/search-pair";
 import { toast } from "@/lib/toast";
-import { addPlay, reconcilePlays, type Provisional } from "@/lib/optimistic-play";
+import { addPlay, reconcilePlays, songPlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { historyOk, idbKV, libraryOk, PayloadCopy, slotFor } from "@/lib/search-cache";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
@@ -965,10 +965,8 @@ export function DenHome({
       // created the wrong-universe reconcile class (simplicity call, 2026-08-20).
       const today = daily[0]?.day;
       if (!today || selRef.current !== today) return verdict("not-viewing");
-      const identityKey = `${p.artist.toLowerCase()}\n${p.title.toLowerCase()}`;
-      const basePlays =
-        tracks.find((t) => `${t.artist.toLowerCase()}\n${t.name.toLowerCase()}` === identityKey)
-          ?.plays ?? 0;
+      // Every row of the song, as the confirmation counts: one song can be two rows (8040-2).
+      const basePlays = songPlays(tracks, p.title, p.artist);
       const nowIso = new Date().toISOString();
       const row = {
         id: p.id,

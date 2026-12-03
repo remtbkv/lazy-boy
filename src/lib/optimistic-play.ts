@@ -46,6 +46,20 @@ export const PROVISIONAL_TTL_MS = 5 * 60 * 1000;
 const identity = (name: string, artist: string) =>
   `${artist.toLowerCase()}\n${name.toLowerCase()}`;
 
+/** The song's count in a day's rows: the sum over every row with its identity. Day rows are
+ *  grouped per track id, so one song can be two rows (a single and its album version), and a
+ *  play can land on either (8040-2). Both `basePlays` at mint and the confirmation read this. */
+export function songPlays(
+  rows: Pick<PlayRow, "name" | "artist" | "plays">[],
+  name: string,
+  artist: string,
+): number {
+  const key = identity(name, artist);
+  let n = 0;
+  for (const r of rows) if (identity(r.name, r.artist) === key) n += r.plays;
+  return n;
+}
+
 /** Fold one provisional play into a day's (per-song grouped) rows: an existing row for
  *  the song gains a play and the new timestamp; a new song gets a fresh row. Pure —
  *  returns a new array. */
@@ -73,7 +87,7 @@ export function addPlay(rows: PlayRow[], prov: PlayRow): PlayRow[] {
 
 /** Merge server truth with the still-unconfirmed provisionals, and prune the confirmed
  *  or expired ones from `provs` (returned second — the caller keeps that list). A
- *  provisional is confirmed when the server's TODAY row for the song shows MORE plays
+ *  provisional is confirmed when the server's TODAY rows for the song (songPlays) show MORE plays
  *  than it had when the provisional was minted (`basePlays`) — the count going up is
  *  the direct signal "the sync recorded my play". A repeat play can't be swallowed by
  *  the previous play (that one was already in basePlays), and no timestamp arithmetic
@@ -87,9 +101,7 @@ export function reconcilePlays(
   let rows = serverRows;
   for (const p of provs) {
     if (now - p.at > PROVISIONAL_TTL_MS) continue; // expired: presumed never recorded
-    const key = identity(p.row.name, p.row.artist);
-    const server = serverRows.find((r) => identity(r.name, r.artist) === key);
-    const confirmed = (server?.plays ?? 0) > p.basePlays;
+    const confirmed = songPlays(serverRows, p.row.name, p.row.artist) > p.basePlays;
     if (confirmed) continue;
     rows = addPlay(rows, p.row);
     remaining.push(p);
