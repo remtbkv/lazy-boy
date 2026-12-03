@@ -20,7 +20,7 @@ import { hanFold } from "@/lib/han-fold";
 import { useTabReset } from "@/lib/tab-reset";
 import {
   persistableDay,
-  settleDayFetch,
+  settleDayClick,
   settlePayloads,
   type DaySettle,
 } from "@/lib/home-recovery";
@@ -293,6 +293,9 @@ export function DenHome({
   const [resMoreBelow, setResMoreBelow] = useState(false);
   const cache = useRef(new Map<string, TrackStats[]>([[initialDay, initialTracks]]));
   const dayReq = useRef(0);
+  // The day whose rows are on screen, where a failed day fetch puts the highlight back. It is
+  // not `selected` while a click is still loading (8040-1).
+  const shownDay = useRef(initialDay);
 
   // The history payload once it has landed, and every local day derived from it (buildDays
   // above). One fetch answers both halves of this page: the search box matches against it and
@@ -426,7 +429,6 @@ export function DenHome({
 
   const select = (day: string) => {
     if (day === selected) return;
-    const prev = selected;
     setSelected(day);
     // Grouped out of the payload in memory: no request, no pending state, this frame. It is
     // deliberately NOT written into `cache` — the payload is the source of truth for these
@@ -439,6 +441,7 @@ export function DenHome({
       dayReq.current++;
       setDayPending(false);
       setTracks(mem);
+      shownDay.current = day;
       return;
     }
     const hit = cache.current.get(day);
@@ -450,6 +453,7 @@ export function DenHome({
       dayReq.current++;
       setDayPending(false);
       setTracks(hit);
+      shownDay.current = day;
       return;
     }
     const req = ++dayReq.current;
@@ -465,8 +469,8 @@ export function DenHome({
     };
     fetchDay(day)
       .then(
-        (rows) => apply(settleDayFetch(req, dayReq.current, prev, { ok: true, rows })),
-        () => apply(settleDayFetch(req, dayReq.current, prev, { ok: false })),
+        (rows) => apply(settleDayClick(req, dayReq.current, day, shownDay, { ok: true, rows })),
+        () => apply(settleDayClick(req, dayReq.current, day, shownDay, { ok: false })),
       )
       .finally(() => {
         if (dayReq.current === req) setDayPending(false);
@@ -889,6 +893,7 @@ export function DenHome({
       // of leaving you parked on what used to be "today".
       if (r.day !== at) setSelected(r.day);
       setTracks(rows);
+      shownDay.current = r.day;
     };
   });
 

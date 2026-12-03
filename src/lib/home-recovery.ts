@@ -39,6 +39,22 @@ export function settleDayFetch<T>(
   return result.ok ? { kind: "show", rows: result.rows } : { kind: "restore", selected: prev };
 }
 
+/** den-home's day click settle: `shown` is the ref of the day whose rows are on screen. A
+ *  failure restores the highlight to it, and only an answer that is shown moves it to `day`.
+ *  The day selected before the click is not that day when the click before was still loading:
+ *  its answer is superseded and never shown (8040-1). */
+export function settleDayClick<T>(
+  req: number,
+  current: number,
+  day: string,
+  shown: { current: string },
+  result: { ok: true; rows: T } | { ok: false },
+): DaySettle<T> {
+  const r = settleDayFetch(req, current, shown.current, result);
+  if (r.kind === "show") shown.current = day;
+  return r;
+}
+
 export type PayloadSettle = {
   /** Where a query is answered from: the in-browser set, or the server fallback. */
   status: "memory" | "fallback";
