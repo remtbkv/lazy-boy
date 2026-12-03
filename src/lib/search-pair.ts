@@ -82,7 +82,15 @@ export class SearchPair<L extends Payload, H extends Payload> {
   async patchHistory(
     patch: (h: H) => H | null,
   ): Promise<"refetch" | null | { lib: L | null; hist: H }> {
-    const hist = this.hist ? await this.hist : null;
+    // Patch what `hist` holds once the wait ends, not the body of the request awaited: two
+    // refreshes whose answers land while one request is in flight both wait on it, and the second
+    // must build on the first's patch, or its plays are dropped for the visit (7742-1, lane 7950).
+    let hist: H | null;
+    for (;;) {
+      const p = this.hist;
+      hist = p ? await p : null;
+      if (this.hist === p) break;
+    }
     if (!hist) {
       this.hist = null;
       this.histGen++;

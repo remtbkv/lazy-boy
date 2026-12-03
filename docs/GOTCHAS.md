@@ -543,7 +543,10 @@ are easy to break:
   set with the stored one (L6 review, 2026-10-16). That bail also skipped the pair's whole settle
   step when the patch landed mid-pair: a failed library half got no stored copy and no retry
   (audit F3). The pair (`search-pair.ts`) now supersedes only on a drop or refetch of the history
-  request, and settles a patched one on the patched payload (lane 7643).
+  request, and settles a patched one on the patched payload (lane 7643). Two patches that wait on
+  the same in-flight request each patched the body it delivered, so the second dropped the first's
+  plays for the visit (7742-1); a patch now applies to whatever `hist` holds when its wait ends, so
+  the second builds on the first (lane 7950).
 - **Storage failures are silent misses** (private mode, quota, no IndexedDB): the page then behaves
   exactly as before the copy existed. Sizes and main-thread cost are in the module header.
 
