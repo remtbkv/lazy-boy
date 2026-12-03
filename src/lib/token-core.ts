@@ -260,7 +260,9 @@ export function createTokenCore(store: TokenStore) {
   // Session-less access token for background jobs (the cron tick, library scans) that run
   // without a request. Reuses the same stored row and refresh lock as the request path, so
   // background and request refreshes coordinate (no PKCE rotation races). Null when the user
-  // has no row or the refresh token is dead.
+  // has no row or the refresh token is dead. A transient refresh failure (rate limit, 5xx,
+  // network) throws its RefreshError instead: the task getters read null as "log out and back
+  // in", which a live grant must never hear (8024-4, lane 8054).
   async function getValidAccessToken(uid: Uid): Promise<UserTokens | null> {
     const stored = await getStored(uid);
     if (!stored) return null;
@@ -270,7 +272,8 @@ export function createTokenCore(store: TokenStore) {
       assertTokenOwner(fresh, uid);
       return fresh;
     } catch (e) {
-      if (e instanceof RefreshError && e.terminal) await clearTokensIfStale(uid, stored.refreshToken);
+      if (!(e instanceof RefreshError && e.terminal)) throw e;
+      await clearTokensIfStale(uid, stored.refreshToken);
       return null;
     }
   }

@@ -37,14 +37,15 @@ describe("8024-1: token endpoint 429 with Retry-After", () => {
     const mem = memoryTokenStore({ [A]: { accessToken: "old", refreshToken: "rt", expiresAt: EXPIRED } });
     const core = createTokenCore(mem.store);
     const t0 = Date.now();
-    expect(await core.getValidAccessToken(A)).toBeNull();
+    // Lane 8054: since 8024-4 a transient failure rejects instead of answering null.
+    await expect(core.getValidAccessToken(A)).rejects.toMatchObject({ terminal: false });
     // The row is kept (transient): correct.
     expect(mem.rows.get(A)?.refreshToken).toBe("rt");
     // Spotify asked for 30 s; every call after the first landed within ~1 s of it.
     const elapsed = Date.now() - t0;
     console.log(`[8024-1] token calls=${calls.length} within ${elapsed} ms (Retry-After 30 s)`);
     // A second request right after (the next now-playing poll) tries again too.
-    await core.getValidAccessToken(A);
+    await core.getValidAccessToken(A).catch(() => null);
     console.log(`[8024-1] after a second request: token calls=${calls.length}`);
     expect(calls.length).toBe(1);
   });

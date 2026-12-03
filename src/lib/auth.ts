@@ -126,7 +126,8 @@ export async function spotifyAccessTokenFor(uid: Uid): Promise<OwnedToken | unde
 // Server-side, session-less access token for background jobs (e.g. the cron sync) that run
 // without a request. Reuses the same stored tokens and shared refresh lock as the request
 // path, so background and request refreshes coordinate (no PKCE rotation races). Returns
-// null when the user has no row or the refresh is dead.
+// null when the user has no row or the refresh is dead; rejects when it cannot tell (a
+// transient refresh failure or a failed store read), so null always means "sign in again".
 export async function getValidAccessTokenFor(uid: Uid): Promise<OwnedToken | null> {
   const t = await core.getValidAccessToken(uid);
   return t ? { uid: t.uid, accessToken: t.accessToken } : null;
