@@ -119,7 +119,14 @@ const identityFor = cache(
  *  Free: it reads the box the jwt callback already populated — the same read the session
  *  callback used to make to fill the field in. */
 export async function spotifyAccessTokenFor(uid: Uid): Promise<OwnedToken | undefined> {
-  const t = await readTokensShared(uid).catch(() => null);
+  return readSpotifyAccessToken(uid).catch(() => undefined);
+}
+
+/** spotifyAccessTokenFor without the swallow: undefined only when the user has no token row,
+ *  and a failed read rejects. getSpotify needs the difference, because it answers undefined
+ *  with a redirect to /login, which a store blip must never send (8024-5, lane 8074). */
+export async function readSpotifyAccessToken(uid: Uid): Promise<OwnedToken | undefined> {
+  const t = await readTokensShared(uid);
   return t ? { uid: t.uid, accessToken: t.accessToken } : undefined;
 }
 

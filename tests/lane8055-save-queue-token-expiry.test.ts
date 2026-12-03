@@ -34,6 +34,8 @@ vi.mock("@/lib/auth", async () => {
     signIn: async () => {},
     signOut: async () => {},
     spotifyAccessTokenFor: async () => ({ uid: ownerUid(), accessToken: tok.access }),
+    // getSpotify reads through this one since 8024-5 (lane 8074).
+    readSpotifyAccessToken: async () => ({ uid: ownerUid(), accessToken: tok.access }),
     getValidAccessTokenFor: async () => {
       if (Date.now() >= tok.expiresAt - 60_000) {
         tok.access = "t-new";
