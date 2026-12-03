@@ -110,7 +110,7 @@ export function startSearchProbe(query: string, index: IndexStatus): () => void 
       if (stats == null && hydrated === "1") {
         afterPaint(() => (stats ??= performance.now()));
       }
-      // "x" = the stats request failed, so there is nothing further to wait for. The line still
+      // "x" = the stats request failed, so there is no stats mark to wait for. The line still
       // gets logged, with a dash where the number would be.
       const answered = stats != null || hydrated === "x";
       // Art that is off-screen is never fetched at all (the rows use loading="lazy"), so
@@ -132,7 +132,9 @@ export function startSearchProbe(query: string, index: IndexStatus): () => void 
         lastTracked = shown.length;
       }
       const artDone = shown.length === 0 ? answered : artAll != null;
-      if (answered && artDone) return finish();
+      // Our rows are on screen, so wait for their paint mark too: a failed stats request with
+      // no art visible is otherwise done in the first frame and would log `paint=—`.
+      if (answered && artDone && painted != null) return finish();
     }
     if (performance.now() - t0 > 20_000) return finish(); // never leave a loop running
     raf = requestAnimationFrame(tick);
