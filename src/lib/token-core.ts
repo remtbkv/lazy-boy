@@ -34,12 +34,19 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // log the user out; a transient one must not.
 export class RefreshError extends Error {
   terminal: boolean;
-  constructor(terminal: boolean, message: string) {
+  /** Set when the token endpoint's Retry-After asked for longer than our backoff. */
+  retryAfterMs?: number;
+  constructor(terminal: boolean, message: string, retryAfterMs?: number) {
     super(message);
     this.name = "RefreshError";
     this.terminal = terminal;
+    this.retryAfterMs = retryAfterMs;
   }
 }
+
+// A Retry-After longer than this is honored only up to it (client.ts caps its persisted
+// cooldown the same way), so a junk or multi-hour value cannot stop refreshes for good.
+const RETRY_AFTER_CAP_MS = 30 * 60 * 1000;
 
 export async function refreshAccessToken(refreshToken: string): Promise<SpotifyTokens> {
   const basic = Buffer.from(
@@ -100,7 +107,20 @@ export async function refreshAccessToken(refreshToken: string): Promise<SpotifyT
     if (res.status === 400 && data?.error === "invalid_grant") {
       throw new RefreshError(true, "invalid_grant");
     }
-    // Rate-limited or server error: retry, then give up transiently (no logout).
+    // Rate-limited or server error: retry, then give up transiently (no logout). A Retry-After
+    // (seconds) longer than the next backoff step ends the refresh at once and rides out on the
+    // error, so refreshShared holds this user's refreshes until it passes (8024-1, lane 8054).
+    if (res.status === 429 || res.status >= 500) {
+      const header = res.headers.get("Retry-After");
+      const asked = header === null || header.trim() === "" ? NaN : Number(header) * 1000;
+      if (Number.isFinite(asked) && asked > 300 * (attempt + 1)) {
+        throw new RefreshError(
+          false,
+          `token endpoint ${res.status}, Retry-After ${header}`,
+          Math.min(asked, RETRY_AFTER_CAP_MS),
+        );
+      }
+    }
     if ((res.status === 429 || res.status >= 500) && attempt < 2) {
       await sleep(300 * (attempt + 1));
       continue;
@@ -155,12 +175,27 @@ export function createTokenCore(store: TokenStore) {
   // user's expired token share ONE refresh instead of each firing their own (which, with
   // Spotify's rotating PKCE refresh token, would invalidate each other and log the user out).
   const inflight = new Map<Uid, Promise<UserTokens>>();
+  // Per user, in this instance: until when the token endpoint's Retry-After asked us to wait.
+  // While it lasts a refresh fails transiently without calling Spotify, instead of every
+  // request that finds the token expired spending more token calls on the limit (8024-1).
+  const holdUntil = new Map<Uid, number>();
   function refreshShared(uid: Uid, refreshToken: string): Promise<UserTokens> {
     let p = inflight.get(uid);
     if (!p) {
-      p = coordinatedRefresh(uid, refreshToken).finally(() => {
-        inflight.delete(uid);
-      });
+      const until = holdUntil.get(uid) ?? 0;
+      if (Date.now() < until) {
+        return Promise.reject(
+          new RefreshError(false, "token endpoint rate-limited (Retry-After)", until - Date.now()),
+        );
+      }
+      p = coordinatedRefresh(uid, refreshToken)
+        .catch((e: unknown) => {
+          if (e instanceof RefreshError && e.retryAfterMs) holdUntil.set(uid, Date.now() + e.retryAfterMs);
+          throw e;
+        })
+        .finally(() => {
+          inflight.delete(uid);
+        });
       inflight.set(uid, p);
     }
     return p;

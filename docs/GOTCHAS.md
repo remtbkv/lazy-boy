@@ -44,7 +44,9 @@ instead of re-investigating. (Pairs with `CLAUDE.md`, `AGENTS.md`, and the other
   never serves a pre-refresh token. The refresh-coordination paths (`coordinatedRefresh`,
   `waitForFreshToken`, cron's `getValidAccessToken`) stay on direct reads — they need
   real-time DB state. Refresh retries transient failures
-  (429/5xx/network) and only forces re-login on a genuinely dead refresh token
+  (429/5xx/network) at 300 and 600 ms, except that a Retry-After longer than that backoff
+  ends the refresh at once and holds that user's refreshes on this instance until it passes
+  (capped at 30 min; lane 8054, 8024-1), and only forces re-login on a genuinely dead refresh token
   (`invalid_grant`). Older cookie-stored tokens are migrated into the DB on first
   request. If you ever wipe `data/listens.db` you'll need to reconnect once.
 
