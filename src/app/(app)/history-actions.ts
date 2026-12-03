@@ -2,7 +2,7 @@
 
 import { unstable_rethrow } from "next/navigation";
 import { afterResponse } from "@/lib/after-response";
-import { requireActionUser } from "@/lib/require-user";
+import { requireActionUser, RetryableAuthError } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
 import { syncRecentPlays } from "@/lib/sync/history";
 import { forUser, ledgerAdd, type DayStats, type StoredPlaylist, type TrackStats, type UserStore } from "@/lib/db";
@@ -22,6 +22,18 @@ async function gated(): Promise<UserStore | null> {
   return "uid" in user ? forUser(user.uid) : null;
 }
 
+// The reads' gate. A signed-out caller still gets nothing, but an UNAVAILABLE gate (the identity
+// check could not run: a store blip) throws: an empty answer there read as an empty day (cached,
+// and persisted for older days), "No songs match" and a dock stuck on "Loading your playlists…",
+// while every caller already treats a rejection as the failure it is (restore + toast, the
+// search's failure text, the dock's Retry). Finding 7806-1.
+async function gatedRead(): Promise<UserStore | null> {
+  const user = await requireActionUser();
+  if ("uid" in user) return forUser(user.uid);
+  if (user.retry) throw new RetryableAuthError();
+  return null;
+}
+
 export type DockData = {
   /** `mine` lets Subtract offer in-place removal only on playlists you own. */
   playlists: (StoredPlaylist & { mine: boolean })[];
@@ -34,7 +46,7 @@ export type DockData = {
  *  open one), so blocking the first byte on it was pure waste. Fetched in the background
  *  right after mount instead. */
 export async function dockDataAction(): Promise<DockData> {
-  const store = await gated();
+  const store = await gatedRead();
   if (!store) return { playlists: [], backupPref: false, syncedAt: null };
   const [playlists, meId, backupPref, syncedAt] = await Promise.all([
     store.getStoredPlaylists(),
@@ -51,7 +63,7 @@ export async function dockDataAction(): Promise<DockData> {
 
 /** Tracks for one local day — the client caches per day, so each day costs one call. */
 export async function dayTracksAction(day: string): Promise<TrackStats[]> {
-  const store = await gated();
+  const store = await gatedRead();
   if (!store) return [];
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return [];
   const tz = await tzOffsetMinutes(store);
@@ -60,7 +72,7 @@ export async function dayTracksAction(day: string): Promise<TrackStats[]> {
 
 /** Older day stats — the strip starts with the recent window and extends on demand. */
 export async function dailyStatsAction(days: number): Promise<DayStats[]> {
-  const store = await gated();
+  const store = await gatedRead();
   if (!store) return [];
   const tz = await tzOffsetMinutes(store);
   return store.getDailyStats(tz, Math.min(days, 100000));
@@ -68,7 +80,7 @@ export async function dailyStatsAction(days: number): Promise<DayStats[]> {
 
 /** Most-played all-time — fetched on demand when the All time view is opened. */
 export async function allTimePlaysAction(): Promise<TrackStats[]> {
-  const store = await gated();
+  const store = await gatedRead();
   if (!store) return [];
   return store.getAllTimePlays(300);
 }
@@ -194,7 +206,7 @@ export async function refreshHistoryAction(
  *  /api/search/{library,history}. It still runs while those are in flight (or if both failed
  *  to load), so the box is never dead — narrower, though, since it only knows the history. */
 export async function searchPlaysAction(query: string): Promise<TrackStats[]> {
-  const store = await gated();
+  const store = await gatedRead();
   if (!store) return [];
   const q = query.trim();
   if (!q) return [];
