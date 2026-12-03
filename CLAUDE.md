@@ -12,8 +12,8 @@ the app only at `http://127.0.0.1:3000`.
 
 A Next.js web app to manage a user's Spotify library: merge/clean/compare playlists,
 save the live queue, mirror liked songs, and (roadmap) friends + AI playlists. It is a
-clean rewrite of a half-finished Flask/Django prototype (`../spotify-manager`). The
-original Python core logic in `../spotify-manager/PlaylistManager.py` is the reference for
+clean rewrite of a half-finished Flask/Django prototype (`~/projects/old/og spot manager/`, outside the repo). The
+original Python core logic in its `PlaylistManager.py` is the reference for
 the dedupe/clean/queue-save algorithms — they are re-specified in `docs/FEATURES.md`.
 
 ## Stack
@@ -43,15 +43,15 @@ src/app/api/tasks/       background-task progress polling endpoint
 src/app/api/metrics/     the browser's timings (lib/metrics-client.ts beacon) → client_metrics under the session's uid; 204 whether or not the insert lands, 413 over 16 KiB or 50 events, 401/503 from the gate
 src/app/api/playlists/sync  one full library scan → DB, as a background task (the cron tick
                          keeps the store fresh; the client only fires this on a cold/empty store)
-src/app/api/playlists/[id]/tracks/  one playlist's freshness check: re-pages its tracks into the DB only when the snapshot_id changed
+src/app/api/playlists/[id]/tracks/  one playlist's freshness check: re-pages its tracks into the DB unless the client's snapshot_id and Spotify's match (no snapshot from either side re-pages)
 src/app/api/search/       the two payloads Home filters in the browser (gated; private,
                          no-store; the uid in the ETag and as `u` in the body): library/ = every track in a playlist or Liked Songs,
                          history/ = every played track + every play. Both load on idle after
                          Home paints; the history half also feeds the day list, which is
                          grouped out of it client-side instead of fetched per day. The last
-                         good body of each sits in IndexedDB (lib/search-cache.ts) so a repeat
-                         visit searches before the network answers
-src/app/api/now-playing/ live "what's playing"; null when idle (never stale)
+                         good body of each sits in IndexedDB (lib/search-cache.ts) with the ETag it was served with, so a repeat
+                         visit searches before the network answers, and the next load sends that ETag as If-None-Match: a 304 answers from the copy, a 200 replaces it
+src/app/api/now-playing/ live "what's playing"; 200 null when idle or signed out (never stale); 503 when it cannot tell (the gate cannot run, a signed-in user's token read fails, Spotify or the store fails), never 200 null, which would finish the current song; 429 with Retry-After when rate-limited; a failed context-name lookup still answers the track
 src/app/api/build/       this deployment's build id, unauthenticated, no DB — fetched with
                          credentials omitted so it escapes Vercel's deployment pinning
 src/app/api/sync/        on-load listen-history sync (POST; debounced server-side)
@@ -83,13 +83,13 @@ src/lib/user-storage.ts  per-user browser storage names, sign-out clearing, the 
 src/lib/spotify/         client.ts (fetch+pagination+429/403), resources.ts, domain.ts, types.ts
 src/lib/spotify/service.ts  composes resources.ts + domain.ts into the UI's operations (merge, find duplicates, save queue, compareUser)
 src/lib/spotify/index.ts    the layer's public entry: spotifyClient(uid, token, patient, source) → Service
-src/lib/spotify/userinfo.ts  sign-in's raw /v1/me read; a dev-mode 403 becomes the spotify-not-registered profile
+src/lib/spotify/userinfo.ts  sign-in's raw /v1/me read; any non-OK answer (the dev-mode 403 among them) becomes the spotify-not-registered profile
 src/lib/tasks/           in-memory task registry (clean-playlist progress); swappable iface
 src/lib/db.ts            libSQL store (listen-history + tokens); async; file: fallback in dev.
                          A DATABASE PER USER: forUser(uid) is the only way to a user's data
                          (Phase 1: OWNER_UID -> `lazyboy`, on Turso since 2026-10-16); its
                          first open checks the database's owner_uid and schema version.
-                         getTelemetryClient() holds api_log, client_metrics and usage_ledger
+                         getTelemetryClient() holds api_log, client_metrics, usage_ledger, cpu_meter and budget_days
                          (sqld on the Zenbook over the Funnel), never awaited on a user path.
                          Unset TELEMETRY_DATABASE_URL = the log tables in Rem's database.
                          docs/multi-user/PHASE1.md, STORE_MIGRATION.md, GOTCHAS.md
@@ -102,14 +102,14 @@ src/lib/han-fold.ts      traditional → simplified Han folding for name MATCHIN
 src/lib/read-costs.ts    the MODELED rows-read cost of every named read path + the residual
                          alarm rule; what db.ts's usage_ledger records. docs/READ_QUOTA.md
 src/lib/budget/          the Vercel/Turso budget (docs/multi-user/CAPACITY.md §6): request-meter.ts meters each
-                         invocation's CPU at requireUser and the cron secret check, flushed to the
+                         invocation's CPU at requireUser and the cron secret check (and /api/build, which meters itself), flushed to the
                          telemetry store's cpu_meter; budget.ts projects the month per limit and
                          sets normal/economy/freeze; daily.ts records it (the daily chores) and
                          writes meta.budget_mode; modes.ts is what each mode slows. ARCHITECTURE.md
 src/lib/build-skew.ts    when a tab running an old bundle reloads itself (debounce/throttle/
                          defer). The unpinned /api/build probe overrules the cheaper
                          now-playing beacon, which a pinned tab can fake. GOTCHAS.md
-src/lib/np-change.ts     the np-change beacon (change → render bound per song change, NOW_PLAYING_2S
+src/lib/np-change.ts     the np-change beacon (change → render bound per song change, docs/NOW_PLAYING_2S.md on branch plan/0136_nowplay_2s, not on main,
                          §4.1) and playThenShow for in-app plays; handoff.ts is Home's verdict on a
                          finished song (how long it was current, the store's rule)
 src/lib/format.ts        duration/time/day formatting (shared)
@@ -138,7 +138,7 @@ scripts/backfill-from-backstop.mjs  replay the Zenbook backstop recorder's captu
 scripts/import-extended-history.mjs  refill outage gaps from Spotify's Extended Streaming
                          History export; both importers close with scripts/import-tail.mjs
 scripts/np-latency.mjs   read-only: np-change percentiles by path and kind, Home's verdicts joined to
-                         the store's plays (NOW_PLAYING_2S §4.4)
+                         the store's plays (NOW_PLAYING_2S §4.4, branch plan/0136_nowplay_2s)
 scripts/script-user.mjs  every store script's required --user <uid> (OWNER_UID in Phase 1)
 scripts/phase1-meta-keys.mjs  writes owner_uid, schema_version, min_reader, store_epoch into a
                          database's meta (Phase 1's deploy step on Rem's `lazyboy`)
@@ -154,7 +154,7 @@ art → `album-thumb`; sort dropdown → `sort-menu`; bottom search pill → `se
    backoff, typing. No raw `fetch` to `api.spotify.com` elsewhere.
 2. **Domain logic is pure** in `src/lib/spotify/domain.ts` — dedupe/merge/clean/compare are
    pure functions over plain track arrays. No network, no React. Unit-testable.
-3. **Token refresh is centralized** in `src/lib/auth.ts`. Never re-implement the
+3. **Token refresh is centralized** in `src/lib/token-core.ts`, reached through `src/lib/auth.ts` (the jwt callback, `getValidAccessTokenFor`). Never re-implement the
    `_ensure_token()` sprinkling that plagued the prototype.
 4. **Long-running work uses the task registry** (`src/lib/tasks/`), polled by the client.
    The interface is swappable for a DB/queue later (ROADMAP: persist tasks across refresh).
