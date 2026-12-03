@@ -85,12 +85,24 @@ export async function clearUserDatabases(idb: Databases, pageUid: string): Promi
   return names;
 }
 
+/** Set by clearThisBrowser: the page's user is signed out on this browser for the rest of this
+ *  page load (signing in again is a full navigation), so a poll still in flight at the sign-out
+ *  submit must not put their now-playing copy back (search-cache.ts `ended` is the same guard
+ *  for the search payloads). */
+let cleared = false;
+
+/** True once clearThisBrowser ran in this page load. */
+export function browserCleared(): boolean {
+  return cleared;
+}
+
 /** This browser's stores: clearUserStorage over localStorage and sessionStorage, and every
  *  user's IndexedDB database (clearUserDatabases, off the caller's path). Called by the sign-out
  *  form before it submits, by the fetchers on the signed-out 401, and by a tab that finds the
  *  browser signed in as someone else. Storage that is unavailable (private mode, a server render)
  *  clears nothing. */
 export function clearThisBrowser(pageUid: string): string[] {
+  cleared = true;
   try {
     if (typeof indexedDB !== "undefined") void clearUserDatabases(indexedDB, pageUid).catch(() => {});
   } catch {

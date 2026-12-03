@@ -34,7 +34,7 @@ import {
   type ScreenMemory,
   type SuppressionEvent,
 } from "@/lib/now-playing-poll";
-import { leaveForAnotherUser, namesAnotherUser, userStorageName } from "@/lib/user-storage";
+import { browserCleared, leaveForAnotherUser, namesAnotherUser, userStorageName } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
 
 export type NowPlayingTrack = {
@@ -285,14 +285,15 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
   }, [checkSkew]);
 
   // Post a message on the shared channel (+ mirror state to localStorage so a brand-new tab
-  // can paint instantly before the leader answers its `request`).
+  // can paint instantly before the leader answers its `request`). Not after the sign-out
+  // form's clear: a poll or toggle landing before the redirect would put the copy back.
   const broadcast = useCallback((msg: NPMessage) => {
     try {
       bcRef.current?.postMessage(msg);
     } catch {
       /* channel closed */
     }
-    if (msg.type === "state" || msg.type === "optimistic") {
+    if ((msg.type === "state" || msg.type === "optimistic") && !browserCleared()) {
       try {
         localStorage.setItem(
           userStorageName(uid, "lb-nowplaying"),
