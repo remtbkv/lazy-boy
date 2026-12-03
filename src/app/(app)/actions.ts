@@ -26,7 +26,7 @@ function fail(e: unknown): { ok: false; error: string } {
   return { ok: false, error: e instanceof Error ? e.message : String(e) };
 }
 
-// A token getter for background tasks (clean reconcile, library sync) that can outlive
+// A token getter for background tasks (clean reconcile, library sync) and the Save-queue walk that can outlive
 // the ~1h access token. It refreshes through the shared cross-instance lock and caches
 // briefly, so a long run never dies on a mid-run 401 yet doesn't re-hit the DB per call.
 // (getValidAccessTokenFor only returns a token with ≥60s headroom, so a sub-60s cache is safe.)
@@ -214,8 +214,11 @@ export async function saveQueueAction(): Promise<
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
-    const sp = await getSpotify(user.uid, "action:saveQueue");
-    const r = await sp.saveQueue();
+    // getSpotify is the gate (a dead session redirects to /login). The walk mutes the device
+    // and can outlast a token handed out with a minute left; on a fixed token its 401s left
+    // the device muted and nothing saved (finding 8024-2), so it runs on the refreshing getter.
+    await getSpotify(user.uid, "action:saveQueue");
+    const r = await spotifyClient(user.uid, refreshingToken(user.uid), false, "action:saveQueue").saveQueue();
     await recordNewPlaylist(forUser(user.uid), r.id, r.name, r.count);
     revalidatePath("/playlists");
     return { ok: true, name: r.name, count: r.count };

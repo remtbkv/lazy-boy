@@ -615,7 +615,9 @@ A clean reconcile or full library sync can run longer than Spotify's ~1 h access
 hand a background task a fixed token string — it'll 401 mid-run. Pass a `TokenSource` getter
 (`refreshingToken()` in `actions.ts`; `startLibrarySync` and the cron route build the same
 getter from `getValidAccessToken`) so the client refreshes through the shared lock as
-needed. Interactive request-path callers still pass the plain string (fresh for the request).
+needed. Interactive request-path callers still pass the plain string (fresh for the request),
+except Save queue: its walk mutes the device and can run past a minute, and the request's token
+can have only 60 s left, so it takes `refreshingToken()` too (finding 8024-2, lane 8055).
 
 ## Server actions must rethrow Next's control-flow errors
 

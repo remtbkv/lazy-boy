@@ -349,7 +349,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 - File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:55`.
 - Does, when allowed: reads Rem's queue and saves it as a new playlist; records it.
-- Calls (from the source): store `forUser`; Spotify `saveQueue`; via `requireActionUser`, `getSpotify`.
+- Calls (from the source): store `forUser`; Spotify `saveQueue`; via `getValidAccessTokenFor`, `requireActionUser`, `getSpotify`, `spotifyClient`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
