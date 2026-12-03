@@ -91,7 +91,8 @@ export function landedSyncTickRows(plays: number = CALIBRATION.plays): number {
 
 /** `refreshHistoryAction`'s own reads on top of the sync call it makes: the
  *  `searchHistory("", 1)` head check (one indexed row) and, only when the client's index is
- *  actually behind, up to 50 more delta rows. The strip / day / all-time reads it also
+ *  actually behind, up to 50 more delta rows (and, only when those 50 do not reach back to the
+ *  client's held minute, one read of up to 1,000: a hidden tab's catch-up, 8026-4). The strip / day / all-time reads it also
  *  triggers are ledgered under their OWN readers, so they are deliberately not counted here
  *  — including them would double-count them. */
 export const HISTORY_REFRESH_EXTRA_ROWS = 5;

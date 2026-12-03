@@ -76,6 +76,15 @@ export class SearchPair<L extends Payload, H extends Payload> {
     return this.hist ? await this.hist : null;
   }
 
+  /** A refresh's delta could not cover the plays since the held payload (refreshHistoryAction's
+   *  `historyBehind`, finding 8026-4): drop the history half and fetch it again, as patchHistory
+   *  does when no payload is in memory. The pair settles on the new body. */
+  refetchHistory(): void {
+    this.hist = null;
+    this.histGen++;
+    this.load();
+  }
+
   /** doRefresh's patch: `patch` returns the patched payload, or null when nothing changed.
    *  "refetch": no payload in memory, so the history half is dropped and fetched again.
    *  Otherwise the patched payload and the library half to build the set from. */

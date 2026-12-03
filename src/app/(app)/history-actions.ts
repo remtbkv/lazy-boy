@@ -98,7 +98,15 @@ export type HistoryRefresh = {
    *  in-memory search index instantly — the server payload only rebuilds every 10 min
    *  (db.ts, the slow marker). An indexed read of `added` rows, bounded by the delta. */
   newPlays: TrackStats[] | null;
+  /** More plays are newer than the client's held minute than one refresh carries
+   *  (HISTORY_DELTA_MAX): `newPlays` is null and the client refetches the history payload. */
+  historyBehind?: boolean;
 };
+
+// The most plays one refresh hands back as a delta. The minute it counts from comes from the
+// browser, so the read stays bounded; a gap past it is answered by refetching the payload.
+const HISTORY_DELTA_MAX = 1000;
+const minuteOf = (r: TrackStats) => Math.floor(Date.parse(r.lastPlayed) / 60000);
 
 const NO_REFRESH: HistoryRefresh = {
   ok: false,
@@ -155,6 +163,7 @@ export async function refreshHistoryAction(
         : ledgerAdd("history_refresh", HISTORY_REFRESH_EXTRA_ROWS),
     );
     const tz = await tzOffsetMinutes(store);
+    let historyBehind = false;
     const [daily, allTime, newPlays] = await Promise.all([
       store.getDailyStats(tz, Math.max(14, Math.min(days, 100000))),
       store.getAllTimeStats(),
@@ -172,10 +181,20 @@ export async function refreshHistoryAction(
         // patch dedupes on (identity, minute), so re-delivering the boundary is free; it
         // counts per key, so a replay of the same song in that minute still lands (8026-3).
         if (newest == null || newest < sinceMinute) return null;
-        const rows = await store.searchHistory("", 50);
-        const fresh = rows.filter(
-          (r) => Math.floor(Date.parse(r.lastPlayed) / 60000) >= sinceMinute,
-        );
+        let rows = await store.searchHistory("", 50);
+        // A full 50 whose oldest row is still at or after the held minute may have cut off
+        // older plays the client lacks: a Home tab hidden for hours catches up with ONE
+        // refresh, then holds the patched payload's newest minute, so plays below the 50 were
+        // never asked for again (finding 8026-4, lane 8057). Read on to the ceiling; past it,
+        // tell the client to refetch the payload instead.
+        if (rows.length === 50 && minuteOf(rows[49]) >= sinceMinute) {
+          rows = await store.searchHistory("", HISTORY_DELTA_MAX);
+          if (rows.length === HISTORY_DELTA_MAX && minuteOf(rows[rows.length - 1]) >= sinceMinute) {
+            historyBehind = true;
+            return null;
+          }
+        }
+        const fresh = rows.filter((r) => minuteOf(r) >= sinceMinute);
         return fresh.length > 0 ? fresh : null;
       })(),
     ]);
@@ -191,7 +210,7 @@ export async function refreshHistoryAction(
         : day
           ? await store.getPlaysByDay(day, tz)
           : null;
-    return { ok: true, added, daily, allTime, day, tracks, newPlays };
+    return { ok: true, added, daily, allTime, day, tracks, newPlays, historyBehind };
   } catch (e) {
     // A missing/expired session throws a redirect — let it through rather than reporting it
     // as a failed sync.

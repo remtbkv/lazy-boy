@@ -817,6 +817,8 @@ export function DenHome({
       // (those return added=0 here and would otherwise slip through until the next payload).
       const held = (await pairRef.current?.held()) ?? null;
       const r = await refreshHistoryAction(want, daily.length, held?.plays[0]?.[1] ?? null);
+      // More new plays than one delta carries (8026-4): the payload comes again instead.
+      if (r.historyBehind) pairRef.current?.refetchHistory();
       // New plays the index is missing. The server payload only rebuilds every 10 min (the
       // slow marker), so a refetch would come back without them — instead PATCH the copy in
       // memory with the delta, and search knows the play instantly. The next cold load
