@@ -53,29 +53,38 @@ export async function syncLibrary(
   // Track whether anything in the library actually changed this run, so the expensive
   // derived-index rebuilds below only fire when needed (not every hourly steady-state sync).
   let changed = false;
-  for (const p of owned) {
-    const cachedSnapshot = await store.getPlaylistSnapshot(p.id);
-    if (!p.snapshot || cachedSnapshot !== p.snapshot) {
-      const tracks = await sp.playlistTracks(p.id);
-      await store.storePlaylistTracks(p.id, tracks, p.snapshot);
-      changed = true;
-      if (paceMs) await sleep(paceMs);
+  // A song's duration landed in a writer below. The writers leave the totals and Home payload
+  // refresh to us, so one sync over K such playlists pays one full plays scan, not K (finding
+  // 8150-2). In `finally`: the playlists already written keep their new snapshots, so a sync
+  // that throws later would never see those arrivals again.
+  let arrived = false;
+  try {
+    for (const p of owned) {
+      const cachedSnapshot = await store.getPlaylistSnapshot(p.id);
+      if (!p.snapshot || cachedSnapshot !== p.snapshot) {
+        const tracks = await sp.playlistTracks(p.id);
+        if (await store.storePlaylistTracks(p.id, tracks, p.snapshot, { deferRefresh: true })) arrived = true;
+        changed = true;
+        if (paceMs) await sleep(paceMs);
+      }
+      processed += p.trackCount;
+      onProgress?.(processed, total);
     }
-    processed += p.trackCount;
-    onProgress?.(processed, total);
-  }
 
-  // Liked Songs: skip the full page-through when the cheap probe matches, unless the
-  // last full sync is over a day old.
-  const sig = await store.getLikedSignals();
-  const savedAt = await store.getSavedSyncedAt();
-  const stale = !savedAt || Date.now() - Date.parse(savedAt) > LIKED_FULL_MAX_AGE_MS;
-  if (stale || sig.total !== head.total || sig.topAddedAt !== head.topAddedAt) {
-    await store.storeSavedTracks(await sp.savedTracks());
-    changed = true;
+    // Liked Songs: skip the full page-through when the cheap probe matches, unless the
+    // last full sync is over a day old.
+    const sig = await store.getLikedSignals();
+    const savedAt = await store.getSavedSyncedAt();
+    const stale = !savedAt || Date.now() - Date.parse(savedAt) > LIKED_FULL_MAX_AGE_MS;
+    if (stale || sig.total !== head.total || sig.topAddedAt !== head.topAddedAt) {
+      if (await store.storeSavedTracks(await sp.savedTracks(), { deferRefresh: true })) arrived = true;
+      changed = true;
+    }
+    processed += head.total;
+    onProgress?.(processed, total);
+  } finally {
+    if (arrived) await store.refreshAfterDurationArrivals();
   }
-  processed += head.total;
-  onProgress?.(processed, total);
 
   // Refresh the cached unique-song count ONLY when the library actually changed — running
   // derived-index rebuilds on every steady-state hourly sync burned Turso row writes for

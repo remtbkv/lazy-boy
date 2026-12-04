@@ -881,7 +881,9 @@ function reopenVerdictStmts(ids: string[]): InStatement[] {
 // (the playlist page, the tracks route, the actions, the clean task) nothing else refreshes them
 // before the next landed play or the daily heal. Unthrottled, since a cache stamped within the
 // gate would skip it; durationArrivals lists a song once in its life, so this runs once per
-// song's arrival, never on a write that lands no new duration (finding 8133-1).
+// song's arrival, never on a write that lands no new duration (finding 8133-1). The library sync
+// passes `deferRefresh` to the two track writers and runs this once at its end instead of once
+// per changed playlist (finding 8150-2).
 async function refreshAfterDurationArrivals(u: UserDb): Promise<void> {
   await recomputeAllTimeStats(u);
   await rebuildHomePayload(u);
@@ -2589,12 +2591,15 @@ async function getMeId(u: UserDb): Promise<string | null> {
 
 // ---- playlist tracks (cached per playlist so detail pages load instantly) ----
 /** Replace a playlist's cached track list (kept in playlist order). `snapshot` is the
- *  playlist's Spotify snapshot_id, stored so we can skip re-fetching when unchanged. */
+ *  playlist's Spotify snapshot_id, stored so we can skip re-fetching when unchanged.
+ *  Returns whether a song's duration arrived; `deferRefresh` leaves the totals refresh that
+ *  follows an arrival to the caller (the library sync, which runs it once). */
 async function storePlaylistTracks(u: UserDb, 
   playlistId: string,
   tracks: Track[],
   snapshot?: string,
-): Promise<void> {
+  opts: { deferRefresh?: boolean } = {},
+): Promise<boolean> {
   const client = await u.client();
   // Diff against the cache instead of delete-all + reinsert: the old full rewrite billed
   // ~3N row writes (N deletes + N track upserts + N inserts) every time a snapshot
@@ -2667,10 +2672,11 @@ async function storePlaylistTracks(u: UserDb,
   // A song's duration landed: re-rule the verdicts the batch re-opened.
   if (arrived.length > 0) {
     await recomputeSkipFlags(u);
-    await refreshAfterDurationArrivals(u);
+    if (!opts.deferRefresh) await refreshAfterDurationArrivals(u);
   }
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   dropWriteSeqCache(u);
+  return arrived.length > 0;
 }
 
 /** The Spotify snapshot_id of the cached tracks, if known. */
@@ -2771,8 +2777,9 @@ async function deletePlaylistFromDb(u: UserDb, playlistId: string): Promise<void
 
 // ---- saved tracks (Liked Songs index; the other half of "the library") ----
 /** Replace the stored Liked Songs with a fresh full list, in liked order, and stamp
- *  the cheap change-signals (count + newest added_at) used to skip future re-fetches. */
-async function storeSavedTracks(u: UserDb, tracks: Track[]): Promise<void> {
+ *  the cheap change-signals (count + newest added_at) used to skip future re-fetches.
+ *  Returns whether a song's duration arrived; `deferRefresh` as in storePlaylistTracks. */
+async function storeSavedTracks(u: UserDb, tracks: Track[], opts: { deferRefresh?: boolean } = {}): Promise<boolean> {
   const client = await u.client();
   // Diff against the cache instead of delete-all + reinsert (same row-write-quota reasoning
   // as storePlaylistTracks — this one re-ran in full at least daily via LIKED_FULL_MAX_AGE_MS).
@@ -2830,10 +2837,11 @@ async function storeSavedTracks(u: UserDb, tracks: Track[]): Promise<void> {
   // A song's duration landed: re-rule the verdicts the batch re-opened.
   if (arrived.length > 0) {
     await recomputeSkipFlags(u);
-    await refreshAfterDurationArrivals(u);
+    if (!opts.deferRefresh) await refreshAfterDurationArrivals(u);
   }
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   dropWriteSeqCache(u);
+  return arrived.length > 0;
 }
 
 /** The cheap Liked-Songs change-signals (count + newest added_at). */
@@ -4032,6 +4040,7 @@ const USER_FNS = {
   recomputeUniqueSongCount,
   recordContexts,
   recordPlays,
+  refreshAfterDurationArrivals,
   releaseLock,
   removeCachedPlaylistTrack,
   searchHistory,
