@@ -107,6 +107,24 @@ describe("8150-2: one library sync refreshes the totals at most once", () => {
     expect(w).toBe("alltime_stats writes=0 home_payload writes=0");
   });
 
+  // Finding 8176-2: a later changed playlist that lands nothing must not clear the flag an
+  // earlier one set, or the sync skips the refresh and leaves stale totals.
+  it("playlist 0 lands a duration, playlist 1 changes but lands none: the sync still refreshes once", async () => {
+    await importSong("ovr0", "2026-06-27");
+    // ovr1 already has its duration in the store, so PL1's write lands none.
+    await owner.storePlaylistTracks("seed-ovr", [t("ovr1")]);
+    const before = await owner.recomputeAllTimeStats();
+    await counters();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await syncLibrary(spotify("ovr", 2) as any, owner);
+    const w = await writes();
+    console.log(`sync, arrival then a changed playlist with none: ${w}`);
+    expect(w).toBe("alltime_stats writes=1 home_payload writes=1");
+    const left = await expectFreshTotals();
+    // The imported 45 s play turned into a skip: one play fewer than before the sync.
+    expect(left.plays).toBe(before.plays - 1);
+  });
+
   it("a sync that throws after a playlist landed a duration still refreshes once", async () => {
     await importSong("brk0", "2026-06-25");
     await owner.recomputeAllTimeStats();
