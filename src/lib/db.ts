@@ -3707,8 +3707,11 @@ export type PageOpen = {
 };
 
 /** One thrown error, verbatim: what the browser said, where, when. An error count alone is
- *  not interpretable — the message is the whole diagnosis. */
-export type ClientError = { at: string; page: string; message: string };
+ *  not interpretable — the message is the whole diagnosis. `kind` is who wrote the row:
+ *  `server` = instrumentation.ts's `server-error`, `client` = a browser's `js-error`. A client
+ *  can send any page and message, so the event name is the only thing that tells a server
+ *  path's js-error from the server's own row (finding 8136-1). */
+export type ClientError = { at: string; page: string; message: string; kind: "client" | "server" };
 
 export type ClientLoadSpeed = { pages: ClientMetricsPage[]; opens: PageOpen[]; errors: ClientError[] };
 
@@ -3808,7 +3811,12 @@ export async function getClientLoadSpeed(): Promise<ClientLoadSpeed> {
     if ((event === "js-error" || event === "server-error") && meta) {
       // server-error rows (instrumentation.ts) were written and surfaced NOWHERE — the
       // digest-decoding they exist for never reached /usage (audit 2026-08-19, T2.16).
-      errors.push({ at: String(row.ts ?? ""), page, message: meta });
+      errors.push({
+        at: String(row.ts ?? ""),
+        page,
+        message: meta,
+        kind: event === "server-error" ? "server" : "client",
+      });
     }
     // Server rows carry raw request paths and no view id; letting them fall through minted
     // blank all-dashes page rows in the per-page table. They exist for the errors list only.

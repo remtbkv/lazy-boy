@@ -359,6 +359,9 @@ export default async function UsagePage() {
               {client.errors.map((e, i) => (
                 <li key={i} className="text-xs leading-relaxed text-muted-foreground">
                   <span className="tabular-nums">{openTime(e.at, tz)}</span>
+                  {/* Only the server's own recorder writes these; a browser's js-error on a
+                      server path stays unlabeled (finding 8136-1). */}
+                  {e.kind === "server" && <span className="font-mono"> server</span>}
                   <span className="font-mono"> {e.page} </span>
                   <span className="text-destructive/80">{e.message}</span>
                 </li>
