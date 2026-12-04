@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   tracksNeedingWrite,
   identityChanges,
+  durationArrivals,
   newPlays,
   diffPositions,
   diffKeyed,
@@ -134,4 +135,22 @@ test("identityChanges: a cached row whose name or artist moved yields its old an
     { name: "name-c", artist: "ARTIST-C" },
   ]);
   assert.deepEqual(identityChanges([track("a")], cached), []);
+});
+
+test("durationArrivals: only a cached row with no duration that now gets one (8095-1)", () => {
+  const cached = new Map([
+    ["a", track("a", { durationMs: null })],
+    ["b", track("b", { durationMs: 0 })],
+    ["c", track("c")],
+    ["e", track("e", { durationMs: null })],
+  ]);
+  const inc = [
+    track("a", { durationMs: 200_000 }), // NULL → known
+    track("b", { durationMs: 200_000 }), // 0 → known (isSkip reads 0 as unknown too)
+    track("c", { durationMs: 2000 }), // known → other known: not an arrival
+    track("a", { durationMs: 200_000 }), // repeat id
+    track("d", { durationMs: 200_000 }), // not cached: its plays land pending in the same batch
+    track("e", { durationMs: null }), // still unknown
+  ];
+  assert.deepEqual(durationArrivals(inc, cached), ["a", "b"]);
 });

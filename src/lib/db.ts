@@ -66,6 +66,7 @@ import {
   diffKeyed,
   diffPlaylistList,
   identityChanges,
+  durationArrivals,
   type PlaylistListRow,
   type TrackFields,
 } from "@/lib/store-diff";
@@ -856,6 +857,25 @@ function trackUpsertStmt(t: TrackFields): InStatement {
   };
 }
 
+// The songs whose duration just landed (store-diff.ts durationArrivals) had their plays ruled
+// "not skipped" from the unknown duration (skip-rule.ts isSkip), e.g. a song first seen in the
+// extended-history import. Re-open those verdicts in the same batch as the track write, and the
+// writer then runs recomputeSkipFlags. Only that song's plays: a verdict reads the play's own
+// duration and its predecessor's stamp (finding 8095-1).
+function reopenVerdictStmts(ids: string[]): InStatement[] {
+  const out: InStatement[] = [];
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    out.push({
+      sql: `UPDATE plays SET skipped = NULL
+            WHERE track_id IN (${chunk.map(() => "?").join(",")}) AND skipped IS NOT NULL
+              AND (context_type IS NULL OR context_type <> 'backfill')`,
+      args: chunk,
+    });
+  }
+  return out;
+}
+
 /** The harvest's `last_sync` stamp, which capture health (capture-health.ts) reads. */
 function lastSyncStmt(): InStatement {
   return {
@@ -908,6 +928,8 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
 
   const stmts: InStatement[] = tracksNeedingWrite(tracks, cached).map(trackUpsertStmt);
   const renamed = identityChanges(tracks, cached);
+  const arrived = durationArrivals(tracks, cached);
+  stmts.push(...reopenVerdictStmts(arrived));
   const insertResultIdx: number[] = [];
   const inserted: string[] = [];
   for (const r of newPlays(plays, existing)) {
@@ -968,6 +990,9 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
     }
     // …and rule on skips: every pending play — the new ones and the re-opened successors —
     // has its predecessor in the store now.
+    await recomputeSkipFlags(u);
+  } else if (arrived.length > 0) {
+    // No new play, but a song's duration landed and the batch re-opened its plays' verdicts.
     await recomputeSkipFlags(u);
   }
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
@@ -1229,7 +1254,9 @@ const NOT_SKIPPED = `(p.skipped IS NULL OR p.skipped = 0)`;
 /** Rule on every pending (skipped IS NULL) real play from its PREDECESSOR: ran =
  *  min(gap from the previous play, duration); skipped = ran < 40% of duration. No
  *  predecessor, unknown duration or a clock-weird negative gap counts as not-skipped (be
- *  permissive). A play is ruled the moment it lands — its predecessor is already stored.
+ *  permissive); when the duration lands later, the track write re-opens that song's plays
+ *  (reopenVerdictStmts) and they are ruled again here. A play is ruled the moment it
+ *  lands — its predecessor is already stored.
  *  Runs after each sync that inserted plays; the pending set is tiny (idx_plays_skip_null).
  *
  *  TIES (two plays sharing one played_at) break on track_id, everywhere a gap chain is
@@ -2583,6 +2610,8 @@ async function storePlaylistTracks(u: UserDb,
 
   const stmts: InStatement[] = tracksNeedingWrite(incoming, cachedTracks).map(trackUpsertStmt);
   const renamed = identityChanges(incoming, cachedTracks);
+  const arrived = durationArrivals(incoming, cachedTracks);
+  stmts.push(...reopenVerdictStmts(arrived));
   const { changed, deleteFrom } = diffPositions(
     tracks.map((t) => ({ trackId: t.id, addedAt: t.addedAt ?? null })),
     cachedPos,
@@ -2623,6 +2652,8 @@ async function storePlaylistTracks(u: UserDb,
   // renamed song can flip plays from any playlist.
   await recomputeOrphanFlags(u, { playlistIds: [playlistId] });
   if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });
+  // A song's duration landed: re-rule the verdicts the batch re-opened.
+  if (arrived.length > 0) await recomputeSkipFlags(u);
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   dropWriteSeqCache(u);
 }
@@ -2751,6 +2782,8 @@ async function storeSavedTracks(u: UserDb, tracks: Track[]): Promise<void> {
 
   const stmts: InStatement[] = tracksNeedingWrite(incoming, cachedTracks).map(trackUpsertStmt);
   const renamed = identityChanges(incoming, cachedTracks);
+  const arrived = durationArrivals(incoming, cachedTracks);
+  stmts.push(...reopenVerdictStmts(arrived));
   const { upserts, deletes } = diffKeyed(
     tracks.map((t, i) => ({ trackId: t.id, addedAt: t.addedAt ?? null, position: i })),
     cachedSaved,
@@ -2779,6 +2812,8 @@ async function storeSavedTracks(u: UserDb, tracks: Track[]): Promise<void> {
   await client.batch(stmts, "write");
   // saved_tracks is not read by the orphan verdict, but a renamed song is.
   if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });
+  // A song's duration landed: re-rule the verdicts the batch re-opened.
+  if (arrived.length > 0) await recomputeSkipFlags(u);
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   dropWriteSeqCache(u);
 }

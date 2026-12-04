@@ -26,7 +26,10 @@
 //   resolution, the API milliseconds) and is skipped.
 // - Tracks get minimal rows — name/artist/album from master_metadata_*, uri, NULL art and
 //   duration — with INSERT OR IGNORE, so a row the app already has is never touched; the next
-//   library sync enriches the new ones. context_type/context_uri are NULL (the export has none).
+//   library sync enriches the new ones. Until then their plays are ruled not skipped (no
+//   duration); the app write that brings the duration (a later play, the library scan)
+//   re-opens and re-rules them (db.ts reopenVerdictStmts, finding 8095-1).
+//   context_type/context_uri are NULL (the export has none).
 // - The batch closes with import-tail.mjs (verdicts re-opened per run, write_seq bumped,
 //   Home's payload dropped for a rebuild).
 import fs from "node:fs";

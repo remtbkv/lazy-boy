@@ -69,6 +69,23 @@ export function identityChanges(
   return out;
 }
 
+/** Ids whose CACHED row has no duration (NULL or 0, what skip-rule.ts isSkip treats as unknown)
+ *  and whose incoming row carries one. Their plays were ruled "not skipped" from the unknown
+ *  duration (the extended-history import writes such rows), so db.ts re-opens those verdicts
+ *  (finding 8095-1). A row with no cached version is not listed: its plays land in the same
+ *  batch, still pending. Dedupes by id, like tracksNeedingWrite. */
+export function durationArrivals(incoming: TrackFields[], cached: Map<string, TrackFields>): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const t of incoming) {
+    if (seen.has(t.id)) continue;
+    seen.add(t.id);
+    const c = cached.get(t.id);
+    if (c && !c.durationMs && t.durationMs) out.push(t.id);
+  }
+  return out;
+}
+
 /** Key for the plays-dedup set: one play = (track, timestamp). */
 export function playKey(p: { trackId: string; playedAt: string }): string {
   return `${p.trackId}\n${p.playedAt}`;
