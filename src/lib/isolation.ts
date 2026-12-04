@@ -10,8 +10,9 @@ import "server-only";
 export type IsolationCode = "owner-mismatch" | "cache-stamp" | "token-owner" | "decrypt";
 
 export const ISOLATION_EVENT = "isolation";
-/** Event names only the server writes: /api/metrics drops them from a client's batch. */
-export const SERVER_ONLY_EVENTS: ReadonlySet<string> = new Set([ISOLATION_EVENT]);
+/** Event names only the server writes: /api/metrics drops them from a client's batch.
+ *  `server-error` is src/instrumentation.ts's, which /usage lists as a server error. */
+export const SERVER_ONLY_EVENTS: ReadonlySet<string> = new Set([ISOLATION_EVENT, "server-error"]);
 
 export async function reportIsolation(code: IsolationCode, uid: string): Promise<void> {
   console.error(`[isolation] ${code} uid=${uid}`);
