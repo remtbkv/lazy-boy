@@ -124,7 +124,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### POST /api/metrics
 
-- File: `src/app/api/metrics/route.ts`. Gate today: `src/app/api/metrics/route.ts:24`.
+- File: `src/app/api/metrics/route.ts`. Gate today: `src/app/api/metrics/route.ts:25`.
 - Does, when allowed: appends client timing rows to client_metrics under the session's uid (shown on /usage); drops server-only event names.
 - Calls (from the source): store `recordClientMetrics (w)`; via `requireRouteUser`.
 - `anon`: D — requireRouteUser: no session → 401 with the signed-out marker before any read
