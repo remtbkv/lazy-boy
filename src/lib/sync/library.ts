@@ -56,8 +56,11 @@ export async function syncLibrary(
   // A song's duration landed in a writer below. The writers leave the totals and Home payload
   // refresh to us, so one sync over K such playlists pays one full plays scan, not K (finding
   // 8150-2). In `finally`: the playlists already written keep their new snapshots, so a sync
-  // that throws later would never see those arrivals again.
+  // that throws later would never see those arrivals again. When the sync threw, a refresh that
+  // also throws is logged and the sync's error is the one the caller sees: the cron tick reads a
+  // SpotifyError 429 as a rate-limit skip, not a failure (finding 8176-1).
   let arrived = false;
+  let threw = false;
   try {
     for (const p of owned) {
       const cachedSnapshot = await store.getPlaylistSnapshot(p.id);
@@ -82,8 +85,15 @@ export async function syncLibrary(
     }
     processed += head.total;
     onProgress?.(processed, total);
+  } catch (e) {
+    threw = true;
+    throw e;
   } finally {
-    if (arrived) await store.refreshAfterDurationArrivals();
+    if (arrived) {
+      const refresh = store.refreshAfterDurationArrivals();
+      if (threw) await refresh.catch((e) => console.error("[library-sync] refresh after a failed sync failed", e));
+      else await refresh;
+    }
   }
 
   // Refresh the cached unique-song count ONLY when the library actually changed — running
