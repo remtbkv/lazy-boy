@@ -150,13 +150,21 @@ async function tick(caller: CronCaller): Promise<Response> {
     // failure degrades to the hourly backstop — the pre-fix cadence. The cooldown-skip
     // case still deliberately withholds the stamp (it made no Spotify call).
     let harvest: { added: number; skipped?: string };
+    const sp = spotifyClient(uid, token, false, "cron-sync");
+    const recentlyPlayed = sp.recentlyPlayed;
+    let called = false;
+    sp.recentlyPlayed = (limit) => {
+      called = true;
+      return recentlyPlayed.call(sp, limit);
+    };
     try {
-      harvest = await syncRecentPlays(spotifyClient(uid, token, false, "cron-sync"), store);
+      harvest = await syncRecentPlays(sp, store);
     } catch (e) {
-      // Only a SPOTIFY failure stamps: it means a call was actually spent. A store error
-      // thrown before the call (the cooldown read) must not burn an hour of harvesting
-      // over a 2-minute store blip (wave-3 adversarial review, F2).
-      if (e instanceof SpotifyError) await store.setHarvestGate({ lastHarvest: now }).catch(() => {});
+      // Only a failure at or after the recently-played call stamps: that call was spent,
+      // whether Spotify failed it or a store write after its answer did (lane 8124, 8101-1).
+      // A store error thrown before the call (the cooldown read) must not burn an hour of
+      // harvesting over a 2-minute store blip (wave-3 adversarial review, F2).
+      if (called || e instanceof SpotifyError) await store.setHarvestGate({ lastHarvest: now }).catch(() => {});
       throw e;
     }
     const { added, skipped } = harvest;
