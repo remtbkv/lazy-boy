@@ -49,7 +49,10 @@ export function insertedRuns(existing, inserted) {
  *  write_seq (the marker every cached read and the client history payload key on), and drop
  *  Home's materialized payload so the next load computes it inline and rebuilds it — the
  *  payload is built in TypeScript on the write path (db.ts rebuildHomePayload), which a node
- *  script cannot call. Run after the inserts, in the same batch. */
+ *  script cannot call. The cached all-time totals (meta.alltime_stats) are dropped for the
+ *  same reason: db.ts getAllTimeStats recomputes and caches them on the next read, so the
+ *  All-time card and verify-derived count the imported plays at once (finding 8095-2).
+ *  Run after the inserts, in the same batch. */
 export function importTailStmts(runs) {
   return [
     ...runs.map((r) => ({
@@ -67,5 +70,6 @@ export function importTailStmts(runs) {
       args: [],
     },
     { sql: "DELETE FROM meta WHERE key = 'home_payload'", args: [] },
+    { sql: "DELETE FROM meta WHERE key = 'alltime_stats'", args: [] },
   ];
 }

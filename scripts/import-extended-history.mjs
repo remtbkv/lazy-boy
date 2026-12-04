@@ -31,7 +31,7 @@
 //   re-opens and re-rules them (db.ts reopenVerdictStmts, finding 8095-1).
 //   context_type/context_uri are NULL (the export has none).
 // - The batch closes with import-tail.mjs (verdicts re-opened per run, write_seq bumped,
-//   Home's payload dropped for a rebuild).
+//   Home's payload and the cached all-time totals dropped for a rebuild).
 import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@libsql/client";

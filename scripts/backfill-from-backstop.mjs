@@ -23,7 +23,8 @@
 // orphan recompute gives them a real verdict — same as any play recorded before its
 // playlist was cached. The batch closes with import-tail.mjs: it re-opens the skip verdicts
 // on both edges of every inserted run, bumps write_seq and drops Home's materialized payload
-// (meta.home_payload, db.ts), so the next Home load rebuilds it with the backfilled days.
+// (meta.home_payload, db.ts), so the next Home load rebuilds it with the backfilled days, and
+// the cached all-time totals (meta.alltime_stats), which the next read recomputes.
 //
 // Run it AFTER the C1 fix (skips ruled from the previous play) lands, or the re-opened rows
 // get verdicts under the old rule.
