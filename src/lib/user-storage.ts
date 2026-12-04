@@ -76,13 +76,22 @@ type Databases = Pick<IDBFactory, "deleteDatabase"> & { databases?: () => Promis
 /** Delete every user's IndexedDB database on this device: each name that is user data, per-user
  *  or the bare name written before Phase 1. The bare one and the page user's are deleted by name;
  *  other users' are found with indexedDB.databases(), which a browser without it (Firefox before
- *  126) cannot list, so there theirs stay until their own sign-out. A delete waits for open
- *  connections to close; nothing here waits for it. */
+ *  126) cannot list, so there theirs stay until their own sign-out. The two named ones go before
+ *  the list is asked for, so a databases() that rejects or never settles loses only the others,
+ *  as on a browser without it (finding 7895-1). A delete waits for open connections to close;
+ *  nothing here waits for it. */
 export async function clearUserDatabases(idb: Databases, pageUid: string): Promise<string[]> {
-  const listed = idb.databases ? (await idb.databases()).map((d) => d.name ?? "") : [];
-  const names = [...new Set(["lb-search", userStorageName(pageUid, "lb-search"), ...listed.filter(isUserDataKey)])];
-  for (const n of names) idb.deleteDatabase(n);
-  return names;
+  const known = ["lb-search", userStorageName(pageUid, "lb-search")];
+  for (const n of known) idb.deleteDatabase(n);
+  let listed: string[] = [];
+  try {
+    listed = idb.databases ? (await idb.databases()).map((d) => d.name ?? "") : [];
+  } catch {
+    /* no list: other users' stay, as on a browser without databases() */
+  }
+  const others = [...new Set(listed.filter(isUserDataKey))].filter((n) => !known.includes(n));
+  for (const n of others) idb.deleteDatabase(n);
+  return [...known, ...others];
 }
 
 /** Set by clearThisBrowser: the page's user is signed out on this browser for the rest of this
