@@ -62,6 +62,7 @@ const FIXTURES: Record<string, Fixture> = {
   recomputeUniqueSongCount: { kind: "read", call: (s) => s.recomputeUniqueSongCount(), why: "rewrites the value the seed wrote" },
   recordContexts: { kind: "write", call: (s, t) => s.recordContexts([{ uri: "spotify:album:x", name: `${t}-only-album-ctx`, type: "album" }]) },
   recordPlays: { kind: "write", call: (s, t) => s.recordPlays([playOf(t, 5, 10)]) },
+  refreshAfterDurationArrivals: { kind: "write", call: (s) => s.refreshAfterDurationArrivals() },
   releaseLock: { kind: "read", call: (s) => s.releaseLock("not-held", "nobody"), why: "a lock nobody holds" },
   removeCachedPlaylistTrack: { kind: "write", call: (s) => s.removeCachedPlaylistTrack("pl-1", "spotify:track:t1") },
   searchHistory: { kind: "marker", call: (s) => s.searchHistory("") },
