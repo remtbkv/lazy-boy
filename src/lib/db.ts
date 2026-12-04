@@ -876,6 +876,17 @@ function reopenVerdictStmts(ids: string[]): InStatement[] {
   return out;
 }
 
+// After the re-rule, refresh the cached all-time totals and Home's payload, which embeds them:
+// a flipped verdict and the new duration both move the totals, and outside the library sync
+// (the playlist page, the tracks route, the actions, the clean task) nothing else refreshes them
+// before the next landed play or the daily heal. Unthrottled, since a cache stamped within the
+// gate would skip it; durationArrivals lists a song once in its life, so this runs once per
+// song's arrival, never on a write that lands no new duration (finding 8133-1).
+async function refreshAfterDurationArrivals(u: UserDb): Promise<void> {
+  await recomputeAllTimeStats(u);
+  await rebuildHomePayload(u);
+}
+
 /** The harvest's `last_sync` stamp, which capture health (capture-health.ts) reads. */
 function lastSyncStmt(): InStatement {
   return {
@@ -994,6 +1005,7 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   } else if (arrived.length > 0) {
     // No new play, but a song's duration landed and the batch re-opened its plays' verdicts.
     await recomputeSkipFlags(u);
+    await refreshAfterDurationArrivals(u);
   }
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   if (changed) dropWriteSeqCache(u);
@@ -2653,7 +2665,10 @@ async function storePlaylistTracks(u: UserDb,
   await recomputeOrphanFlags(u, { playlistIds: [playlistId] });
   if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });
   // A song's duration landed: re-rule the verdicts the batch re-opened.
-  if (arrived.length > 0) await recomputeSkipFlags(u);
+  if (arrived.length > 0) {
+    await recomputeSkipFlags(u);
+    await refreshAfterDurationArrivals(u);
+  }
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   dropWriteSeqCache(u);
 }
@@ -2813,7 +2828,10 @@ async function storeSavedTracks(u: UserDb, tracks: Track[]): Promise<void> {
   // saved_tracks is not read by the orphan verdict, but a renamed song is.
   if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });
   // A song's duration landed: re-rule the verdicts the batch re-opened.
-  if (arrived.length > 0) await recomputeSkipFlags(u);
+  if (arrived.length > 0) {
+    await recomputeSkipFlags(u);
+    await refreshAfterDurationArrivals(u);
+  }
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   dropWriteSeqCache(u);
 }
