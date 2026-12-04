@@ -320,15 +320,18 @@ async function demo() {
   // (d) meta.unique_song_count — + 1.
   const usOriginal = await getMeta("unique_song_count");
   if (usOriginal === null) throw new DemoStop("[demo d] meta.unique_song_count is absent — nothing to corrupt");
+  // The value is {n, seq} JSON (see checkUniqueSongCount): bump n inside it, as (b) does.
+  const usN = JSON.parse(usOriginal).n;
+  const usBumped = JSON.stringify({ ...JSON.parse(usOriginal), n: usN + 1 });
   await corruptionCase({
     step: "d",
     name: "unique_song_count",
-    describe: `meta.unique_song_count ${usOriginal} -> ${Number(usOriginal) + 1}`,
+    describe: `meta.unique_song_count n ${usN} -> ${usN + 1}`,
     original: usOriginal,
-    corrupt: () => setMeta("unique_song_count", String(Number(usOriginal) + 1)),
+    corrupt: () => setMeta("unique_song_count", usBumped),
     restore: () => setMeta("unique_song_count", usOriginal), // the EXACT original string
     reread: () => getMeta("unique_song_count"),
-    expect: (r) => /recomputed=\d+ stored=\d+/.test(r.detail),
+    expect: (r) => new RegExp(`recomputed=\\d+ stored=${usN + 1} `).test(r.detail),
   });
 
   // (e) one plays.skipped — flip the newest ruled real play's verdict.
