@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const sp = vi.hoisted(() => ({
   recentCalls: 0,
-  fail: "play-write" as "play-write" | "cooldown-read" | "spotify",
+  fail: "play-write" as "play-write" | "cooldown-read" | "spotify" | "network",
   SpotifyError: class SpotifyError extends Error {
     status = 500;
   },
@@ -34,6 +34,8 @@ vi.mock("@/lib/spotify", () => ({
     recentlyPlayed: async () => {
       sp.recentCalls++;
       if (sp.fail === "spotify") throw new sp.SpotifyError("recently-played answered 500");
+      // client.ts rethrows a fetch network error or its 10 s timeout raw, not as a SpotifyError.
+      if (sp.fail === "network") throw new TypeError("fetch failed");
       return [
         {
           track: { id: "t1", title: "Song", artist: "Artist", uri: "spotify:track:t1", durationMs: 200_000 },
@@ -96,6 +98,20 @@ describe("a harvest that throws after Spotify answered", () => {
 
   it("control: a recently-played call that fails still stamps", async () => {
     sp.fail = "spotify";
+    expect((await call()).status).toBe(500);
+    await nextTick();
+    await call();
+    expect({ recentlyPlayedCalls: sp.recentCalls, lastHarvestMoved: (await ownerStore().getHarvestGate()).lastHarvest > t }).toEqual({
+      recentlyPlayedCalls: 1,
+      lastHarvestMoved: true,
+    });
+  });
+
+  // Lane 8152 (finding 8136-2): the "spotify" row above stamps through `e instanceof SpotifyError`
+  // alone, so it cannot tell whether the route counts a call that threw before it resolved. A raw
+  // network error inside the call is not a SpotifyError: only `called` can stamp it.
+  it("a recently-played call that throws a network error (not a SpotifyError) still stamps", async () => {
+    sp.fail = "network";
     expect((await call()).status).toBe(500);
     await nextTick();
     await call();
