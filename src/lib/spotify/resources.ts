@@ -316,7 +316,9 @@ export class Resources {
 
   /** Full player state incl. device volume; null when there's no active device.
    *  (`/me/player/currently-playing` omits the device, which save-queue needs to
-   *  restore the volume after muting.) */
+   *  restore the volume after muting.) Asks for episodes: Spotify's default item type is
+   *  `track` alone, so a playing episode came back with no item and ended the save-queue
+   *  walk there (finding 8318-1). */
   async playbackState(): Promise<{
     isPlaying: boolean;
     progressMs: number;
@@ -332,7 +334,7 @@ export class Resources {
           device?: { volume_percent?: number | null } | null;
         }
       | undefined
-    >("/me/player");
+    >("/me/player?additional_types=episode");
     if (!data || !data.item?.uri) return null;
     return {
       isPlaying: Boolean(data.is_playing),
