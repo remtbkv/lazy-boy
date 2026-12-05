@@ -23,11 +23,15 @@ export type CompareEntry = {
 
 export class Service {
   readonly resources: Resources;
+  // Always patient, for writes that must finish whatever client the caller asked for: Save
+  // queue's playlist write runs after the walk has skipped the device past every queued song.
+  readonly patientResources: Resources;
   // `patient` rides out rate limits for background bulk work (e.g. cleaning a
   // playlist); forwarded to Resources/HttpClient. Interactive callers omit it so
   // they fail fast and let the UI degrade rather than hang.
   constructor(token: TokenSource, patient = false, source = "untagged", owner: string | null = null) {
     this.resources = new Resources(token, patient, source, owner);
+    this.patientResources = patient ? this.resources : new Resources(token, true, source, owner);
   }
 
   me() {
@@ -280,8 +284,10 @@ export class Service {
     // Stamp each save with the local date/time so every queue snapshot is a
     // distinct playlist (e.g. "Saved queue — Jun 2, 2026, 3:25 PM").
     const name = `Saved queue — ${exactTime(new Date().toISOString())}`;
-    const id = await this.resources.createPlaylist(name);
-    await this.resources.addItems(id, collected.map((t) => t.uri));
+    // The walk has emptied the device's queue, so this playlist is the only copy: write it on
+    // the patient client, which waits out a 429 the fast one would throw on (finding 7898-1).
+    const id = await this.patientResources.createPlaylist(name);
+    await this.patientResources.addItems(id, collected.map((t) => t.uri));
     return { id, name, count: collected.length };
   }
 

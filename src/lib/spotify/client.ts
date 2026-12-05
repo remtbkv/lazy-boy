@@ -9,10 +9,11 @@ import { afterResponse } from "@/lib/after-response";
 const BASE = "https://api.spotify.com/v1";
 const MAX_RETRIES = 3;
 // 429 handling depends on who's calling. Interactive paths (opening a playlist,
-// saving the queue, now-playing) must FAIL FAST and let the UI degrade — never
+// walking the queue to save it, now-playing) must FAIL FAST and let the UI degrade — never
 // hang for minutes. Background bulk work (cleaning a playlist scans the whole
-// library) opts into "patient" mode to ride out throttling and finish. Per-wait
-// caps bound how long any single wait can be.
+// library) opts into "patient" mode to ride out throttling and finish, and so does
+// Save queue's playlist write after the walk, the only copy of the songs it skipped.
+// Per-wait caps bound how long any single wait can be.
 const RATE_LIMIT_RETRIES = { fast: 3, patient: 12 };
 const RETRY_AFTER_CAP_S = { fast: 5, patient: 30 };
 // Spotify 403s both transiently (burst) and permanently (e.g. reading another user's

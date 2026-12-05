@@ -40,6 +40,9 @@ function scriptedPlayer(current: string, queue: string[], context: string[]) {
     seek: async (ms: number) => {
       p.seeks.push({ uri: p.playing, ms });
     },
+  });
+  // The playlist write after the walk runs on the patient client (finding 7898-1).
+  Object.assign(svc.patientResources, {
     createPlaylist: async () => "pl1",
     addItems: async (_id: string, uris: string[]) => {
       p.saved.push(...uris);
