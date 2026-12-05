@@ -591,6 +591,8 @@ are easy to break:
   A 403 is not a missing device: Add to queue, Play and Play from playlist pass it to
   `playbackError` (actions.ts), as the transport controls do, which reads Spotify's
   `error.reason` (a free account's PREMIUM_REQUIRED names Premium; finding 7898-3, lane 8308).
+  Save queue does the same with a 403 or 404 that ends its walk before any song was collected
+  (finding 8313-2, lane 8356).
 
 ## Reuse, don't recreate (post-refactor)
 

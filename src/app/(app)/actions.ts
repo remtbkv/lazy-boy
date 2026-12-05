@@ -252,6 +252,12 @@ export async function saveQueueAction(): Promise<
       return { ok: true, name: r.name, count: r.count };
     });
   } catch (e) {
+    unstable_rethrow(e);
+    // The walk is player commands: a free account's 403 PREMIUM_REQUIRED on the first one
+    // reaches here with nothing collected, and fail() would show Spotify's raw body (8313-2).
+    if (e instanceof SpotifyError && (e.status === 404 || e.status === 403)) {
+      return { ok: false, error: playbackError(e) };
+    }
     return fail(e);
   }
 }
