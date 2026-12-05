@@ -24,7 +24,8 @@ export type CompareEntry = {
 export class Service {
   readonly resources: Resources;
   // Always patient, for writes that must finish whatever client the caller asked for: Save
-  // queue's playlist write runs after the walk has skipped the device past every queued song.
+  // queue's playlist write runs after the walk has skipped the device past every queued song,
+  // and its volume restore after the walk muted the device.
   readonly patientResources: Resources;
   // `patient` rides out rate limits for background bulk work (e.g. cleaning a
   // playlist); forwarded to Resources/HttpClient. Interactive callers omit it so
@@ -280,8 +281,10 @@ export class Service {
       if (collected.length === 0) throw e;
     } finally {
       if (restoreVolume != null) {
+        // Patient: after a 429 mid-walk the fast client throws while the shared cooldown is
+        // over 5 s, and the device stayed muted (finding 7909-2).
         try {
-          await this.resources.setVolume(restoreVolume);
+          await this.patientResources.setVolume(restoreVolume);
         } catch {
           /* ignore */
         }

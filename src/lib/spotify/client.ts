@@ -12,7 +12,8 @@ const MAX_RETRIES = 3;
 // walking the queue to save it, now-playing) must FAIL FAST and let the UI degrade — never
 // hang for minutes. Background bulk work (cleaning a playlist scans the whole
 // library) opts into "patient" mode to ride out throttling and finish, and so does
-// Save queue's playlist write after the walk, the only copy of the songs it skipped.
+// Save queue's playlist write after the walk, the only copy of the songs it skipped, and its
+// volume restore after the walk, which otherwise leaves the device muted.
 // Per-wait caps bound how long any single wait can be.
 const RATE_LIMIT_RETRIES = { fast: 3, patient: 12 };
 const RETRY_AFTER_CAP_S = { fast: 5, patient: 30 };

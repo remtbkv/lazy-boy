@@ -37,8 +37,12 @@ function scriptedPlayer(current: string, queue: string[], context: string[]) {
       p.seeks.push({ uri: p.playing, ms });
     },
   });
-  // The playlist write after the walk runs on the patient client (finding 7898-1).
+  // The playlist write after the walk runs on the patient client (finding 7898-1), and so
+  // does the volume restore (finding 7909-2).
   Object.assign(svc.patientResources, {
+    setVolume: async (v: number) => {
+      p.volume = v;
+    },
     createPlaylist: async () => "pl1",
     addItems: async (_id: string, uris: string[]) => {
       p.saved.push(...uris);
