@@ -58,6 +58,8 @@ the prototype did: queue a sentinel track and then the current track, mute, skip
 collecting each song until the sentinel is followed by the re-queued current track, then restore
 the position and volume (`saveQueue` in service.ts). Captures up to 100 items. Requires an active
 device and Premium. Reference: `PlaylistManager.save_queue`.
+Podcast episodes and local files in the queue are skipped over and not saved; the walk carries
+on to the end of the queue (finding 7909-1, lane 8315).
 
 ### 6. Liked songs as playlist  →  `syncLikedToPlaylist()`
 Maintain a `"Liked songs as playlist"` playlist that exactly mirrors the user's liked songs.

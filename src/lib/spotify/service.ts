@@ -195,7 +195,7 @@ export class Service {
       }
     }
 
-    const collected: { id: string; uri: string }[] = [];
+    const collected: { id: string | null; uri: string }[] = [];
     try {
       // Sentinel marks the end of the real queue; re-queue the current track after
       // it so playback lands back where it started.
@@ -204,9 +204,15 @@ export class Service {
       await this.resources.nextTrack();
       await sleep(300);
 
-      const playingTrack = async () =>
-        (await this.resources.currentlyPlaying())?.track ?? null;
-      const advance = async (prevId: string): Promise<Track | null> => {
+      // Follow the player item's uri: currentlyPlaying() answers null for a podcast episode
+      // or a local file, which ended the walk there (finding 7909-1). Such items are
+      // stepped over below and not saved.
+      const playingItem = async () => {
+        const s = await this.resources.playbackState();
+        return s?.trackUri ? { id: s.trackId, uri: s.trackUri } : null;
+      };
+      type Item = NonNullable<Awaited<ReturnType<typeof playingItem>>>;
+      const advance = async (prevUri: string): Promise<Item | null> => {
         await this.resources.nextTrack();
         await sleep(300);
         // Wait for the track to actually change; nudge again if it stalls. DEADLINED:
@@ -214,28 +220,28 @@ export class Service {
         // inner loop used to spin unboundedly at 1-2 Spotify calls per 150ms — a runaway
         // call generator (audit 2026-08-19, T2.12). 15s of no movement = the walk is
         // stuck; bail with what's collected (the catch below already saves partials).
-        let next = await playingTrack();
+        let next = await playingItem();
         let nudgedAt = Date.now();
         const stuckAt = Date.now();
-        while (next && next.id === prevId) {
+        while (next && next.uri === prevUri) {
           if (Date.now() - stuckAt > 15_000) {
             throw new Error("queue walk stalled — same track keeps playing (repeat-one on?)");
           }
           await sleep(150);
-          next = await playingTrack();
+          next = await playingItem();
           if (Date.now() - nudgedAt > 1500) {
             nudgedAt = Date.now();
             await this.resources.nextTrack();
-            next = await playingTrack();
+            next = await playingItem();
           }
         }
         return next;
       };
 
-      let curr = await playingTrack();
+      let curr = await playingItem();
       let n = 0;
       while (curr && n <= MAX + 5) {
-        if (curr.id === SENTINEL_ID) {
+        if (curr.uri === SENTINEL_URI) {
           // The sentinel is a real song Rem plays, so it can also be a genuine queue
           // entry. The end marker is the sentinel followed by the re-queued current
           // track: skip once more and look. Landing on the current track means the
@@ -247,7 +253,7 @@ export class Service {
             await sleep(300);
             break;
           }
-          const after = await advance(curr.id);
+          const after = await advance(curr.uri);
           if (!after || after.uri === currentUri) break;
           collected.push({ id: curr.id, uri: curr.uri });
           n++;
@@ -255,9 +261,16 @@ export class Service {
           continue;
         }
         if (n === MAX - 7) await sleep(10000); // let the API's queue view catch up
+        if (!curr.uri.startsWith("spotify:track:")) {
+          // A podcast episode or local file: step over it without saving it (the walk's
+          // playlist holds songs only, FEATURES.md). It still counts toward the step cap.
+          n++;
+          curr = await advance(curr.uri);
+          continue;
+        }
         collected.push({ id: curr.id, uri: curr.uri });
         n++;
-        curr = await advance(curr.id);
+        curr = await advance(curr.uri);
       }
       await this.resources.seek(position);
     } catch (e) {
