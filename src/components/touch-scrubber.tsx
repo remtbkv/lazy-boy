@@ -62,9 +62,15 @@ export function TouchScrubber({
     el.addEventListener("scroll", onScroll, { passive: true });
     const ro = new ResizeObserver(update);
     ro.observe(el);
+    // The box observer misses content growth: "Show more days" adds cards inside a
+    // scroller whose box stays the same, so scrollWidth grows unseen. Re-measure when
+    // the scroller's children change too (finding 7912-2).
+    const mo = new MutationObserver(update);
+    mo.observe(el, { childList: true });
     return () => {
       el.removeEventListener("scroll", onScroll);
       ro.disconnect();
+      mo.disconnect();
       if (fade.current) clearTimeout(fade.current);
     };
   }, [scrollerRef]);

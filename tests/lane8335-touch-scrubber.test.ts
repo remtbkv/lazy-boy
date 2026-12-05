@@ -210,3 +210,44 @@ describe("7912-1 touch scrubber with two pointers", () => {
     expect(el.scrollLeft).toBe(120);
   });
 });
+
+describe("7912-2 scrubber after the strip's content grows", () => {
+  it("control: a resize of the scroller's own box re-measures the thumb", () => {
+    const el = scroller(600, 300);
+    mount(el, null);
+    expect(state.thumbs.at(-1)).toEqual({ left: 0, width: 50 });
+    el.clientWidth = 150; // the tray narrows, the content stays
+    layout(null);
+    expect(state.thumbs.at(-1)).toEqual({ left: 0, width: 25 });
+  });
+
+  it("re-sizes the thumb when 'Show more days' widens the content but not the box", () => {
+    // Seven day cards in a 300px strip: content 600px, thumb 50%.
+    const el = scroller(600, 300);
+    mount(el, null);
+    expect(state.thumbs.at(-1)).toEqual({ left: 0, width: 50 });
+    // extend(): thirty days now, the same 300px box. 300 / 1500 = 20%.
+    el.scrollWidth = 1500;
+    el.children.push({});
+    layout(el);
+    expect(state.thumbs.at(-1)).toEqual({ left: 0, width: 20 });
+  });
+
+  it("shows the scrubber when the content starts to overflow a strip that used to fit", () => {
+    const el = scroller(300, 300);
+    mount(el, null);
+    expect(state.thumbs.at(-1)).toBeNull();
+    el.scrollWidth = 900;
+    el.children.push({});
+    layout(el);
+    expect(state.thumbs.at(-1)).not.toBeNull();
+  });
+
+  it("control: a layout with the same content and box sets nothing new", () => {
+    const el = scroller(600, 300);
+    mount(el, null);
+    const n = state.thumbs.length;
+    layout(null);
+    expect(state.thumbs.length).toBe(n);
+  });
+});
