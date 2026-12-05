@@ -90,8 +90,8 @@ export class Service {
 
   // Lower-level passthroughs used by the sync + clean orchestration modules
   // (src/lib/sync, src/lib/clean), which compose Spotify writes with the DB store.
-  createPlaylist(name: string, isPublic = false) {
-    return this.resources.createPlaylist(name, isPublic);
+  async createPlaylist(name: string, isPublic = false) {
+    return (await this.resources.createPlaylist(name, isPublic)).id;
   }
   addItems(playlistId: string, uris: string[]) {
     return this.resources.addItems(playlistId, uris);
@@ -151,10 +151,10 @@ export class Service {
       lists.push(await this.resources.playlistTracks(id));
     }
     const merged = mergeUnique(lists);
-    const name = names.join(" + ");
-    const newId = await this.resources.createPlaylist(name);
-    await this.resources.addItems(newId, merged.map((t) => t.uri));
-    return { id: newId, name, count: merged.length };
+    // The joined name can pass Spotify's 100 characters; record the clamped name the create sent.
+    const created = await this.resources.createPlaylist(names.join(" + "));
+    await this.resources.addItems(created.id, merged.map((t) => t.uri));
+    return { id: created.id, name: created.name, count: merged.length };
   }
 
   /** Duplicates within a single playlist. */
@@ -302,9 +302,9 @@ export class Service {
     const name = `Saved queue — ${exactTime(new Date().toISOString())}`;
     // The walk has emptied the device's queue, so this playlist is the only copy: write it on
     // the patient client, which waits out a 429 the fast one would throw on (finding 7898-1).
-    const id = await this.patientResources.createPlaylist(name);
-    await this.patientResources.addItems(id, collected.map((t) => t.uri));
-    return { id, name, count: collected.length };
+    const created = await this.patientResources.createPlaylist(name);
+    await this.patientResources.addItems(created.id, collected.map((t) => t.uri));
+    return { id: created.id, name: created.name, count: collected.length };
   }
 
   /** Song diff vs another user's public playlists. */
@@ -328,10 +328,10 @@ export class Service {
   }
 
   /** Create a playlist from an explicit set of URIs (used to save a compare diff). */
-  async createFromUris(name: string, uris: string[]): Promise<{ id: string; count: number }> {
-    const id = await this.resources.createPlaylist(name);
-    await this.resources.addItems(id, uris);
-    return { id, count: uris.length };
+  async createFromUris(name: string, uris: string[]): Promise<{ id: string; name: string; count: number }> {
+    const created = await this.resources.createPlaylist(name);
+    await this.resources.addItems(created.id, uris);
+    return { id: created.id, name: created.name, count: uris.length };
   }
 }
 

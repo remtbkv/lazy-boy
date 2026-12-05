@@ -33,7 +33,9 @@ paginate `tracks`.
 
 ### 3. Merge playlists  →  `mergePlaylists(sources)`
 Create one new private playlist from N sources, concatenated **in order**, with duplicates
-removed by `(artist, title)`. First occurrence wins. New playlist name = `"A + B + C"`.
+removed by `(artist, title)`. First occurrence wins. New playlist name = `"A + B + C"`,
+cut to its first 100 characters (the create's clamp); the toast and /playlists show that cut name,
+the one Spotify stores.
 Reference: `PlaylistManager.merge_playlists`.
 
 ### 4. Clean playlist  →  `cleanPlaylist(target, library)`  [LONG-RUNNING]

@@ -345,7 +345,7 @@ export async function saveCompareDiffAction(
     // pair ("A minus B + C"), so that name keys the lock.
     return await withActionLock(store, `compare-diff:${name}`, "A save of this comparison is already running.", async () => {
       const r = await sp.createFromUris(name, uris);
-      await recordNewPlaylist(store, r.id, name, r.count);
+      await recordNewPlaylist(store, r.id, r.name, r.count);
       revalidatePath("/playlists");
       return { ok: true, count: r.count };
     });

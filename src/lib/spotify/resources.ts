@@ -137,7 +137,7 @@ export class Resources {
     return out;
   }
 
-  async createPlaylist(name: string, isPublic = false): Promise<string> {
+  async createPlaylist(name: string, isPublic = false): Promise<{ id: string; name: string }> {
     // Spotify removed `POST /users/{id}/playlists` in the Feb 2026 API changes;
     // the current create endpoint is `POST /me/playlists` (this was the source of
     // the 403 on Save queue / Clean / Merge). Body fields are unchanged.
@@ -145,14 +145,17 @@ export class Resources {
     // Callers build names from user playlist names with prefixes ("Cleaned: X", "A + B");
     // a silent Spotify-side truncation made the stored name diverge from every derived
     // name and the clean's name-based exclusion missed its own output (wave-2 audit, A1).
+    // The sent name is returned so callers record and show it, not the name they passed:
+    // Merge recorded the unclamped "A + B" until the next library scan (finding 7910-1).
+    const sent = name.slice(0, 100);
     const pl = await this.http.post<{ id: string }>(`/me/playlists`, {
-      name: name.slice(0, 100),
+      name: sent,
       public: isPublic,
       // Always blank — never let a placeholder ("no"/null/a coerced boolean) land in the
       // description, which is public-facing in the user's Spotify.
       description: "",
     });
-    return pl.id;
+    return { id: pl.id, name: sent };
   }
 
   /** Add track URIs in batches of 100. */

@@ -43,7 +43,7 @@ function scriptedPlayer(current: string, queue: string[], context: string[]) {
     setVolume: async (v: number) => {
       p.volume = v;
     },
-    createPlaylist: async () => "pl1",
+    createPlaylist: async (name: string) => ({ id: "pl1", name }),
     addItems: async (_id: string, uris: string[]) => {
       p.saved.push(...uris);
     },
