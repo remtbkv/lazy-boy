@@ -543,7 +543,9 @@ are easy to break:
   payload still in flight lands after it and would put the copy back. The form calls `clearStored`
   before `clearThisBrowser`: its clear opens `lb-search@<uid>`, and IndexedDB runs one name's opens
   and deletes in the order they were made, so an open after the delete re-creates the database
-  (finding 8319-1).
+  (finding 8319-1). For the same reason, once `ended` is set `openDb` refuses every open but that
+  clear's (`clearStored` issues it first): each step of a Home read or write is its own open, and
+  the next step of one still running at the submit would come after the delete (finding 8349-1).
 - **Every network-built set sets `fresh`.** The mount read can resolve seconds late (a slow or busy
   IndexedDB), and it yields only to `fresh`. The refresh's patch path once set `entries` without it
   (the pair's handler bailed when the history ref was replaced), so a late read replaced the patched

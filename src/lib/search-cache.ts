@@ -137,7 +137,9 @@ export async function readStoredCopy<T>(kv: SearchKV, slot: Slot, ok: (d: unknow
 
 /** Set by clearStored, the sign-out form's: a body Home was still fetching when the form
  *  submitted lands after the clear, and must not put the copy back. For the rest of this page
- *  load; signing in again is a full navigation (the OAuth round trip). */
+ *  load; signing in again is a full navigation (the OAuth round trip). Once it is set, openDb
+ *  refuses every open: the next step of a read or write still running at the submit would
+ *  otherwise open the database after clearThisBrowser's delete and create it again (finding 8349-1). */
 let ended = false;
 
 /** Store a validated body as the slot's last good copy, replacing any other version of it.
@@ -164,9 +166,12 @@ export async function writeStored(
 }
 
 export async function clearStored(kv: SearchKV): Promise<void> {
+  // The clear is called before `ended` is set: its open is issued synchronously, the one open
+  // allowed past the end. The async wrapper turns a synchronous throw into a rejection.
+  const clearing = (async () => kv.clear())();
   ended = true;
   try {
-    await kv.clear();
+    await clearing;
   } catch {
     /* nothing stored, or nothing reachable */
   }
@@ -251,6 +256,7 @@ const OBJECTS = "payloads";
 
 function openDb(uid: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    if (ended) return reject(new Error("search copy ended by sign-out"));
     const req = indexedDB.open(userStorageName(uid, "lb-search"), 1);
     req.onupgradeneeded = () => req.result.createObjectStore(OBJECTS);
     req.onsuccess = () => resolve(req.result);
