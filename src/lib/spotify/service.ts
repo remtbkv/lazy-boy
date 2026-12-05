@@ -2,7 +2,7 @@
 // operations the UI calls. Specs in docs/FEATURES.md.
 
 import { Resources } from "./resources";
-import type { TokenSource } from "./client";
+import { SpotifyError, type TokenSource } from "./client";
 import {
   dedupeByKey,
   findDuplicates,
@@ -302,9 +302,16 @@ export class Service {
     const name = `Saved queue — ${exactTime(new Date().toISOString())}`;
     // The walk has emptied the device's queue, so this playlist is the only copy: write it on
     // the patient client, which waits out a 429 the fast one would throw on (finding 7898-1).
-    const created = await this.patientResources.createPlaylist(name);
-    await this.patientResources.addItems(created.id, collected.map((t) => t.uri));
-    return { id: created.id, name: created.name, count: collected.length };
+    // A refusal here is not a player error: rethrown as a plain Error with the same message, so
+    // saveQueueAction's 403/404 player branch does not read it as one (finding 8362-1).
+    try {
+      const created = await this.patientResources.createPlaylist(name);
+      await this.patientResources.addItems(created.id, collected.map((t) => t.uri));
+      return { id: created.id, name: created.name, count: collected.length };
+    } catch (e) {
+      if (e instanceof SpotifyError) throw new Error(e.message, { cause: e });
+      throw e;
+    }
   }
 
   /** Song diff vs another user's public playlists. */

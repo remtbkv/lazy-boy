@@ -594,7 +594,9 @@ are easy to break:
   `playbackError` (actions.ts), as the transport controls do, which reads Spotify's
   `error.reason` (a free account's PREMIUM_REQUIRED names Premium; finding 7898-3, lane 8308).
   Save queue does the same with a 403 or 404 that ends its walk before any song was collected
-  (finding 8313-2, lane 8356).
+  (finding 8313-2, lane 8356). A 403 or 404 on the playlist write after the walk is not a player
+  error: `saveQueue` rethrows it as a plain Error, so it shows Spotify's message through `fail`
+  (finding 8362-1, lane 8380).
 
 ## Reuse, don't recreate (post-refactor)
 

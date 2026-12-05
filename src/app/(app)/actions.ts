@@ -255,6 +255,7 @@ export async function saveQueueAction(): Promise<
     unstable_rethrow(e);
     // The walk is player commands: a free account's 403 PREMIUM_REQUIRED on the first one
     // reaches here with nothing collected, and fail() would show Spotify's raw body (8313-2).
+    // The playlist write after the walk rethrows as a plain Error, so it goes to fail() (8362-1).
     if (e instanceof SpotifyError && (e.status === 404 || e.status === 403)) {
       return { ok: false, error: playbackError(e) };
     }
