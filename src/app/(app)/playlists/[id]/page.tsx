@@ -8,6 +8,7 @@ import { forUser, type UserStore } from "@/lib/db";
 import { duplicatePositions } from "@/lib/spotify/domain";
 import { formatListenTime } from "@/lib/format";
 import { SpotifyError, type Track, type Playlist } from "@/lib/spotify";
+import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { PlaylistThumb } from "@/components/playlist-thumb";
 import { PlaylistTracksSync } from "@/components/playlist-tracks-sync";
 import { TrackList } from "@/components/track-list";
@@ -185,11 +186,6 @@ async function loadColdTracks(
   if (tracks) await store.storePlaylistTracks(id, tracks, snapshot);
   return { tracks, status };
 }
-
-// Spotify's 403 for a playlist this app may not read: in development mode, any other account's
-// (GOTCHAS.md). Shown by <Tracks> and by the page's cold header read.
-const FORBIDDEN_PLAYLIST =
-  "This playlist belongs to another account, so Spotify won't let this app read its tracks. Sorry, the API update is bad.";
 
 async function Tracks({
   load,

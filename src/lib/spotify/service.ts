@@ -3,6 +3,7 @@
 
 import { Resources } from "./resources";
 import { SpotifyError, type TokenSource } from "./client";
+import { FORBIDDEN_PLAYLIST } from "./messages";
 import {
   dedupeByKey,
   findDuplicates,
@@ -146,9 +147,17 @@ export class Service {
     const names: string[] = [];
     const lists: Track[][] = [];
     for (const id of sourceIds) {
-      const pl = await this.resources.playlist(id);
-      names.push(pl.name);
-      lists.push(await this.resources.playlistTracks(id));
+      try {
+        const pl = await this.resources.playlist(id);
+        names.push(pl.name);
+        lists.push(await this.resources.playlistTracks(id));
+      } catch (e) {
+        // A source read's 403 is another account's playlist in development mode (the dock lists
+        // followed ones); without this the toast was Spotify's raw body (8362-2). The writes below
+        // are not wrapped, so their 403s never claim another account.
+        if (e instanceof SpotifyError && e.status === 403) throw new SpotifyError(403, FORBIDDEN_PLAYLIST);
+        throw e;
+      }
     }
     const merged = mergeUnique(lists);
     // The joined name can pass Spotify's 100 characters; record the clamped name the create sent.
