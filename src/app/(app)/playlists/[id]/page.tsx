@@ -60,8 +60,15 @@ export default async function PlaylistDetailPage({
       };
     } catch (e) {
       if (e instanceof SpotifyError && e.status === 404) notFound();
-      // Rate-limited or another transient blip and nothing cached to fall back on —
-      // show a friendly note instead of a 500 error page.
+      // Nothing cached to fall back on — show a note naming the cause instead of a 500
+      // error page: another account's playlist (403), a rate limit (429), or anything else.
+      const status = e instanceof SpotifyError ? e.status : 0;
+      const message =
+        status === 403
+          ? FORBIDDEN_PLAYLIST
+          : status === 429
+            ? "Couldn't load this playlist right now — Spotify rate-limited the request. Refresh to try again."
+            : "Couldn't load this playlist right now. Refresh to try again.";
       return (
         <div className="space-y-6">
           <Link
@@ -72,8 +79,7 @@ export default async function PlaylistDetailPage({
             All playlists
           </Link>
           <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-            Couldn&apos;t load this playlist right now — Spotify rate-limited
-            the request. Refresh to try again.
+            {message}
           </div>
         </div>
       );
@@ -180,6 +186,11 @@ async function loadColdTracks(
   return { tracks, status };
 }
 
+// Spotify's 403 for a playlist this app may not read: in development mode, any other account's
+// (GOTCHAS.md). Shown by <Tracks> and by the page's cold header read.
+const FORBIDDEN_PLAYLIST =
+  "This playlist belongs to another account, so Spotify won't let this app read its tracks. Sorry, the API update is bad.";
+
 async function Tracks({
   load,
   playlistId,
@@ -194,7 +205,7 @@ async function Tracks({
     return (
       <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
         {status === 403
-          ? "This playlist belongs to another account, so Spotify won't let this app read its tracks. Sorry, the API update is bad."
+          ? FORBIDDEN_PLAYLIST
           : "Couldn't load this playlist's tracks — Spotify rate-limited the request. Refresh to try again."}
       </div>
     );
