@@ -75,6 +75,26 @@ async function recordNewPlaylist(store: UserStore, id: string, name: string, tra
   }
 }
 
+// startCleanAction's double-submit guard for the other dock actions that create a playlist: two
+// clicks landing before React commits `disabled={pending}` (or a second tab or device) ran Merge
+// twice into two identical playlists, and two Save-queue walks split one device's queue between
+// two playlists (finding 7898-2). A held lock answers `busy` before any Spotify call; the lock is
+// released on every exit, so a finished or failed run never blocks the next for the TTL.
+async function withActionLock<T>(
+  store: UserStore,
+  name: string,
+  busy: string,
+  run: () => Promise<ActionResult<T>>,
+): Promise<ActionResult<T>> {
+  const lock = await store.acquireLock(name, 5 * 60 * 1000);
+  if (!lock) return { ok: false, error: busy };
+  try {
+    return await run();
+  } finally {
+    await store.releaseLock(name, lock).catch(() => {});
+  }
+}
+
 export async function mergeAction(
   sourceIds: string[],
 ): Promise<ActionResult<{ name: string; count: number; id: string }>> {
@@ -83,10 +103,15 @@ export async function mergeAction(
     const user = await requireActionUser();
     if ("ok" in user) return user;
     const sp = await getSpotify(user.uid, "action:merge");
-    const r = await sp.mergePlaylists(sourceIds);
-    await recordNewPlaylist(forUser(user.uid), r.id, r.name, r.count);
-    revalidatePath("/playlists");
-    return { ok: true, ...r };
+    const store = forUser(user.uid);
+    // Per source set: the same playlists picked in another order are the same merge.
+    const key = `merge:${[...new Set(sourceIds)].sort().join(",")}`;
+    return await withActionLock(store, key, "A merge of these playlists is already running.", async () => {
+      const r = await sp.mergePlaylists(sourceIds);
+      await recordNewPlaylist(store, r.id, r.name, r.count);
+      revalidatePath("/playlists");
+      return { ok: true, ...r };
+    });
   } catch (e) {
     return fail(e);
   }
@@ -218,10 +243,14 @@ export async function saveQueueAction(): Promise<
     // and can outlast a token handed out with a minute left; on a fixed token its 401s left
     // the device muted and nothing saved (finding 8024-2), so it runs on the refreshing getter.
     await getSpotify(user.uid, "action:saveQueue");
-    const r = await spotifyClient(user.uid, refreshingToken(user.uid), false, "action:saveQueue").saveQueue();
-    await recordNewPlaylist(forUser(user.uid), r.id, r.name, r.count);
-    revalidatePath("/playlists");
-    return { ok: true, name: r.name, count: r.count };
+    const store = forUser(user.uid);
+    // Per user: an account has one device queue, and two walks would each skip part of it.
+    return await withActionLock(store, "save-queue", "Save queue is already running.", async () => {
+      const r = await spotifyClient(user.uid, refreshingToken(user.uid), false, "action:saveQueue").saveQueue();
+      await recordNewPlaylist(store, r.id, r.name, r.count);
+      revalidatePath("/playlists");
+      return { ok: true, name: r.name, count: r.count };
+    });
   } catch (e) {
     return fail(e);
   }
@@ -311,10 +340,15 @@ export async function saveCompareDiffAction(
     const user = await requireActionUser();
     if ("ok" in user) return user;
     const sp = await getSpotify(user.uid, "action:saveCompareDiff");
-    const r = await sp.createFromUris(name, uris);
-    await recordNewPlaylist(forUser(user.uid), r.id, name, r.count);
-    revalidatePath("/playlists");
-    return { ok: true, count: r.count };
+    const store = forUser(user.uid);
+    // Per source pair: the action gets no playlist ids, only the name the dock builds from the
+    // pair ("A minus B + C"), so that name keys the lock.
+    return await withActionLock(store, `compare-diff:${name}`, "A save of this comparison is already running.", async () => {
+      const r = await sp.createFromUris(name, uris);
+      await recordNewPlaylist(store, r.id, name, r.count);
+      revalidatePath("/playlists");
+      return { ok: true, count: r.count };
+    });
   } catch (e) {
     return fail(e);
   }
