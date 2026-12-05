@@ -22,7 +22,9 @@ export function TouchScrubber({
   const trackRef = useRef<HTMLDivElement>(null);
   // Thumb geometry in % of the track, derived from the scroller's real proportions.
   const [thumb, setThumb] = useState<{ left: number; width: number } | null>(null);
-  const drag = useRef<{ startX: number; startLeft: number } | null>(null);
+  // The drag belongs to the pointer that started it: a second finger grazing the strip
+  // mid-drag must neither re-anchor it nor end it (finding 7912-1).
+  const drag = useRef<{ id: number; startX: number; startLeft: number } | null>(null);
   const [live, setLive] = useState(false);
   const fade = useRef<ReturnType<typeof setTimeout> | null>(null);
   const poke = () => {
@@ -40,6 +42,9 @@ export function TouchScrubber({
       const over = el.scrollWidth - el.clientWidth;
       if (over <= 1) {
         setThumb(null);
+        // The track unmounts, so the owner's pointerup never arrives: drop its drag, or
+        // every later pointerdown would be refused as a second finger.
+        drag.current = null;
         return;
       }
       // Floor the thumb at 16% so a long strip still leaves something grabbable.
@@ -69,7 +74,7 @@ export function TouchScrubber({
   const down = (e: React.PointerEvent) => {
     const el = scrollerRef.current;
     const track = trackRef.current;
-    if (!el || !track) return;
+    if (!el || !track || drag.current) return;
     e.preventDefault();
     track.setPointerCapture(e.pointerId);
     const rect = track.getBoundingClientRect();
@@ -87,14 +92,14 @@ export function TouchScrubber({
         usable > 0 ? Math.min(1, Math.max(0, (x - thumbPx / 2) / usable)) * over : 0;
     }
     el.scrollLeft = startLeft;
-    drag.current = { startX: e.clientX, startLeft };
+    drag.current = { id: e.pointerId, startX: e.clientX, startLeft };
     poke();
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
     const el = scrollerRef.current;
     const track = trackRef.current;
-    if (!d || !el || !track) return;
+    if (!d || d.id !== e.pointerId || !el || !track) return;
     const rect = track.getBoundingClientRect();
     const usable = rect.width - (thumb.width / 100) * rect.width;
     if (usable <= 0) return;
@@ -106,7 +111,8 @@ export function TouchScrubber({
       Math.max(0, d.startLeft + ((e.clientX - d.startX) / usable) * over),
     );
   };
-  const up = () => {
+  const up = (e: React.PointerEvent) => {
+    if (drag.current && drag.current.id !== e.pointerId) return;
     drag.current = null;
     poke();
   };
