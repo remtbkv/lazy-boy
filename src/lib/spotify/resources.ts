@@ -258,7 +258,7 @@ export class Resources {
     if (!data?.item) return null;
     const track = normTrack(data.item);
     if (!track) return null;
-    // normTrack picks the smallest image (for tiny thumbs); the now-playing card
+    // normTrack picks the 300px middle image (for small thumbs); the now-playing card
     // is much larger, so use the highest-res album image available here.
     const hiRes = data.item.album?.images?.[0]?.url;
     return {

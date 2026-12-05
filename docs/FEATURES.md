@@ -52,9 +52,11 @@ elsewhere** in the user's library (liked songs + all the user's other playlists)
 Reference: `PlaylistManager.clean_out_playlist`.
 
 ### 5. Save queue  →  `saveQueue()`  [PLAYBACK, PREMIUM]
-Persist the user's current playback queue to a `"Saved queue"` playlist. Spotify exposes the
-queue read via `GET /v1/me/player/queue` (the prototype predates this and walked the queue by
-skipping tracks — we use the real endpoint). Captures up to 100 items. Requires an active
+Persist the user's current playback queue to a `"Saved queue"` playlist. Spotify's
+`GET /v1/me/player/queue` answers 403 for many apps, so we walk the queue by skipping tracks, as
+the prototype did: queue a sentinel track and then the current track, mute, skip forward
+collecting each song until the sentinel is followed by the re-queued current track, then restore
+the position and volume (`saveQueue` in service.ts). Captures up to 100 items. Requires an active
 device and Premium. Reference: `PlaylistManager.save_queue`.
 
 ### 6. Liked songs as playlist  →  `syncLikedToPlaylist()`
