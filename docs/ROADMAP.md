@@ -26,7 +26,8 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
 - [ ] Remove songs → new playlist — backend was never wired to UI; removed as dead code
       in the cleanup pass (restore from git history if/when a UI is built)
 - [x] Liked songs → mirror playlist
-- [x] Save queue (uses the real `GET /v1/me/player/queue` endpoint)
+- [x] Save queue — `GET /v1/me/player/queue` answers 403 for many apps, so it walks the
+      queue by skipping tracks, as the prototype did (FEATURES §5, `saveQueue` in service.ts)
 - [x] Pick up where you left off — "Resume" pill picks a playlist and starts it on the
       active device at the song after where you left off. The leave-off point is scoped to
       your most recent listening session (via `playedTracksInContext` timestamps), then the
