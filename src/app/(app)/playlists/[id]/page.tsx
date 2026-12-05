@@ -202,11 +202,15 @@ async function Tracks({
 }) {
   const { tracks, status } = await load;
   if (!tracks) {
+    // The same pick as the page's cold header read: another account's playlist (403), a rate
+    // limit (429), or anything else (a 5xx, a network error: status 0).
     return (
       <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
         {status === 403
           ? FORBIDDEN_PLAYLIST
-          : "Couldn't load this playlist's tracks — Spotify rate-limited the request. Refresh to try again."}
+          : status === 429
+            ? "Couldn't load this playlist's tracks — Spotify rate-limited the request. Refresh to try again."
+            : "Couldn't load this playlist's tracks right now. Refresh to try again."}
       </div>
     );
   }
