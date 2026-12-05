@@ -66,7 +66,7 @@ export function TouchScrubber({
     // scroller whose box stays the same, so scrollWidth grows unseen. Re-measure when
     // the scroller's children change too (finding 7912-2).
     const mo = new MutationObserver(update);
-    mo.observe(el, { childList: true });
+    mo.observe(el, { childList: true, subtree: true });
     return () => {
       el.removeEventListener("scroll", onScroll);
       ro.disconnect();
