@@ -339,12 +339,14 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
           <DropdownMenuSeparator className="bg-border/60" />
           {/* Sign-out clears this browser's copy of the user's data before the action runs: the
               action's response cannot carry Clear-Site-Data (multi-user PLAN §6.2 layer 6). The
-              browser's copy of the search payloads (search-cache.ts) goes with it. */}
+              browser's copy of the search payloads (search-cache.ts) goes with it. clearStored
+              comes first: its clear opens lb-search@<uid>, and an open queued after
+              clearThisBrowser's delete would re-create the database (finding 8319-1). */}
           <form
             action={logout}
             onSubmit={() => {
-              clearThisBrowser(uid);
               void clearStored(idbKV(uid));
+              clearThisBrowser(uid);
             }}
           >
             <DropdownMenuItem

@@ -540,7 +540,10 @@ are easy to break:
   store, and a body whose `u` is not the page's user is dropped like a network one. The sign-out
   form, and the signed-out 401, delete every user's database (`clearThisBrowser`; the server
   action's response can't), and the form's `clearStored` also ends storing for the page load: a
-  payload still in flight lands after it and would put the copy back.
+  payload still in flight lands after it and would put the copy back. The form calls `clearStored`
+  before `clearThisBrowser`: its clear opens `lb-search@<uid>`, and IndexedDB runs one name's opens
+  and deletes in the order they were made, so an open after the delete re-creates the database
+  (finding 8319-1).
 - **Every network-built set sets `fresh`.** The mount read can resolve seconds late (a slow or busy
   IndexedDB), and it yields only to `fresh`. The refresh's patch path once set `entries` without it
   (the pair's handler bailed when the history ref was replaced), so a late read replaced the patched
