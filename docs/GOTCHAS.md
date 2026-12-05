@@ -585,6 +585,9 @@ are easy to break:
   with the old song.
 - **Add to queue** needs an active device; Spotify 404s otherwise → the action returns a
   friendly "no active device" message. Same dev-mode caveats don't apply (it's your own player).
+  A 403 is not a missing device: Add to queue, Play and Play from playlist pass it to
+  `playbackError` (actions.ts), as the transport controls do, which reads Spotify's
+  `error.reason` (a free account's PREMIUM_REQUIRED names Premium; finding 7898-3, lane 8308).
 
 ## Reuse, don't recreate (post-refactor)
 

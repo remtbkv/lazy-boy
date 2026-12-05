@@ -331,7 +331,7 @@ export async function addToQueueAction(uri: string): Promise<ActionResult> {
   } catch (e) {
     unstable_rethrow(e);
     if (e instanceof SpotifyError && (e.status === 404 || e.status === 403)) {
-      return { ok: false, error: "No active device — start playing on Spotify first." };
+      return { ok: false, error: playbackError(e) };
     }
     return fail(e);
   }
@@ -348,7 +348,7 @@ export async function playTrackAction(uri: string): Promise<ActionResult> {
   } catch (e) {
     unstable_rethrow(e);
     if (e instanceof SpotifyError && (e.status === 404 || e.status === 403)) {
-      return { ok: false, error: "No active device — start playing on Spotify first." };
+      return { ok: false, error: playbackError(e) };
     }
     return fail(e);
   }
@@ -369,7 +369,7 @@ export async function playFromPlaylistAction(
   } catch (e) {
     unstable_rethrow(e);
     if (e instanceof SpotifyError && (e.status === 404 || e.status === 403)) {
-      return { ok: false, error: "No active device — start playing on Spotify first." };
+      return { ok: false, error: playbackError(e) };
     }
     return fail(e);
   }
