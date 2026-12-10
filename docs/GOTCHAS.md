@@ -923,6 +923,12 @@ old, but nothing checked it. The seed now only applies when the cache entry is u
 `client_metrics` as `handoff` — the mint happens purely in the browser, so without that
 breadcrumb a phantom row is undiagnosable from the store.
 
+A sign-out must not resurrect it either: the cache key is per user (`lb-nowplaying@<uid>`), and
+a poll or play/pause landing between the sign-out form's clear and the redirect used to write
+the signed-out user's song back. `clearThisBrowser` sets `browserCleared()` for the rest of the
+page load and the provider's cache write checks it (finding 7806-4, lane 7952), the same guard
+search-cache's `ended` is for the search copy.
+
 ## Production security
 
 See `docs/SECURITY.md` before any public deploy. The data is a database per user, reached only
