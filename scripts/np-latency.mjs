@@ -51,7 +51,8 @@ export function summarize(rows) {
 
 /** Missing sequence numbers per tab session. Each page load counts from 1, and a reload keeps
  *  the tab's session id, so a session's rows in time order split into runs wherever the count
- *  goes back. */
+ *  goes back. A session's first run counts from its first seen seq: main reads from `--since`,
+ *  so a page load that began before it arrives with its head cut off (finding 70122-2). */
 export function seqGaps(rows) {
   const bySession = new Map();
   for (const r of [...rows].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0))) {
@@ -64,8 +65,11 @@ export function seqGaps(rows) {
   for (const seqs of bySession.values()) {
     let run = new Set();
     let last = 0;
+    let first = true;
     const close = () => {
-      if (run.size) missing += Math.max(...run) - run.size;
+      if (!run.size) return;
+      missing += Math.max(...run) - (first ? Math.min(...run) - 1 : 0) - run.size;
+      first = false;
     };
     for (const seq of seqs) {
       if (seq <= last) {
