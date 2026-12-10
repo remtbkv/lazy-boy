@@ -377,7 +377,9 @@ and usage-check routes) on top of `cronCaller()` (both secrets: `/api/cron/sync`
   now-playing poll answer for the new user, so it showed their data under the old user's chrome,
   cached and relayed their player under the old user's names, and kept their day rows in its
   sessionStorage. `/api/now-playing` now names its user (`u`); a reply naming someone else clears
-  this browser's user storage and reloads the page (`user-storage.ts` `leaveForAnotherUser`).
+  this browser's user storage, drops the metrics collector's buffer (`metrics-client.ts`
+  `discardMetrics`, so the reload's pagehide sends none of the previous user's breadcrumbs under
+  the new user's cookie; finding 70155-11) and reloads the page (`user-storage.ts` `leaveForAnotherUser`).
   Until the next poll the stale tab can still show the new user's answers to the person using it.
 - **The IndexedDB clear** deletes the page user's own database by name, so a browser without
   `indexedDB.databases()` loses it on the signed-out 401 too.

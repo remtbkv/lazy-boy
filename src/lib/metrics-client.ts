@@ -205,6 +205,16 @@ export function recordAppEvent(event: string, meta?: string, value?: number): vo
   record(event, value, meta?.slice(0, MAX_ERROR_CHARS));
 }
 
+/** Drop what the collector holds and end the current view, for a tab that is leaving one user
+ *  for another (user-storage.ts leaveForAnotherUser). The reload's pagehide would otherwise
+ *  flush the previous user's breadcrumbs (handoff's `id=`/`pred=`) with the new user's cookie,
+ *  and /api/metrics files rows under the cookie's uid. With `page` cleared that pagehide records
+ *  no visit row either, so it sends nothing. */
+export function discardMetrics(): void {
+  buffer = [];
+  page = "";
+}
+
 /** Tell the collector which view is on screen. Called on mount and on every soft navigation;
  *  the first call fixes the page the vitals belong to. */
 export function setPage(path: string): void {

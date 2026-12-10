@@ -9,6 +9,8 @@
 // "unavailable" or a network error clears nothing, so a store blip does not cost the next visit
 // its cache.
 
+import { discardMetrics } from "@/lib/metrics-client";
+
 /** Names that hold a user's data. Device-level names (the build-skew reload stamp, the perf
  *  flag, the metrics session id, the error-reload stamp) are not user data and stay. */
 export const USER_DATA_NAMES = [
@@ -136,8 +138,11 @@ export function clearIfSignedOut(
 /** For a tab whose server answers name another user (namesAnotherUser): the previous user is
  *  signed out on this browser, so their data goes as at a sign-out, and the page reloads so the
  *  (app) layout renders for whoever the cookie names now. Until then the tab would show, cache
- *  and relay the new user's answers under the old user's names (multi-user PLAN §6.2 layer 6). */
+ *  and relay the new user's answers under the old user's names (multi-user PLAN §6.2 layer 6).
+ *  The metrics buffer goes too: the reload's pagehide would send the previous user's breadcrumbs
+ *  with the new user's cookie, filed under the new uid (finding 70155-11). */
 export function leaveForAnotherUser(pageUid: string): void {
   clearThisBrowser(pageUid);
+  discardMetrics();
   location.reload();
 }
