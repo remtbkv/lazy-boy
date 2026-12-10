@@ -237,6 +237,9 @@ class Filter(unittest.TestCase):
             os.utime(p, (t, t))
         plant("zenbook-20261209-0940.db", 1)
         plant("zenbook-20261101-0940.db", 20)
+        # 70201-4: every source's raw copy goes; a cut-off turso run's holds the unstripped token rows
+        plant("lazyboy-20261209-0940.db", 1)
+        plant("backstop-20261209-0940.db", 1)
         # control: the filtered copies follow the 14-day rule, other files are not prune's
         plant("zenbook-20261209-0940.db.gz", 1)
         plant("zenbook-20261101-0940.db.gz", 20)
@@ -244,6 +247,19 @@ class Filter(unittest.TestCase):
         with mock.patch.object(backup, "HOME", self.tmp.name):
             backup.prune("zenbook", d, "remote:x", 60)
         self.assertEqual(sorted(os.listdir(d)), ["notes.txt", "zenbook-20261209-0940.db.gz"])
+
+    def test_prune_keeps_what_is_not_a_raw_copy(self):
+        # control for 70201-4: a fresh filtered copy of each source and a stray file stay
+        d = self.raw("snapshots")
+        os.makedirs(d)
+        names = ["backstop-20261209-0940.db.gz", "lazyboy-20261209-0940.db.gz", "notes.txt",
+                 "zenbook-20261209-0940.db.gz"]
+        for n in names + ["zenbook-20261209-0940.db"]:
+            with open(os.path.join(d, n), "wb") as f:
+                f.write(b"x")
+        with mock.patch.object(backup, "HOME", self.tmp.name):
+            backup.prune("zenbook", d, "remote:x", 60)
+        self.assertEqual(sorted(os.listdir(d)), names)
 
     def test_every_create_table_in_db_ts_is_named_in_backup_py(self):
         # A table added in a USER_SCHEMA step sits outside both schema literals (finding 70166-4).
