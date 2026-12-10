@@ -9,6 +9,7 @@
 // so newly-cached data appears as it lands.
 import "server-only";
 import { getValidAccessTokenFor, spotifyAccessTokenFor } from "@/lib/auth";
+import { currentMode } from "@/lib/budget/mode";
 import { forUser, getSpotifyCooldownUntil } from "@/lib/db";
 import { spotifyClient } from "@/lib/spotify";
 import { syncLibrary } from "@/lib/sync/library";
@@ -50,6 +51,15 @@ export async function startLibrarySync(user: Gate): Promise<
   const syncedAt = await store.getLibrarySyncedAt();
   if (syncedAt && Date.now() - Date.parse(syncedAt) < 2 * 60 * 60 * 1000) {
     return { skipped: "fresh" };
+  }
+
+  // Freeze drops rescans (docs/multi-user/CAPACITY.md §6), as the cron tick's
+  // LIBRARY_RESCAN_MS.freeze = null does; this kick read no mode, so a store the frozen tick
+  // let pass 2 h was rescanned on every visit (finding 70145-1). An empty store still gets its
+  // first scan: with nothing stored the grid and the library search are empty. Read only here,
+  // on a kick about to scan, through the mode's 10-minute memo.
+  if (syncedAt && (await currentMode()) === "freeze") {
+    return { skipped: "frozen" };
   }
 
   const running = currentSync.get(uid);

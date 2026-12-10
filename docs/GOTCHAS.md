@@ -735,7 +735,9 @@ ARCHITECTURE.md "The budget" has the design. What bites:
   does; the cron tick alone captures.
 - **Freeze stops the cron's library rescans, including a never-scanned library.** A new user's
   first scan then comes from the playlists page's own kick (`/api/playlists/sync`), which the
-  modes do not gate.
+  modes do not gate for an empty store. For a store that has synced before, that kick answers
+  `skipped: "frozen"` in freeze too (`startLibrarySync`, finding 70145-1, lane 70183); in normal
+  and economy only its own 2-hour age gate holds it.
 - **Adding a telemetry table** means adding it to `TELEMETRY` in
   `ops/zenbook-meter/meter-proxy.test.mjs` (its oracle) and to `resetStore`'s list in
   `tests/adversarial/helpers.ts`. Neither table name may end in a core table's name after a
