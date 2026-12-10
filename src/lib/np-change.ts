@@ -11,7 +11,7 @@
 
 type Answer = { track: { id: string }; isPlaying: boolean; progressMs: number; durationMs: number; timestamp?: number };
 
-export type NpChangeKind = "natural" | "skip" | "in-app" | "start" | "return";
+export type NpChangeKind = "natural" | "skip" | "in-app" | "start" | "return" | "paused";
 
 export type NpChange = {
   /** The bound, ms. */
@@ -62,6 +62,10 @@ export function npChange(i: {
   const changeAt = i.receivedAt - pNew;
   let kind: NpChangeKind;
   if (away(i.hiddenAt, i.visibleAt, i.shownAt)) kind = "return";
+  // A new song answered paused stopped counting progress, so p_new no longer reaches back to the
+  // change and the value is no bound (finding 70146-8). NOW_PLAYING_2S §4.1: an estimate gone
+  // wrong is excluded from the bound and counted, so it is filed apart as kind=paused.
+  else if (next.isPlaying === false) kind = "paused";
   else if (!shown || !shown.isPlaying) kind = "start";
   else if (i.inAppAt !== null && i.receivedAt - i.inAppAt < IN_APP_MS) kind = "in-app";
   else {
