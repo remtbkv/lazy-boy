@@ -13,12 +13,13 @@
 //   FENCE_FILE (default ~/lazyboy-sqld/FENCE_CORE), the core fence's switch (below)
 //
 // THE CORE FENCE (docs/STORE_MIGRATION.md §6.8). Once production's core data lives on Turso,
-// this sqld keeps only the telemetry tables (api_log, client_metrics, usage_ledger) plus a
-// frozen copy of the old core tables. Anything still writing core rows here — an old
-// deployment a pinned tab talks to, a dev server on an old .env.local, a forgotten script —
-// would put plays, or a rotated Spotify token, where nobody reads them. So while FENCE_FILE
-// exists, a request carrying any statement that names a core table (after FROM, JOIN, INTO,
-// UPDATE, TABLE, ON or `table_info(`, stored SQL resolved) is answered 503 and never reaches
+// this sqld keeps only the telemetry tables (api_log, client_metrics, usage_ledger, cpu_meter,
+// budget_days) plus a frozen copy of the old core tables. Anything still writing core rows
+// here — an old deployment a pinned tab talks to, a dev server on an old .env.local, a
+// forgotten script — would put plays, or a rotated Spotify token, where nobody reads them. So
+// while FENCE_FILE exists, a request carrying any statement that names a core table (after
+// FROM, JOIN, INTO, UPDATE, TABLE, ON or `table_info(`, stored SQL resolved) is answered 503
+// and never reaches
 // sqld; it fails loudly instead. Off when the file is absent. `touch` it on, `rm` it off: the
 // check is a stat per request, no restart. meter-proxy.test.mjs pins the classifier on every
 // SQL statement in src/lib/db.ts.

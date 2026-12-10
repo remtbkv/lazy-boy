@@ -94,6 +94,20 @@ test("classifier known answers", () => {
   for (const s of passed) assert.equal(namesCoreTable(s), null, `should pass: ${s}`);
 });
 
+// ops/zenbook-meter's comments against the files they describe (finding 70167-7).
+test("comments: the readmeter service names the timer's interval, the header names every telemetry table", () => {
+  const svc = fs.readFileSync(path.join(here, "lazyboy-readmeter.service"), "utf8");
+  assert.doesNotMatch(svc, /hourly/i, "the service's Description says hourly");
+  assert.match(svc, /every 15 minutes/);
+  const head = fs.readFileSync(path.join(here, "meter-proxy.mjs"), "utf8").split("import http")[0];
+  assert.deepEqual(TELEMETRY.filter((t) => !head.includes(t)), [], "meter-proxy.mjs header's telemetry list");
+});
+
+test("comments control: the readmeter timer fires every 15 minutes", () => {
+  const timer = fs.readFileSync(path.join(here, "lazyboy-readmeter.timer"), "utf8");
+  assert.match(timer, /^OnCalendar=\*:0\/15$/m);
+});
+
 test("request shapes: execute, batch with stored SQL, sequence, cursor", () => {
   const tel = "INSERT INTO api_log (ts) VALUES (?)";
   const core = "SELECT value FROM meta WHERE key = ?";
