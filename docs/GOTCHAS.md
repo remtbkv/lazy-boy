@@ -270,8 +270,8 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   stale secret, so re-enabling it only bought a daily "disabled automatically" e-mail.
 - **Two clients — a user's database and telemetry — and no replica. The user's database
   (`forUser(uid)`, multi-user Phase 1) is every read, every write and all of that user's
-  `meta`; `getTelemetryClient()` is `api_log`, `client_metrics` and `usage_ledger` and nothing
-  else** (`docs/STORE_MIGRATION.md`). Never put a log-table statement on a user's database or
+  `meta`; `getTelemetryClient()` is `api_log`, `client_metrics`, `usage_ledger`, `cpu_meter` and
+  `budget_days` and nothing else** (`docs/STORE_MIGRATION.md`). Never put a log-table statement on a user's database or
   in its batch, and never await a telemetry call on a user path (static check S7): the telemetry store is the Zenbook behind the Funnel, which stalls, and its fetch gives
   up after one 4 s attempt so a stall costs a log row. `tests/telemetry-down.test.ts` holds
   the sync and the Home payload read to their normal time with that store hanging or refusing.
@@ -301,7 +301,7 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   fired on *every* Home mount. (A second session half an hour later put the same day read at
   136 ms; absolute figures are session weather, the shape isn't. `bench-reads.mjs day` re-runs it.) So `getPlaysByDay` / `getDailyStats` / `getAllTimePlays` /
   `getStoredPlaylists` are wrapped in `unstable_cache` in two shapes:
-  **LIVE** (today, yesterday, the strip, the all-time list, the playlist grid) takes
+  **LIVE** (today, yesterday, the strip, the playlist grid) takes
   `meta.write_seq` as an argument purely so it lands in the cache KEY — any write that changes
   what they read bumps the marker, so the next read has a different key and recomputes. That is
   the whole freshness guarantee for TODAY, and it is why the ~2-min sync still surfaces new
@@ -310,8 +310,12 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   entry.
   The `revalidate` on those entries is a garbage bound on superseded keys, **not** the
   freshness mechanism — never reach for a shorter TTL to "make it fresher", the key already
-  did it. **FROZEN** (a day older than **today−2 in the user's zone**) drops the marker from
-  the key, so every later visit — any tab, any instance — costs zero DB reads. The cutoff is
+  did it. (The all-time list, `getAllTimePlays`, keys on the slow marker instead: `write_seq`
+  published at most every 10 min, so a new play reaches it up to 10 min late.) **FROZEN** (a
+  day at or older than **today−2 in the user's zone**) carries the marker in its key too
+  (audit 2026-08-19, T1.7: the backstop replay and the `source`/`ctx_orphan`/`skipped`
+  rewrites change past days); what makes it frozen is only the longer TTL on superseded
+  keys, so a later visit costs the marker read, not the day's rows. The cutoff is
   today−2, not yesterday: plays only land at "now", but a resumed sync backfills up to
   Spotify's last-50-plays window, so yesterday must stay live. And frozen entries still expire
   daily rather than living forever, because two columns of a past day are *derived* and can be

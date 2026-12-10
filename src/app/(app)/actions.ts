@@ -74,9 +74,10 @@ export async function logout() {
 // ---- playlist tools ----
 
 // The grid renders from the DB store, so a playlist created on Spotify is invisible
-// until the next full library sync (up to 15 min) unless we insert its row now. The
-// next sync fills in the mosaic image and true position. Best-effort: the playlist
-// exists on Spotify either way, so store upkeep must never fail the action.
+// until the next full library sync (up to 30 min) in normal mode (120 in economy, none in
+// freeze, src/lib/budget/modes.ts) unless we insert its row now. The next sync fills in the
+// mosaic image and true position. Best-effort: the playlist exists on Spotify either way, so
+// store upkeep must never fail the action.
 async function recordNewPlaylist(store: UserStore, id: string, name: string, trackCount: number): Promise<void> {
   try {
     const me = await store.getMeId();

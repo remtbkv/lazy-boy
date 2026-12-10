@@ -9,8 +9,8 @@
 // database. Each user database is opened by one factory and one URL rule, and its first open in
 // a process checks the database's `owner_uid` and schema version ("Clients" below). Rem's
 // database, `lazyboy`, is TURSO_DATABASE_URL. The telemetry client (TELEMETRY_DATABASE_URL)
-// carries the three log tables — api_log, client_metrics, usage_ledger — for everyone, rows
-// tagged with their user; a user path never awaits it. With TELEMETRY_DATABASE_URL unset, or
+// carries the five telemetry tables — api_log, client_metrics, usage_ledger, cpu_meter,
+// budget_days — for everyone, rows tagged with their user; a user path never awaits it. With TELEMETRY_DATABASE_URL unset, or
 // equal to Rem's URL, the log tables sit in Rem's database (docs/STORE_MIGRATION.md).
 import "server-only";
 import { afterResponse } from "@/lib/after-response";
@@ -73,7 +73,7 @@ import {
 
 // ── Query conventions (remote stores — round trips and plan choice both matter) ──
 // Every read and every write of a user's data goes through that user's database (u.client());
-// the three log tables go through getTelemetryClient(), and no statement or batch mixes the two (the meter's core
+// the telemetry tables go through getTelemetryClient(), and no statement or batch mixes the two (the meter's core
 // fence, ops/zenbook-meter, and its test hold the telemetry side to that). There is no second
 // reader of the core data: the libSQL
 // embedded replica that used to serve scanning reads was switched off in production on
@@ -240,7 +240,8 @@ function rawUserClient(dbName: string): Client {
   return c;
 }
 
-/** The three log tables, and nothing else. A user path never awaits this client: its calls
+/** The five telemetry tables (api_log, client_metrics, usage_ledger, cpu_meter, budget_days),
+ *  and nothing else. A user path never awaits this client: its calls
  *  are fired with `void` (or after the response, /api/metrics), and its fetch gives up after
  *  one 4 s attempt, so a frozen telemetry host costs a log row, never a page. */
 function getTelemetryClient(): Promise<Client> {
@@ -1019,7 +1020,7 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // a full plays scan (~14K rows), and during a listening session plays land on many
   // consecutive ticks. The card can lag
   // the newest plays by ≤10 min mid-session; the end-of-session tail is healed by the
-  // daily cron's unconditional recompute (cron/sync route).
+  // daily cron's unconditional recompute (/api/cron/daily).
   if (added > 0) await maybeRecomputeAllTimeStats(u);
   return added;
 }
@@ -1366,9 +1367,8 @@ const SELECT_TRACK = `
 // SCAN, so nothing on a render path may call it: it is reached only from
 // recomputeAllTimeStats, on the write path.
 //
-// Wrapped in React cache(): getDailyStats and getAllTimeStats both need this, and they run
-// together (Home's history boundary, the history refresh action) — cache() dedupes the
-// fetch to once per request instead of paying the plays scan twice.
+// Wrapped in React cache(): recomputeAllTimeStats is its only caller, and cache() dedupes the
+// fetch to once per request if a request reaches that recompute twice.
 // Keyed by (uid, db_name), so two users in one request can never share the scan.
 const orderedRealPlaysFor = cache(async (uid: Uid, dbName: string) => {
   const client = await userDb(uid, dbName).client();
@@ -1450,7 +1450,7 @@ async function searchHistory(u: UserDb, query: string, limit = 300): Promise<Tra
 //     source/ctx_orphan/skipped rewrites touch old rows too. So frozen entries carry the
 //     write marker in their key like everything else (audit 2026-08-19, T1.7); what makes
 //     them "frozen" now is only the longer TTL on superseded keys.
-//   • LIVE — today, yesterday, the strip, the all-time list, the playlist grid. Keyed on
+//   • LIVE — today, yesterday, the strip, the playlist grid. Keyed on
 //     `meta.write_seq`, so ANY write that changes what they read produces a different cache key
 //     and the next read recomputes. That is what keeps TODAY honest on the existing ~2-min
 //     cadence: recordPlays bumps the marker exactly when new plays land, and dropWriteSeqCache()
@@ -1695,7 +1695,8 @@ async function hasPlaysBeforeDay(u: UserDb, day: string, offsetMin = 0): Promise
 }
 
 /** Tracks played on a specific local day (YYYY-MM-DD), most-played first.
- *  `plays`/`lastPlayed`/`source` are scoped to that day, not all-time.
+ *  `plays`/`lastPlayed` are scoped to that day; `source` is where the song's most recent
+ *  play overall came from (TrackStats), which can be a later day's.
  *
  *  Two cache shapes, one per day-kind — see "Read caching" above for which and why. */
 // Both day-kinds carry the write marker in the key now. The frozen shape used to key on
@@ -1953,7 +1954,8 @@ async function homePayloadCurrent(u: UserDb): Promise<boolean> {
 // the derivation has to fall back to the server for the one column it lacks.
 //
 // They are SPLIT because they change at completely different rates. The library changes when a
-// playlist does (a sync, at most every 15 min); the history changes every time a song finishes.
+// playlist does (a library rescan, at most every 30 min in normal mode, src/lib/budget/modes.ts);
+// the history changes every time a song finishes.
 // One payload would re-download the library — the big half — after every listen, which is
 // exactly what the version key on the old single index was contorted to avoid.
 //
@@ -2990,9 +2992,6 @@ async function setLibraryScanAttemptAt(u: UserDb): Promise<void> {
   await setMeta(u, "library_scan_attempt_at", String(Date.now()));
 }
 
-// Spotify rate-limit backoff, persisted so it survives across serverless invocations
-// (the HTTP client's in-memory cooldown is wiped between each cron/API invocation, so
-// without this every scheduled tick would re-poke a banned endpoint). Stored as epoch ms.
 // ── The recently-played harvest gate ────────────────────────────────────────────────
 // Two timestamps that let the cron tick SKIP the recently-played call when nothing has
 // played since the last harvest (Rem, 2026-08-17: two multi-hour QUOTA_EXCEEDED penalties
@@ -3011,6 +3010,9 @@ async function setHarvestGate(u: UserDb, v: {
   if (v.lastHarvest !== undefined) await setMeta(u, "rp_last_harvest", String(v.lastHarvest));
 }
 
+// Spotify rate-limit backoff, persisted so it survives across serverless invocations
+// (the HTTP client's in-memory cooldown is wiped between each cron/API invocation, so
+// without this every scheduled tick would re-poke a banned endpoint). Stored as epoch ms.
 // App-wide by meaning: Spotify's rate limit is per app, so one user's 429 holds everyone off
 // (multi-user PLAN §4.3). Phase 1 has no app database, so the row stays where it always was,
 // in the admin's database; Phase 2 moves it to `app_meta` (`cooldown:<bucket>`) and these two
@@ -3204,7 +3206,6 @@ async function clearSpotifyTokens(u: UserDb): Promise<void> {
 // Serverless has no shared process memory, so an in-process lock can't coordinate
 // refreshes across instances. This is a best-effort distributed lock: an atomic
 // compare-and-set on a `lock:<name>` row that only an expired/absent lock can win.
-/** Try to acquire `name` for `ttlMs`. Returns true iff acquired. */
 /** Try to take a short-lived cross-instance lock. Returns an owner token (pass it to
  *  releaseLock) on success, null if the lock is held. The owner check stops a holder
  *  that overran its TTL from releasing the lock someone else has since acquired. */
@@ -3265,7 +3266,7 @@ async function getMeta(u: UserDb, key: string): Promise<string | null> {
 // are kept: the quota-window table exists to compare a new ban against every PAST
 // exhaustion point, and a 7-day TTL was quietly deleting that history (audit 2026-08-19,
 // T2.17). Store is self-hosted — rows cost nothing. Retention is enforced by the daily
-// cron tick (cron/sync route), not just the best-effort write-path counter below, which
+// chores (/api/cron/daily), not just the best-effort write-path counter below, which
 // resets with every serverless instance.
 const API_LOG_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 let apiLogWrites = 0;
@@ -3421,9 +3422,6 @@ export async function pruneApiLog(): Promise<void> {
   });
 }
 
-/** client_metrics had NO prune at all — unbounded growth with only the last 7 days ever
- *  read (audit 2026-08-19, T2.16). 30 days kept for post-hoc digging; the daily cron tick
- *  calls this alongside pruneApiLog. ISO-TEXT ts, so the cutoff is the same format. */
 /** Isolation events (isolation.ts) newer than `afterTs` (an ISO ts, exclusive; null = the
  *  whole retention window): how many, and the newest one's ts. Read by the health check. */
 export async function isolationEventsAfter(
@@ -3439,6 +3437,9 @@ export async function isolationEventsAfter(
   return { count: r ? Number(r.n) || 0 : 0, newest: r?.newest == null ? null : String(r.newest) };
 }
 
+/** client_metrics had NO prune at all — unbounded growth with only the last 7 days ever
+ *  read (audit 2026-08-19, T2.16). 30 days kept for post-hoc digging; the daily cron tick
+ *  calls this alongside pruneApiLog. ISO-TEXT ts, so the cutoff is the same format. */
 export async function pruneClientMetrics(): Promise<void> {
   const client = await getTelemetryClient();
   await client.execute({

@@ -204,8 +204,8 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   key, the owner stamped on every entry). Scripts that touch a user's data require `--user`
   (`scripts/script-user.mjs`); `scripts/phase1-meta-keys.mjs` writes the four keys.
 - **Two clients: user data and telemetry** (`docs/STORE_MIGRATION.md`). A user's database holds
-  `tracks`, `plays`, `contexts`, `meta`, `playlists`, `playlist_tracks`, `saved_tracks`. `getTelemetryClient()` holds the three log tables —
-  `api_log`, `client_metrics`, `usage_ledger` — on `TELEMETRY_DATABASE_URL`, with its own init
+  `tracks`, `plays`, `contexts`, `meta`, `playlists`, `playlist_tracks`, `saved_tracks`. `getTelemetryClient()` holds the five telemetry tables —
+  `api_log`, `client_metrics`, `usage_ledger`, `cpu_meter`, `budget_days` — on `TELEMETRY_DATABASE_URL`, with its own init
   (a separate telemetry client never creates core tables, nor the core client telemetry ones)
   and a store fetch of one 4 s attempt. No user path awaits it: its writes are fired with
   `void` or run in `after()` (`/api/metrics`), and `/usage` settles its log sections one by one
