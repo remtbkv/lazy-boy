@@ -3903,10 +3903,11 @@ async function modeledPlaysCount(u: UserDb): Promise<number> {
       args: [PLAYS_ROWS_KEY],
     });
     const value = (k: string) => res.rows.find((r) => String(r.key) === k)?.value;
-    const rows = Number(value(PLAYS_ROWS_KEY) ?? 0);
+    const counts = value(PLAYS_ROWS_KEY);
     const stats = value("alltime_stats");
     const counted = stats ? Number((JSON.parse(String(stats)) as AllTimeStats).plays) : 0;
-    if (rows > 0) plays = rows;
+    // A counted size wins even at 0; only a store never counted falls back (finding 70201-2).
+    if (counts != null) plays = Number(counts);
     else if (counted > 0) plays = counted;
     else return plays;
   } catch {
@@ -3938,10 +3939,9 @@ async function countPlaysRows(u: UserDb): Promise<void> {
     const n = Number(res.rows[0]?.n ?? 0);
     const contexted = Number(res.rows[0]?.contexted ?? 0);
     charge = contextsFullPassRows(n, contexted) + playsRowCountRows(n);
-    if (n > 0) {
-      storeSizeMemo.set(openKey(u.uid, u.dbName), { at: Date.now(), plays: n });
-      await setMeta(u, PLAYS_ROWS_KEY, String(n)).catch(() => {});
-    }
+    // 0 too: an empty store's size is 0, not the calibration's (finding 70201-2).
+    storeSizeMemo.set(openKey(u.uid, u.dbName), { at: Date.now(), plays: n });
+    await setMeta(u, PLAYS_ROWS_KEY, String(n)).catch(() => {});
   } catch {
     const plays = await modeledPlaysCount(u);
     charge = contextsFullPassRows(plays, Math.round(plays * CONTEXTED_PLAY_FRACTION));
