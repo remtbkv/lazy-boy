@@ -7,6 +7,10 @@
 // (FORBIDDEN_PLAYLIST). A 403 on Merge's own create is not a source read and must not claim another
 // account. Controls: two owned playlists merge, and the create's 403 keeps its old answer. Lane 8468
 // (finding 8388-2): a deleted source's 404 is not another account either, so the mapping holds to 403 only.
+// Lane 8580 (finding 8472-2, from review 8472's lane8472-merge-source-other-status.test.ts): a 404 on a
+// source's tracks, a 500 and a 429 on a source's object keep their answer too, so a check widened to
+// `e.status >= 400 && e.status !== 404` fails a case. The 429 case runs last: it leaves client.ts's
+// module-scoped cooldown set.
 //
 // Real mergeAction -> getSpotify -> Service -> Resources -> HttpClient over a scripted fetch; the store
 // is the throwaway SQLite file from tests/setup.ts.
@@ -48,11 +52,22 @@ const rawTrack = (u: string) => ({
 });
 const forbidden = () => Response.json({ error: { status: 403, message: "Forbidden" } }, { status: 403 });
 const notFound = () => Response.json({ error: { status: 404, message: "Resource not found" } }, { status: 404 });
+const failing = (status: number) =>
+  Response.json(
+    { error: { status, message: `status ${status}` } },
+    { status, headers: status === 429 ? { "Retry-After": "1" } : {} },
+  );
 
 // `refuse`: which call answers 403. "items:<id>" = that playlist's tracks, "playlist:<id>" = that
 // playlist object (both another account's, in development mode), "create" = POST /me/playlists.
 // `missing`: which source read answers 404 (a deleted playlist), same keys as `refuse`.
-function scriptedSpotify(playlists: Record<string, string[]>, refuse: string[], missing: string[] = []) {
+// `fail`: source read key (same keys as `missing`) -> the other status that read answers.
+function scriptedSpotify(
+  playlists: Record<string, string[]>,
+  refuse: string[],
+  missing: string[] = [],
+  fail: Record<string, number> = {},
+) {
   const s = { created: [] as { id: string; uris: string[] }[] };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
@@ -73,12 +88,14 @@ function scriptedSpotify(playlists: Record<string, string[]>, refuse: string[], 
     if (m && method === "GET" && m[2]) {
       if (refuse.includes(`items:${m[1]}`)) return forbidden();
       if (missing.includes(`items:${m[1]}`)) return notFound();
+      if (fail[`items:${m[1]}`]) return failing(fail[`items:${m[1]}`]);
       const items = playlists[m[1]] ?? [];
       return Response.json({ items: items.map((u) => ({ added_at: null, item: rawTrack(u) })), total: items.length, next: null });
     }
     if (m && method === "GET") {
       if (refuse.includes(`playlist:${m[1]}`)) return forbidden();
       if (missing.includes(`playlist:${m[1]}`)) return notFound();
+      if (fail[`playlist:${m[1]}`]) return failing(fail[`playlist:${m[1]}`]);
       return Response.json({
         id: m[1],
         name: m[1].toUpperCase(),
@@ -145,6 +162,34 @@ describe("8362-2: Merge with another account's playlist", () => {
     const s = scriptedSpotify({ aaa: [uri("a1")] }, [], ["playlist:gone"]);
     const out = await merge(["aaa", "gone"]);
     console.log(`[8468 source 404] outcome=${JSON.stringify(out)} playlistsCreated=${s.created.length}`);
+    expect(out.ok).toBe(false);
+    expect((out as { error: string }).error).not.toBe(FORBIDDEN_PLAYLIST);
+    expect(s.created).toHaveLength(0);
+  });
+
+  it("control: a 404 on a deleted playlist's tracks does not claim another account", async () => {
+    const s = scriptedSpotify({ aaa: [uri("a1")] }, [], ["items:gone"]);
+    const out = await merge(["aaa", "gone"]);
+    console.log(`[8580 items 404] outcome=${JSON.stringify(out)} playlistsCreated=${s.created.length}`);
+    expect(out.ok).toBe(false);
+    expect((out as { error: string }).error).not.toBe(FORBIDDEN_PLAYLIST);
+    expect(s.created).toHaveLength(0);
+  });
+
+  it("control: a 500 on a source's object does not claim another account", async () => {
+    const s = scriptedSpotify({ aaa: [uri("a1")] }, [], [], { "playlist:err": 500 });
+    const out = await merge(["aaa", "err"]);
+    console.log(`[8580 playlist 500] outcome=${JSON.stringify(out)} playlistsCreated=${s.created.length}`);
+    expect(out.ok).toBe(false);
+    expect((out as { error: string }).error).not.toBe(FORBIDDEN_PLAYLIST);
+    expect(s.created).toHaveLength(0);
+  });
+
+  // Last: a 429 leaves client.ts's module-scoped cooldown set for any case after it.
+  it("control: a 429 on a source's object does not claim another account", async () => {
+    const s = scriptedSpotify({ aaa: [uri("a1")] }, [], [], { "playlist:busy": 429 });
+    const out = await merge(["aaa", "busy"]);
+    console.log(`[8580 playlist 429] outcome=${JSON.stringify(out)} playlistsCreated=${s.created.length}`);
     expect(out.ok).toBe(false);
     expect((out as { error: string }).error).not.toBe(FORBIDDEN_PLAYLIST);
     expect(s.created).toHaveLength(0);
