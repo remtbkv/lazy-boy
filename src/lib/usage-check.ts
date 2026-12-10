@@ -122,7 +122,8 @@ async function fetchPlatformDayUsage(
 
 /** The organization's month-to-date usage from Turso's platform API (`rows_read`,
  *  `rows_written`, ...): the read the pace check below makes, and the one the daily budget
- *  chore imports (src/lib/budget/daily.ts). Throws when unconfigured, unreachable or refused. */
+ *  chore imports (src/lib/budget/daily.ts). Throws when unconfigured, unreachable or refused,
+ *  or when a 200 body has no `organization.usage`. */
 export async function fetchOrgUsage(): Promise<Record<string, number>> {
   const token = process.env.TURSO_PLATFORM_TOKEN;
   const org = process.env.TURSO_ORG;
@@ -136,7 +137,13 @@ export async function fetchOrgUsage(): Promise<Record<string, number>> {
   const body = (await res.json()) as {
     organization?: { usage?: Record<string, number> };
   };
-  return body.organization?.usage ?? {};
+  const usage = body.organization?.usage;
+  // A 200 without the field is not zero usage: read as `{}` it would pass the pace check and
+  // mark Turso's pace green in /api/cron/health (finding 70121-1).
+  if (typeof usage !== "object" || usage === null) {
+    throw new Error("platform API 200 without organization.usage");
+  }
+  return usage;
 }
 
 export type UsageCheckResult = { status: number; body: Record<string, unknown> };
