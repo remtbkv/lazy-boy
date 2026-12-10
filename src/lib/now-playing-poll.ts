@@ -295,6 +295,8 @@ export class PollLoop {
       return;
     }
     if (next.delay === null) return;
+    // A stop and a seeded start while this request was out left start()'s timer pending.
+    if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
       void this.run();
