@@ -115,6 +115,35 @@ describe("the component (route modeled by a stubbed fetch)", () => {
       expect(state.refreshes).toBe(0);
     });
   });
+
+  describe("70155-4: StrictMode's double effect keeps the refresh", () => {
+    it("a changed playlist under StrictMode (next dev) sends one POST and refreshes the view once", async () => {
+      state.strict = true;
+      const { PlaylistTracksSync } = await import("@/components/playlist-tracks-sync");
+      PlaylistTracksSync({ playlistId: "pl1", snapshot: "s1" });
+      await vi.advanceTimersByTimeAsync(1000);
+      console.log(`[70204 70155-4] POSTs = ${state.posts.length}, router.refresh() = ${state.refreshes} (want 1 and 1)`);
+      expect(state.posts).toHaveLength(1);
+      expect(state.refreshes).toBe(1);
+    });
+
+    it("control: a view unmounted before the answer lands never refreshes", async () => {
+      const { PlaylistTracksSync } = await import("@/components/playlist-tracks-sync");
+      PlaylistTracksSync({ playlistId: "pl1", snapshot: "s1" });
+      for (const c of state.cleanups) c();
+      await vi.advanceTimersByTimeAsync(1000);
+      console.log(`[70204 70155-4 control] POSTs = ${state.posts.length}, router.refresh() = ${state.refreshes} (want 1 and 0)`);
+      expect(state.posts).toHaveLength(1);
+      expect(state.refreshes).toBe(0);
+    });
+
+    it("control: without StrictMode the same visit refreshes once", async () => {
+      const { PlaylistTracksSync } = await import("@/components/playlist-tracks-sync");
+      PlaylistTracksSync({ playlistId: "pl1", snapshot: "s1" });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(state.refreshes).toBe(1);
+    });
+  });
 });
 
 const store = ownerStore();
