@@ -23,13 +23,21 @@ export function PlaylistThumb({
 }) {
   const [loaded, setLoaded] = useState(false);
   const ref = useRef<HTMLImageElement | null>(null);
+  // A cover that fails to load (a dead URL, a dropped connection) shows the fallback.
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     // An already-cached image is complete on mount and never fires onLoad — show it at once.
-    if (ref.current?.complete) setLoaded(true);
+    // `complete` is also true for a broken image (one that failed before hydration, so its
+    // error event fired before onError was attached); naturalWidth 0 tells the two apart.
+    const img = ref.current;
+    if (img?.complete) {
+      if (img.naturalWidth === 0) setFailed(true);
+      else setLoaded(true);
+    }
   }, [src]);
 
-  if (!src) {
+  if (!src || failed) {
     return (
       <div
         className={`flex aspect-square w-full items-center justify-center rounded-md bg-gradient-to-br from-secondary to-muted text-muted-foreground ${className}`}
@@ -53,6 +61,7 @@ export function PlaylistThumb({
         fetchPriority={priority ? "high" : "auto"}
         decoding="async"
         onLoad={() => setLoaded(true)}
+        onError={() => setFailed(true)}
         className={`size-full object-cover transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`}
       />
     </div>
