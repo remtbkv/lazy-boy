@@ -93,14 +93,19 @@ export async function syncRecentPlays(
   // absent — a store nothing has synced into yet, or the first tick after a deploy that moved
   // the payload's shape — and when it is older than the newest stored play: a call cut off
   // after recordPlays committed (a store error below it, or a failed rebuild) leaves plays the
-  // payload lacks, and its rerun inserts nothing (finding 7994-2). A steady tick (nothing new,
-  // payload current) pays one statement (the meta row plus MAX(plays.id)) and no writes.
+  // payload lacks, and its rerun inserts nothing (finding 7994-2). Also rebuilt when this tick
+  // resolved a context name (a name that failed transiently on its play's own tick and resolves
+  // on one that lands nothing, finding 70114-4; a null name changes nothing shown), and when the
+  // payload was bucketed with another offset than a rebuild would use (finding 70115-3, inside
+  // homePayloadCurrent). A steady tick (nothing new, payload current) pays one statement (the
+  // meta row, MAX(plays.id) and the stored offset's meta row) and no writes.
   // AFTER recordContexts so newly resolved names are in the payload's "From".
   // Never fatal: the payload is a cache Home computes inline when it's missing, and a
   // scheduler that gets a 500 here would eventually disable itself over a failure that cost
   // nothing.
   try {
-    if (added > 0 || !(await store.homePayloadCurrent())) await store.rebuildHomePayload();
+    if (added > 0 || resolved.some((r) => r.name !== null) || !(await store.homePayloadCurrent()))
+      await store.rebuildHomePayload();
   } catch (e) {
     console.error("[home-payload] rebuild after sync failed", e);
   }

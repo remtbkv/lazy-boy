@@ -1821,7 +1821,9 @@ async function readPlaysByDay(u: UserDb, day: string, offsetMin = 0): Promise<Tr
 // rather than recorded — `source` (a context name that 403'd can resolve later) and
 // `ctx_orphan` (flips when a playlist's membership changes) — can sit stale in the payload
 // until the next sync that lands a play rebuilds it. Same tradeoff the frozen-day cache
-// entries take, and it self-heals on the next play.
+// entries take, and it self-heals on the next play. Since lane 70129 (finding 70114-4) a sync
+// that resolves a context name rebuilds too, so for `source` the bound holds only for a name
+// the now-playing route records; `ctx_orphan` keeps it.
 export const HOME_PAYLOAD_SHAPE = "v2";
 const HOME_PAYLOAD_KEY = "home_payload";
 // The strip width Home renders on first paint; it extends on demand from dailyStatsAction.
@@ -1878,8 +1880,9 @@ export function payloadTzOffset(stored: number | null, zoneOffset: number): numb
 }
 
 /** Recompute Home's whole first paint and store it. Called from the sync (see
- *  `syncRecentPlays`) whenever plays land or the stored payload is older than the newest stored
- *  play, and by Home itself when the row is missing. */
+ *  `syncRecentPlays`) whenever plays land, a context name resolves, or the stored payload is
+ *  older than the newest stored play or bucketed with another offset, and by Home itself when
+ *  the row is missing. */
 async function rebuildHomePayload(u: UserDb): Promise<HomePayload> {
   // The browser's last-published offset when we have it (written through by /api/sync from
   // the tz cookie), the fixed home zone otherwise. The hardcoded zone alone meant the
@@ -1934,23 +1937,32 @@ async function getHomePayload(u: UserDb): Promise<HomePayload | null> {
   }
 }
 
-/** Whether a payload of the current shape exists AND was built over the newest stored play.
+/** Whether a payload of the current shape exists, was built over the newest stored play, AND
+ *  was bucketed with the offset a rebuild would use now.
  *  Separate from getHomePayload() because the steady-state sync tick asks this every ~2 minutes
  *  and has no use for the body (~20KB over the funnel); json_extract answers it with the same one
  *  indexed meta row and a few bytes, and MAX(id) on the rowid is one b-tree edge row. The
  *  newest-play half is what repairs a sync cut off after its plays landed (finding 7994-2): its
- *  rerun inserts nothing, so only this sees the payload is behind. */
+ *  rerun inserts nothing, so only this sees the payload is behind. The offset half (finding
+ *  70115-3) is what moves the day buckets after /api/sync stores a new browser offset (a trip)
+ *  or New York's DST changes, when no play lands; the stored offset is one more meta row by
+ *  key, read in the same statement. */
 async function homePayloadCurrent(u: UserDb): Promise<boolean> {
   const client = await u.client();
   const res = await client.execute({
     sql: `SELECT json_extract(value, '$.shape') AS shape,
                  json_extract(value, '$.maxPlayId') AS built,
-                 (SELECT MAX(id) FROM plays) AS newest
+                 json_extract(value, '$.tzOffsetMinutes') AS builtOffset,
+                 (SELECT MAX(id) FROM plays) AS newest,
+                 (SELECT value FROM meta WHERE key = 'user_tz_offset') AS storedOffset
           FROM meta WHERE key = ?`,
     args: [HOME_PAYLOAD_KEY],
   });
   const row = res.rows[0];
   if (!row || String(row.shape) !== HOME_PAYLOAD_SHAPE) return false;
+  const stored = parseTzOffset(row.storedOffset === null ? null : String(row.storedOffset));
+  const want = payloadTzOffset(stored, zoneOffsetMinutes(HOME_TZ));
+  if (row.builtOffset === null || Number(row.builtOffset) !== want) return false;
   return row.newest === null || (row.built !== null && Number(row.newest) <= Number(row.built));
 }
 
@@ -3009,6 +3021,12 @@ async function setLibrarySyncedAt(u: UserDb): Promise<void> {
  *  rebuildHomePayload so write-path day buckets match the reader's. */
 async function getUserTzOffset(u: UserDb): Promise<number | null> {
   const v = await getMeta(u, "user_tz_offset").catch(() => null);
+  return parseTzOffset(v);
+}
+/** The stored `user_tz_offset` text as minutes, clamped to real zones; null when absent or not
+ *  a number. Shared by getUserTzOffset and homePayloadCurrent, so the payload's staleness check
+ *  reads the offset exactly as the rebuild does. */
+function parseTzOffset(v: string | null): number | null {
   const n = v === null ? NaN : Number(v);
   return Number.isFinite(n) ? Math.max(-720, Math.min(840, Math.round(n))) : null;
 }

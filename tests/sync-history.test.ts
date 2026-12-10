@@ -88,7 +88,16 @@ describe("syncRecentPlays (fake Spotify, real store)", () => {
   it("a second run with the same window adds nothing and skips the rebuild", async () => {
     const sp = fakeSp({ recent: [rec("s2", "10:10", "spotify:playlist:good")], contexts: {} });
     const before = (await store.getHomePayload())!.builtAt;
-    const { added } = await syncRecentPlays(sp, store);
+    // Pinned to the first test's season: on the real clock New York's offset can differ from the
+    // one the payload was built with, and homePayloadCurrent rebuilds on that (finding 70115-3).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-13T12:02:00Z"));
+    let added: number;
+    try {
+      ({ added } = await syncRecentPlays(sp, store));
+    } finally {
+      vi.useRealTimers();
+    }
     expect(added).toBe(0);
     expect((await store.getHomePayload())!.builtAt).toBe(before); // unchanged
   });
