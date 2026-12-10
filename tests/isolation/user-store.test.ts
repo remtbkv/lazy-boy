@@ -48,8 +48,8 @@ const FIXTURES: Record<string, Fixture> = {
   getStoredPlaylists: { kind: "marker", call: (s) => s.getStoredPlaylists() },
   getUniqueSongCount: { kind: "read", call: (s) => s.getUniqueSongCount() },
   getUserTzOffset: { kind: "read", call: (s) => s.getUserTzOffset() },
-  hasHomePayload: { kind: "read", call: (s) => s.hasHomePayload() },
   hasPlaysBeforeDay: { kind: "read", call: (s) => s.hasPlaysBeforeDay("2030-01-01", 0) },
+  homePayloadCurrent: { kind: "read", call: (s) => s.homePayloadCurrent() },
   ledgerSyncCall: { kind: "read", call: (s) => s.ledgerSyncCall("t1", 1), why: "writes the telemetry store only" },
   maybeRecomputeAllTimeStats: {
     kind: "read",

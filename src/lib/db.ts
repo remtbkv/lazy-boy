@@ -1791,7 +1791,7 @@ async function readPlaysByDay(u: UserDb, day: string, offsetMin = 0): Promise<Tr
 // `ctx_orphan` (flips when a playlist's membership changes) — can sit stale in the payload
 // until the next sync that lands a play rebuilds it. Same tradeoff the frozen-day cache
 // entries take, and it self-heals on the next play.
-export const HOME_PAYLOAD_SHAPE = "v1";
+export const HOME_PAYLOAD_SHAPE = "v2";
 const HOME_PAYLOAD_KEY = "home_payload";
 // The strip width Home renders on first paint; it extends on demand from dailyStatsAction.
 const HOME_DAILY_DAYS = 14;
@@ -1806,6 +1806,9 @@ export type HomePayload = {
   shape: string;
   builtAt: string; // ISO, for debugging a payload that looks wrong
   tzOffsetMinutes: number; // the offset the day buckets below were computed with
+  // The newest stored play (MAX(plays.id), AUTOINCREMENT so never reused) when the build began;
+  // homePayloadCurrent() compares it with the store's (finding 7994-2). Null on an empty store.
+  maxPlayId: number | null;
   daily: DayStats[];
   allTime: AllTimeStats;
   initialDay: string;
@@ -1844,13 +1847,23 @@ export function payloadTzOffset(stored: number | null, zoneOffset: number): numb
 }
 
 /** Recompute Home's whole first paint and store it. Called from the sync (see
- *  `syncRecentPlays`) whenever plays land, and by Home itself when the row is missing. */
+ *  `syncRecentPlays`) whenever plays land or the stored payload is older than the newest stored
+ *  play, and by Home itself when the row is missing. */
 async function rebuildHomePayload(u: UserDb): Promise<HomePayload> {
   // The browser's last-published offset when we have it (written through by /api/sync from
   // the tz cookie), the fixed home zone otherwise. The hardcoded zone alone meant the
   // payload's buckets and every cookie-driven read on the same page could disagree the
   // moment the user wasn't in NY (audit 2026-08-19, T2.20).
-  const tzOffsetMinutes = payloadTzOffset(await getUserTzOffset(u), zoneOffsetMinutes(HOME_TZ));
+  // The newest play id is read in the same wave and BEFORE the day reads: a play landing
+  // mid-rebuild leaves the stamp behind the content (one extra rebuild), never ahead of it.
+  const client = await u.client();
+  const [storedOffset, maxRes] = await Promise.all([
+    getUserTzOffset(u),
+    client.execute(`SELECT MAX(id) AS maxId FROM plays`),
+  ]);
+  const maxId = maxRes.rows[0]?.maxId;
+  const maxPlayId = maxId === null || maxId === undefined ? null : Number(maxId);
+  const tzOffsetMinutes = payloadTzOffset(storedOffset, zoneOffsetMinutes(HOME_TZ));
   const [daily, allTime] = await Promise.all([
     readDailyStats(u, tzOffsetMinutes, HOME_DAILY_DAYS),
     // Already a single meta read off the primary, refreshed on write by recordPlays.
@@ -1866,6 +1879,7 @@ async function rebuildHomePayload(u: UserDb): Promise<HomePayload> {
     shape: HOME_PAYLOAD_SHAPE,
     builtAt: new Date().toISOString(),
     tzOffsetMinutes,
+    maxPlayId,
     daily,
     allTime,
     initialDay,
@@ -1889,16 +1903,24 @@ async function getHomePayload(u: UserDb): Promise<HomePayload | null> {
   }
 }
 
-/** Whether a payload of the current shape exists. Separate from getHomePayload() because the
- *  steady-state sync tick asks this every ~2 minutes and has no use for the body (~20KB over
- *  the funnel); json_extract answers it with the same one indexed meta row and a few bytes. */
-async function hasHomePayload(u: UserDb): Promise<boolean> {
+/** Whether a payload of the current shape exists AND was built over the newest stored play.
+ *  Separate from getHomePayload() because the steady-state sync tick asks this every ~2 minutes
+ *  and has no use for the body (~20KB over the funnel); json_extract answers it with the same one
+ *  indexed meta row and a few bytes, and MAX(id) on the rowid is one b-tree edge row. The
+ *  newest-play half is what repairs a sync cut off after its plays landed (finding 7994-2): its
+ *  rerun inserts nothing, so only this sees the payload is behind. */
+async function homePayloadCurrent(u: UserDb): Promise<boolean> {
   const client = await u.client();
   const res = await client.execute({
-    sql: `SELECT json_extract(value, '$.shape') AS shape FROM meta WHERE key = ?`,
+    sql: `SELECT json_extract(value, '$.shape') AS shape,
+                 json_extract(value, '$.maxPlayId') AS built,
+                 (SELECT MAX(id) FROM plays) AS newest
+          FROM meta WHERE key = ?`,
     args: [HOME_PAYLOAD_KEY],
   });
-  return !!res.rows[0] && String(res.rows[0].shape) === HOME_PAYLOAD_SHAPE;
+  const row = res.rows[0];
+  if (!row || String(row.shape) !== HOME_PAYLOAD_SHAPE) return false;
+  return row.newest === null || (row.built !== null && Number(row.newest) <= Number(row.built));
 }
 
 // ── The client-side search payloads ─────────────────────────────────────────────────────
@@ -4058,8 +4080,8 @@ const USER_FNS = {
   getStoredPlaylists,
   getUniqueSongCount,
   getUserTzOffset,
-  hasHomePayload,
   hasPlaysBeforeDay,
+  homePayloadCurrent,
   ledgerSyncCall,
   maybeRecomputeAllTimeStats,
   playedTracksInContext,
