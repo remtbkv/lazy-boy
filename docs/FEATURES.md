@@ -90,7 +90,7 @@ playlist and one or more playlists to subtract; the base's tracks split into:
 - **Unique** — `(artist, title)` in no subtracted playlist (`subtract`).
 - **Shared** — also present in a subtracted playlist (`intersect`), each tagged with the
   first subtracted playlist that contains it.
-From the preview: save the unique set as a new playlist named `"A − B − C"`
+From the preview: save the unique set as a new playlist named `"A minus B + C"`, cut to its first 100 characters (the create's clamp)
 (`createFromUris`). Reads the synced index — instant, and as fresh as the last library
 sync, like Clean's phase 1 — and reads a pick the sync never cached (a followed playlist) live
 from Spotify, where another account's playlist shows `FORBIDDEN_PLAYLIST` in development mode;
