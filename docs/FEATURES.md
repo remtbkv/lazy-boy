@@ -54,7 +54,7 @@ elsewhere** in the user's library (liked songs + all the user's other playlists)
 Reference: `PlaylistManager.clean_out_playlist`.
 
 ### 5. Save queue  →  `saveQueue()`  [PLAYBACK, PREMIUM]
-Persist the user's current playback queue to a `"Saved queue"` playlist. Spotify's
+Persist the user's current playback queue to a new playlist named `"Saved queue — <date, time>"`, one per save. Spotify's
 `GET /v1/me/player/queue` answers 403 for many apps, so we walk the queue by skipping tracks, as
 the prototype did: queue a sentinel track and then the current track, mute, skip forward
 collecting each song until the sentinel is followed by the re-queued current track, then restore
