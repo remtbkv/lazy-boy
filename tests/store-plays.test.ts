@@ -214,9 +214,10 @@ describe("skip verdicts and listened time come from the previous play (C1)", () 
   });
 
   it("the day strip measures its first play from the play before the window", async () => {
-    // getDailyStats(0, 1) reads from now − 3 days. p ends 5 min before that cutoff, q 5 min
-    // after: q ran 10 min of its 20, so the strip must count 600 s, not q's full 1,200 s.
-    const cutoff = Date.now() - 3 * 86_400_000;
+    // getDailyStats(0, 1) reads from the (UTC, offset 0) midnight of the day now − 3 days falls
+    // on. p ends 5 min before that start, q 5 min after: q ran 10 min of its 20, so the strip
+    // must count 600 s, not q's full 1,200 s.
+    const cutoff = Date.parse(`${new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10)}T00:00:00.000Z`);
     await store.recordPlays([
       play(new Date(cutoff - 300_000).toISOString(), { trackId: "p", durationMs: 1_200_000 }),
       play(new Date(cutoff + 300_000).toISOString(), { trackId: "q", durationMs: 1_200_000 }),

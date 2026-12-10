@@ -1625,8 +1625,12 @@ async function readDailyStats(u: UserDb, offsetMin = 0, days = 14): Promise<DayS
   // idx_plays_played_at. Listened ms = the run from the previous play, capped at song length,
   // computed in JS (see orderedRealPlays for why the window function isn't used). The fetch
   // reaches back to the last play before the cutoff, so the window's first play has its
-  // predecessor; that play itself is not counted.
-  const cutoff = new Date(Date.now() - (days + 2) * 86_400_000).toISOString();
+  // predecessor; that play itself is not counted. The window starts at the local midnight of
+  // the day `days + 2` days back, so its oldest day is counted whole, as readPlaysByDay counts
+  // it (finding 70115-1): an instant cut that day part way and the strip's oldest card short.
+  const edgeOffMs = clampOffset(offsetMin) * 60_000;
+  const edgeDay = new Date(Date.now() - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);
+  const cutoff = new Date(Date.parse(`${edgeDay}T00:00:00.000Z`) - edgeOffMs).toISOString();
   const res = await client.execute({
     // LEFT and INNER measured indistinguishable here, rows identical (primary 66/104ms LEFT
     // vs 68/47ms INNER, medians n=15×2, 2026-08-01) — the old "INNER was 150ms-1.5s+" figure
