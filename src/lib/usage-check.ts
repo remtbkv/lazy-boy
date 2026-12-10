@@ -123,7 +123,7 @@ async function fetchPlatformDayUsage(
 /** The organization's month-to-date usage from Turso's platform API (`rows_read`,
  *  `rows_written`, ...): the read the pace check below makes, and the one the daily budget
  *  chore imports (src/lib/budget/daily.ts). Throws when unconfigured, unreachable or refused,
- *  or when a 200 body has no `organization.usage`. */
+ *  or when a 200 body has no `organization.usage` or no numeric `rows_read` in it. */
 export async function fetchOrgUsage(): Promise<Record<string, number>> {
   const token = process.env.TURSO_PLATFORM_TOKEN;
   const org = process.env.TURSO_ORG;
@@ -142,6 +142,11 @@ export async function fetchOrgUsage(): Promise<Record<string, number>> {
   // mark Turso's pace green in /api/cron/health (finding 70121-1).
   if (typeof usage !== "object" || usage === null) {
     throw new Error("platform API 200 without organization.usage");
+  }
+  // Nor is a usage without rows_read (`{}`, an array, renamed keys): runUsageCheck would read
+  // each dimension as 0 and mark the pace green the same way (finding 70143-1).
+  if (!Number.isFinite((usage as Record<string, unknown>).rows_read)) {
+    throw new Error("platform API 200 without a numeric organization.usage.rows_read");
   }
   return usage;
 }

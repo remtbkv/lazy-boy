@@ -65,7 +65,7 @@ describe("8025-2: the pace line is the elapsed fraction of the month", () => {
     vi.setSystemTime(Date.parse("2026-12-01T09:00:00Z"));
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
       if (String(input).includes("/databases/")) return new Response("{}", { status: 500 });
-      return Response.json({ organization: { usage: { storage_bytes: 0.03 * 5 * 1024 ** 3 } } });
+      return Response.json({ organization: { usage: { rows_read: 0, storage_bytes: 0.03 * 5 * 1024 ** 3 } } });
     });
     const { body } = await runUsageCheck();
     expect(body.breached).toContain("storage_bytes");
