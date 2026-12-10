@@ -92,7 +92,9 @@ playlist and one or more playlists to subtract; the base's tracks split into:
   first subtracted playlist that contains it.
 From the preview: save the unique set as a new playlist named `"A − B − C"`
 (`createFromUris`). Reads the synced index — instant, and as fresh as the last library
-sync, like Clean's phase 1; the preview recomputes live (debounced) as the selection
+sync, like Clean's phase 1 — and reads a pick the sync never cached (a followed playlist) live
+from Spotify, where another account's playlist shows `FORBIDDEN_PLAYLIST` in development mode;
+the preview recomputes live (debounced) as the selection
 changes.
 A second save of the same diff while one runs answers `A save of this comparison is already running.` (`saveCompareDiffAction`, finding 7898-2).
 
