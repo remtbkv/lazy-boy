@@ -28,6 +28,16 @@ export function ScrollbarHover() {
       current = null;
     };
 
+    // left every scrollable — cancel a not-yet-shown reveal, and fade the shown one out
+    // after a short linger.
+    const leave = () => {
+      clearTimeout(showTimer);
+      if (current) {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(clearActive, HIDE_DELAY);
+      }
+    };
+
     const onOver = (e: MouseEvent) => {
       const el = (e.target as Element | null)?.closest?.(".thin-scroll") ?? null;
       if (el) {
@@ -43,19 +53,21 @@ export function ScrollbarHover() {
           current = el;
         }, SHOW_DELAY);
       } else {
-        // left every scrollable — cancel a not-yet-shown reveal, and fade the shown one out
-        // after a short linger.
-        clearTimeout(showTimer);
-        if (current) {
-          clearTimeout(hideTimer);
-          hideTimer = setTimeout(clearActive, HIDE_DELAY);
-        }
+        leave();
       }
     };
 
+    // The pointer left the browser window: a mouseout with no relatedTarget, and no mouseover
+    // follows. A mouseout to another element in the page is left to that element's mouseover.
+    const onOut = (e: MouseEvent) => {
+      if (e.relatedTarget === null) leave();
+    };
+
     document.addEventListener("mouseover", onOver);
+    document.addEventListener("mouseout", onOut);
     return () => {
       document.removeEventListener("mouseover", onOver);
+      document.removeEventListener("mouseout", onOut);
       clearTimeout(showTimer);
       clearTimeout(hideTimer);
       clearActive();
