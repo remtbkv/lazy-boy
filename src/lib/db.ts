@@ -55,6 +55,7 @@ import {
   orphanFullPassRows,
   orphanPurgePassRows,
   playlistRewriteRows,
+  playsRowCountRows,
   searchHistoryLikeRows,
   uniqueSongCountRows,
 } from "@/lib/read-costs";
@@ -1133,10 +1134,10 @@ async function unresolvedContextUris(u: UserDb): Promise<{ uri: string; type: st
     args: { cutoff },
   });
   // Ledgered here, not at the call site: this is the once-a-day pass, and the sync route
-  // cannot see whether the gate opened on this tick.
-  ledgerAddLinear(u, "contexts_full_pass", (plays) =>
-    contextsFullPassRows(plays, Math.round(plays * CONTEXTED_PLAY_FRACTION)),
-  );
+  // cannot see whether the gate opened on this tick. The pass also counts the plays rows,
+  // skipped and backfill included, for every linear cost's size (modeledPlaysCount): one
+  // COUNT a day, off the awaited path, charged with the pass (finding 70146-1).
+  afterResponse(() => countPlaysRows(u));
   return (plainRows(res.rows) as unknown as { uri: string; type: string }[]).map(
     ({ uri, type }) => ({ uri, type }),
   );
@@ -2346,8 +2347,13 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
     if (Number(r.catalog) === 1) play.push(1);
     return play;
   });
-  // One row per play came back, so this is the scanned count rather than a modeled one.
-  afterResponse(() => ledgerAdd("history_payload", historyPayloadRebuildRows(res.rows.length)));
+  // The scan reads every plays row; only the rows NOT_SKIPPED keeps came back and were probed,
+  // so the size is the store's row count and the probes are the returned rows (70146-1). A
+  // count from before an import can be below what came back; the scan read at least that.
+  const returned = res.rows.length;
+  ledgerAddLinear(u, "history_payload", (plays) =>
+    historyPayloadRebuildRows(Math.max(plays, returned), returned),
+  );
   return {
     images: images.values,
     albums: albums.values,
@@ -3756,11 +3762,16 @@ export async function readBudgetDay(): Promise<BudgetDayRow[]> {
   return plainRows(res.rows) as unknown as BudgetDayRow[];
 }
 
-// The linear terms in the cost model need the store's size. It comes from the cached
-// all-time stats (one indexed meta key), memoized briefly so attribution doesn't add a round
-// trip to every instrumented call, and falling back to read-costs.ts's calibration size when
-// the cache is cold — a modeled cost must never block on a scan to learn how big a table is.
+// The linear terms in the cost model need the store's size: the plays table's ROW count,
+// skipped and backfill rows included, because every scan they model reads those rows too
+// (finding 70146-1). The once-a-day context pass counts it into meta `plays_rows`
+// (countPlaysRows); the lookup reads that key and the cached all-time stats in one indexed
+// statement (two meta rows), memoized briefly so attribution doesn't add a round trip to
+// every instrumented call. Before the first daily count it falls back to the all-time play
+// count (which leaves out skips and backfill, so it reads low), then to read-costs.ts's
+// calibration size — a modeled cost must never block on a scan to learn how big a table is.
 const STORE_SIZE_MEMO_MS = 60_000;
+const PLAYS_ROWS_KEY = "plays_rows";
 // Per (uid, db_name): each user's history has its own size.
 const storeSizeMemo = new Map<string, { at: number; plays: number }>();
 
@@ -3772,11 +3783,17 @@ async function modeledPlaysCount(u: UserDb): Promise<number> {
   }
   let plays: number = CALIBRATION.plays;
   try {
-    const v = await getMeta(u, "alltime_stats");
-    if (v) {
-      const n = Number((JSON.parse(v) as AllTimeStats).plays);
-      if (n > 0) plays = n;
-    }
+    const client = await u.client();
+    const res = await client.execute({
+      sql: "SELECT key, value FROM meta WHERE key IN (?, 'alltime_stats')",
+      args: [PLAYS_ROWS_KEY],
+    });
+    const value = (k: string) => res.rows.find((r) => String(r.key) === k)?.value;
+    const rows = Number(value(PLAYS_ROWS_KEY) ?? 0);
+    const stats = value("alltime_stats");
+    const counted = stats ? Number((JSON.parse(String(stats)) as AllTimeStats).plays) : 0;
+    if (rows > 0) plays = rows;
+    else if (counted > 0) plays = counted;
   } catch {
     /* keep the calibration default */
   }
@@ -3785,8 +3802,33 @@ async function modeledPlaysCount(u: UserDb): Promise<number> {
 }
 
 /** Share of plays carrying a playback context, from the calibration store (6,951 / 7,194).
- *  Used to size the `contexts` probe half of the daily full pass. */
+ *  Sizes the `contexts` probe half of the daily full pass only when its row count failed. */
 const CONTEXTED_PLAY_FRACTION = CALIBRATION.contextedPlays / CALIBRATION.plays;
+
+/** The daily pass's row count: every plays row and the ones carrying a context, in one
+ *  statement. Stores the count for modeledPlaysCount and charges the pass (its scan, its
+ *  contexts probes, the count's own rows) at the exact sizes; a failed count charges the pass
+ *  at the modeled size instead. Never rejects. */
+async function countPlaysRows(u: UserDb): Promise<void> {
+  let charge: number;
+  try {
+    const client = await u.client();
+    const res = await client.execute(
+      "SELECT COUNT(*) AS n, COUNT(context_uri) AS contexted FROM plays",
+    );
+    const n = Number(res.rows[0]?.n ?? 0);
+    const contexted = Number(res.rows[0]?.contexted ?? 0);
+    charge = contextsFullPassRows(n, contexted) + playsRowCountRows(n);
+    if (n > 0) {
+      storeSizeMemo.set(openKey(u.uid, u.dbName), { at: Date.now(), plays: n });
+      await setMeta(u, PLAYS_ROWS_KEY, String(n)).catch(() => {});
+    }
+  } catch {
+    const plays = await modeledPlaysCount(u);
+    charge = contextsFullPassRows(plays, Math.round(plays * CONTEXTED_PLAY_FRACTION));
+  }
+  await ledgerAdd("contexts_full_pass", charge);
+}
 
 /** Ledger a cost that is LINEAR in history size, resolving the size off the awaited path so
  *  the caller pays nothing for it. Not async on purpose: the whole chain, including the

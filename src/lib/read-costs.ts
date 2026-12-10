@@ -116,13 +116,28 @@ export function contextsFullPassRows(
   return plays + contextedPlays;
 }
 
+/** The daily pass's own `SELECT COUNT(*), COUNT(context_uri) FROM plays` (lane 70198): the
+ *  row count every linear term in this file is sized by, taken once a day instead of read off
+ *  the all-time totals, which leave out skipped and backfill rows every scan still reads.
+ *  Modeled as one row per plays row, the upper bound: whether Turso bills a COUNT per row was
+ *  not measured. Charged with the pass, under `contexts_full_pass`. */
+export function playsRowCountRows(plays: number = CALIBRATION.plays): number {
+  return plays;
+}
+
 // ── The derived payloads and lists ──────────────────────────────────────────────────────
 
 /** `readHistoryIndex` — the browser search payload's history half. A full `plays` scan with
  *  a `tracks` join and a `contexts` join, ≈3 billed rows per play: ~21.6K at calibration
- *  (sibling sweep). Runs once per slow-marker change, not once per play. */
-export function historyPayloadRebuildRows(plays: number = CALIBRATION.plays): number {
-  return 3 * plays;
+ *  (sibling sweep). Runs once per slow-marker change, not once per play. The scan reads every
+ *  plays row and the two probes run only for the `returned` rows its NOT_SKIPPED filter keeps:
+ *  1,000 + 2 × 700 = 2,400 on a 1,000-row store with 300 skips, as its plan reads (lane 70146's
+ *  measurement); `returned` defaults to every row, the ≈3 per play above. */
+export function historyPayloadRebuildRows(
+  plays: number = CALIBRATION.plays,
+  returned: number = plays,
+): number {
+  return plays + 2 * returned;
 }
 
 /** `readAllTimePlays` — the all-time list. A full scan plus the per-track `source` subquery,

@@ -205,7 +205,12 @@ fact. The ledger makes the attribution continuous instead.
 **How it works.** Every named read path records what it MODELS itself to cost as it runs.
 `src/lib/read-costs.ts` owns the model — one named constant or formula per path, each with a
 comment saying what it was calibrated against and when, and with the linear terms taking the
-current plays count as a parameter rather than baking in an August store size.
+current plays count as a parameter rather than baking in an August store size. That count is
+the plays table's ROW count, skipped and backfill rows included, since every scan reads them
+(finding 70146-1, lane 70198): the once-a-day context pass counts it (`SELECT COUNT(*),
+COUNT(context_uri) FROM plays`, up to one row per play a day, charged to
+`contexts_full_pass`) into meta `plays_rows`. Before the first count the size falls back to
+the cached all-time play count, which leaves out skips and backfill and so reads low.
 `usage_ledger (day, reader, calls, modeled_rows)` in `src/lib/db.ts` stores it, one row per
 (UTC day, reader). Writes are `void ledgerAdd(...)` — fire-and-forget, error-swallowing, off
 the awaited path, and deliberately not batched into any real write. Attribution that can slow
@@ -292,7 +297,7 @@ returns; **linear-rare** = full scan but only on real change, cost named; **fixe
 | `recomputeOrphanFlags({})` full pass | predicate over every play × its playlist's members. Estimated here at ≈1.3M rows; **measured at 2,544,558** (Aug 7 12:15–12:20 PM ET, windowed usage endpoint — the estimate was ~2× low, see `orphanFullPassRows`) | ~~linear-rare (`library_seq` = 5 lifetime)~~ **FALSIFIED.** It was not rare and it was not cold: it ran on the hourly cron sync for weeks, and it is the single largest term of the whole crisis (~60M/day). The change-probe was never keeping it cold, because a rotating artwork URL counted as a list change. **Now:** the rewrite branch runs it only when membership can actually have moved — the playlist ID SET changed, or the `playlist_tracks` purge reported `rowsAffected > 0` (`needsFullOrphanPass`). A rename, a reorder or a count drift rewrites the list and skips it. Ledgered as `orphan_full_pass`, so a return to hourly is now visible on `/usage` instead of only in the platform counter |
 | `recomputeOrphanFlags({playlistIds})` | indexed by `idx_plays_context` + predicate over those playlists' plays | bounded per changed playlist |
 | L10 (lane 1910b, Oct 16) | the rewrite's pass scoped to the purge's `RETURNING playlist_id` (none purged → no pass); renamed tracks re-ruled by `{identities}`; identity-first predicate, ~10 rows a judged play from its plan against ~2 × the playlist's size before (`ORPHAN_ROWS_PER_PLAY`, an estimate) | **fixed** → bounded by the plays from the purged playlists |
-| `readHistoryIndex` (search payload) | full plays scan ×3 probes ≈ 21.6K, once per `write_seq` change | linear-rare: ~15/day ≈ 0.3M/day; grows with history — same queued lever class |
+| `readHistoryIndex` (search payload) | full plays scan ×3 probes ≈ 21.6K, once per `write_seq` change (charged since lane 70198 as every plays row plus 2 probes per non-skipped row returned) | linear-rare: ~15/day ≈ 0.3M/day; grows with history — same queued lever class |
 | `readLibraryIndex` | playlist_tracks scan + probes ≈ 30K, plus a saved_tracks scan + probes (2 rows per Liked Song) and the playlists list (≈180); `library_payload` charges all three from the rows read since lane 70188 (finding 70146-2). Once per `library_seq` change | linear-rare: `library_seq` moved 5× ever |
 | `readDailyStats` | indexed 16-day window (~1.7K + probes) per bump | bounded by window |
 | `readPlaysByDay` | indexed day range ~90 rows + frozen-day cache | bounded |
