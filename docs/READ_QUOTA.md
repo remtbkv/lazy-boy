@@ -223,7 +223,8 @@ so a cache HIT costs nothing and is counted as nothing. The readers:
 
 | reader | what it counts |
 |---|---|
-| `sync_tick_steady` / `sync_tick_landed` | `/api/cron/sync`, split on whether the tick landed a play |
+| `sync_tick_steady` / `sync_tick_landed` | `/api/cron/sync`, split on whether the tick landed a play (the landed cost no longer includes the all-time recompute, which `alltime_recompute` charges when it runs; lane 70200) |
+| `alltime_recompute` | `recomputeAllTimeStats`' full plays scan, charged inside the read (`orderedRealPlays`) from every caller: a landed tick whose gate opened, the daily heal, a duration arrival, the library sync, a cold all-time card (finding 70146-6) |
 | `sync_onload` | `POST /api/sync`, the open tab's on-load sync |
 | `history_refresh` | `refreshHistoryAction` — the sync plus its own head/delta check only |
 | `history_payload` / `library_payload` | the two search payloads, on actual rebuild |
@@ -232,6 +233,7 @@ so a cache HIT costs nothing and is counted as nothing. The readers:
 | `search_fallback` | `searchHistory`'s LIKE path (not the bounded empty-query branch) |
 | `contexts_full_pass` | the once-a-day `unresolvedContextUris` scan |
 | `unique_song_count` | `recomputeUniqueSongCount` |
+| `library_tracks` | `getLibraryTracks`, the Clean's library read (twice per Clean): every membership with two probes at the count the last unique-song scan recorded, plus 2 per returned row for the saved half, an upper bound (`libraryTracksRows`; finding 70146-6) |
 | `orphan_full_pass` | the UNSCOPED `recomputeOrphanFlags()` — once the ~2.5M term (5.1M at 21,950 plays); no write path runs it since L10, so it is the backfill or a manual repair |
 | `orphan_purge_pass` | the pass after a list rewrite, scoped to the playlists its purge deleted rows of; modeled as purged playlists × average plays per playlist × 10 (`orphanPurgePassRows`). The other scopes are bounded and not ledgered |
 | `playlist_rewrite` | `storePlaylists`' delete-all + reinsert branch (its read side: the probe and the purge) |
@@ -268,11 +270,13 @@ them: usage attributed to a day can still be arriving when the next day's cron r
 which shows as a spurious positive residual followed by a matching negative one. Until then,
 treat a single day's alarm as a reason to look, not as proof.
 
-**Known model biases**, stated rather than discovered later. The landed-tick cost includes
+**Known model biases**, stated rather than discovered later. ~~The landed-tick cost includes
 the all-time recompute, which is gated to once per 10 minutes; the sync route cannot see
 whether the gate opened, so consecutive landed ticks in one window are over-charged. That
 inflates the ledger and therefore *shrinks* the residual — the bias runs toward
-under-alarming, never toward a false alarm. And the ledger's own writes (~2 rows each, ~3K a
+under-alarming, never toward a false alarm.~~ Gone since lane 70200: the recompute is charged
+inside its read as `alltime_recompute`, once per scan that actually ran, so a gated tick pays
+nothing for it. And the ledger's own writes (~2 rows each, ~3K a
 day) are not ledgered: an instrument that measures itself does not terminate.
 
 **Where to look:** `/usage` — authed, no nav link. The last 14 days, ONE day at a time (← / →

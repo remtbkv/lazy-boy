@@ -46,12 +46,14 @@ import {
   CALIBRATION,
   STEADY_SYNC_TICK_ROWS,
   allTimeListRebuildRows,
+  allTimeRecomputeRows,
   contextsFullPassRows,
   dailyStatsRows,
   dayPlaysRows,
   historyPayloadRebuildRows,
   landedSyncTickRows,
   libraryPayloadRebuildRows,
+  libraryTracksRows,
   orphanFullPassRows,
   orphanPurgePassRows,
   playlistRewriteRows,
@@ -1409,7 +1411,8 @@ const SELECT_TRACK = `
 // fetch to once per request if a request reaches that recompute twice.
 // Keyed by (uid, db_name), so two users in one request can never share the scan.
 const orderedRealPlaysFor = cache(async (uid: Uid, dbName: string) => {
-  const client = await userDb(uid, dbName).client();
+  const u = userDb(uid, dbName);
+  const client = await u.client();
   const res = await client.execute(
     `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs,
             p.skipped AS skipped
@@ -1417,6 +1420,11 @@ const orderedRealPlaysFor = cache(async (uid: Uid, dbName: string) => {
      WHERE ${NOT_BACKFILL}
      ORDER BY p.played_at ASC, p.track_id ASC`,
   );
+  // Charged here, inside the cached read, so every caller of the recompute pays it once per
+  // scan, and a gated or deduped call that never reached the scan pays nothing (finding
+  // 70146-6). The rows returned are a floor for the plays rows the scan read.
+  const returned = res.rows.length;
+  ledgerAddLinear(u, "alltime_recompute", (plays) => allTimeRecomputeRows(Math.max(plays, returned)));
   return plainRows(res.rows) as unknown as {
     playedAt: string;
     trackId: string;
@@ -2610,7 +2618,8 @@ async function readStoredPlaylists(u: UserDb): Promise<StoredPlaylist[]> {
 async function getUniqueSongCount(u: UserDb): Promise<number> {
   const v = await getMeta(u, "unique_song_count");
   if (!v) return 0;
-  // Stored as {n, seq} where seq is library_seq at compute time. The old trigger — "end of
+  // Stored as {n, seq} where seq is library_seq at compute time (plus `members`, the scan's
+  // membership count, since lane 70200; only getLibraryTracks' charge reads it). The old trigger — "end of
   // each library sync" — missed every other writer of playlist_tracks (playlist deletes,
   // single-track removes, out-of-band stores that also suppress the next sync's snapshot
   // diff; audit 2026-08-19, T2.3). Now: serve the cached number instantly, and when the
@@ -2668,8 +2677,23 @@ async function recomputeUniqueSongCount(u: UserDb): Promise<number> {
   // The count returns one row, so the scan is modeled from the library's size, not from what
   // came back: this store's memberships, never the calibration's.
   afterResponse(() => ledgerAdd("unique_song_count", uniqueSongCountRows(members)));
-  await setMeta(u, "unique_song_count", JSON.stringify({ n, seq }));
+  // `members` rides along for getLibraryTracks' charge (modeledLibraryMembers): the size of
+  // the membership walk, recorded at no added read.
+  await setMeta(u, "unique_song_count", JSON.stringify({ n, seq, members }));
   return n;
+}
+
+/** The membership count the last unique-song scan recorded, for a modeled cost only: one meta
+ *  row, read off the awaited path. The calibration size until a scan has recorded it. */
+async function modeledLibraryMembers(u: UserDb): Promise<number> {
+  try {
+    const v = await getMeta(u, "unique_song_count");
+    const members = v ? Number((JSON.parse(v) as { members?: number }).members) : 0;
+    if (members > 0) return members;
+  } catch {
+    /* keep the calibration default */
+  }
+  return CALIBRATION.libraryMembers;
 }
 
 /** One playlist's cached header row (name/owner/image/count) — used by the detail page so
@@ -3047,6 +3071,15 @@ async function getLibraryTracks(u: UserDb,
       backupLike: BACKUP_PREFIX + "%",
     },
   });
+  // Charged inside the read (finding 70146-6): every membership row with its two probes, at
+  // the count the last unique-song scan recorded, and the returned rows standing in for the
+  // saved half (at least the saved count).
+  const returned = res.rows.length;
+  afterResponse(() =>
+    modeledLibraryMembers(u).then((members) =>
+      ledgerAdd("library_tracks", libraryTracksRows(members, returned)),
+    ),
+  );
   return plainRows(res.rows) as unknown as Track[];
 }
 
@@ -3804,9 +3837,14 @@ async function modeledPlaysCount(u: UserDb): Promise<number> {
     const counted = stats ? Number((JSON.parse(String(stats)) as AllTimeStats).plays) : 0;
     if (rows > 0) plays = rows;
     else if (counted > 0) plays = counted;
+    else return plays;
   } catch {
-    /* keep the calibration default */
+    return plays; /* keep the calibration default */
   }
+  // Only a size the store gave is memoized: the calibration fallback is not one, and the
+  // all-time recompute's own charge looks the size up while that recompute is still writing
+  // `alltime_stats` (lane 70200), so memoizing the fallback would size every linear charge of
+  // the next minute off the calibration store.
   storeSizeMemo.set(key, { at: Date.now(), plays });
   return plays;
 }
@@ -3848,8 +3886,9 @@ function ledgerAddLinear(u: UserDb, reader: string, cost: (plays: number) => num
 }
 
 /** Ledger one whole sync call under `reader`, picking the steady or landed-play cost from
- *  what the sync actually inserted. Async only because the landed cost is linear in history
- *  size; every call site hands it to afterResponse(), and it never rejects.
+ *  what the sync actually inserted. Async so every call site can hand it to afterResponse()
+ *  (the landed cost was linear in history size until the all-time recompute's term moved into
+ *  its own read, lane 70200), and it never rejects.
  *
  *  `extraRows` is for a caller that does bounded reads of its own on top of the sync
  *  (refreshHistoryAction's head/delta check). Reads that have their OWN reader — the strip,
@@ -3860,8 +3899,7 @@ async function ledgerSyncCall(u: UserDb,
   extraRows = 0,
 ): Promise<void> {
   try {
-    const rows =
-      added > 0 ? landedSyncTickRows(await modeledPlaysCount(u)) : STEADY_SYNC_TICK_ROWS;
+    const rows = added > 0 ? landedSyncTickRows() : STEADY_SYNC_TICK_ROWS;
     await ledgerAdd(reader, rows + extraRows);
   } catch {
     /* attribution must never break its caller */

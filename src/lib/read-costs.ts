@@ -75,22 +75,24 @@ export const ORPHAN_NEW_ONLY_ROWS = 50;
 /** `recomputeAllTimeStats` → `orderedRealPlays`: an ordered full scan of `plays` with a
  *  `tracks` probe per row. ~14.4K at the calibration store — the figure the sibling sweep
  *  names. Grows linearly with history, which is why it is throttled to once per 10 minutes
- *  and why the queued lever is an incremental accumulator. */
+ *  and why the queued lever is an incremental accumulator. Charged inside the read, as
+ *  `alltime_recompute`, by every caller that runs it (finding 70146-6, lane 70200): the
+ *  landed sync tick, the daily heal, a duration arrival, the library sync, a cold card. */
 export function allTimeRecomputeRows(plays: number = CALIBRATION.plays): number {
   return SCAN_PLUS_PROBE * plays;
 }
 
-/** One sync call that lands at least one play: the steady cost, the bounded orphan
- *  recompute, and the all-time recompute. ~14.6K modeled at the calibration store against
- *  ~14.8K measured for a landed-play tick on 2026-08-07 — the closest agreement in this file.
+/** One sync call that lands at least one play: the steady cost and the bounded orphan
+ *  recompute. The all-time recompute such a tick may run is charged by its own read, under
+ *  `alltime_recompute`, only when its gate opens (lane 70200). With it, ~14.6K modeled at
+ *  the calibration store against ~14.8K measured for a landed-play tick on 2026-08-07 — the
+ *  closest agreement in this file.
  *
- *  KNOWN BIAS: the all-time recompute is gated to once per 10 minutes
- *  (`ALLTIME_RECOMPUTE_MIN_MS` in db.ts), and the sync route cannot see whether the gate
- *  opened, so consecutive landed ticks inside one window are each charged the full recompute
- *  when only the first paid it. That OVERSTATES the ledger during a listening session, which
- *  shrinks the residual — the bias runs toward under-alarming, never toward a false alarm. */
-export function landedSyncTickRows(plays: number = CALIBRATION.plays): number {
-  return STEADY_SYNC_TICK_ROWS + ORPHAN_NEW_ONLY_ROWS + allTimeRecomputeRows(plays);
+ *  Removed with the recompute term (lane 70200): the KNOWN BIAS note that consecutive landed
+ *  ticks inside one 10-minute gate window were each charged the full recompute when only the
+ *  first paid it. The sync route could not see whether the gate opened; the read itself can. */
+export function landedSyncTickRows(): number {
+  return STEADY_SYNC_TICK_ROWS + ORPHAN_NEW_ONLY_ROWS;
 }
 
 /** `refreshHistoryAction`'s own reads on top of the sync call it makes: the
@@ -163,6 +165,20 @@ export function libraryPayloadRebuildRows(members: number, saved: number, playli
  *  statement returns (finding 70146-3); the default is the calibration store. */
 export function uniqueSongCountRows(members: number = CALIBRATION.libraryMembers): number {
   return SCAN_PLUS_PROBE * members;
+}
+
+/** `getLibraryTracks` — the Clean's library read, run twice per Clean: Liked Songs with a
+ *  `tracks` probe each, UNION every membership row with a `tracks` and a `playlists` probe
+ *  (the owner and name filters run after the probes, so every membership is read). Lane
+ *  70146's fixture plan: 150 + 150 + 3 × 500 = 1,800. `members` is the membership count the
+ *  last `recomputeUniqueSongCount` scanned; `saved` is passed the rows the UNION returned,
+ *  which is at least the saved count, so the saved half is an upper bound. ~46K for the
+ *  membership half at calibration (finding 70146-6, lane 70200). */
+export function libraryTracksRows(
+  members: number = CALIBRATION.libraryMembers,
+  saved: number = 0,
+): number {
+  return (SCAN_PLUS_PROBE + 1) * members + SCAN_PLUS_PROBE * saved;
 }
 
 // ── The library-sync write path ─────────────────────────────────────────────────────────
@@ -289,11 +305,13 @@ export const LEDGER_READERS = [
   "sync_tick_landed",
   "sync_onload",
   "history_refresh",
+  "alltime_recompute",
   "contexts_full_pass",
   "history_payload",
   "alltime_list",
   "library_payload",
   "unique_song_count",
+  "library_tracks",
   "orphan_full_pass",
   "orphan_purge_pass",
   "playlist_rewrite",
@@ -336,7 +354,9 @@ export const RESIDUAL_MIN_PLATFORM_ROWS = 200_000;
 
 export type ResidualVerdict = {
   /** platform − ledger. Positive = the platform counter saw rows the model didn't explain.
-   *  Negative = the model over-charged (the landed-tick bias above is the known source). */
+   *  Negative = the model over-charged (the landed-tick bias above was the known source
+   *  until lane 70200 moved the recompute's charge into its read; the upper-bound terms,
+   *  such as `searchHistoryLikeRows` and `libraryTracksRows`' saved half, remain). */
   residual: number;
   /** The bar |residual| had to clear, for the record in the alarm body. */
   threshold: number;
