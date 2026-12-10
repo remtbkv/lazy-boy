@@ -3070,8 +3070,16 @@ function parseTzOffset(v: string | null): number | null {
   const n = v === null ? NaN : Number(v);
   return Number.isFinite(n) ? Math.max(-720, Math.min(840, Math.round(n))) : null;
 }
+/** Writes the row only when the stored text differs: every /api/sync POST calls this, and an
+ *  unconditional upsert wrote one row per POST (finding 70155-8). The check is the upsert's own
+ *  conflict probe, so it adds no read statement; an unchanged offset writes nothing. */
 async function setUserTzOffset(u: UserDb, offsetMin: number): Promise<void> {
-  await setMeta(u, "user_tz_offset", String(Math.round(offsetMin)));
+  const client = await u.client();
+  await client.execute({
+    sql: `INSERT INTO meta (key, value) VALUES ('user_tz_offset', ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE meta.value IS NOT excluded.value`,
+    args: [String(Math.round(offsetMin))],
+  });
 }
 
 /** When a library scan was last STARTED (the completion stamp above only lands on success —

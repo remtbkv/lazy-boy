@@ -30,8 +30,8 @@ export async function POST() {
   }
   const store = forUser(user.uid);
   // Publish the browser's tz offset so write-path day bucketing (the home payload) and
-  // cookie-less requests use the reader's zone instead of a hardcoded one. Once per load,
-  // fire-and-forget.
+  // cookie-less requests use the reader's zone instead of a hardcoded one. Fire-and-forget;
+  // setUserTzOffset writes the row only when the offset differs from the stored one.
   const tzRaw = Number((await cookies()).get("tzoffset")?.value);
   if (Number.isFinite(tzRaw)) {
     void store.setUserTzOffset(Math.max(-720, Math.min(840, Math.round(tzRaw)))).catch(() => {});
