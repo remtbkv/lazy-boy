@@ -12,6 +12,8 @@
 //     predecessor in the store is not the song Home saw before it is excluded and listed (REVIEW
 //     M7: an unlisted predecessor lengthens the store's run). Plays the store never listed are
 //     listed apart (decision D3's input).
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
 import { checkScriptDb, scriptUserOrExit } from "./script-user.mjs";
 
@@ -165,4 +167,6 @@ async function main() {
   for (const u of v.unlisted) console.log(`  never listed ${u.id} (Home: ${u.home})`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+// Run as a script; imported (by its tests), do nothing. Node gives the main module's URL as its
+// realpath, percent-encoded, so compare to argv[1]'s realpath (a symlinked or spaced path runs too).
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) await main();
