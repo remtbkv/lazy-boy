@@ -62,9 +62,12 @@ def prune(name, local_dir, remote, keep_days):
             gone += 1
     # sqlite leaves -wal/-shm beside a WAL-mode copy opened read-only; none should survive a run.
     # A *.db here is a raw copy, unfiltered, that a run stopped mid-copy left (main()'s cleanup never
-    # ran); prune runs before any copy, so none is live.
+    # ran); prune runs before any copy, so none is live. A *.db-journal is the rollback journal of a
+    # strip stopped before its commit: it holds the pages as they were before the DELETE, friends'
+    # rows included.
     for p in (glob.glob(os.path.join(local_dir, "*.db")) + glob.glob(os.path.join(local_dir, "*.db-wal"))
-              + glob.glob(os.path.join(local_dir, "*.db-shm"))):
+              + glob.glob(os.path.join(local_dir, "*.db-shm"))
+              + glob.glob(os.path.join(local_dir, "*.db-journal"))):
         os.remove(p)
         gone += 1
     r = subprocess.run(["rclone", "delete", remote, "--min-age", "%dd" % keep_days],
