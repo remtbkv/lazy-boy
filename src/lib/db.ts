@@ -356,6 +356,15 @@ export function openVerdict(
     return { kind: "refuse", code: "too-new", message: `updating: the database needs schema ${minReader}` };
   }
   const version = Number(keys.schema_version ?? "0") || 0;
+  // A rebuild is the migrate script's (PLAN §4.5 items 3 and 5), never request code's, except
+  // on a local file.
+  if (version < code && !opts.local && USER_SCHEMA.some((s) => s.kind === "rebuild" && s.version > version && s.version <= code)) {
+    return {
+      kind: "refuse",
+      code: "schema-behind",
+      message: `the database is at schema ${version}; a rebuild step waits for the migrate script`,
+    };
+  }
   if (version < code) {
     return opts.mayApply
       ? { kind: "apply", from: version }
@@ -411,7 +420,17 @@ async function settleOpen(uid: Uid, dbName: string, c: Client, keys: OpenKeys | 
   let run = runs.get(dbName);
   if (!run) {
     run = (async () => {
-      for (const step of USER_SCHEMA) if (step.version > from) await step.apply(c);
+      const pending = USER_SCHEMA.filter((step) => step.version > from);
+      for (const step of pending) await step.apply(c);
+      // A rebuild raises min_reader (never lowers it), before schema_version, so the previous
+      // build refuses the database even if the run stops between the two.
+      if (pending.some((step) => step.kind === "rebuild")) {
+        await c.execute({
+          sql: `INSERT INTO meta (key, value) VALUES ('min_reader', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)`,
+          args: [String(MIN_READER_WRITTEN)],
+        });
+      }
       if (verdict.kind === "provision") {
         // A local file: claim it for this uid unless someone already has, then fill what is
         // missing.

@@ -233,7 +233,8 @@ What landed, by PLAN section:
   one statement: batched with a first plain read (whose result is used only once the owner matches),
   or on its own round trip before a first write. Refusals: another owner (an `owner-mismatch` event),
   `min_reader` above the code ("updating"), a schema behind that this process may not bring up to date
-  (only `VERCEL_ENV=production` or a local file may), a remote database without the keys. A local file
+  (only `VERCEL_ENV=production` or a local file may; a rebuild step only a local file, which raises
+  `min_reader` with it; a remote one waits for the migrate script, lane 8594), a remote database without the keys. A local file
   without them is provisioned for its first opener (dev, the tests). Schema version 1 is
   `CORE_SCHEMA` plus `migrateCore`, so a database at the current version pays none of `init()`'s eight
   serial round trips. `scripts/phase1-meta-keys.mjs` writes the keys (lane 14, §4).
