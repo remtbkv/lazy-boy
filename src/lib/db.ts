@@ -1168,6 +1168,31 @@ export const ORPHAN_PREDICATE = `
 /** Ids per scoped orphan statement: bounds the bound-argument count of one UPDATE. */
 const ORPHAN_SCOPE_CHUNK = 100;
 
+/** A play whose stored verdict is missing or differs from the rule's. */
+const ORPHAN_STALE = `(p.ctx_orphan IS NULL OR p.ctx_orphan <> (${ORPHAN_PREDICATE}))`;
+
+function orphanUpdateStmt(where: string, args: string[]): InStatement {
+  return { sql: `UPDATE plays AS p SET ctx_orphan = (${ORPHAN_PREDICATE}) WHERE ${where}`, args };
+}
+
+/** The `{ playlistIds }` re-judgment as statements, one per chunk of ids. storePlaylistTracks
+ *  runs them inside its batch, so the snapshot it stores never commits without them (finding
+ *  7994-4: a throw between the two left the snapshot stored, and the snapshot-gated rerun
+ *  skipped the playlist and never re-judged its plays). */
+function playlistOrphanStmts(playlistIds: string[]): InStatement[] {
+  const stmts: InStatement[] = [];
+  for (let i = 0; i < playlistIds.length; i += ORPHAN_SCOPE_CHUNK) {
+    const ids = playlistIds.slice(i, i + ORPHAN_SCOPE_CHUNK);
+    stmts.push(
+      orphanUpdateStmt(
+        `${ORPHAN_STALE} AND p.context_uri IN (${ids.map(() => "?").join(", ")})`,
+        ids.map((id) => `spotify:playlist:${id}`),
+      ),
+    );
+  }
+  return stmts;
+}
+
 /** Refresh the stored `ctx_orphan` verdict, and return how many rows changed.
  *
  *  A verdict reads two things: the play's playlist's memberships, and the identity (name,
@@ -1199,44 +1224,36 @@ async function recomputeOrphanFlags(
 ): Promise<number> {
   if (opts.playlistIds?.length === 0 || opts.identities?.length === 0) return 0;
   const client = await u.client();
-  const stale = `(p.ctx_orphan IS NULL OR p.ctx_orphan <> (${ORPHAN_PREDICATE}))`;
   // One statement per chunk of the scope; the unscoped and newOnly forms are one statement.
   // newOnly deliberately does NOT evaluate the predicate in the WHERE clause: the point is to
   // avoid running it over every historical play just to learn nothing changed.
-  const scoped: { where: string; args: string[] }[] = [];
+  const scoped: InStatement[] = [];
   if (opts.newOnly) {
-    scoped.push({ where: "p.ctx_orphan IS NULL", args: [] });
+    scoped.push(orphanUpdateStmt("p.ctx_orphan IS NULL", []));
   } else if (opts.playlistIds) {
-    for (let i = 0; i < opts.playlistIds.length; i += ORPHAN_SCOPE_CHUNK) {
-      const ids = opts.playlistIds.slice(i, i + ORPHAN_SCOPE_CHUNK);
-      scoped.push({
-        where: `${stale} AND p.context_uri IN (${ids.map(() => "?").join(", ")})`,
-        args: ids.map((id) => `spotify:playlist:${id}`),
-      });
-    }
+    scoped.push(...playlistOrphanStmts(opts.playlistIds));
   } else if (opts.identities) {
     for (let i = 0; i < opts.identities.length; i += ORPHAN_SCOPE_CHUNK) {
       const ids = opts.identities.slice(i, i + ORPHAN_SCOPE_CHUNK);
-      scoped.push({
-        where: `${stale} AND p.track_id IN (SELECT x.id FROM tracks x WHERE ${ids
-          .map(() => "(lower(x.artist) = lower(?) AND lower(x.name) = lower(?))")
-          .join(" OR ")})`,
-        args: ids.flatMap((t) => [t.artist, t.name]),
-      });
+      scoped.push(
+        orphanUpdateStmt(
+          `${ORPHAN_STALE} AND p.track_id IN (SELECT x.id FROM tracks x WHERE ${ids
+            .map(() => "(lower(x.artist) = lower(?) AND lower(x.name) = lower(?))")
+            .join(" OR ")})`,
+          ids.flatMap((t) => [t.artist, t.name]),
+        ),
+      );
     }
   } else {
     // Only the UNSCOPED pass is ledgered here; the rewrite's purge pass is ledgered by its
     // caller, and the rest are bounded by construction (a ≤50-row partial index, one
     // playlist's plays, one renamed song's plays) and would be noise.
     ledgerAddLinear(u, "orphan_full_pass", orphanFullPassRows);
-    scoped.push({ where: stale, args: [] });
+    scoped.push(orphanUpdateStmt(ORPHAN_STALE, []));
   }
   let changed = 0;
-  for (const { where, args } of scoped) {
-    const res = await client.execute({
-      sql: `UPDATE plays AS p SET ctx_orphan = (${ORPHAN_PREDICATE}) WHERE ${where}`,
-      args,
-    });
+  for (const stmt of scoped) {
+    const res = await client.execute(stmt);
     changed += Number(res.rowsAffected);
   }
   // `plays` is served by cached reads and this ran AFTER its caller's batch already bumped,
@@ -2651,7 +2668,14 @@ async function storePlaylistTracks(u: UserDb,
   }
   // Everything queued so far is playlist_tracks/tracks; nothing cached is derived from the two
   // meta stamps below, so a call that diffed to no changes announces nothing.
-  if (stmts.length > 0) stmts.push(writeSeqStmt(), librarySeqStmt());
+  const announced = stmts.length > 0;
+  if (announced) stmts.push(writeSeqStmt(), librarySeqStmt());
+  // Membership for THIS playlist changed, so plays from it may flip orphan either way. The
+  // re-judgment rides the batch with the snapshot below: if it fails, the snapshot is not
+  // stored either and the next snapshot-gated sync redoes this playlist (finding 7994-4).
+  const orphanAt = stmts.length;
+  const orphanStmts = playlistOrphanStmts([playlistId]);
+  stmts.push(...orphanStmts);
   stmts.push({
     sql: `INSERT INTO meta (key, value) VALUES (:k, :v)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -2664,10 +2688,14 @@ async function storePlaylistTracks(u: UserDb,
       args: { k: `plsnap:${playlistId}`, v: snapshot },
     });
   }
-  await client.batch(stmts, "write");
-  // Membership for THIS playlist changed, so plays from it may flip orphan either way; a
-  // renamed song can flip plays from any playlist.
-  await recomputeOrphanFlags(u, { playlistIds: [playlistId] });
+  const results = await client.batch(stmts, "write");
+  // A verdict flipped with no membership write (one left stale earlier): the batch stamped no
+  // write_seq, so announce it as recomputeOrphanFlags would; a steady re-store writes nothing.
+  const flipped = results
+    .slice(orphanAt, orphanAt + orphanStmts.length)
+    .reduce((n, r) => n + Number(r.rowsAffected), 0);
+  if (flipped > 0 && !announced) await bumpWriteSeq(u);
+  // A renamed song can flip plays from any playlist.
   if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });
   // A song's duration landed: re-rule the verdicts the batch re-opened.
   if (arrived.length > 0) {

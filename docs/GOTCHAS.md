@@ -420,7 +420,9 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   playlist is synced, but the expression re-derived it on every render. Now
   `recomputeOrphanFlags()` refreshes the flag exactly when an input of the verdict was
   written, scoped to the plays that write can flip — `{newOnly}` for plays just recorded,
-  `{playlistIds}` for playlists whose memberships changed (`storePlaylistTracks`,
+  `{playlistIds}` for playlists whose memberships changed (`storePlaylistTracks`, which runs
+  that scope's UPDATE inside its batch so the snapshot it stores never commits without the
+  re-judgment and a failed one is redone by the next snapshot-gated sync (finding 7994-4),
   `removeCachedPlaylistTrack`, `deletePlaylistFromDb`, and the library-list rewrite's purge,
   scoped to the ids its `DELETE … RETURNING playlist_id` hands back: the purge also drops
   rows of a playlist in neither the old nor the new list, so the list diff is not the scope),
