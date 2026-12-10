@@ -37,8 +37,11 @@ export type PlayRow = {
  *  It replaced a timestamp grace window (wave-3 independent suite, A1/A2), which leaned on
  *  Spotify's played_at convention. That reasoning assumed a START stamp; real data says
  *  played_at is the play's END (burn lazyboy-review 2026-10-03, C1), and Spotify has
- *  flipped the convention before (web-api#1083). A count baseline holds under either. */
-export type Provisional = { row: PlayRow; at: number; day: string; basePlays: number };
+ *  flipped the convention before (web-api#1083). A count baseline holds under either.
+ *  `runMs` = how long the song was current (handoff.ts handoffRun), the listened time the mint
+ *  added to the day's card; a refresh that re-applies the provisional adds it back with the
+ *  count (bumpToday; finding 70144-4). */
+export type Provisional = { row: PlayRow; at: number; day: string; basePlays: number; runMs: number };
 
 /** How long an unconfirmed provisional keeps being re-applied before it is presumed a
  *  play Spotify never recorded. Sync attempts run every ~4s–2min while the tab is open,
@@ -109,4 +112,22 @@ export function reconcilePlays(
     remaining.push(p);
   }
   return { rows, remaining };
+}
+
+/** The day strip with the unconfirmed provisionals on its first card (the provisionals' day):
+ *  one play and the provisional's run each, the amounts the mint added. The mint and the
+ *  reconciling refresh both go through here, so a refresh that lands before the store lists a
+ *  play keeps its listened time as well as its count; the refresh used to re-add the count
+ *  alone (finding 70144-4). No cards or no provisionals → the strip as given. Pure. */
+export function bumpToday<C extends { plays: number; durationMs: number }>(
+  daily: C[],
+  provs: Pick<Provisional, "runMs">[],
+): C[] {
+  if (!daily.length || !provs.length) return daily;
+  let runMs = 0;
+  for (const p of provs) runMs += p.runMs;
+  return [
+    { ...daily[0], plays: daily[0].plays + provs.length, durationMs: daily[0].durationMs + runMs },
+    ...daily.slice(1),
+  ];
 }

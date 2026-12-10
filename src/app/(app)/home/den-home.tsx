@@ -27,7 +27,7 @@ import {
 import { SearchPair } from "@/lib/search-pair";
 import { keepOlderCards } from "@/lib/day-strip";
 import { toast } from "@/lib/toast";
-import { addPlay, reconcilePlays, songPlays, type Provisional } from "@/lib/optimistic-play";
+import { addPlay, bumpToday, reconcilePlays, songPlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { historyOk, idbKV, libraryOk, PayloadCopy, slotFor } from "@/lib/search-cache";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
@@ -896,13 +896,8 @@ export function DenHome({
           ? reconcilePlays(r.tracks ?? [], provs, Date.now())
           : { rows: r.tracks ?? [], remaining: canReconcile ? [] : provsAll };
       provisionalsRef.current = bump.remaining;
-      const strip =
-        canReconcile && bump.remaining.length && r.daily.length
-          ? [
-              { ...r.daily[0], plays: r.daily[0].plays + bump.remaining.length },
-              ...r.daily.slice(1),
-            ]
-          : r.daily;
+      // Each re-applied provisional adds its play and its run, as the mint did (70144-4).
+      const strip = canReconcile ? bumpToday(r.daily, bump.remaining) : r.daily;
       // The answer is a calendar window, so on a history with days off it holds fewer cards
       // than "Show more days" / "See all" put up: keep the held cards older than its oldest
       // (frozen days, no store read; finding 7919-1). `cur`, not `daily`, so an extend that
@@ -1008,19 +1003,9 @@ export function DenHome({
         ...(ruled === "pending" ? { pending: true } : {}),
       };
       verdict(ruled);
-      provisionalsRef.current.push({ row, at: Date.now(), day: localToday, basePlays });
-      setDaily((d) =>
-        d.length
-          ? [
-              {
-                ...d[0],
-                plays: d[0].plays + 1,
-                durationMs: d[0].durationMs + (ran ?? 0),
-              },
-              ...d.slice(1),
-            ]
-          : d,
-      );
+      const prov: Provisional = { row, at: Date.now(), day: localToday, basePlays, runMs: ran ?? 0 };
+      provisionalsRef.current.push(prov);
+      setDaily((d) => bumpToday(d, [prov]));
       if (today && selRef.current === today) {
         setTracks((ts) => {
           const next = addPlay(ts, row);
