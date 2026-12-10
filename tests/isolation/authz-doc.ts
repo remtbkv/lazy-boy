@@ -58,11 +58,38 @@ export function registryFor(code: { id: string; file: string }): Entry[] {
   return ENTRIES.filter((e) => e.id === code.id);
 }
 
+/** An action's own body, then the bodies of the local helpers it calls, each with its offset in
+ *  `src` (-1 for a function not found). */
+function actionBodies(src: string, e: Entry): { at: number; text: string }[] {
+  const name = e.id.replace(/^action /, "");
+  const body = (fn: string) => {
+    const start = src.search(new RegExp(`^(?:export )?(?:async )?function ${fn}\\b`, "m"));
+    if (start === -1) return { at: -1, text: "" };
+    const rest = src.slice(start + 1);
+    const end = rest.search(/^(?:export )?(?:async )?function |^export /m);
+    return { at: start, text: src.slice(start, end === -1 ? undefined : start + 1 + end) };
+  };
+  const own = body(name);
+  const helpers = [...own.text.matchAll(/\b([a-z]\w+)\(/g)]
+    .map((m) => m[1])
+    .filter((h) => h !== name && new RegExp(`^(?:async )?function ${h}\\b`, "m").test(src));
+  return [own, ...[...new Set(helpers)].map(body)];
+}
+
+/** The line of an entry's gate: for an action with no gateFile, the first in its own body or a
+ *  local helper it calls (the first in the file would be another action's, 70124-12); otherwise
+ *  the first in its gate file. */
 export function gateLine(e: Entry): number | null {
   if (!e.gate) return null;
   const file = e.gateFile ?? e.file;
-  const i = read(file).split("\n").findIndex((l) => l.includes(e.gate!));
-  return i === -1 ? null : i + 1;
+  const src = read(file);
+  const scopes = e.kind === "action" && !e.gateFile ? actionBodies(src, e) : [{ at: 0, text: src }];
+  for (const { at, text } of scopes) {
+    if (at === -1) continue;
+    const i = text.split("\n").findIndex((l) => l.includes(e.gate!));
+    if (i !== -1) return src.slice(0, at).split("\n").length + i;
+  }
+  return null;
 }
 
 /** The source an entry runs: a route or page file whole; an action's own body plus the bodies of
@@ -70,19 +97,9 @@ export function gateLine(e: Entry): number | null {
 function sourceOf(e: Entry): string {
   const src = read(e.file);
   if (e.kind !== "action") return src;
-  const name = e.id.replace(/^action /, "");
-  const body = (fn: string) => {
-    const start = src.search(new RegExp(`^(?:export )?(?:async )?function ${fn}\\b`, "m"));
-    if (start === -1) return "";
-    const rest = src.slice(start + 1);
-    const end = rest.search(/^(?:export )?(?:async )?function |^export /m);
-    return src.slice(start, end === -1 ? undefined : start + 1 + end);
-  };
-  const own = body(name);
-  const helpers = [...own.matchAll(/\b([a-z]\w+)\(/g)]
-    .map((m) => m[1])
-    .filter((h) => h !== name && new RegExp(`^(?:async )?function ${h}\\b`, "m").test(src));
-  return [own, ...new Set(helpers)].map((h, i) => (i === 0 ? h : body(h))).join("\n");
+  return actionBodies(src, e)
+    .map((b) => b.text)
+    .join("\n");
 }
 
 const WRITE = /^(set|record|store|upsert|delete|remove|clear|rebuild|recompute|prune|ledger|acquire|release|log)/;
