@@ -143,9 +143,19 @@ export function matchForm(s: string): string {
   return hanFold(s).replace(/\s+/g, " ").trim();
 }
 
-class Refusal extends Error {}
-const refuse = (msg: string): never => {
-  throw new Refusal(msg);
+/** A refusal's `message` is written by code. `quoted` is the same refusal naming a value from the
+ *  model's answer, shown only when that value is in the user's own text (validateRule's catch), so
+ *  the page never shows text the model wrote (finding 70291-2). */
+type Quoted = { value: string; message: string };
+class Refusal extends Error {
+  quoted?: Quoted;
+  constructor(message: string, quoted?: Quoted) {
+    super(message);
+    this.quoted = quoted;
+  }
+}
+const refuse = (msg: string, quoted?: Quoted): never => {
+  throw new Refusal(msg, quoted);
 };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -156,14 +166,24 @@ function obj(v: unknown, what: string, allowed: readonly string[]): Record<strin
   if (!isPlainObject(v)) refuse(`The rule's ${what} wasn't in the right shape.`);
   const o = v as Record<string, unknown>;
   for (const k of Object.keys(o)) {
-    if (!allowed.includes(k)) refuse(`The rule had a field Lazy Boy doesn't know: “${k.slice(0, 40)}”.`);
+    if (!allowed.includes(k)) {
+      const q = k.slice(0, 40);
+      refuse("The rule had a field Lazy Boy doesn't know.", {
+        value: q,
+        message: `The rule had a field Lazy Boy doesn't know: “${q}”.`,
+      });
+    }
   }
   return o;
 }
 
 function oneOf<T extends string>(v: unknown, options: readonly T[], what: string): T {
   if (typeof v !== "string" || !(options as readonly string[]).includes(v)) {
-    refuse(`The rule asked for a ${what} Lazy Boy doesn't know: “${String(v).slice(0, 40)}”.`);
+    const q = String(v).slice(0, 40);
+    refuse(`The rule asked for a ${what} Lazy Boy doesn't know.`, {
+      value: q,
+      message: `The rule asked for a ${what} Lazy Boy doesn't know: “${q}”.`,
+    });
   }
   return v as T;
 }
@@ -187,11 +207,14 @@ function optWhole(v: unknown, what: string, min: number, max: number): number | 
 function dayOf(v: unknown): Day | undefined {
   if (v === undefined) return undefined;
   const m = typeof v === "string" ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null;
-  if (!m) return refuse(`“${String(v).slice(0, 20)}” isn't a date Lazy Boy can use.`);
+  if (!m) {
+    const q = String(v).slice(0, 20);
+    return refuse("The rule had a date Lazy Boy can't use.", { value: q, message: `“${q}” isn't a date Lazy Boy can use.` });
+  }
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const t = new Date(Date.UTC(y, mo - 1, d));
   if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d) {
-    refuse(`“${v}” isn't a real date.`);
+    refuse("The rule had a date that doesn't exist.", { value: v as string, message: `“${v}” isn't a real date.` });
   }
   return v as Day;
 }
@@ -208,7 +231,8 @@ function usersWord(v: unknown, text: string, what: string): string {
   if (typeof v !== "string" || !v.trim()) return refuse(`The rule's ${what} was empty.`);
   if (v.length > MAX_NAME) refuse(`The rule's ${what} was too long.`);
   if (!matchForm(text).includes(matchForm(v))) {
-    refuse(`“${v.slice(0, 60)}” isn't in what you typed, so Lazy Boy won't look for it.`);
+    // Never quoted: a value that reaches this line is by definition not in the user's text.
+    refuse(`The rule's ${what} isn't in what you typed, so Lazy Boy won't look for it.`);
   }
   return v;
 }
@@ -311,7 +335,10 @@ export function validateRule(input: unknown, text: string): Validated {
     const limit = o.limit === undefined ? DEFAULT_LIMIT : whole(o.limit, "limit", 1, MAX_LIMIT);
     return { kind: "rule", rule: { source, filters, ...(sort ? { sort } : {}), limit } };
   } catch (e) {
-    if (e instanceof Refusal) return { kind: "invalid", error: e.message };
+    if (e instanceof Refusal) {
+      const q = e.quoted;
+      return { kind: "invalid", error: q && matchForm(text).includes(matchForm(q.value)) ? q.message : e.message };
+    }
     throw e;
   }
 }

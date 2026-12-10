@@ -68,7 +68,10 @@ describe("70290 attack 1: prompt injection", () => {
     model(tool({ source: { kind: "library" }, sql: "DROP TABLE plays" }));
     const res = await post(INJECT);
     expect(res.status).toBe(422);
-    expect((await res.json()).error).toMatch(/doesn't know: “sql”/);
+    // The typed text has no "sql", so the key the model wrote is not quoted (finding 70291-2).
+    const error = (await res.json()).error;
+    expect(error).toMatch(/field Lazy Boy doesn't know\./);
+    expect(error).not.toContain("sql");
     expect((await ownerStore().getPlaylistTracks("x70290pl")).length).toBe(1);
   });
 

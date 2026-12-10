@@ -58,7 +58,8 @@ describe("70290 validateRule: known answers", () => {
   });
 
   it("refuses unknown fields at every level", () => {
-    expect(invalid({ ...good, sql: "DROP TABLE plays" })).toMatch(/sql/);
+    // "sql" is not in TEXT, so the key the model wrote is not quoted (finding 70291-2).
+    expect(invalid({ ...good, sql: "DROP TABLE plays" })).toBe("The rule had a field Lazy Boy doesn't know.");
     invalid({ ...good, source: { kind: "liked", owner: "someone" } });
     invalid({ ...good, filters: [{ type: "duration", min_seconds: 60, energy: 0.9 }] });
     invalid({ ...good, sort: { by: "plays", order: "desc", nulls: "first" } });
@@ -108,9 +109,10 @@ describe("70290 validateRule: known answers", () => {
   });
 
   it("refuses a name the user did not type (the model cannot introduce a name)", () => {
+    // The name the model wrote is refused without being quoted (finding 70291-2).
     expect(
       invalid({ source: { kind: "playlist", name: "Rem's Secret Mix" } }, "songs from my gym playlist"),
-    ).toMatch(/Rem's Secret Mix/);
+    ).toBe("The rule's playlist name isn't in what you typed, so Lazy Boy won't look for it.");
     invalid({ ...good, filters: [{ type: "text", field: "artist", match: "contains", value: "Somebody Else" }] });
     invalid({ ...good, filters: [{ type: "plays", min: 1, context: "Workout" }] });
   });
