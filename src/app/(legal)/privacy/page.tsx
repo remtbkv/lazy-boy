@@ -9,7 +9,7 @@ export default function PrivacyPage() {
   return (
     <>
       <h1>Privacy Policy</h1>
-      <p>Last updated October 21, 2026.</p>
+      <p>Last updated December 10, 2026.</p>
       <p>
         Lazy Boy is a free, non-commercial app that Rem Turatbekov runs for himself and a few
         friends. This page says what it does with your data. Lazy Boy collects and uses your data
@@ -42,6 +42,10 @@ export default function PrivacyPage() {
         </li>
         <li>your timezone offset, so your days start at your midnight;</li>
         <li>
+          if you use Describe a playlist, how many times you have used it today (a number only, not
+          what you typed), so each person keeps to a daily limit;
+        </li>
+        <li>
           diagnostic logs, tagged with your account&apos;s random ID and kept 30 days: each call
           the app makes to Spotify (time, address, result and which part of the app made it); what
           your browser reports about each page of the app you open (load timings, how long the
@@ -66,7 +70,7 @@ export default function PrivacyPage() {
       <p>
         Only to run the app for you: to show your history, listening time and library back to
         you, to search them, and to do what you ask (merge, clean or compare playlists, queue or
-        play songs).
+        play songs, build a playlist you describe).
       </p>
 
       <h2>Cookies and browser storage</h2>
@@ -110,9 +114,19 @@ export default function PrivacyPage() {
 
       <h2>Who it is shared with</h2>
       <p>
-        No one. Lazy Boy shows no ads, sells nothing, passes nothing to advertisers or data
+        No one, except the one case below that you start yourself. Lazy Boy shows no ads, sells nothing, passes nothing to advertisers or data
         brokers, and never uses your Spotify data to train an AI model. The services listed above
         hold or carry it only to run the app.
+      </p>
+      <p>
+        That case: on the Playlists page, Describe a playlist sends
+        the words you type in its box to Anthropic, an AI company, whose model turns them into a
+        rule; the app then runs that rule on your own library and history and shows you the result
+        before anything changes in Spotify. Only your typed words are sent: none of your songs,
+        playlists, listening history or anything else from Spotify goes with them. Lazy Boy does
+        not store what you type or what Anthropic sends back. Anthropic handles the words it
+        receives under its own privacy policy. If you never use Describe a playlist, nothing is
+        sent.
       </p>
 
       <h2>How long it is kept</h2>

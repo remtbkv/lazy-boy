@@ -14,6 +14,8 @@ import { runTask, taskDone } from "@/lib/tasks/registry";
 import { cleanPhase1, reconcileClean } from "@/lib/clean/run";
 import { syncLibrary } from "@/lib/sync/library";
 import { forUser, type UserStore } from "@/lib/db";
+import { anthropicKey } from "@/lib/ai/anthropic";
+import { MAX_LIMIT } from "@/lib/ai/rule";
 
 export type ActionResult<T = object> =
   | ({ ok: true } & T)
@@ -376,6 +378,42 @@ export async function saveCompareDiffAction(
       await recordNewPlaylist(store, r.id, r.name, r.count);
       revalidatePath("/playlists");
       return { ok: true, count: r.count };
+    });
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+const TRACK_URI = /^spotify:track:[A-Za-z0-9]+$/;
+
+/** "Describe a playlist"'s Create (lane 70290, FEATURES.md): the first and only Spotify call the
+ *  feature makes, when the user presses Create on a preview. The uris are the preview's
+ *  (/api/playlists/describe); like saveCompareDiffAction this only ever writes to the gated
+ *  user's own account, so it checks their shape and count and goes through the same
+ *  createFromUris path (createPlaylist + batched addItems). Off without the key, like the preview. */
+export async function createDescribedPlaylistAction(
+  name: string,
+  uris: string[],
+): Promise<ActionResult<{ count: number; name: string; id: string }>> {
+  try {
+    const user = await requireActionUser();
+    if ("ok" in user) return user;
+    if (!anthropicKey()) throw new Error("Describe a playlist is off: no Anthropic API key is set.");
+    const title = typeof name === "string" ? name.trim().slice(0, 100) : "";
+    if (!title) throw new Error("Give the playlist a name.");
+    const list = [...new Set(Array.isArray(uris) ? uris : [])];
+    if (list.length === 0) throw new Error("Nothing to add.");
+    if (list.length > MAX_LIMIT) throw new Error(`A described playlist holds at most ${MAX_LIMIT} songs.`);
+    if (!list.every((u) => typeof u === "string" && TRACK_URI.test(u))) {
+      throw new Error("That list has something in it that isn't a song.");
+    }
+    const sp = await getSpotify(user.uid, "action:describeCreate");
+    const store = forUser(user.uid);
+    return await withActionLock(store, `describe:${title}`, "This playlist is already being created.", async () => {
+      const r = await sp.createFromUris(title, list);
+      await recordNewPlaylist(store, r.id, r.name, r.count);
+      revalidatePath("/playlists");
+      return { ok: true, count: r.count, name: r.name, id: r.id };
     });
   } catch (e) {
     return fail(e);

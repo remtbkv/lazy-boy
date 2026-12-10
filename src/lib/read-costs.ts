@@ -268,6 +268,19 @@ export function searchHistoryLikeRows(plays: number = CALIBRATION.plays, matched
   return SCAN_PLUS_PROBE * plays + matched;
 }
 
+/** "Describe a playlist"'s own reads, per preview (lane 70290, src/lib/ai/describe-run.ts): each
+ *  named playlist's cached tracks (`getPlaylistTracks`, ≤ 4 a rule), Liked Songs
+ *  (`getLikedForDescribe`) and the identity probe for uris and lengths (`getTracksByIdentity`,
+ *  capped at 2,000 identities for a length filter plus ≤ 500 for uris). Each is a seek or walk
+ *  with a `tracks` probe per row, so the caller passes the rows they returned. ≤ ~13K a preview
+ *  at its worst (four 500-song playlists, 2,000 Liked Songs, the full probe), ≤ 20 previews a
+ *  user a day (rule.ts DESCRIBE_DAILY_CAP). The two search payloads it also reads are cached and
+ *  charge their own rebuilds (`history_payload`, `library_payload`); the grid is not instrumented
+ *  (`playlistGridRows`). A model from the plans, not a measurement. */
+export function describePlaylistRows(rowsRead: number): number {
+  return SCAN_PLUS_PROBE * rowsRead;
+}
+
 /** `readStoredPlaylists` — the playlist grid, one row per playlist: ~180. Named for
  *  completeness and NOT instrumented: at 180 rows a handful of times a day it is below the
  *  noise floor of the residual it would feed. */
@@ -318,6 +331,7 @@ export const LEDGER_READERS = [
   "day_strip",
   "day_plays",
   "search_fallback",
+  "describe_playlist",
   "usage_check",
 ] as const;
 

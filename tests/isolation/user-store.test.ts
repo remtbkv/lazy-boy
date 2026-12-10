@@ -13,6 +13,7 @@ type Fixture = { kind: Kind; call: (s: UserStore, tag: Tag) => Promise<unknown>;
 const FIXTURES: Record<string, Fixture> = {
   acquireLock: { kind: "write", call: (s) => s.acquireLock("t1-lock", 60_000) },
   benchStore: { kind: "read", call: (s) => s.benchStore("core") },
+  bumpDescribeCalls: { kind: "write", call: (s) => s.bumpDescribeCalls("2026-12-10") },
   checkPlayedAtConvention: { kind: "write", call: (s) => s.checkPlayedAtConvention() },
   clearSpotifyTokens: { kind: "write", call: (s) => s.clearSpotifyTokens() },
   deletePlaylistFromDb: { kind: "write", call: (s) => s.deletePlaylistFromDb("pl-1") },
@@ -35,6 +36,7 @@ const FIXTURES: Record<string, Fixture> = {
   getLibraryScanAttemptAt: { kind: "read", call: (s) => s.getLibraryScanAttemptAt() },
   getLibrarySyncedAt: { kind: "read", call: (s) => s.getLibrarySyncedAt() },
   getLibraryTracks: { kind: "marker", call: (s) => s.getLibraryTracks() },
+  getLikedForDescribe: { kind: "marker", call: (s) => s.getLikedForDescribe() },
   getLikedSignals: { kind: "read", call: (s) => s.getLikedSignals() },
   getMeId: { kind: "marker", call: (s) => s.getMeId() },
   getPlaylistSnapshot: { kind: "marker", call: (s) => s.getPlaylistSnapshot("pl-1") },
@@ -46,6 +48,10 @@ const FIXTURES: Record<string, Fixture> = {
   getSpotifyTokens: { kind: "marker", call: (s) => s.getSpotifyTokens() },
   getStoredPlaylist: { kind: "marker", call: (s) => s.getStoredPlaylist("pl-1") },
   getStoredPlaylists: { kind: "marker", call: (s) => s.getStoredPlaylists() },
+  getTracksByIdentity: {
+    kind: "marker",
+    call: (s, t) => s.getTracksByIdentity([{ artist: `${t}-only-artist`, name: `${t}-only-song-1` }]),
+  },
   getUniqueSongCount: { kind: "read", call: (s) => s.getUniqueSongCount() },
   getUserTzOffset: { kind: "read", call: (s) => s.getUserTzOffset() },
   hasPlaysBeforeDay: { kind: "read", call: (s) => s.hasPlaysBeforeDay("2030-01-01", 0) },

@@ -156,6 +156,49 @@ inside a search result's expansion, without an index to maintain.)
   Web API](GOTCHAS.md)), and an id-only match would drop those plays and resume too early. This
   is the same `(artist, title)` identity the dedupe/clean features use.
 
+### Describe a playlist  →  `POST /api/playlists/describe` + `createDescribedPlaylistAction`
+The user types what they want ("songs I played most in October that aren't in Gym", "liked songs
+over 6 minutes I haven't played this year") in the Describe sheet on the Playlists page. A model
+(Anthropic's Messages API, `src/lib/ai/anthropic.ts`, the only file that names it) turns ONLY
+those words into a rule; the server validates the rule and runs it as ordinary reads over the
+user's own store; the user sees the rule restated in plain words, the matching count and the
+first 20 rows, then presses **Create playlist** (name editable, defaulting to their own words) or
+edits the text and previews again. Built as the compliant replacement for the roadmap's original
+AI playlist (ROADMAP Phase 4), which would have sent track titles to a model.
+
+- **What the model sees:** a static system prompt (`src/lib/ai/prompt.ts`: the rule's fields,
+  examples with invented names, today's date in the user's zone) and the typed text. No
+  playlist, track, artist or album name, count or id from the store or Spotify; Spotify's
+  Developer Policy bans putting Spotify Content into an AI model. It gets no conversation, no
+  memory and no tool it can act through: one forced tool call, `playlist_rule`, parsed as a
+  candidate.
+- **The rule** (`src/lib/ai/rule.ts`): a source (Liked Songs, one named playlist, the whole
+  library, or the listening history), up to 8 filters (title/artist/album text; length; play
+  count, optionally in a date window and from a named "From" context; first played; last played;
+  in or not in a named playlist; in or not in Liked Songs), a sort and a limit (1-500, default
+  100). `validateRule` refuses unknown fields, operators and types, out-of-range numbers,
+  impossible dates and any name not in the user's own words. A request for something the store
+  does not hold (energy, tempo, genre, popularity, release year...) comes back `unsupported` and
+  the sheet says so in words written by code; nothing runs.
+- **The executor** (`src/lib/ai/describe-run.ts`): fixed reads with bound parameters, chosen by
+  the rule: the playlist grid to resolve a playlist name (`fuzzyFilter`, han-folded; an
+  ambiguous or unknown name is a plain error), the named playlist's cached tracks, Liked Songs,
+  the two cached search payloads for the whole library and for every play, and an identity probe
+  for a uri or a length a payload lacks. Songs match across sources on `(artist, title)`.
+  Skipped and catalog plays never count. A length filter over more than 2,000 songs of unknown
+  length is refused (the probe would cost ~2 rows a song); narrow it to a playlist, Liked Songs
+  or the history first. Charged on /usage as `describe_playlist` (`describePlaylistRows`).
+- **Nothing touches Spotify before Create.** Create is `createFromUris` (createPlaylist + adds in
+  batches of 100) with the preview's uris (≤ 500, `spotify:track:` only), behind
+  `requireActionUser` and a per-name action lock, like Subtract's save.
+- **Off unless configured:** without `ANTHROPIC_API_KEY` the Describe button is not rendered and
+  the route answers 503; in freeze mode both are off too.
+- **Bounded spend:** 20 model calls a user a UTC day (`DESCRIBE_DAILY_CAP`, an atomic count in
+  `meta.ai_describe_calls`; the 21st answers 429 without a call), `max_tokens` 600, a 15 s
+  timeout, one retry on 429 or 5xx. The route is metered like every gated route.
+- **Nothing kept:** neither the typed text nor the model's answer is stored; the day's count is
+  the only write.
+
 ## Pure domain functions (src/lib/spotify/domain.ts)
 
 All operate on `Track[]` and return `Track[]` / ids — no I/O:

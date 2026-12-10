@@ -32,6 +32,7 @@ const REGISTRY: Record<string, Status> = {
   "src/app/api/tasks/[id]/route.ts": { gated: true },
   "src/app/api/playlists/sync/route.ts": { gated: true },
   "src/app/api/playlists/[id]/tracks/route.ts": { gated: true },
+  "src/app/api/playlists/describe/route.ts": { gated: true },
   "src/app/api/now-playing/route.ts": { gated: true },
   "src/app/api/search/history/route.ts": { gated: true },
   "src/app/api/search/library/route.ts": { gated: true },

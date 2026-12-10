@@ -322,6 +322,24 @@ export const ENTRIES: Entry[] = [
     invoke: async () => (await route("@/app/api/search/history/route", "GET")())(request("/api/search/history")),
   },
   {
+    id: "POST /api/playlists/describe",
+    file: "src/app/api/playlists/describe/route.ts",
+    kind: "route",
+    gate: "const user = await requireRouteUser();",
+    does: "counts a model call in meta (ai_describe_calls); sends only the typed text to Anthropic; reads Rem's playlists, Liked Songs and the search payloads to preview a rule; no Spotify call",
+    cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
+    invoke: async () => {
+      process.env.ANTHROPIC_API_KEY = "authz-not-a-key";
+      try {
+        return await (await route("@/app/api/playlists/describe/route", "POST")())(
+          request("/api/playlists/describe", { method: "POST", body: { text: "liked songs" } }),
+        );
+      } finally {
+        delete process.env.ANTHROPIC_API_KEY;
+      }
+    },
+  },
+  {
     id: "GET /api/tasks/[id]",
     file: "src/app/api/tasks/[id]/route.ts",
     kind: "route",
@@ -602,6 +620,23 @@ export const ENTRIES: Entry[] = [
       invoke: async () => action(name, ...(args as readonly unknown[])),
     }),
   ),
+  {
+    id: "action createDescribedPlaylistAction",
+    file: "src/app/(app)/actions.ts",
+    kind: "action",
+    gate: "const user = await requireActionUser();",
+    reaches: true,
+    does: "creates a playlist on Rem's account from a Describe preview's uris; records it (off without ANTHROPIC_API_KEY)",
+    cells: userCells("requireActionUser: no session → { ok: false } before any read"),
+    invoke: async () => {
+      process.env.ANTHROPIC_API_KEY = "authz-not-a-key";
+      try {
+        return await action("createDescribedPlaylistAction", "authz", ["spotify:track:remt1"]);
+      } finally {
+        delete process.env.ANTHROPIC_API_KEY;
+      }
+    },
+  },
   {
     id: "action startCleanAction",
     file: "src/app/(app)/actions.ts",
