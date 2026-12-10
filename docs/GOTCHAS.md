@@ -599,8 +599,10 @@ are easy to break:
   with a second poll before Home finishes the song (REVIEW M3). The bar (`now-playing.tsx`,
   mounted in the `(app)` layout) renders only when a track comes back.
 - **A faster steady poll is not how a song change shows fast.** A natural end is predictable
-  (duration − progress), so the leader's poll is timed to it and bursts until Spotify moves
-  (`lib/now-playing-poll.ts`); only a manual skip waits on the 6 s cadence. Every steady poll
+  (duration − progress), so the leader's poll is timed to it and, while Spotify still reports the
+  old song, re-asks every 700 ms up to 6 times (`BURST_MAX`), once per song: a song Spotify keeps
+  pinned at its end then polls at the 6 s cadence (`lib/now-playing-poll.ts`, finding 70120-1);
+  only a manual skip waits on the 6 s cadence from the start. Every steady poll
   is one or two Spotify player calls and a Vercel invocation (Hobby's Active CPU is the
   team-wide limit), so lowering `STEADY_MS` multiplies all three — the costed options are in
   docs/NOW_PLAYING_LATENCY.md. Any server-side memo of `/api/now-playing` (the multi-user
