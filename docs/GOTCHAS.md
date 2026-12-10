@@ -581,8 +581,11 @@ are easy to break:
 - **It is per user.** Each user has their own database, named by `userStorageName`; records are
   keyed and stamped with the uid the `(app)` layout renders (`useUid()`), another key clears the
   store, and a body whose `u` is not the page's user is dropped like a network one. The sign-out
-  form, and the signed-out 401, delete every user's database (`clearThisBrowser`; the server
-  action's response can't), and the form's `clearStored` also ends storing for the page load: a
+  form, the signed-out 401 and a tab that finds another user signed in (`leaveForAnotherUser`)
+  delete this browser's user databases (`clearThisBrowser`; the server action's response can't):
+  the bare `lb-search` and the page user's by name, other users' only where
+  `indexedDB.databases()` can list them (not Firefox before 126, nor when that call fails), and
+  the form's `clearStored` also ends storing for the page load: a
   payload still in flight lands after it and would put the copy back. The form calls `clearStored`
   before `clearThisBrowser`: its clear opens `lb-search@<uid>`, and IndexedDB runs one name's opens
   and deletes in the order they were made, so an open after the delete re-creates the database
