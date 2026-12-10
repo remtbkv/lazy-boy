@@ -23,6 +23,7 @@ vi.mock("@/lib/budget/mode", () => ({ currentMode: async () => state.mode }));
 
 const { POST } = await import("@/app/api/playlists/describe/route");
 const { DESCRIBE_DAILY_CAP } = await import("@/lib/ai/rule");
+const { systemPrompt } = await import("@/lib/ai/prompt");
 
 type Call = { url: string; init: RequestInit };
 let calls: Call[] = [];
@@ -183,6 +184,70 @@ describe("70290 route: invariant 1, only the prompt and the user's words leave",
     const headers = new Headers(calls[0].init.headers);
     expect(headers.get("x-api-key")).toBe("test-key-not-real");
     expect(headers.get("anthropic-version")).toBe("2023-06-01");
+  });
+});
+
+// Review 70291 (finding 70291-1, lane 70304): the case above never types a stored name, so a leak
+// keyed on the typed words (resolve the user's half-typed playlist before asking the model) would
+// pass it. Here the text types the first word of every kind of seeded name and nothing more.
+describe("70290 route: invariant 1 when the text types part of stored names", () => {
+  const PLAYLIST = { id: "k70304pl1", name: "Quorvane Tidewell" };
+  const CONTEXT = { id: "k70304ctx1", name: "Marrowind Halyard" };
+  const TRACK: Track = {
+    id: "k70304trk1", title: "Zephyrine Lattice", artist: "Corvaldo Brightfen", uri: "spotify:track:k70304trk1",
+    album: "Ostrava Glimmerhouse", albumImage: null, durationMs: 400_000,
+  };
+  // One typed fragment per kind: playlist, title, artist, album, play context.
+  const TEXT = "liked songs over 6 minutes not in quorvane, like zephyrine by corvaldo off ostrava, played from marrowind";
+  // Every seeded string the user did not type.
+  const UNTYPED = [
+    "Tidewell", "Halyard", "Lattice", "Brightfen", "Glimmerhouse", "Quorvane", "Marrowind", "Zephyrine",
+    "Corvaldo", "Ostrava", "k70304pl1", "k70304ctx1", "k70304trk1", "me70304", ownerUid(),
+  ];
+  const NOW = new Date("2026-12-10T12:00:00.000Z");
+
+  async function seed() {
+    const s = ownerStore();
+    await s.storePlaylists(
+      [PLAYLIST, CONTEXT].map((p) => ({ ...p, ownerId: "me70304", image: null, trackCount: 1 })),
+      "me70304",
+    );
+    await s.storePlaylistTracks(PLAYLIST.id, [TRACK]);
+    await s.storePlaylistTracks(CONTEXT.id, [TRACK]);
+    await s.storeSavedTracks([TRACK]);
+    await s.recordPlays([{
+      trackId: TRACK.id, name: TRACK.title, artist: TRACK.artist, uri: TRACK.uri, album: TRACK.album ?? null,
+      albumImage: null, durationMs: TRACK.durationMs ?? null, playedAt: "2026-12-09T12:00:00.000Z",
+      contextType: "playlist", contextUri: `spotify:playlist:${CONTEXT.id}`,
+    }]);
+  }
+
+  it("every call, the retry included, carries exactly the typed text and the static prompt", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    await seed();
+    model(new Response("overloaded", { status: 529 }), toolAnswer(LIKED_LONG));
+    expect((await post({ text: TEXT })).status).toBe(200);
+    expect(calls).toHaveLength(2);
+    for (const [i, c] of calls.entries()) {
+      const body = String(c.init.body);
+      const parsed = JSON.parse(body);
+      expect(parsed.messages, `call ${i}`).toEqual([{ role: "user", content: TEXT }]);
+      expect(parsed.system, `call ${i}`).toBe(systemPrompt("2026-12-10"));
+      // Case-sensitive on purpose: the user typed these lowercase, the store holds them capitalized.
+      for (const s of UNTYPED) expect(body, `call ${i}: ${s}`).not.toContain(s);
+      const headers = JSON.stringify([...new Headers(c.init.headers).entries()]);
+      for (const s of UNTYPED) expect(headers, `call ${i} headers: ${s}`).not.toContain(s);
+    }
+  });
+
+  it("control: the same request still answers the preview from the store", async () => {
+    await seed();
+    model(toolAnswer(LIKED_LONG));
+    const res = await post({ text: TEXT });
+    expect(res.status).toBe(200);
+    const out = await res.json();
+    expect(out.rows.map((r: { title: string }) => r.title)).toContain("Zephyrine Lattice");
   });
 });
 
