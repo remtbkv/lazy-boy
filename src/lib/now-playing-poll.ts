@@ -298,6 +298,10 @@ export class PollLoop {
     this.state = next.state;
     if (this.again) {
       this.again = false;
+      // A deferred kick: like kick(), its poll replaces a pending timer (start(seed)'s, set
+      // during a stop and seeded restart while this request was out).
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = null;
       void this.run();
       return;
     }
