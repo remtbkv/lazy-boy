@@ -7,8 +7,10 @@ import { ActionDock } from "./dock";
 // The dock renders instantly with an empty library, then fills it in from a background fetch.
 // Nothing on first paint needs the playlists — only the panel a click opens does, and by then
 // this has long since resolved. Keeping it out of the server render is what lets the shell
-// flush immediately instead of waiting on ~180 rows.
-const EMPTY: DockData = { playlists: [], backupPref: false, syncedAt: null };
+// flush immediately instead of waiting on ~180 rows. `syncedAt: undefined` = not known yet:
+// PlaylistsSync waits for the real stamp, where `null` would read as an empty store and kick a
+// cold-start scan on every Home mount (finding 70155-1).
+const EMPTY: DockData = { playlists: [], backupPref: false, syncedAt: undefined };
 
 export function DockLoader() {
   const [data, setData] = useState<DockData>(EMPTY);

@@ -79,11 +79,15 @@ async function watchColdStart(taskId: string, uid: string, refresh: () => void):
 // The one exception is a cold start (nothing stored yet): the page is rendering an empty grid,
 // so leaving it blank for the length of a full scan is the wrong call. There, and only there,
 // we watch the scan and refresh as it lands — with nothing on screen, there is nothing to shift.
-export function PlaylistsSync({ syncedAt }: { syncedAt: string | null }) {
+//
+// `syncedAt` is `null` for a store that has never synced and `undefined` while the caller does
+// not know yet (Home's dock before its data lands): nothing is kicked until the stamp is known.
+export function PlaylistsSync({ syncedAt }: { syncedAt: string | null | undefined }) {
   const router = useRouter();
   const uid = useUid();
 
   useEffect(() => {
+    if (syncedAt === undefined) return;
     const stale = !syncedAt || Date.now() - new Date(syncedAt).getTime() > STALE_MS;
     if (!stale || inFlight || Date.now() - lastAttempt < COOLDOWN_MS) return;
     const coldStart = !syncedAt;

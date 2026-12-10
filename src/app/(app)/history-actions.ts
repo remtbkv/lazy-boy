@@ -37,7 +37,8 @@ export type DockData = {
   /** `mine` lets Subtract offer in-place removal only on playlists you own. */
   playlists: (StoredPlaylist & { mine: boolean })[];
   backupPref: boolean;
-  syncedAt: string | null;
+  /** `null` = never synced; `undefined` = not known yet (dock-loader's placeholder only). */
+  syncedAt: string | null | undefined;
 };
 
 /** Everything the action dock's panels need. Deliberately NOT part of the page's server
