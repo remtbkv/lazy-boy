@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   row: null as Row | null,
   setFails: false,
   writes: 0,
-  froms: [] as (string | undefined)[],
+  froms: [] as (string | null | undefined)[],
   fetches: 0,
   afterRead: null as null | (() => void),
   cfg: null as null | { callbacks: Record<string, (...a: unknown[]) => Promise<unknown>> },
@@ -40,10 +40,12 @@ vi.mock("@/lib/token-store-owner", () => ({
       hook?.();
       return snap;
     },
-    async set(_uid: string, t: Row, fromRefreshToken?: string) {
+    async set(_uid: string, t: Row, fromRefreshToken?: string | null) {
       if (state.setFails) throw new Error("store write failed (stub)");
       state.froms.push(fromRefreshToken);
-      if (fromRefreshToken !== undefined && state.row?.refreshToken !== fromRefreshToken) return;
+      // null: insert-if-absent (the no-row migration, lane 70273, 70190-1).
+      if (fromRefreshToken === null && state.row) return;
+      if (typeof fromRefreshToken === "string" && state.row?.refreshToken !== fromRefreshToken) return;
       state.writes++;
       state.row = { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt };
     },
@@ -131,13 +133,13 @@ describe("70165-1: the migration's write is a compare-and-set on the row it read
     expect(next?.error).toBeUndefined();
   });
 
-  it("control: with no row, the cookie's grant is written with the plain upsert", async () => {
+  it("control: with no row, the cookie's grant is written insert-if-absent (70190-1)", async () => {
     state.row = null;
     const cookie = await failedSignIn(now() + 3600);
     const next = await jwt({ token: { ...cookie } });
     expect(state.row?.refreshToken).toBe("rt-NEW");
     expect(state.writes).toBe(1);
-    expect(state.froms).toEqual([undefined]);
+    expect(state.froms).toEqual([null]);
     expect(next?.refreshToken).toBeUndefined();
   });
 });

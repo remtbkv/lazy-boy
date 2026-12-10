@@ -20,8 +20,9 @@ export type UserTokens = SpotifyTokens & { uid: Uid };
 export interface TokenStore {
   get(uid: Uid): Promise<SpotifyTokens | null>;
   /** With `fromRefreshToken`, writes only while the row still holds that refresh token (the
-   *  refresh's write: a logout's delete or a new sign-in in between wins, 70117-2). */
-  set(uid: Uid, t: SpotifyTokens, fromRefreshToken?: string): Promise<void>;
+   *  refresh's write: a logout's delete or a new sign-in in between wins, 70117-2). With `null`,
+   *  writes only while there is no row (the cookie-token migration after it read none, 70190-1). */
+  set(uid: Uid, t: SpotifyTokens, fromRefreshToken?: string | null): Promise<void>;
   clear(uid: Uid): Promise<void>;
   /** A cross-instance lease on this user's refresh; the owner string, or null if held. */
   lock(uid: Uid, ttlMs: number): Promise<string | null>;
@@ -158,8 +159,9 @@ export function createTokenCore(store: TokenStore) {
   // The refresh's write: a compare-and-set on the refresh token it refreshed from, like
   // clearTokensIfStale. A logout's delete that lands during the token call stays deleted
   // instead of the refresh writing the grant back (70117-2); sign-in keeps setTokens' upsert.
-  // The jwt callback's cookie-token migration also writes through it when it read a row (70165-1).
-  async function setRefreshedTokens(uid: Uid, t: UserTokens, fromRefreshToken: string): Promise<void> {
+  // The jwt callback's cookie-token migration also writes through it: on the row's refresh token
+  // when it read a row (70165-1), and with null, insert-if-absent, when it read none (70190-1).
+  async function setRefreshedTokens(uid: Uid, t: UserTokens, fromRefreshToken: string | null): Promise<void> {
     assertTokenOwner(t, uid);
     await store.set(uid, t, fromRefreshToken);
   }

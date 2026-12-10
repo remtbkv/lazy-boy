@@ -3389,13 +3389,22 @@ const SPOTIFY_TOKENS_KEY =
 
 /** Without `fromRefreshToken`, a plain upsert (sign-in). With it, the refresh's write: a
  *  compare-and-set that lands only while the row still holds the refresh token the refresh
- *  started from, so a logout's delete in between stays deleted and a new grant is kept (70117-2). */
-async function setSpotifyTokens(u: UserDb, t: SpotifyTokens, fromRefreshToken?: string): Promise<void> {
+ *  started from, so a logout's delete in between stays deleted and a new grant is kept (70117-2).
+ *  With `null`, an insert that lands only while there is no row: the cookie-token migration's
+ *  write after it read none, so a grant another request wrote in between is kept (70190-1). */
+async function setSpotifyTokens(u: UserDb, t: SpotifyTokens, fromRefreshToken?: string | null): Promise<void> {
   if (fromRefreshToken === undefined) {
     await setMeta(u, SPOTIFY_TOKENS_KEY, JSON.stringify(t));
     return;
   }
   const client = await u.client();
+  if (fromRefreshToken === null) {
+    await client.execute({
+      sql: "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
+      args: [SPOTIFY_TOKENS_KEY, JSON.stringify(t)],
+    });
+    return;
+  }
   await client.execute({
     sql: "UPDATE meta SET value = ? WHERE key = ? AND json_extract(value, '$.refreshToken') = ?",
     args: [JSON.stringify(t), SPOTIFY_TOKENS_KEY, fromRefreshToken],
