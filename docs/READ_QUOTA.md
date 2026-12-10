@@ -302,7 +302,7 @@ returns; **linear-rare** = full scan but only on real change, cost named; **fixe
 | `readDailyStats` | indexed 16-day window (~1.7K + probes) per bump | bounded by window |
 | `readPlaysByDay` | indexed day range ~90 rows + frozen-day cache | bounded |
 | `readAllTimePlays` | full scan + per-track subquery ≈ 25K, once per bump when the view is open | linear-rare, cached on `write_seq` |
-| `searchHistory` LIKE | scans tracks; **fallback only** since `13515d8` | linear-rare, user-triggered |
+| `searchHistory` LIKE | ~~scans tracks~~ walks `plays` newest first by `idx_plays_played_at` with a `tracks` probe per non-skipped play until 300 matches (the plan on lane 70146's fixture store; production's plan not read), charged as 2 × plays rows + matches (`searchHistoryLikeRows`, finding 70146-5); **fallback only** since `13515d8` | linear-rare, user-triggered |
 | `playsWithListened` | full plays scan + probes | only called by `recomputeAllTimeStats`/`getDailyStats`-adjacent paths above |
 | `recordPlays` reads | indexed probes ~120 | bounded |
 | `storePlaylistTracks` cached-positions read | indexed per playlist | bounded |

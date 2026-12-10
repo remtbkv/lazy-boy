@@ -1459,7 +1459,9 @@ async function searchHistory(u: UserDb, query: string, limit = 300): Promise<Tra
   });
   // Only the LIKE branch is ledgered: the empty-query branch above is the bounded indexed
   // head/delta read the history refresh uses, and charging it this cost would be a lie.
-  afterResponse(() => ledgerAdd("search_fallback", searchHistoryLikeRows()));
+  // Sized off the plays rows, which the plan walks (finding 70146-5), not the tracks table.
+  const matched = res.rows.length;
+  ledgerAddLinear(u, "search_fallback", (plays) => searchHistoryLikeRows(plays, matched));
   return plainRows(res.rows) as unknown as TrackStats[];
 }
 

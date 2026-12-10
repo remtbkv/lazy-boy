@@ -238,12 +238,18 @@ export function dailyStatsRows(windowPlays: number = 16 * TYPICAL_PLAYS_PER_DAY)
   return SCAN_PLUS_PROBE * windowPlays;
 }
 
-/** `searchHistory` with a query — the `LIKE '%q%'` fallback, unindexable by construction, so
- *  it scans `tracks`: ~15K at calibration. Only reachable while the browser payloads are in
+/** `searchHistory` with a query — the `LIKE '%q%'` fallback, unindexable by construction.
+ *  Its plan (lane 70146, on a 1,000-play fixture store; production's plan needs Turso's own
+ *  statistics and was not read) walks `plays` newest first by `idx_plays_played_at`, probes
+ *  `tracks` for each non-skipped play, and stops at the 300-row limit; each returned play
+ *  also probes `contexts`. Modeled as a walk of every play with a probe each, plus the
+ *  `matched` rows' probes: ~14.4K at calibration. An upper bound: a query that fills the
+ *  limit stops early and skipped plays are not probed (a no-match query read 1,700 rows on
+ *  that store against 2,000 modeled). Only reachable while the browser payloads are in
  *  flight or after both failed (docs/GOTCHAS.md, "If a query is slow, count the rows it
  *  SCANS"). The empty-query branch is a bounded indexed head/delta read and is not this. */
-export function searchHistoryLikeRows(tracks: number = CALIBRATION.tracks): number {
-  return tracks;
+export function searchHistoryLikeRows(plays: number = CALIBRATION.plays, matched: number = 0): number {
+  return SCAN_PLUS_PROBE * plays + matched;
 }
 
 /** `readStoredPlaylists` — the playlist grid, one row per playlist: ~180. Named for

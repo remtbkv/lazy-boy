@@ -116,6 +116,40 @@ describe("70146-1b: history_payload is sized off the rows its scan reads", () =>
   });
 });
 
+describe("70146-5: search_fallback walks plays by idx_plays_played_at with a tracks probe per play", () => {
+  it("the LIKE fallback's plan drives from plays newest first, not a tracks scan", async () => {
+    // searchHistory's LIKE branch (SELECT_PLAY + its WHERE), as db.ts writes it.
+    const sql = `EXPLAIN QUERY PLAN
+      SELECT t.id, t.name, t.artist, t.uri, t.album, t.album_image AS albumImage,
+        t.duration_ms AS durationMs, 1 AS plays, p.played_at AS lastPlayed, p.played_at AS firstPlayed,
+        CASE WHEN p.ctx_orphan = 1 THEN NULL ELSE COALESCE(c.name, p.context_type) END AS source
+      FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
+        LEFT JOIN contexts c ON c.uri = p.context_uri
+      WHERE (t.name LIKE ? OR t.artist LIKE ?) AND (p.skipped IS NULL OR p.skipped = 0)
+      ORDER BY p.played_at DESC LIMIT ?`;
+    const plan = (await q(sql, ["%zzz%", "%zzz%", 300])).map((r) => String(r.detail));
+    console.log("search fallback plan:", plan);
+    expect(plan[0]).toMatch(/^SCAN p USING INDEX idx_plays_played_at\b/);
+  });
+  it("a query with no match charges 2 x 1,000 plays (its plan reads 1,000 + 700 probes)", async () => {
+    const from = await ledger("search_fallback");
+    const rows = await owner.searchHistory("zzz");
+    const got = await chargedSince("search_fallback", from);
+    console.log(`search_fallback charged ${got.rows} for ${rows.length} matches`);
+    expect(rows.length).toBe(0);
+    expect(got.rows).toBe(searchHistoryLikeRows(PLAYS, 0));
+    expect(got.rows).toBe(2 * PLAYS);
+  });
+  it("a query that matches charges its contexts probe per returned play on top", async () => {
+    const from = await ledger("search_fallback");
+    const rows = await owner.searchHistory("S7"); // songs S7 and S70-S79, under the 300 limit
+    const got = await chargedSince("search_fallback", from);
+    console.log(`search_fallback charged ${got.rows} for ${rows.length} matches`);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(got.rows).toBe(2 * PLAYS + rows.length);
+  });
+});
+
 describe("control: the empty-query branch is the bounded head read and charges nothing", () => {
   it("searchHistory('') leaves search_fallback where it was", async () => {
     const from = await ledger("search_fallback");
