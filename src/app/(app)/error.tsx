@@ -85,8 +85,8 @@ export default function AppError({
         {error.digest ? (
           <p className="font-mono text-xs text-muted-foreground/60">{error.digest}</p>
         ) : null}
-        {/* Neutral outline, matching the in-app buttons (quick-action pills) — not the green
-          primary, which we reserve for the Spotify-brand login CTA. */}
+        {/* Neutral outline, matching the in-app buttons (quick-action pills) — not the amber
+          primary, which we reserve for the login CTA. */}
         <div className="flex items-center justify-center gap-2">
           <button
             type="button"

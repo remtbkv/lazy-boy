@@ -21,7 +21,7 @@ import {
 //    The menu owns the KEY only (plain ink rows, no accent, active = foreground), and
 //    direction becomes its own always-visible ↑/↓ button beside the trigger. Every glyph
 //    then has one job: the arrow IS direction, the chevron IS the menu. No hidden
-//    re-click-to-flip gesture, and no lone green accent in an ink-only skin.
+//    re-click-to-flip gesture, and no lone amber accent in an ink-only skin.
 export function SortMenu<K extends string>({
   value,
   direction,

@@ -49,7 +49,7 @@ Neutral black, Vercel's register. Set them on `#den-root[data-direction="ledger"
 | `--ink-3` | `#6e6e6e` | placeholders, disabled, the reference line |
 | `--hover` | `rgba(255,255,255,0.06)` | hover on rows, cells, tiles, secondary buttons |
 | `--selected` | `rgba(255,255,255,0.12)` | the selected row (stays lit under its menu) |
-| `--playing` | `#1db954` | the 6px dot before the playing title; the phone's ring around the playing cover |
+| `--playing` | `#f0a63c` (`#1db954`, Spotify green, until Dec 10, 2026) | the 6px dot before the playing title; the phone's ring around the playing cover |
 | `--warn` | `#f5a524` | a notice's glyph |
 | `--danger` | `#ff6166` | error text, error glyphs, the Disconnect button |
 | `--glass` | `rgba(20,20,20,0.9)` + `backdrop-filter: blur(16px)` | the phone's floating search capsule only |
@@ -94,7 +94,7 @@ the tabs (Home, Playlists, Friends; nav style, 12px side padding, inactive `--in
 the avatar (28px, 1px `--line` ring, no hover growth or glow) opening the account menu.
 
 **Header (phone).** 56px, the same rules, 16px padding: panda 28px; tabs at 8px side padding with the
-same underline; right: the Spotify icon (21px), 8px, the playing cover (32px, 4px radius, the green ring
+same underline; right: the Spotify icon (21px), 8px, the playing cover (32px, 4px radius, the `--playing` ring
 2.5px off it while playing) which opens the now-playing sheet, 12px, the avatar (28px). Nothing playing:
 the icon stays and the cover is absent. The bar slides away on scroll down and returns on scroll up, as
 today.
