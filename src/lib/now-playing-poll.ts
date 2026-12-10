@@ -105,7 +105,9 @@ function planCadence(
         state: { failures: 0, boundaryOf: p.track.id, burstLeft: state.burstLeft - 1 },
       };
     }
-    return { delay: steady, state: calm };
+    // Burst spent: keep the boundary, so a song Spotify keeps pinned at its end is not
+    // re-armed as a new boundary on the next answer (finding 70120-1).
+    return { delay: steady, state: { failures: 0, boundaryOf: p.track.id, burstLeft: 0 } };
   }
   const toEnd = Math.min(remaining + END_MARGIN_MS, MAX_SCHEDULE_MS);
   if (steady === null || toEnd <= steady) {
