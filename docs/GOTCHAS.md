@@ -304,6 +304,12 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   and everything touching `meta` were always on the primary — the token/lock rows must never be
   read from a copy another instance's refresh hasn't reached, which is the `invalid_grant` race
   `acquireLock` exists to prevent.
+- **The dock actions that create a playlist hold a store lock while they run.** Merge (per
+  source set), Save queue (per user), Subtract's save (`saveCompareDiffAction`, per name) and
+  Clean (per playlist) take `acquireLock(name, 5 min)`, a `lock:<name>` row in the user's
+  `meta`, and answer "… is already running." while it is held (finding 7898-2). The lock is
+  released in `finally`; a function that dies before that holds it until the 5 minutes pass.
+  The nightly backups drop `lock:%` rows ("Backups hold no Spotify token").
 - **The render-path reads are cached in Next's data cache, and `meta.write_seq` — not a
   timer — is what keeps them fresh.** Every day-strip / per-day / playlist-grid read is a scan
   against a remote store: revisiting a day re-read the whole `plays` table to produce a

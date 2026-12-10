@@ -36,6 +36,7 @@ Create one new private playlist from N sources, concatenated **in order**, with 
 removed by `(artist, title)`. First occurrence wins. New playlist name = `"A + B + C"`,
 cut to its first 100 characters (the create's clamp); the toast and /playlists show that cut name,
 the one Spotify stores.
+A second Merge of the same playlists while one runs (another click, tab or device) answers `A merge of these playlists is already running.` before any Spotify call (`withActionLock` in actions.ts, finding 7898-2).
 Reference: `PlaylistManager.merge_playlists`.
 
 ### 4. Clean playlist  →  `cleanPlaylist(target, library)`  [LONG-RUNNING]
@@ -62,6 +63,7 @@ the position and volume (`saveQueue` in service.ts). Captures up to 100 items. R
 device and Premium. Reference: `PlaylistManager.save_queue`.
 Podcast episodes and local files in the queue are skipped over and not saved; the walk carries
 on to the end of the queue (finding 7909-1, lane 8315).
+A second Save queue while one walks answers `Save queue is already running.`: one account has one device queue (finding 7898-2).
 
 ### 6. Liked songs as playlist  →  `syncLikedToPlaylist()`
 Maintain a `"Liked songs as playlist"` playlist that exactly mirrors the user's liked songs.
@@ -92,6 +94,7 @@ From the preview: save the unique set as a new playlist named `"A − B − C"`
 (`createFromUris`). Reads the synced index — instant, and as fresh as the last library
 sync, like Clean's phase 1; the preview recomputes live (debounced) as the selection
 changes.
+A second save of the same diff while one runs answers `A save of this comparison is already running.` (`saveCompareDiffAction`, finding 7898-2).
 
 ## Listen-history quick actions (added after the port)
 
