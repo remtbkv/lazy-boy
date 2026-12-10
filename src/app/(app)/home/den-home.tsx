@@ -106,7 +106,9 @@ function compareTracks(a: TrackStats, b: TrackStats, sort: Sort): number {
 // and Han-folded (han-fold.ts) once at load, so a keystroke is one String.includes per song
 // (13,464 in playlists or Liked Songs, plus the 496 played ones that are in neither) over
 // strings already in the form the query is folded into.
-type Play = { minute: number; source: string | null };
+/** `catalog` marks a catalog (backfill) play, the history payload's fourth slot: not listening
+ *  (db.ts NOT_BACKFILL), so a day-scoped search drops it as Home's day lists do. */
+type Play = { minute: number; source: string | null; catalog?: true };
 type Entry = {
   key: string;
   name: string;
@@ -171,7 +173,7 @@ const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n ==
 /** Merge the two payloads into the searchable set. Either may be missing — each payload is
  *  self-contained, so the library alone gives songs with no play data and the history alone
  *  gives exactly what this box used to search. */
-function buildEntries(lib: LibraryPayload | null, hist: HistoryPayload | null): Entry[] {
+export function buildEntries(lib: LibraryPayload | null, hist: HistoryPayload | null): Entry[] {
   const entries: Entry[] = [];
   const at = new Map<string, number>();
   const add = (name: string, artist: string, image: string | null, album: string | null) => {
@@ -211,11 +213,27 @@ function buildEntries(lib: LibraryPayload | null, hist: HistoryPayload | null): 
       add(name, artist, pick(hist.images, img), pick(hist.albums, alb)),
     );
     // Plays arrive newest-first and are pushed in order, so each song's list stays that way.
-    for (const [track, minute, source] of hist.plays) {
-      byIndex[track]?.plays.push({ minute, source: pick(hist.sources, source) });
+    for (const [track, minute, source, catalog] of hist.plays) {
+      const play: Play = { minute, source: pick(hist.sources, source) };
+      // A catalog (backfill) play: search lists it, the day scope drops it (scopeToDay).
+      if (catalog === 1) play.catalog = true;
+      byIndex[track]?.plays.push(play);
     }
   }
   return entries;
+}
+
+/** The search's day scope: an entry's plays narrowed to the LOCAL day `day` under the fixed
+ *  offset `offMin` (minutes east of UTC, buildDays' bucket); an entry with none left is null.
+ *  Catalog plays drop out here, as buildDays skips them, so a scoped count matches the day list;
+ *  an unscoped search keeps them. */
+export function scopeToDay(day: string, offMin: number): (e: Entry) => Entry | null {
+  const m0 = Date.parse(`${day}T00:00:00Z`) / 60000 - offMin;
+  const m1 = m0 + 1440;
+  return (e) => {
+    const plays = e.plays.filter((p) => !p.catalog && p.minute >= m0 && p.minute < m1);
+    return plays.length ? { ...e, plays } : null;
+  };
 }
 
 // ---- Days from memory --------------------------------------------------------------------
@@ -1099,16 +1117,7 @@ export function DenHome({
 
     // Scope an entry's plays to the picked day; an entry with none left drops out. The
     // copy keeps `entries` itself untouched — the scope is a view, not a mutation.
-    let scope: ((e: Entry) => Entry | null) | null = null;
-    if (scopeDay) {
-      const offMin = -new Date().getTimezoneOffset();
-      const m0 = Date.parse(`${scopeDay}T00:00:00Z`) / 60000 - offMin;
-      const m1 = m0 + 1440;
-      scope = (e) => {
-        const plays = e.plays.filter((p) => p.minute >= m0 && p.minute < m1);
-        return plays.length ? { ...e, plays } : null;
-      };
-    }
+    const scope = scopeDay ? scopeToDay(scopeDay, -new Date().getTimezoneOffset()) : null;
 
     if (mode === "songs") {
       let hits = source.filter((e) => e.fn.includes(q));
