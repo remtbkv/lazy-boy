@@ -3288,7 +3288,8 @@ async function clearSpotifyTokens(u: UserDb): Promise<void> {
 // compare-and-set on a `lock:<name>` row that only an expired/absent lock can win.
 /** Try to take a short-lived cross-instance lock. Returns an owner token (pass it to
  *  releaseLock) on success, null if the lock is held. The owner check stops a holder
- *  that overran its TTL from releasing the lock someone else has since acquired. */
+ *  that overran its TTL from releasing the lock someone else has since acquired. A
+ *  re-sent acquire that finds the row already holding this call's token answers the owner. */
 async function acquireLock(u: UserDb, name: string, ttlMs: number): Promise<string | null> {
   const client = await u.client();
   const now = Date.now();
@@ -3304,7 +3305,13 @@ async function acquireLock(u: UserDb, name: string, ttlMs: number): Promise<stri
           WHERE CAST(meta.value AS INTEGER) < :now`,
     args: { k: `lock:${name}`, owner, now },
   });
-  return res.rowsAffected > 0 ? owner : null;
+  if (res.rowsAffected > 0) return owner;
+  // No row changed: either someone else holds the lock, or this is store-fetch's re-send of an
+  // acquire that already ran and lost its answer, which finds this call's own unexpired owner.
+  // Read the row back (one single-key meta read, this path only) and keep the lock if it is ours
+  // (finding 70117-1).
+  const held = await client.execute({ sql: "SELECT value FROM meta WHERE key = ?", args: [`lock:${name}`] });
+  return held.rows.length > 0 && String(held.rows[0].value) === owner ? owner : null;
 }
 
 async function releaseLock(u: UserDb, name: string, owner: string): Promise<void> {
