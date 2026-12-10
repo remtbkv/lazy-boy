@@ -31,6 +31,19 @@ describe("70157-1: a terminal refresh failure beside a live row", () => {
     expect(got).toEqual({ uid: A, accessToken: "at-signin", refreshToken: "rt-signin", expiresAt: FAR });
   });
 
+  it("a winner's refresh that kept the same refresh token (the B4 replay): the veto keeps the row and it is the answer", async () => {
+    const mem = memoryTokenStore({ [A]: { accessToken: "at-old", refreshToken: "rt-same", expiresAt: EXPIRED } });
+    const core = createTokenCore(mem.store);
+    vi.stubGlobal("fetch", async () => {
+      // Another instance's refresh lands first; Spotify did not rotate the refresh token.
+      await core.setRefreshedTokens(A, { uid: A, accessToken: "at-winner", refreshToken: "rt-same", expiresAt: FAR }, "rt-same");
+      return Response.json({ error: "invalid_grant" }, { status: 400 });
+    });
+    const got = await core.getValidAccessToken(A);
+    expect(mem.rows.get(A)?.accessToken).toBe("at-winner");
+    expect(got).toEqual({ uid: A, accessToken: "at-winner", refreshToken: "rt-same", expiresAt: FAR });
+  });
+
   it("control: a dead grant with nothing newer in the store still answers null and clears the row", async () => {
     const mem = memoryTokenStore({ [A]: { accessToken: "at-revoked", refreshToken: "rt-revoked", expiresAt: EXPIRED } });
     vi.stubGlobal("fetch", async () => Response.json({ error: "invalid_grant" }, { status: 400 }));
