@@ -72,10 +72,15 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       (unique to you / unique to them / shared) at a glance. Built on `compareUser`.
 
 > **BLOCKER for all "friend" features (subtracter, friend queue, compare):** the Spotify
-> app is in **development mode**, so reading any other user's data returns **403** (even the
+> app is in **development mode** (the Personal tier since Dec 8, 2026), so reading any other user's data returns **403** (even the
 > official `spotify` account). The user must add each friend to the app's allowlist in the
-> Spotify dashboard → User Management (≤25 users), or request extended-quota mode. Not
-> fixable in code. See `docs/GOTCHAS.md`.
+> Spotify dashboard → User Management (the owner plus up to five others), or move the app to the
+> Business tier (formerly extended quota: a registered business, KYB verification, no 250K MAU
+> minimum). Not fixable in code. See `docs/GOTCHAS.md`.
+> Spotify's December 2026 changelog says `GET /playlists/{id}/items` reads accessible user-owned
+> playlists without ownership or collaboration, "subject to playlist visibility and authorization".
+> The 403 above predates it; a live re-probe of a friend's public playlist has not run (QUEUE,
+> "Spotify Dec 8, 2026 tiers").
 
 ## Phase 4 — nice to have / unlikely (`future.txt`)
 

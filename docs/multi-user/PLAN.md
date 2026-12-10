@@ -39,7 +39,7 @@ stays fast. No friend gets in until a canary account has run beside you for a we
 
 | target | met? |
 |---|---|
-| five accounts, you included (U) | yes. The 25 asked for is out of reach: Spotify allows five per app in development mode |
+| five accounts, you included (U) | yes. The 25 asked for is out of reach: Spotify allows five per app in development mode [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; 01f §1.2-1.3 has the sources.] |
 | no path shows or caches another user's data (I) | by design: per class of mistake a layer that prevents it and a test or runtime check that detects it, a canary week, an e-mailed alarm |
 | search ready ≤ 300 ms on a repeat visit, ≤ 2 s on a first at 10 Mbit/s, a keystroke ≤ 50 ms, on a phone (S1-S3) | yes for you (~80 ms, ~1.1-1.4 s, ~25-35 ms) and a typical friend; no for a heavy three-year history (~2.2-2.6 s), a five-year import (~3 s) and slow 4G |
 | screens current; closed-app plays stored p50 ~1 min, p95 ~5 min; none lost while a pinger runs (F1-F3) | yes; on a heavy shared day a user past their share waits up to 15 minutes, everyone up to 30 once the day's budget is spent |
@@ -49,7 +49,7 @@ stays fast. No friend gets in until a canary account has run beside you for a we
 
 **Risks that remain.** Spotify sets the ceiling: five accounts, your Premium as everyone's dependency,
 and a recently-played budget whose size is inferred from August's bans and whose pooling is unknown
-(the brake plans to 60% of it). Turso, Vercel and cron-job.org are shared fate; a Hobby Active CPU
+(the brake plans to 60% of it). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; 01f §1.2 has the source.] Turso, Vercel and cron-job.org are shared fate; a Hobby Active CPU
 overrun stops every project on the team for up to 30 days, so it is read before the first friend.
 Restores, rollbacks and deletions are runbooks a person follows, rehearsed once each. The Zenbook keeps
 telemetry, backups and your recorder. Storing friends' history under Spotify's terms is an engineer's
@@ -114,7 +114,7 @@ What changed from the brief, and why:
   "only accepts applications from organizations (not individuals)" with "at least 250k MAUs"; several
   Client IDs break the one-Security-Code rule and share one quota anyway (all quoted in 01f §1.2-1.3,
   fetched Oct 14). The 25 on today's pages is Client IDs per developer. All three designs and four
-  overviews reached the same number. §14.7 shows what would bind first at 25 and 250 if the cap moved.
+  overviews reached the same number. §14.7 shows what would bind first at 25 and 250 if the cap moved. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; 01f §1.2-1.3 has the sources.]
 - **Freshness split into F1-F3**, as B §1 did. Under the documented reading of Spotify's quota (one
   pool per developer account, 01c §4), 2-minute closed-app freshness for five heavy listeners costs
   more recently-played calls a day than the budget August's bans measured (01c §5.1). Nobody sees
@@ -2132,7 +2132,7 @@ Written once, sent with each invite, and kept on `/join` (completeness M4):
   deleted on request within five days, or twelve months after the last sign-in; how to ask Rem
   directly; that Rem can technically read their data.
 - **The cap**: five people in all, Rem included; removing someone from Spotify's list may be permanent
-  if the dashboard's list is grandfathered above five (01f §1.2, decision 5).
+  if the dashboard's list is grandfathered above five (01f §1.2, decision 5). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; 01f §1.2 has the source.]
 
 ## 13. Rollout in reversible phases
 
@@ -2514,7 +2514,7 @@ without limit (01f §5.2 option E). The brief asked how things scale, so here is
 if the cap moved, for app-heavy Rem-like users with the levers through P4 applied [estimate; scale §2
 has the full table at 5, 25 and 250]:
 
-1. **Spotify's allowlist at six**, a policy limit no design changes.
+1. **Spotify's allowlist at six**, a policy limit no design changes. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; 01f §1.2-1.3 has the sources.]
 2. **Money, in small steps**: Hobby's Active CPU somewhere between 2 and 25 users (unmeasured, read in
    Phase 0); Turso reads at R4's 250M bar around 18 users and at Free's 500M block around 36 (250M ÷
    (0.46M × 30)); Hobby's provisioned memory near 25; Turso Free's 100 databases past 98. Pro is $20
@@ -2749,7 +2749,7 @@ this section says which build work waits on which decision.
     Spotify's cap for an app in development mode, and extended quota mode takes only organizations with
     at least 250k monthly users, so no money changes it (01f §1.2-1.3). An own copy costs its owner
     their own Premium, developer app, Turso database and pinger and about an hour of setup (01f option
-    E), and works only once `npm run setup` provisions an empty install (§12.1, completeness M7).
+    E), and works only once `npm run setup` provisions an empty install (§12.1, completeness M7). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; 01f §1.2-1.3 has the sources.]
 11. **A database per person.** *Recommend yes.* A forgotten filter becomes impossible instead of
     unlikely, Rem's data does not move, and deleting a person is destroying one database (§4.1, §12.3).
     Revisit only if friend features that join across users become the priority.

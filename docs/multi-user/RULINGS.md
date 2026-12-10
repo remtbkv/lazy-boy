@@ -56,7 +56,7 @@ ruling here overrides the plan's recommendation where they differ.
   put some sort of filler thing in there ... the email, and then we add them in, and then it's all good." So a friend's
   first visit asks for an email (required: the one on their Spotify account, which is what User Management matches)
   and a name (optional; a filler when blank); Rem sees the requests and adds the email in Spotify's dashboard; after
-  that the friend connects with Spotify as usual. At most four friends while the app is in development mode.
+  that the friend connects with Spotify as usual. At most four friends while the app is in development mode. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; 01f §1.2 has the source.] Whether to admit a fifth friend is Rem's call.
 - **Decision 1 done.** AUTH_SECRET rotated at 12:46 PM with separate Production and Preview values, production
   redeployed at 12:47 PM; every older session cookie, the Oct 14 second account's included, is void. The deployments
   built before the rotation are deleted a day later (PLAN.md decision 1).

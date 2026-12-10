@@ -30,7 +30,7 @@ Rem plays five songs in the morning, and he approves the friend's request once l
 
 **Rem's steps, in the order he meets them** (NEEDS_REM item 7 says the same):
 1. Any time now: add the first friend's Spotify e-mail in the Spotify Developer Dashboard's User Management for
-   the app. Development mode allows 5 accounts, Rem's included, and the Oct 17 read found 1 in use.
+   the app. Development mode allows 5 accounts, Rem's included, and the Oct 17 read found 1 in use. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; 01f §1.2 has the source.]
 2. Sunday morning: listen as usual. Lane 29 needs at least 5 of his plays after lane 24's deploy. One cron-job.org
    failure e-mail will arrive; it is lane 24's planted probe and is expected.
 3. `rem_friend_email`, once lane 29's line appears in NEEDS_REM:

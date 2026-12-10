@@ -92,9 +92,10 @@ a rollback and for a suspected cross-user exposure are at the end.
 - [x] **User-scope the listen-history store.** A database per user, reached only through
       `forUser(uid)` (multi-user Phase 1). Phase 2 adds the app database (users, encrypted
       tokens) and Phase 4a the first other user.
-- [ ] **Spotify's development mode allows five accounts, Rem's included** (the dashboard's
-      User Management; multi-user PLAN §13.2, RULINGS Oct 15 12:46 PM). Each friend is added by hand in the dashboard;
-      at most four. Other accounts get Spotify's 403 at sign-in. Extended quota is not sought.
+- [ ] **Spotify's Personal tier (development mode until Dec 8, 2026) allows the owner plus five other accounts** (the dashboard's
+      User Management; Spotify's access-tiers page; multi-user PLAN §13.2, RULINGS Oct 15 12:46 PM). Each friend is added by hand in the dashboard;
+      at most five under Spotify's rule, and the multi-user plan sizes for Rem plus four (PLAN target U). Other accounts get Spotify's 403 at sign-in.
+      Extended quota (now the Business tier: a registered business and KYB verification) is not sought.
 - [ ] **Content-Security-Policy.** Add a strict CSP with per-request nonces for Next's inline
       runtime (omitted now because a naive CSP breaks the app).
 - [ ] **Rate limiting** on route handlers / server actions (e.g. per-IP or per-user) to protect

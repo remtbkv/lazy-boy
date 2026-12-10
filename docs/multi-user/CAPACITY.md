@@ -3,7 +3,7 @@
 Lane 1946_lb_capacity wrote this on Oct 15, 2026, 9:55-10:10 PM, for Rem's 9:27 PM ruling: "make sure it's
 bounded for [V]ercel so we can have up to like five accounts, you know, at maximum ... realistic usage, make sure
 that still doesn't flip over and we have [a] way enough room to spare." Five accounts is the ceiling Spotify's
-development mode allows (PLAN §1, target U). Every number is **[measured]** with its source or **[estimate]** with
+development mode allows (PLAN §1, target U). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; 01f §1.2 has the source.] Every number is **[measured]** with its source or **[estimate]** with
 its arithmetic. Nothing here wrote to Vercel, Turso, Spotify or the Zenbook; §8 lists what ran.
 
 "Enough room" in this file means one rule, applied to every limit: **at five app-heavy users, the projected month

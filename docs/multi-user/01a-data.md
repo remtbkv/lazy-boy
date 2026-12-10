@@ -414,7 +414,7 @@ incorrect even for the user's own data.
 
 Lane 01f found that one Spotify app in development mode serves at most five accounts, Rem's included,
 and that extended quota mode is out of reach (01f-platform.md §1.2, §1.3, §1.6). This section is written
-for five users and says where a larger number would change an answer.
+for five users and says where a larger number would change an answer. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; 01f §1.2-1.3 has the sources.]
 
 ### 8.1 Two ways to give every row a user
 

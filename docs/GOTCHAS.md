@@ -137,6 +137,13 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   app's allowlist in the Spotify dashboard → User Management. **Not fixable in
   code.** Don't keep retrying or assume the user ID is wrong — it's a dashboard
   setting the user controls.
+  Dec 8, 2026: Spotify renamed development mode the Personal tier (the owner plus up to five other
+  users in User Management), and its December 2026 changelog "Corrected the previously documented
+  owner/collaborator-only read restriction" on `GET /playlists/{id}/items`: "Accessible user-owned
+  playlists can be read without ownership or collaboration", "subject to playlist visibility and
+  authorization". The 403s above were seen before that change. Whether a friend's public playlist now
+  reads for this app is unprobed, so keep the handling below until a live read says otherwise.
+  `GET /users/{id}/playlists` is still absent from the reference (sources: lane 70296's REPORT).
   What the app shows for it: Merge and Subtract picking a followed playlist, and the playlist
   page opening one, show `FORBIDDEN_PLAYLIST` (`lib/spotify/messages.ts`). Only a 403 maps to
   it; any other status keeps its own message (Merge and Subtract pass Spotify's on, the playlist
