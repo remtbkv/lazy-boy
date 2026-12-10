@@ -700,7 +700,17 @@ export async function resumePlaylistAction(
     ]);
     let tracks = cached;
     if (tracks.length === 0) {
-      const fetched = await sp.playlistTracks(playlistId);
+      let fetched: Track[];
+      try {
+        fetched = await sp.playlistTracks(playlistId);
+      } catch (e) {
+        // The sync caches owned playlists only, so a followed playlist is read here, and in
+        // development mode its 403 is another account's playlist, as in playlistTracksCached.
+        // Answered here so the catch below keeps playbackError for the player's own errors;
+        // without this the toast said Premium (finding 70159-1).
+        if (e instanceof SpotifyError && e.status === 403) return { ok: false, error: FORBIDDEN_PLAYLIST };
+        throw e;
+      }
       tracks = fetched;
       if (fetched.length > 0) void store.storePlaylistTracks(playlistId, fetched).catch(() => {});
     }
