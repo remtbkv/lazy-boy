@@ -287,7 +287,10 @@ export function createTokenCore(store: TokenStore) {
     } catch (e) {
       if (!(e instanceof RefreshError && e.terminal)) throw e;
       await clearTokensIfStale(uid, stored.refreshToken);
-      return null;
+      // The clear keeps a fresh row (a sign-in or another refresh landed meanwhile): answer
+      // it, as the jwt callback does after its own clear. Null only when the grant is gone (70157-1).
+      const after = await getStored(uid);
+      return after && isFresh(after) ? after : null;
     }
   }
 
