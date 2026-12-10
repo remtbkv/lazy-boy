@@ -15,7 +15,7 @@ export type HistoryPayloadShape = {
   albums: string[];
   sources: string[];
   tracks: [string, string, number, number, number][];
-  plays: [number, number, number][];
+  plays: [number, number, number, 1?][];
 };
 
 export type NewPlayRow = {

@@ -113,7 +113,8 @@ against the primary.
   that makes a never-played song findable. It changes only when a playlist does, so a repeat
   visit revalidates it in a 304 with no body.
 - `/api/search/history` — every played song plus every individual play as
-  `[track, minute, source]` (2,959 songs, 7,050 plays, 168 KB gzipped). Its version is the
+  `[track, minute, source]` (2,959 songs, 7,050 plays, 168 KB gzipped); a catalog (backfill)
+  play carries a fourth slot, `1`, which search ignores and Home's day lists skip. Its version is the
   write marker, so it is re-fetched after any listening — which is why it is the small half.
 
 The two are merged on the song's **identity**, `lower(artist) + lower(name)`, not on the track

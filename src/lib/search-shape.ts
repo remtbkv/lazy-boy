@@ -3,4 +3,5 @@
 // (search-cache.ts), and db.ts is server-only.
 export const LIBRARY_INDEX_SHAPE = "v1";
 // v2 added the per-song durationMs slot (Home derives its day lists from this payload).
-export const HISTORY_INDEX_SHAPE = "v2";
+// v3 marks a catalog (backfill) play with a fourth slot, so the day lists can skip it.
+export const HISTORY_INDEX_SHAPE = "v3";

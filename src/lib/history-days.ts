@@ -14,7 +14,8 @@ export type HistoryPayload = {
   sources: string[];
   /** [name, artist, image, album, durationMs] — durationMs is 0 when unknown. */
   tracks: [string, string, number, number, number][];
-  plays: [number, number, number][];
+  /** [track, minute, source, catalog?] — the fourth slot is 1 on a catalog (backfill) play. */
+  plays: [number, number, number, 1?][];
 };
 
 export type MemoryDays = {
@@ -56,16 +57,20 @@ export function buildDays(
     const track = hist.tracks[t];
     return track ? `${track[1].toLowerCase()}\n${track[0].toLowerCase()}` : null;
   };
+  // Catalog plays (the fourth slot, db.ts NOT_BACKFILL) are not listening: getPlaysByDay and
+  // the day strip leave them out, and SELECT_TRACK's source pick sorts them last. Every loop
+  // below skips them; they stay in the payload for search.
   const latestSource = new Map<string, number>();
-  for (const [t, , src] of hist.plays) {
+  for (const [t, , src, catalog] of hist.plays) {
+    if (catalog === 1) continue;
     const key = identityOf(t);
     if (key !== null && !latestSource.has(key)) latestSource.set(key, src);
   }
   const days = new Map<string, Map<string, TrackStats>>();
   const playRows = new Map<string, TrackStats[]>();
-  for (const [t, minute, playSrc] of hist.plays) {
+  for (const [t, minute, playSrc, catalog] of hist.plays) {
     const track = hist.tracks[t];
-    if (!track) continue;
+    if (!track || catalog === 1) continue;
     const [name, artist, img, alb, durationMs] = track;
     const day = localDay(minute);
     {
@@ -130,6 +135,6 @@ export function buildDays(
   // Plays arrive newest-first, so each day's per-play list is already newest-first.
   // `newest` from the first play whose track REF RESOLVES — an unresolvable head play
   // named a frontier day the payload holds no rows for (wave-3 suite, C).
-  const firstResolved = hist.plays.find(([t]) => hist.tracks[t]);
+  const firstResolved = hist.plays.find(([t, , , catalog]) => hist.tracks[t] && catalog !== 1);
   return { rows, playRows, newest: firstResolved ? localDay(firstResolved[1]) : null };
 }

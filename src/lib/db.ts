@@ -2074,8 +2074,11 @@ export type HistoryTrack = [
 ];
 /** One play: its HistoryIndex.tracks row, the UTC minute it happened (epoch minutes — the
  *  minute is all the UI ever renders), and its resolved "From" (index into
- *  HistoryIndex.sources, -1 when the play has none). */
-export type HistoryPlay = [track: number, minute: number, source: number];
+ *  HistoryIndex.sources, -1 when the play has none). A catalog play (context_type =
+ *  'backfill', see NOT_BACKFILL) carries a fourth slot, 1: search keeps it, Home's day lists
+ *  skip it as getPlaysByDay does. Real plays stay three slots, so the mark costs bytes only
+ *  where there is a catalog. */
+export type HistoryPlay = [track: number, minute: number, source: number, catalog?: 1];
 export type HistoryIndex = {
   images: string[];
   albums: string[];
@@ -2282,7 +2285,8 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
   const res = await client.execute(
     `SELECT t.name AS name, t.artist AS artist, t.album AS album, t.album_image AS image,
             t.duration_ms AS durationMs,
-            p.played_at AS playedAt, ${sourceExpr("p", "c")} AS source
+            p.played_at AS playedAt, ${sourceExpr("p", "c")} AS source,
+            NOT ${NOT_BACKFILL} AS catalog
      FROM plays p JOIN tracks t ON t.id = p.track_id
        LEFT JOIN contexts c ON c.uri = p.context_uri
      WHERE ${NOT_SKIPPED}
@@ -2308,7 +2312,9 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
         Number(r.durationMs) || 0,
       ]);
     }
-    return [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), sources.put(r.source)];
+    const play: HistoryPlay = [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), sources.put(r.source)];
+    if (Number(r.catalog) === 1) play.push(1);
+    return play;
   });
   // One row per play came back, so this is the scanned count rather than a modeled one.
   afterResponse(() => ledgerAdd("history_payload", historyPayloadRebuildRows(res.rows.length)));
