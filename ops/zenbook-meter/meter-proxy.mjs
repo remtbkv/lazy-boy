@@ -18,7 +18,8 @@
 // here — an old deployment a pinned tab talks to, a dev server on an old .env.local, a
 // forgotten script — would put plays, or a rotated Spotify token, where nobody reads them. So
 // while FENCE_FILE exists, a request carrying any statement that names a core table (after
-// FROM, JOIN, INTO, UPDATE, TABLE, ON, a comma in a FROM list, or `table_info(`, stored SQL
+// FROM, JOIN, INTO, UPDATE, TABLE, ON, a comma in a FROM list or after a join's ON or USING,
+// or `table_info(`, stored SQL
 // resolved, comments and string values stripped) is answered 503 and never reaches
 // sqld; it fails loudly instead. Off when the file is absent. `touch` it on, `rm` it off: the
 // check is a stat per request, no restart. meter-proxy.test.mjs pins the classifier on every
@@ -39,18 +40,19 @@ const FENCE_FILE = process.env.FENCE_FILE ?? path.join(os.homedir(), "lazyboy-sq
 const CORE_TABLES = ["tracks", "plays", "contexts", "meta", "playlists", "playlist_tracks", "saved_tracks"];
 // A core table right after one of the fence's keywords (optionally `UPDATE OR <conflict>`,
 // `IF [NOT] EXISTS`, opening parentheses, a `main.` schema, quoted or not, and a quote), after
-// a comma in a FROM or JOIN list (`FROM api_log, plays`), or inside `table_info(`. A quote or
+// a comma in a FROM or JOIN list (`FROM api_log, plays`) or after a join's ON or USING (…)
+// constraint (`JOIN c ON 1 = 1, plays`), or inside `table_info(`. A quote or
 // `(` may follow the keyword with no space. `\b` after the name keeps `metadata` and
 // `tracks_archive` out; client_metrics' `meta` COLUMN never follows a keyword. The list scan
 // stops at the next clause keyword, `;` or parenthesis, so a column list's commas
-// (`ORDER BY ts, meta`) are not a FROM list's, and each scan ends at the next FROM or JOIN,
+// (`ORDER BY ts, meta`) are not a FROM list's, and each scan ends at the next FROM, JOIN, ON or USING,
 // which keeps the match linear in the statement's length.
 const LIST_END = "FROM|JOIN|WHERE|GROUP|ORDER|HAVING|LIMIT|WINDOW|UNION|EXCEPT|INTERSECT|ON|USING|SET|VALUES|RETURNING|SELECT";
 const CORE_RE = new RegExp(
   String.raw`(?:\b(?:FROM|JOIN|INTO|UPDATE(?:\s+OR\s+(?:ROLLBACK|ABORT|REPLACE|FAIL|IGNORE))?|TABLE|ON)` +
     String.raw`(?:\s+|(?=["'\`\[(]))(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:\(\s*)*` +
-    String.raw`|\b(?:FROM|JOIN)\s(?:(?!\b(?:${LIST_END})\b)[^;()])*?,\s*(?:\(\s*)*|\btable_info\(\s*)` +
-    String.raw`(?:["\`\[]?main["\`\]]?\s*\.\s*)?["'\`\[]?(${CORE_TABLES.join("|")})\b`,
+    String.raw`|\b(?:(?:FROM|JOIN|ON)\s|USING\s*\([^()]*\))(?:(?!\b(?:${LIST_END})\b)[^;()])*?,\s*(?:\(\s*)*|\btable_info\(\s*)` +
+    String.raw`(?:["'\`\[]?main["'\`\]]?\s*\.\s*)?["'\`\[]?(${CORE_TABLES.join("|")})\b`,
   "i",
 );
 
