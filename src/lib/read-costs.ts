@@ -128,10 +128,13 @@ export function allTimeListRebuildRows(plays: number = CALIBRATION.plays): numbe
 
 /** `readLibraryIndex` — the search payload's library half. Driven from `playlist_tracks`
  *  (one seek per membership) with a `tracks` probe each, plus the saved-tracks and playlist
- *  lists: ~30K at calibration (sibling sweep). Keyed on `library_seq`, which has moved five
- *  times in the store's life. */
-export function libraryPayloadRebuildRows(members: number = CALIBRATION.libraryMembers): number {
-  return SCAN_PLUS_PROBE * members;
+ *  lists: ~30K at calibration (sibling sweep) for the membership walk. On top of it, the
+ *  saved-tracks walk with a `tracks` probe per Liked Song and one row per playlist in the list
+ *  (180 at calibration; the Aug 6 reading did not count saved_tracks). The caller passes the
+ *  three row counts it read, so there is no calibration default (finding 70146-2). Keyed on
+ *  `library_seq`, which has moved five times in the store's life. */
+export function libraryPayloadRebuildRows(members: number, saved: number, playlists: number): number {
+  return SCAN_PLUS_PROBE * (members + saved) + playlists;
 }
 
 /** `recomputeUniqueSongCount` — DISTINCT (artist, title) over `playlist_tracks` joined to

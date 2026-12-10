@@ -289,7 +289,7 @@ returns; **linear-rare** = full scan but only on real change, cost named; **fixe
 | `recomputeOrphanFlags({playlistIds})` | indexed by `idx_plays_context` + predicate over those playlists' plays | bounded per changed playlist |
 | L10 (lane 1910b, Oct 16) | the rewrite's pass scoped to the purge's `RETURNING playlist_id` (none purged → no pass); renamed tracks re-ruled by `{identities}`; identity-first predicate, ~10 rows a judged play from its plan against ~2 × the playlist's size before (`ORPHAN_ROWS_PER_PLAY`, an estimate) | **fixed** → bounded by the plays from the purged playlists |
 | `readHistoryIndex` (search payload) | full plays scan ×3 probes ≈ 21.6K, once per `write_seq` change | linear-rare: ~15/day ≈ 0.3M/day; grows with history — same queued lever class |
-| `readLibraryIndex` | playlist_tracks scan + probes ≈ 30K, once per `library_seq` change | linear-rare: `library_seq` moved 5× ever |
+| `readLibraryIndex` | playlist_tracks scan + probes ≈ 30K, plus a saved_tracks scan + probes (2 rows per Liked Song) and the playlists list (≈180); `library_payload` charges all three from the rows read since lane 70188 (finding 70146-2). Once per `library_seq` change | linear-rare: `library_seq` moved 5× ever |
 | `readDailyStats` | indexed 16-day window (~1.7K + probes) per bump | bounded by window |
 | `readPlaysByDay` | indexed day range ~90 rows + frozen-day cache | bounded |
 | `readAllTimePlays` | full scan + per-track subquery ≈ 25K, once per bump when the view is open | linear-rare, cached on `write_seq` |

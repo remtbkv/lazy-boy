@@ -2292,8 +2292,14 @@ async function readLibraryIndex(u: UserDb): Promise<LibraryIndex> {
     if (pl !== undefined && !membership.includes(pl)) membership.push(pl);
   }
   for (const r of savedRes.rows) add(r);
-  // Membership rows are what this scan is driven from, so they size its cost directly.
-  afterResponse(() => ledgerAdd("library_payload", libraryPayloadRebuildRows(memberRes.rows.length)));
+  // The three reads' rows size their cost directly: each membership and each saved track with
+  // its tracks probe, and the playlists list.
+  afterResponse(() =>
+    ledgerAdd(
+      "library_payload",
+      libraryPayloadRebuildRows(memberRes.rows.length, savedRes.rows.length, listRes.rows.length),
+    ),
+  );
   return {
     images: images.values,
     albums: albums.values,
