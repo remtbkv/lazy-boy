@@ -7,8 +7,10 @@
 // when a refresh lands: confirmed (a server row for the same song, played at/after the
 // provisional time minus a grace window) → the server row wins; unconfirmed → the
 // provisional is RE-APPLIED until it expires, so a sync that hasn't caught the play yet
-// can't make the row flicker out. Spotify only records plays that ran ≥30s, so callers
-// gate on observed progress — an early skip never gets a provisional row at all.
+// can't make the row flicker out. Callers mint only what handoff.ts judgeHandoff passes: the
+// song CURRENT for at least 40% of its length (the store's skip rule; 30 s when the length is
+// unknown), so a skip never gets a provisional row. A run within 1.5 s of that bar mints a
+// PENDING row the store may rule a skip and never list; the TTL below retracts it.
 
 export type PlayRow = {
   id: string;

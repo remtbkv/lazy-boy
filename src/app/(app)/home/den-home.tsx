@@ -938,10 +938,12 @@ export function DenHome({
 
   // ---- The play handoff: bar → today's list, same update ----
   // The client watched the song play; when it leaves the bar (track change or stop) it can
-  // appear in today's list immediately — no waiting for the sync round trip. Gated on ≥30s
-  // of observed progress, because that is what Spotify itself records as a play: an early
-  // skip never gets a row, so nothing has to be retracted later. The refresh that follows
-  // (the nowPlayingId effect above) confirms it against the store within seconds.
+  // appear in today's list immediately — no waiting for the sync round trip. Gated on the
+  // store's own skip rule (handoff.ts judgeHandoff): a song counts when it was CURRENT for at
+  // least 40% of its length (30 s when the length is unknown), so a skip never gets a row. A
+  // run within 1.5 s of that bar mints a PENDING row, which the store may rule a skip and never
+  // list; the TTL retracts it (optimistic-play.ts). The refresh that follows (the nowPlayingId
+  // effect above) confirms a play against the store within seconds.
   const provisionalsRef = useRef<Provisional[]>([]);
   const [freshKey, setFreshKey] = useState<string | null>(null);
   const freshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
