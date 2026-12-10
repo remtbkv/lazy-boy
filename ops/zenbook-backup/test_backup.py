@@ -4,7 +4,8 @@ Synthetic SQLite files only, built here from the schema in src/lib/db.ts; no sto
 rclone is a stub on PATH that copies the upload into a temp directory, so each case reads the
 bytes that would have gone to OneDrive. Run: python3 -m unittest discover -s ops/zenbook-backup
 """
-import gzip, os, re, sqlite3, stat, tempfile, unittest
+import gzip, os, re, sqlite3, stat, tempfile, time, unittest
+from unittest import mock
 
 import backup
 
@@ -215,6 +216,28 @@ class Filter(unittest.TestCase):
         self.assertEqual(set(backup.TELEMETRY_ROWS), created(schema("TELEMETRY_SCHEMA")))
         self.assertEqual({t for t, col in backup.TELEMETRY_ROWS.items() if col}, user_id_tables())
         self.assertFalse(any(backup.CORE_ROWS.values()))
+
+    def test_prune_removes_a_raw_copy_a_cut_off_run_left(self):
+        # 70166-5: main() deletes a failed job's *.db, but a run stopped mid-copy never reaches that
+        # line; the raw file holds every row before the filter. The next prune must remove it.
+        d = self.raw("snapshots")
+        os.makedirs(d)
+
+        def plant(name, age_days):
+            p = os.path.join(d, name)
+            with open(p, "wb") as f:
+                f.write(b"x")
+            t = time.time() - age_days * 86400
+            os.utime(p, (t, t))
+        plant("zenbook-20261209-0940.db", 1)
+        plant("zenbook-20261101-0940.db", 20)
+        # control: the filtered copies follow the 14-day rule, other files are not prune's
+        plant("zenbook-20261209-0940.db.gz", 1)
+        plant("zenbook-20261101-0940.db.gz", 20)
+        plant("notes.txt", 30)
+        with mock.patch.object(backup, "HOME", self.tmp.name):
+            backup.prune("zenbook", d, "remote:x", 60)
+        self.assertEqual(sorted(os.listdir(d)), ["notes.txt", "zenbook-20261209-0940.db.gz"])
 
 
 if __name__ == "__main__":
