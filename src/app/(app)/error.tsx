@@ -69,9 +69,16 @@ export default function AppError({
       <div className="mx-auto max-w-md space-y-4 py-16 text-center">
         <h2 className="text-xl font-semibold">Something went wrong</h2>
         <p className="text-sm text-muted-foreground">
+          {/* A digest means a server error, whose message production replaces with React's
+            redacted sentence about "Server Components" (70155-9): show the app's own copy
+            ("Couldn't load ... right now", playlists/[id]/page.tsx; "Try again in a moment.",
+            session.ts) and keep the digest line below. A client error has no digest and keeps
+            its message. */}
           {isAuthError
             ? "Your Spotify session expired. Please sign in again."
-            : error.message}
+            : error.digest
+              ? "Couldn't load this page right now. Try again in a moment."
+              : error.message}
         </p>
         {error.digest ? (
           <p className="font-mono text-xs text-muted-foreground/60">{error.digest}</p>
