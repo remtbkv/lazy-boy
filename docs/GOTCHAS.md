@@ -168,7 +168,8 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   `/playlists` read it **on render — no Spotify call**, so pages are
   instant and never block/rate-limit on a library scan. Freshness is the **cron
   tick's** job: `/api/cron/sync` (every 2 min, no session) re-runs the full scan
-  whenever the store is >30 min old — that is the authoritative refresh.
+  whenever the store is >30 min old (120 in economy; never in freeze, see "Freeze stops the
+  cron's library rescans" below) — that is the authoritative refresh.
   `playlists-sync.tsx` (client) is only the fallback: it fires
   `POST /api/playlists/sync` when the store is empty or >2 h stale, which in
   practice means a cold start or a dead cron. That POST returns a task id
@@ -183,7 +184,7 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   grid renders only from the DB, so merge / save-queue / clean / save-diff call
   `recordNewPlaylist()` (→ `db.upsertStoredPlaylist`, position −1 = sorts first) right
   after the Spotify create; without that the new playlist is invisible until the next
-  full sync (up to 30 min).
+  full sync (up to 30 min in normal mode, 120 in economy, none in freeze).
 - **Playlist detail pages serve cached tracks, revalidated by `snapshot_id`.** Paginating a
   playlist's tracks from Spotify on every visit was the main slowness. Tracks are cached per
   playlist in `playlist_tracks` (+ `tracks`), read on render via `getPlaylistTracks`. The

@@ -57,7 +57,7 @@ src/app/api/build/       this deployment's build id, unauthenticated, no DB — 
 src/app/api/sync/        on-load listen-history sync (POST; debounced server-side)
 src/app/api/cron/sync/   scheduled history sync (the Zenbook's 2-min timer; Vercel cron at
                          07:00 UTC as the last-resort backstop) + the library rescan, self-gated
-                         to every 30 min
+                         to every 30 min (120 in economy, none in freeze; budget/modes.ts)
 src/app/api/cron/daily/  the daily chores (Vercel cron, 09:00 UTC): all-time heal + Home payload
                          rebuild, api_log/client_metrics prunes, the played_at convention check,
                          the usage check, the budget record. Each isolated; answers 200; notifies nobody
