@@ -9,6 +9,7 @@ import { requireActionUser } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
 import { spotifyClient, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
 import { intersect, keyOf, reinsertPositions, subtract } from "@/lib/spotify/domain";
+import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { runTask, taskDone } from "@/lib/tasks/registry";
 import { cleanPhase1, reconcileClean } from "@/lib/clean/run";
 import { syncLibrary } from "@/lib/sync/library";
@@ -285,7 +286,16 @@ async function playlistTracksCached(
 ): Promise<Track[]> {
   const cached = await store.getPlaylistTracks(id);
   if (cached.length) return cached;
-  const live = await sp.playlistTracks(id);
+  let live: Track[];
+  try {
+    live = await sp.playlistTracks(id);
+  } catch (e) {
+    // The sync caches owned playlists only, so a followed pick is read here, and in development
+    // mode its 403 is another account's playlist; without this the toast was Spotify's raw body
+    // (8388-1). Other statuses keep their message, as Merge's source reads do.
+    if (e instanceof SpotifyError && e.status === 403) throw new SpotifyError(403, FORBIDDEN_PLAYLIST);
+    throw e;
+  }
   if (live.length) void store.storePlaylistTracks(id, live).catch(() => {});
   return live;
 }
