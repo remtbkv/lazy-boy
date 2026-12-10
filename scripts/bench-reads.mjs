@@ -34,7 +34,9 @@ const SELECT_TRACK = (join) => `
     COUNT(p.id) AS plays, MAX(p.played_at) AS lastPlayed, MIN(p.played_at) AS firstPlayed,
     (SELECT ${sourceExpr("p2", "c2")}
        FROM plays p2 LEFT JOIN contexts c2 ON c2.uri = p2.context_uri
-       WHERE p2.track_id = t.id ORDER BY p2.played_at DESC LIMIT 1) AS source
+       WHERE p2.track_id = t.id
+       ORDER BY (IFNULL(p2.context_type, '') = 'backfill') ASC, (IFNULL(p2.skipped, 0) = 1) ASC,
+                p2.played_at DESC LIMIT 1) AS source
   FROM plays p ${join} JOIN tracks t ON t.id = p.track_id`;
 
 const SELECT_PLAY = (join) => `

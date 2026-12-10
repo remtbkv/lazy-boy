@@ -1340,7 +1340,8 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
 
 // `source` is the context (playlist/album name, or type) of the MOST RECENT play
 // only — not every context the track ever appeared in, which would be misleading
-// (a one-off queue shouldn't read as "in this playlist").
+// (a one-off queue shouldn't read as "in this playlist"). IFNULL keeps a play with no
+// context_type or a pending skip verdict from sorting first: SQLite sorts NULL before 0.
 const SELECT_TRACK = `
   SELECT t.id, t.name, t.artist, t.uri, t.album, t.album_image AS albumImage,
     t.duration_ms AS durationMs,
@@ -1348,7 +1349,7 @@ const SELECT_TRACK = `
     (SELECT ${sourceExpr("p2", "c2")}
        FROM plays p2 LEFT JOIN contexts c2 ON c2.uri = p2.context_uri
        WHERE p2.track_id = t.id
-       ORDER BY (p2.context_type = 'backfill') ASC, (p2.skipped = 1) ASC,
+       ORDER BY (IFNULL(p2.context_type, '') = 'backfill') ASC, (IFNULL(p2.skipped, 0) = 1) ASC,
                 p2.played_at DESC LIMIT 1) AS source
   FROM plays p LEFT JOIN tracks t ON t.id = p.track_id`;
 
