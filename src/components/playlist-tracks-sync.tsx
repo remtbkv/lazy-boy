@@ -5,11 +5,14 @@ import { useRouter } from "next/navigation";
 import { clearIfSignedOut } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
 
-// Re-fetches a playlist's tracks into the cache, then refreshes the view. The detail
-// page renders this ONLY when the playlist's Spotify snapshot_id differs from the cached
-// one (or the cache is empty), so an unchanged playlist is never re-paginated. It just
-// fires once on mount; the cooldown (keyed by playlist + snapshot) guards double-fires
-// without blocking a genuinely new snapshot.
+// Re-fetches a playlist's tracks into the cache when they changed, then refreshes the view.
+// The detail page renders this on every visit with a cached track list, with the cached
+// snapshot_id; the route makes ONE cheap call to read the current snapshot_id and only
+// re-paginates when it differs from the cached one the client sent, so an unchanged
+// playlist is never re-paginated but each visit costs that one Spotify header read. It
+// just fires once on mount; the cooldown (keyed by playlist + snapshot) guards
+// double-fires, at most one read per playlist per minute per tab, without blocking a
+// genuinely new snapshot.
 const COOLDOWN_MS = 60 * 1000;
 const lastAttempt = new Map<string, number>();
 // Each key's request while it is in flight; resolves true when the tracks changed.

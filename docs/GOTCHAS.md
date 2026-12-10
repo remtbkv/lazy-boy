@@ -190,13 +190,18 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   full sync (up to 30 min in normal mode, 120 in economy, none in freeze).
 - **Playlist detail pages serve cached tracks, revalidated by `snapshot_id`.** Paginating a
   playlist's tracks from Spotify on every visit was the main slowness. Tracks are cached per
-  playlist in `playlist_tracks` (+ `tracks`), read on render via `getPlaylistTracks`. The
-  page already fetches the playlist object for its header, which includes Spotify's
-  `snapshot_id` (changes only when the playlist's contents change). We store it
+  playlist in `playlist_tracks` (+ `tracks`), read on render via `getPlaylistTracks`; the
+  page renders from the store only, with no Spotify call on render. Spotify's playlist
+  object carries a `snapshot_id` (changes only when the playlist's contents change). We store it
   (`plsnap:<id>` in meta) and re-fetch tracks **only when it differs** — so an unchanged
   playlist is never re-paginated, and a changed one is always caught. `PlaylistTracksSync`
-  is rendered only on a snapshot mismatch; it POSTs the new snapshot to
-  `/api/playlists/[id]/tracks`, which re-fetches + stores, then `router.refresh()`. Cold
+  is rendered on every visit with a cached track list; it POSTs the cached snapshot to
+  `/api/playlists/[id]/tracks`, which makes ONE cheap call to read the current snapshot_id
+  and only re-paginates when it differs from the cached one the client sent. An unchanged
+  playlist costs a single request: one Spotify header read per visit, at most once per
+  playlist per minute per tab (the component's cooldown). A changed one re-fetches + stores,
+  answers with the snapshot it stored (the component stamps that key so the refreshed page
+  does not read the header again), then `router.refresh()`. Cold
   cache streams a live fetch that fills it, reading the header before the tracks as the route,
   `removeFromPlaylistAction` and the library sync do. A writer that stores a snapshot must
   read it before the tracks, because a header read after the tracks

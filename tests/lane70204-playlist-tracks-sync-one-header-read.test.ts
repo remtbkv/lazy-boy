@@ -19,6 +19,8 @@
 // Component: called as a function with React's hooks stubbed (lane 70155's and lane 7943's style);
 // real playlist-tracks-sync.tsx and lib/user-storage.ts, stubbed fetch (modeling the route), router
 // and uid. Route: the real route over the throwaway store, real Service/HttpClient, scripted fetch.
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ownerStore } from "./owner-store";
 import { resetStore } from "./adversarial/helpers";
@@ -225,5 +227,34 @@ describe("70155-3: the tracks route answers with the snapshot it stored", () => 
     console.log(`[70204 route control] reply=${JSON.stringify(reply)} calls=${JSON.stringify(calls)}`);
     expect(reply).toEqual({ ok: true, changed: false });
     expect(calls).toEqual(["/playlists/pl1"]);
+  });
+});
+
+describe("70155-5: the docs say the check mounts on every cached visit", () => {
+  const root = path.resolve(__dirname, "..");
+  const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
+
+  it("GOTCHAS no longer says 'rendered only on a snapshot mismatch' and states the per-visit header read", () => {
+    const gotchas = read("docs/GOTCHAS.md");
+    const claims = /PlaylistTracksSync`\s+is rendered only on a snapshot mismatch/.test(gotchas);
+    const states = /`PlaylistTracksSync`\s+is rendered on every visit with a cached track list/.test(gotchas);
+    console.log(`[70204 70155-5] GOTCHAS claims mismatch-only = ${claims}, states every cached visit = ${states}`);
+    expect(claims).toBe(false);
+    expect(states).toBe(true);
+  });
+
+  it("the component's header no longer says the page renders it ONLY on a mismatch", () => {
+    const comp = read("src/components/playlist-tracks-sync.tsx");
+    expect(/renders this ONLY when the playlist's Spotify snapshot_id differs/.test(comp)).toBe(false);
+    expect(/renders this on every visit with a cached track list/.test(comp)).toBe(true);
+  });
+
+  it("control: the page still mounts it under the cached-list condition alone", () => {
+    const page = read("src/app/(app)/playlists/[id]/page.tsx");
+    const at = page.indexOf("<PlaylistTracksSync");
+    const before = page.slice(Math.max(0, at - 600), at);
+    expect(at).toBeGreaterThan(0);
+    expect(before).toContain("coldLoad === null");
+    expect(/snapshot\s*!==|!==\s*\w*[sS]napshot/.test(before)).toBe(false);
   });
 });
