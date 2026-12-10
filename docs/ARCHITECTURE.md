@@ -95,8 +95,8 @@ user.
 
 ## Background tasks (clean playlist)
 
-- `src/lib/tasks/registry.ts` exposes `createTask`, `getTask`, `updateTask` over an in-memory
-  `Map<string, Task>`. A `Task` carries `status` (`queued|running|done|error`),
+- `src/lib/tasks/registry.ts` exposes `createTask`, `getTaskFor`, `updateTask`, `runTask` and
+  `taskDone` over an in-memory `Map<string, Task>`. A `Task` carries `status` (`queued|running|done|error`),
   `processed`, `total`, `result`, `error`.
 - The clean action starts the work (not awaited), returns a `taskId`. The client polls
   `GET /api/tasks/[id]` until `done|error`.
