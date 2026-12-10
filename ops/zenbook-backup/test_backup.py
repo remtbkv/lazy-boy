@@ -31,6 +31,12 @@ def user_id_tables():
     return created | set(re.findall(r"ALTER TABLE (\w+) ADD COLUMN user_id\b", src))
 
 
+def created_tables(src):
+    """Every table a CREATE TABLE in `src` names, wherever it sits: the schema literals or a
+    USER_SCHEMA step's statement."""
+    return set(re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?[\"`]?(\w+)", src))
+
+
 def rows(path, table, where="1"):
     """Every row of `table` matching `where`, each column as SQLite's quote() of it, so a value
     that changed type or bytes compares unequal."""
@@ -238,6 +244,20 @@ class Filter(unittest.TestCase):
         with mock.patch.object(backup, "HOME", self.tmp.name):
             backup.prune("zenbook", d, "remote:x", 60)
         self.assertEqual(sorted(os.listdir(d)), ["notes.txt", "zenbook-20261209-0940.db.gz"])
+
+    def test_every_create_table_in_db_ts_is_named_in_backup_py(self):
+        # A table added in a USER_SCHEMA step sits outside both schema literals (finding 70166-4).
+        with open(DB_TS) as f:
+            made = created_tables(f.read())
+        self.assertTrue(made)
+        self.assertEqual(sorted(made - set(backup.CORE_ROWS) - set(backup.TELEMETRY_ROWS)), [])
+
+    def test_created_tables_finds_a_table_in_a_literal_a_step_or_bare(self):
+        src = ('const CORE_SCHEMA = `\n    CREATE TABLE IF NOT EXISTS tracks (\n      id TEXT PRIMARY KEY);`;\n'
+               '      await c.execute("CREATE TABLE IF NOT EXISTS shared_picks (id TEXT PRIMARY KEY)");\n'
+               '      await c.execute(\'CREATE TABLE "friend_links" (uid TEXT)\');\n'
+               '    CREATE INDEX IF NOT EXISTS idx_plays_played_at ON plays(played_at);\n')
+        self.assertEqual(created_tables(src), {"tracks", "shared_picks", "friend_links"})
 
 
 if __name__ == "__main__":
