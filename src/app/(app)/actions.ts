@@ -16,6 +16,7 @@ import { syncLibrary } from "@/lib/sync/library";
 import { forUser, type UserStore } from "@/lib/db";
 import { anthropicKey } from "@/lib/ai/anthropic";
 import { MAX_LIMIT } from "@/lib/ai/rule";
+import { currentMode } from "@/lib/budget/mode";
 
 export type ActionResult<T = object> =
   | ({ ok: true } & T)
@@ -390,7 +391,8 @@ const TRACK_URI = /^spotify:track:[A-Za-z0-9]+$/;
  *  feature makes, when the user presses Create on a preview. The uris are the preview's
  *  (/api/playlists/describe); like saveCompareDiffAction this only ever writes to the gated
  *  user's own account, so it checks their shape and count and goes through the same
- *  createFromUris path (createPlaylist + batched addItems). Off without the key, like the preview. */
+ *  createFromUris path (createPlaylist + batched addItems). Off without the key or in freeze, like the
+ *  preview (a preview fetched before freeze began creates nothing during it; 70291-10). */
 export async function createDescribedPlaylistAction(
   name: string,
   uris: string[],
@@ -399,6 +401,9 @@ export async function createDescribedPlaylistAction(
     const user = await requireActionUser();
     if ("ok" in user) return user;
     if (!anthropicKey()) throw new Error("Describe a playlist is off: no Anthropic API key is set.");
+    if ((await currentMode()) === "freeze") {
+      throw new Error("Describe a playlist is paused while the app keeps under its monthly budget.");
+    }
     const title = typeof name === "string" ? name.trim().slice(0, 100) : "";
     if (!title) throw new Error("Give the playlist a name.");
     const list = [...new Set(Array.isArray(uris) ? uris : [])];
