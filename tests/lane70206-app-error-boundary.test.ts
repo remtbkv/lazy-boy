@@ -82,6 +82,12 @@ function shownAfterReload(error: Error & { digest?: string }): string {
   return text(AppError({ error }));
 }
 
+async function beaconPage(): Promise<string> {
+  await new Promise((r) => setTimeout(r, 10));
+  const body = JSON.parse(state.beacons[0]) as { events: { page: string }[] };
+  return body.events[0].page;
+}
+
 describe("70155-9: a production server error shows the app's own sentence and its digest", () => {
   it("a store outage on a page (redacted message, digest set) shows the fixed sentence, no framework text", () => {
     const shown = shownAfterReload(serverError(NEXT_PROD_MESSAGE));
@@ -109,5 +115,20 @@ describe("70155-9: a production server error shows the app's own sentence and it
     expect(state.reloads).toBe(1);
     AppError({ error: serverError(NEXT_PROD_MESSAGE) });
     expect(state.reloads).toBe(1);
+  });
+});
+
+describe("70155-10: the beacon files the page under metrics-client's key", () => {
+  it("a playlist page's error is filed under /playlists/[id]", async () => {
+    AppError({ error: serverError(NEXT_PROD_MESSAGE) });
+    const page = await beaconPage();
+    console.log(`70155-10 beacon page: ${page}`);
+    expect(page).toBe("/playlists/[id]");
+  });
+
+  it("control: a page with no id segment is filed unchanged", async () => {
+    pathname = "/home";
+    AppError({ error: serverError(NEXT_PROD_MESSAGE) });
+    expect(await beaconPage()).toBe("/home");
   });
 });

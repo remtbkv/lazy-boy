@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
+import { normalizePage } from "@/lib/metrics-client";
 
 // The (app) error boundary. Three jobs beyond showing the message:
 //   • REPORT: production RSC errors reach the browser as a generic line plus a digest —
@@ -29,7 +30,8 @@ export default function AppError({
       const meta = `rsc-error ${error.digest ?? "no-digest"} ${error.message}`.slice(0, 200);
       const body = JSON.stringify({
         session: "",
-        events: [{ page: location.pathname, event: "js-error", value: 1, meta }],
+        // Keyed as metrics-client keys every other row (/playlists/<id> → /playlists/[id]).
+        events: [{ page: normalizePage(location.pathname), event: "js-error", value: 1, meta }],
       });
       navigator.sendBeacon?.("/api/metrics", new Blob([body], { type: "application/json" }));
     } catch {

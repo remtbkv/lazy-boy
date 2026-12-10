@@ -93,8 +93,9 @@ function sessionId(): string {
 }
 
 /** Collapse the id-bearing routes (/playlists/<22-char id>) onto one key, or the summary
- *  gets one row per playlist ever opened and says nothing about the page. */
-function normalizePage(path: string): string {
+ *  gets one row per playlist ever opened and says nothing about the page. Also the (app)
+ *  error boundary's js-error beacon (error.tsx), so its rows share this key (70155-10). */
+export function normalizePage(path: string): string {
   return path.replace(/\/[A-Za-z0-9]{16,}(?=\/|$)/g, "/[id]");
 }
 
