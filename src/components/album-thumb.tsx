@@ -1,5 +1,5 @@
-// Small square album-art thumbnail with a themed music-note fallback. Shared by
-// the track list and the listening-history table.
+// Small square album-art thumbnail with a themed music-note fallback. Used by
+// the track list (track-list.tsx); Home's song table draws its own art.
 
 "use client";
 
