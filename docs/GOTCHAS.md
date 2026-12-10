@@ -274,6 +274,12 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   shapes the "listened" totals. Whole-table totals (`alltime_stats`) are cached in `meta` and
   recomputed on write; per-day totals compute live. Verdicts stored before the fix were
   re-ruled by `scripts/migrate-skip-rule.mjs`.
+  A play ruled while its song had no duration (a song first seen in the extended-history
+  import) counts as not skipped and in full; when the duration lands, the writer re-opens that
+  song's verdicts in the same batch (`reopenVerdictStmts` over `durationArrivals`), re-rules
+  them and refreshes `alltime_stats` and Home's payload once (`refreshAfterDurationArrivals`;
+  the library sync once at its end). **A new way for a track's duration to land must do the
+  same** (findings 8095-1, 8133-1, 8150-2).
 - **The daily chores have their own route, `/api/cron/daily` — never route by a header.**
   They sat in `/api/cron/sync` behind `if (req.headers.get("x-vercel-cron"))`, a header Vercel
   does not send (it sends `x-vercel-cron-schedule`), so the all-time heal, the prunes and the
