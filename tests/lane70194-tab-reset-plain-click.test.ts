@@ -56,4 +56,18 @@ describe("70145-3: the tab reset is announced only on an unmodified primary clic
     expect(calls.length, "chrome.tsx announces from the mark and from the tabs").toBe(2);
     for (const l of calls) expect(l, `[70145-3] ungated announce: ${l.trim()}`).toMatch(/isTabResetClick\(e, pathname, /);
   });
+
+  // Lane 70294, finding 70201-3: the check above takes any third argument, so the mark testing
+  // "/playlists" (review 70201's mutant M4) passed while a plain click on the mark on Home stopped
+  // clearing Home's search. Pin each call site's route.
+  it("chrome.tsx: the mark tests \"/home\" and each tab tests its own t.href", () => {
+    const src = readFileSync(path.join(__dirname, "..", "src", "app", "(app)", "chrome.tsx"), "utf8");
+    const lines = src.split("\n");
+    const mark = lines.filter((l) => l.includes('announceTabReset("home")'));
+    const tab = lines.filter((l) => l.includes("announceTabReset(t.key)"));
+    expect(mark.length, "chrome.tsx has one mark announce").toBe(1);
+    expect(tab.length, "chrome.tsx has one tab announce").toBe(1);
+    expect(mark[0], `[70201-3] the mark's route: ${mark[0].trim()}`).toContain('isTabResetClick(e, pathname, "/home")');
+    expect(tab[0], `[70201-3] the tab's route: ${tab[0].trim()}`).toContain("isTabResetClick(e, pathname, t.href)");
+  });
 });
