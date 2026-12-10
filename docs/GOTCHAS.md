@@ -516,6 +516,11 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
 - **A branch's schema never reaches Rem's database from a dev server.** An additive step is
   applied only by production code (`VERCEL_ENV=production`) or on a local file; a dev server
   or a test pointed at a remote database refuses with "waits for the production deploy".
+  A **rebuild** step is never applied by request code on a remote database, production
+  included: the open refuses with "a rebuild step waits for the migrate script" until the
+  migrate script has run (PLAN §4.5), so ship the script run with the deploy. On a local file
+  the open applies it and raises `min_reader` before `schema_version`, so the previous build
+  refuses that file (finding 70113-1, lane 8594; PHASE1.md).
 - **Every store script needs `--user <OWNER_UID>`** (`scripts/script-user.mjs`), checked before
   it opens anything, and refuses a database whose `owner_uid` names someone else. The
   backstop replay runs for the admin alone.
