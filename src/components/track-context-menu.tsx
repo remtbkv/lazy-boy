@@ -18,6 +18,33 @@ import { playThenShow } from "@/lib/np-change";
 // "Play from <playlist>" lists at most this many before it stops being a menu.
 const PLAY_FROM_MAX = 3;
 
+// The menu's dismiss listeners: a click or right-click elsewhere, a scroll, a resize or Escape
+// calls onClose. Returns the disarm. IdentityTrackMenu arms the same ones while its menu is
+// still resolving, so a dismissal in that window counts too (finding 7919-2).
+export function armMenuClosers(onClose: () => void): () => void {
+  const close = () => onClose();
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") onClose();
+  };
+  // Arm the dismiss listeners on the next frame so the trailing events of the
+  // right-click that opened the menu (mouseup/contextmenu) don't instantly close it.
+  const raf = requestAnimationFrame(() => {
+    window.addEventListener("click", close);
+    window.addEventListener("contextmenu", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", onKey);
+  });
+  return () => {
+    cancelAnimationFrame(raf);
+    window.removeEventListener("click", close);
+    window.removeEventListener("contextmenu", close);
+    window.removeEventListener("scroll", close, true);
+    window.removeEventListener("resize", close);
+    window.removeEventListener("keydown", onKey);
+  };
+}
+
 // A lightweight right-click menu for a track — custom (not Base UI) so it's
 // reliable. Positioned at the cursor and clamped to the viewport. Mirrors the
 // useful slice of Spotify's own track menu.
@@ -62,29 +89,7 @@ export function TrackContextMenu({
       refresh();
     });
 
-  useEffect(() => {
-    const close = () => onClose();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    // Arm the dismiss listeners on the next frame so the trailing events of the
-    // right-click that opened the menu (mouseup/contextmenu) don't instantly close it.
-    const raf = requestAnimationFrame(() => {
-      window.addEventListener("click", close);
-      window.addEventListener("contextmenu", close);
-      window.addEventListener("scroll", close, true);
-      window.addEventListener("resize", close);
-      window.addEventListener("keydown", onKey);
-    });
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("click", close);
-      window.removeEventListener("contextmenu", close);
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [onClose]);
+  useEffect(() => armMenuClosers(onClose), [onClose]);
 
   function run(
     fn: () => Promise<{ ok: boolean; error?: string }>,
