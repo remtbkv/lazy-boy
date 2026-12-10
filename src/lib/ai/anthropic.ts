@@ -42,17 +42,32 @@ const UNREACHABLE = "The AI service didn't answer. Try again in a minute.";
 const UNREADABLE = "The AI service sent something Lazy Boy couldn't read. Try again.";
 
 class TimedOut extends Error {}
+class Unreadable extends Error {}
 
-async function once(body: string, key: string): Promise<Response> {
+/** One request; a 2xx's body is read under the same 15 s timer as its headers (finding 70291-9). */
+async function once(body: string, key: string): Promise<{ res: Response; json?: unknown }> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  // Ends a body read even if the stream never sees the abort.
+  const aborted = new Promise<never>((_, reject) =>
+    ctl.signal.addEventListener("abort", () => reject(new TimedOut()), { once: true }),
+  );
+  aborted.catch(() => {});
   try {
-    return await fetch(MESSAGES_URL, {
+    const res = await fetch(MESSAGES_URL, {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": API_VERSION },
       body,
       signal: ctl.signal,
     });
+    if (!res.ok) return { res };
+    const json = await Promise.race([
+      res.json().catch(() => {
+        throw new Unreadable();
+      }),
+      aborted,
+    ]);
+    return { res, json };
   } catch (e) {
     if (ctl.signal.aborted) throw new TimedOut();
     throw e;
@@ -80,23 +95,19 @@ export async function askForRule(text: string, today: string, key: string): Prom
     messages: [{ role: "user", content: text }],
   });
   let res: Response;
+  let json: unknown;
   try {
-    res = await once(body, key);
+    ({ res, json } = await once(body, key));
     if (retryable(res.status)) {
       await new Promise((r) => setTimeout(r, retryWaitMs(res)));
-      res = await once(body, key);
+      ({ res, json } = await once(body, key));
     }
   } catch (e) {
     if (e instanceof TimedOut) return { ok: false, status: 504, error: "The AI service took too long. Try again." };
+    if (e instanceof Unreadable) return { ok: false, status: 502, error: UNREADABLE };
     return { ok: false, status: 502, error: UNREACHABLE };
   }
   if (!res.ok) return { ok: false, status: 502, error: UNREACHABLE };
-  let json: unknown;
-  try {
-    json = await res.json();
-  } catch {
-    return { ok: false, status: 502, error: UNREADABLE };
-  }
   const content = (json as { content?: unknown })?.content;
   const call = Array.isArray(content)
     ? content.find(
