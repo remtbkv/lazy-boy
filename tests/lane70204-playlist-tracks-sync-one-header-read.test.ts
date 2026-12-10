@@ -146,6 +146,37 @@ describe("the component (route modeled by a stubbed fetch)", () => {
       expect(state.refreshes).toBe(1);
     });
   });
+
+  // Lane 70276 (finding 70211-2, from review 70211): a run that finds its key in `inFlight` joins
+  // that promise and skips the cooldown, so the entry must end with the answer or every later
+  // visit joins the settled promise and never checks Spotify again. Each call is a mount and
+  // running `state.cleanups` is its unmount; s2 is the stubbed route's unchanged snapshot.
+  describe("70211-2: a key's in-flight entry ends with its answer", () => {
+    async function twoVisits(gapMs: number) {
+      const { PlaylistTracksSync } = await import("@/components/playlist-tracks-sync");
+      PlaylistTracksSync({ playlistId: "pl1", snapshot: "s2" });
+      await vi.advanceTimersByTimeAsync(1000);
+      for (const c of state.cleanups.splice(0)) c();
+      await vi.advanceTimersByTimeAsync(gapMs);
+      PlaylistTracksSync({ playlistId: "pl1", snapshot: "s2" });
+      await vi.advanceTimersByTimeAsync(1000);
+      for (const c of state.cleanups.splice(0)) c();
+    }
+
+    it("an unchanged playlist revisited after the 60 s cooldown is checked again", async () => {
+      await twoVisits(61_000);
+      console.log(`[70276 70211-2] POSTs over two visits 62 s apart = ${state.posts.length} (want 2)`);
+      expect(state.posts).toHaveLength(2);
+      expect(state.refreshes).toBe(0);
+    });
+
+    it("control: a revisit inside the cooldown sends nothing", async () => {
+      await twoVisits(0);
+      console.log(`[70276 70211-2 control] POSTs over two visits 1 s apart = ${state.posts.length} (want 1)`);
+      expect(state.posts).toHaveLength(1);
+      expect(state.refreshes).toBe(0);
+    });
+  });
 });
 
 const store = ownerStore();

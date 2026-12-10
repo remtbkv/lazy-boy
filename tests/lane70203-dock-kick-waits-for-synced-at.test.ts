@@ -11,7 +11,15 @@
 // second call with the landed stamp stands in for the re-render after setData. Real:
 // playlists-sync.tsx, dock-loader.tsx, lib/user-storage.ts. Stubbed: fetch (the routes'
 // replies), the router, the uid, dockDataAction (never answers), ActionDock.
+//
+// Lane 70276 (finding 70211-1, from review 70211): running every effect body on every call cannot
+// show the effect's dependency array, so `[router, uid]` (dropping `syncedAt`) passed every case
+// above. The last describe sets `state.inst`, which makes useEffect deps-aware for its renders:
+// one slot per effect, re-run (cleanup first) only when its deps change, as React does. The
+// router is one stable object, as Next's is, so only `syncedAt` can change the deps.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Inst = { slots: { deps?: unknown[]; cleanup?: void | (() => void) }[]; i: number };
 
 const state = vi.hoisted(() => ({
   posts: 0,
@@ -19,20 +27,33 @@ const state = vi.hoisted(() => ({
   refreshes: 0,
   syncReply: { ok: true, skipped: "fresh" } as Record<string, unknown>,
   taskStatus: 404,
+  inst: null as null | { slots: { deps?: unknown[]; cleanup?: void | (() => void) }[]; i: number },
+  router: null as null | { refresh: () => void },
 }));
 
 vi.mock("react", async (orig) => {
   const real = await orig<typeof import("react")>();
   return {
     ...real,
-    useEffect: (fn: () => void | (() => void)) => {
-      fn();
+    useEffect: (fn: () => void | (() => void), deps?: unknown[]) => {
+      const inst = state.inst;
+      if (!inst) {
+        fn();
+        return;
+      }
+      const idx = inst.i++;
+      const slot = inst.slots[idx];
+      const same =
+        slot && deps && slot.deps && deps.length === slot.deps.length && deps.every((d, k) => Object.is(d, slot.deps![k]));
+      if (same) return;
+      if (slot && typeof slot.cleanup === "function") slot.cleanup();
+      inst.slots[idx] = { deps, cleanup: fn() };
     },
     useRef: (v: unknown) => ({ current: v }),
     useState: (v: unknown) => [v, () => {}],
   };
 });
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => void state.refreshes++ }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => state.router }));
 vi.mock("@/components/user-context", () => ({ useUid: () => "ownerownerow" }));
 vi.mock("@/app/(app)/history-actions", () => ({ dockDataAction: () => new Promise(() => {}) }));
 vi.mock("@/app/(app)/home/dock", () => ({ ActionDock: () => null }));
@@ -45,6 +66,8 @@ beforeEach(() => {
   state.refreshes = 0;
   state.syncReply = { ok: true, skipped: "fresh" };
   state.taskStatus = 404;
+  state.inst = null;
+  state.router = { refresh: () => void state.refreshes++ };
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url === "/api/playlists/sync" && init?.method === "POST") {
       state.posts++;
@@ -141,5 +164,38 @@ describe("70155-1: Home's dock does not kick the library scan before its data la
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(state.posts).toBe(1);
     expect(state.refreshes).toBeGreaterThan(0);
+  });
+});
+
+// One mounted PlaylistsSync rendered with each props in turn (a re-render, not a remount).
+async function renders(...syncedAts: (string | null | undefined)[]) {
+  const { PlaylistsSync } = await import("@/components/playlists-sync");
+  const inst: Inst = { slots: [], i: 0 };
+  const kicks: number[] = [];
+  for (const syncedAt of syncedAts) {
+    state.inst = inst;
+    inst.i = 0;
+    PlaylistsSync({ syncedAt });
+    state.inst = null;
+    await vi.advanceTimersByTimeAsync(500);
+    kicks.push(state.posts);
+  }
+  for (const s of inst.slots) if (typeof s.cleanup === "function") s.cleanup();
+  return kicks;
+}
+
+describe("70211-1: the dock's kick follows the landed stamp (deps-aware re-render)", () => {
+  it("Home's PlaylistsSync re-rendered from undefined to a landed null (empty store) sends its one kick", async () => {
+    state.syncReply = { ok: true, taskId: "task-1" };
+    const [before, after] = await renders(undefined, null);
+    console.log(`70211-1 kicks before data = ${before}, after a landed null = ${after} (want 0 and 1)`);
+    expect(before).toBe(0);
+    expect(after).toBe(1);
+  });
+
+  it("control: a first render that already holds the landed null (the Playlists page) kicks once", async () => {
+    state.syncReply = { ok: true, taskId: "task-1" };
+    const [kicks] = await renders(null);
+    expect(kicks).toBe(1);
   });
 });
