@@ -3,7 +3,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function AlbumThumb({
   src,
@@ -15,9 +15,19 @@ export function AlbumThumb({
   // The src whose load failed (a 404, a dropped connection) shows the note. A new src is not
   // the failed one, so it gets the image again (finding 7416-1).
   const [failed, setFailed] = useState<string | null>(null);
+  const ref = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    // An image that failed before hydration fired its error event before onError was attached, and
+    // React does not replay it. Such an image is `complete` with naturalWidth 0 (finding 8581-2).
+    const img = ref.current;
+    if (src && img?.complete && img.naturalWidth === 0) setFailed(src);
+  }, [src]);
+
   if (src && src !== failed) {
     return (
       <img
+        ref={ref}
         src={src}
         alt=""
         loading="lazy"

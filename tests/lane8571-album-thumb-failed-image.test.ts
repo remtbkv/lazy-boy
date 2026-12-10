@@ -26,6 +26,12 @@ vi.mock("react", async (orig) => {
       };
       return [hooks.slots[k], set];
     },
+    useRef: (init: unknown) => {
+      const k = hooks.i++;
+      if (!(k in hooks.slots)) hooks.slots[k] = { current: init };
+      return hooks.slots[k];
+    },
+    useEffect: () => {},
   };
 });
 
