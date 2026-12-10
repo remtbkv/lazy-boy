@@ -187,7 +187,9 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   grid renders only from the DB, so merge / save-queue / clean / save-diff call
   `recordNewPlaylist()` (→ `db.upsertStoredPlaylist`, position −1 = sorts first) right
   after the Spotify create; without that the new playlist is invisible until the next
-  full sync (up to 30 min in normal mode, 120 in economy, none in freeze).
+  full sync (up to 30 min in normal mode, 120 in economy, none in freeze). The backup
+  Clean's Phase 2 creates when Phase 1 made none (`reconcileClean`, after its own scan)
+  makes the same best-effort upsert in `src/lib/clean/run.ts` (finding 70170-1).
 - **Playlist detail pages serve cached tracks, revalidated by `snapshot_id`.** Paginating a
   playlist's tracks from Spotify on every visit was the main slowness. Tracks are cached per
   playlist in `playlist_tracks` (+ `tracks`), read on render via `getPlaylistTracks`; the

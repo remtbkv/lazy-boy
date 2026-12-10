@@ -158,6 +158,15 @@ export async function reconcileClean(
       // Phase 1 found no dupes (no backup made), but the refresh did — create it now.
       const id = await sp.createPlaylist(ctx.backupName);
       await sp.addItems(id, removedFresh.map((t) => t.uri));
+      // The scan above ran before this create, so write the grid's row now, as
+      // recordNewPlaylist (actions.ts) does for Phase 1's two. Best-effort: the backup
+      // exists on Spotify either way and the next scan records it (finding 70170-1).
+      try {
+        const me = await store.getMeId();
+        await store.upsertStoredPlaylist({ id, name: ctx.backupName, ownerId: me, image: null, trackCount: removedFresh.length });
+      } catch {
+        /* next sync picks it up */
+      }
     }
   }
 
