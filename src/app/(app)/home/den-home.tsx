@@ -25,6 +25,7 @@ import {
   type DaySettle,
 } from "@/lib/home-recovery";
 import { SearchPair } from "@/lib/search-pair";
+import { keepOlderCards } from "@/lib/day-strip";
 import { toast } from "@/lib/toast";
 import { addPlay, reconcilePlays, songPlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
@@ -877,14 +878,18 @@ export function DenHome({
           ? reconcilePlays(r.tracks ?? [], provs, Date.now())
           : { rows: r.tracks ?? [], remaining: canReconcile ? [] : provsAll };
       provisionalsRef.current = bump.remaining;
-      setDaily(
+      const strip =
         canReconcile && bump.remaining.length && r.daily.length
           ? [
               { ...r.daily[0], plays: r.daily[0].plays + bump.remaining.length },
               ...r.daily.slice(1),
             ]
-          : r.daily,
-      );
+          : r.daily;
+      // The answer is a calendar window, so on a history with days off it holds fewer cards
+      // than "Show more days" / "See all" put up: keep the held cards older than its oldest
+      // (frozen days, no store read; finding 7919-1). `cur`, not `daily`, so an extend that
+      // landed while this refresh was in flight keeps its cards too.
+      setDaily((cur) => keepOlderCards(strip, cur));
       setAllTime(r.allTime);
       if (!r.day || !r.tracks) return;
       const rows = r.day === r.daily[0]?.day ? bump.rows : r.tracks;

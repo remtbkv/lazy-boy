@@ -131,7 +131,10 @@ const NO_REFRESH: HistoryRefresh = {
  *    "all"     — the all-time list
  *    null      — a pinned past day (frozen history — the rows cannot change, so don't refetch
  *                them) or an active search
- *  `days` keeps the strip at whatever width it's been expanded to. */
+ *  `days` is the strip's card count, read as a calendar window of `days + 2` days, so on a
+ *  history with days off the answer holds fewer cards; Home keeps its older cards past the
+ *  answer's oldest (keepOlderCards, lib/day-strip.ts, finding 7919-1), and that is what keeps
+ *  the strip at whatever width it's been expanded to. */
 export async function refreshHistoryAction(
   want: "latest" | "all" | null,
   days: number,
