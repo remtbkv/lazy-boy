@@ -16,6 +16,7 @@
 // versions it re-issues cannot meet entries cached before the restore.
 import "server-only";
 import { unstable_cache } from "next/cache";
+import { afterResponse } from "@/lib/after-response";
 import type { Uid } from "@/lib/identity";
 import { reportIsolation } from "@/lib/isolation";
 
@@ -43,7 +44,8 @@ export function userCache<A extends unknown[], R>(
     );
     const got = await cached(uid, ...args);
     if (got?.o === uid) return got.v;
-    await reportIsolation("cache-stamp", uid);
+    // The row rides afterResponse(), never awaited: the telemetry host can stall (70128-6).
+    afterResponse(() => reportIsolation("cache-stamp", uid));
     return fn(uid, ...args);
   };
 }

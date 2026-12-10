@@ -7,6 +7,13 @@ import { createClient } from "@libsql/client";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/cache", async () => await import("../stubs/next-cache-faithful"));
+// The cache-stamp row rides afterResponse() (finding 70128-6): after() collects its callbacks the
+// way Next holds them until the response is out, and the forged-entry cases drain them first.
+const pending = vi.hoisted(() => ({ tasks: [] as (() => unknown)[] }));
+vi.mock("next/server", () => ({ after: (task: () => unknown) => void pending.tasks.push(task) }));
+async function drainAfter() {
+  while (pending.tasks.length) await Promise.all(pending.tasks.splice(0).map((t) => t()));
+}
 
 import { __cache } from "../stubs/next-cache-faithful";
 import { forUserAt, type UserStore } from "@/lib/db";
@@ -114,6 +121,7 @@ describe("T2: the cached reads with equal counters", () => {
       const served = JSON.stringify(await read(b));
       expect(served).toBe(honest);
       expect(served).not.toContain("A-only");
+      await drainAfter();
       expect((await isolationEvents()).filter((m) => m === `cache-stamp|${B}`).length).toBe(before + 1);
     });
   }

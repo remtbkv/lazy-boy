@@ -7,6 +7,13 @@ import { rawClient, resetStore } from "../adversarial/helpers";
 import { A, B } from "./harness";
 
 vi.mock("next/cache", async () => await import("../stubs/next-cache-faithful"));
+// The cache-stamp row rides afterResponse() (finding 70128-6): after() collects its callbacks the
+// way Next holds them until the response is out, and the forged-entry case drains them first.
+const pending = vi.hoisted(() => ({ tasks: [] as (() => unknown)[] }));
+vi.mock("next/server", () => ({ after: (task: () => unknown) => void pending.tasks.push(task) }));
+async function drainAfter() {
+  while (pending.tasks.length) await Promise.all(pending.tasks.splice(0).map((t) => t()));
+}
 const { __cache } = await import("../stubs/next-cache-faithful");
 const { userCache } = await import("@/lib/user-cache");
 
@@ -64,6 +71,7 @@ describe("userCache", () => {
     const [bKey] = __cache.keys();
     __cache.forge(bKey, { o: A, v: "A-only-history" });
     expect(await read(B, EPOCH)).toBe("B-only-history");
+    await drainAfter();
     expect(await reported()).toEqual([{ code: "cache-stamp", uid: B }]);
   });
 

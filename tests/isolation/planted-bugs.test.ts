@@ -25,6 +25,14 @@ import {
 } from "./harness";
 import { expectOwnDatabases, useUserFiles } from "./user-dbs";
 
+// The cache-stamp row rides afterResponse() (finding 70128-6): after() collects its callbacks the
+// way Next holds them until the response is out, and the forged-entry check drains them first.
+const pending = vi.hoisted(() => ({ tasks: [] as (() => unknown)[] }));
+vi.mock("next/server", () => ({ after: (task: () => unknown) => void pending.tasks.push(task) }));
+async function drainAfter() {
+  while (pending.tasks.length) await Promise.all(pending.tasks.splice(0).map((t) => t()));
+}
+
 const data: Record<string, string> = { [A]: "A-only-history", [B]: "B-only-history" };
 
 /** T2's equal-counter check over any per-user cached read. */
@@ -43,6 +51,7 @@ async function expectForgedEntryRefused(
   const key = cache?.keys().find((k) => k.includes(B));
   if (key) cache!.forge(key, { o: A, v: "A-only-history" });
   expect(await read(B, "e")).toBe("B-only-history");
+  await drainAfter();
   const c = await rawClient();
   const r = await c.execute("SELECT meta FROM client_metrics WHERE event = 'isolation'");
   expect(r.rows.map((x) => String(x.meta))).toEqual([`cache-stamp|${B}`]);
