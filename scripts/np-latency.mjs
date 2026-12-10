@@ -3,7 +3,8 @@
 //
 //   node --env-file=.env.local scripts/np-latency.mjs --user <OWNER_UID> [--since <ISO>]
 //
-// From the telemetry store (TELEMETRY_DATABASE_URL; client_metrics, this user's rows only):
+// From the telemetry store (TELEMETRY_DATABASE_URL, or the core store when it is blank or unset,
+// as db.ts; client_metrics, this user's rows only):
 //   np-change rows: n, p50, p95 and max of the bound by path and kind (nearest rank, as db.ts),
 //     and how many per-tab sequence numbers are missing (a beacon batch lost on its way).
 //   handoff rows: Home's verdict on each finished song, joined to the store's plays
@@ -125,8 +126,13 @@ async function main() {
   const user = scriptUserOrExit(process.argv.slice(2));
   const at = process.argv.indexOf("--since");
   const since = at >= 0 ? process.argv[at + 1] : new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const telemetry = createClient({ url: process.env.TELEMETRY_DATABASE_URL, authToken: process.env.TELEMETRY_AUTH_TOKEN });
   const core = createClient({ url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN });
+  // Blank, unset or the core URL: the log tables sit in Rem's database (db.ts's separateTelemetry).
+  const telemetryUrl = process.env.TELEMETRY_DATABASE_URL;
+  const telemetry =
+    !!telemetryUrl && telemetryUrl !== process.env.TURSO_DATABASE_URL
+      ? createClient({ url: telemetryUrl, authToken: process.env.TELEMETRY_AUTH_TOKEN })
+      : core;
   await checkScriptDb(core, user, process.env.TURSO_DATABASE_URL);
   const metrics = (
     await telemetry.execute({
