@@ -1210,9 +1210,10 @@ function playlistOrphanStmts(playlistIds: string[]): InStatement[] {
 }
 
 /** The `{ identities }` re-judgment as statements, one per chunk of identities; empty for an
- *  empty list. recordPlays runs them inside its batch, after the `tracks` rows they read, so a
- *  rename never commits without them (finding 70114-2: a throw after the batch left the rename
- *  stored, and the rerun saw no rename and never re-judged the song's older plays). */
+ *  empty list. recordPlays, storePlaylistTracks and storeSavedTracks run them inside their batch,
+ *  after the `tracks` rows they read, so a rename never commits without them (findings 70114-2
+ *  and 70116-2: a throw after the batch left the rename stored, and the rerun saw no rename and
+ *  never re-judged the song's older plays). */
 function identityOrphanStmts(identities: { name: string; artist: string }[]): InStatement[] {
   const stmts: InStatement[] = [];
   for (let i = 0; i < identities.length; i += ORPHAN_SCOPE_CHUNK) {
@@ -1238,10 +1239,12 @@ function identityOrphanStmts(identities: { name: string; artist: string }[]): In
  *    `{ playlistIds }` those playlists' memberships changed (tracks stored or removed, a
  *                      playlist deleted, the library rewrite's purge), so only plays FROM them
  *                      can flip. Served by idx_plays_context.
- *    `{ identities }`  `tracks` rows were renamed (store-diff.ts identityChanges: each one's
+ *    identities        `tracks` rows were renamed (store-diff.ts identityChanges: each one's
  *                      old and new name/artist), so only plays whose song has one of those
  *                      identities can flip, from whichever playlist. Served by
- *                      idx_tracks_artist_name and idx_plays_track.
+ *                      idx_tracks_artist_name and idx_plays_track. Not an option here any more:
+ *                      every writer that renames runs identityOrphanStmts inside its own batch
+ *                      (findings 70114-2, 70116-2).
  *    `{}`              full pass: the one-time backfill and a manual repair. No write path
  *                      calls it (L10, STORE_MIGRATION §3).
  *  An EMPTY id or identity list means nothing changed and runs nothing; it never widens to
@@ -1254,11 +1257,10 @@ async function recomputeOrphanFlags(
   u: UserDb,
   opts: {
     playlistIds?: string[];
-    identities?: { name: string; artist: string }[];
     newOnly?: boolean;
   } = {},
 ): Promise<number> {
-  if (opts.playlistIds?.length === 0 || opts.identities?.length === 0) return 0;
+  if (opts.playlistIds?.length === 0) return 0;
   const client = await u.client();
   // One statement per chunk of the scope; the unscoped and newOnly forms are one statement.
   // newOnly deliberately does NOT evaluate the predicate in the WHERE clause: the point is to
@@ -1268,8 +1270,6 @@ async function recomputeOrphanFlags(
     scoped.push(orphanUpdateStmt("p.ctx_orphan IS NULL", []));
   } else if (opts.playlistIds) {
     scoped.push(...playlistOrphanStmts(opts.playlistIds));
-  } else if (opts.identities) {
-    scoped.push(...identityOrphanStmts(opts.identities));
   } else {
     // Only the UNSCOPED pass is ledgered here; the rewrite's purge pass is ledgered by its
     // caller, and the rest are bounded by construction (a ≤50-row partial index, one
@@ -2736,6 +2736,10 @@ async function storePlaylistTracks(u: UserDb,
   const orphanAt = stmts.length;
   const orphanStmts = playlistOrphanStmts([playlistId]);
   stmts.push(...orphanStmts);
+  // A renamed song can flip plays from any playlist. In the batch, after the `tracks` rows it
+  // reads, so a cut-off call never commits the rename without it (70116-2). A rename is a
+  // `tracks` write, so the batch already carries the write_seq bump that announces its flips.
+  stmts.push(...identityOrphanStmts(renamed));
   stmts.push({
     sql: `INSERT INTO meta (key, value) VALUES (:k, :v)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -2755,8 +2759,6 @@ async function storePlaylistTracks(u: UserDb,
     .slice(orphanAt, orphanAt + orphanStmts.length)
     .reduce((n, r) => n + Number(r.rowsAffected), 0);
   if (flipped > 0 && !announced) await bumpWriteSeq(u);
-  // A renamed song can flip plays from any playlist.
-  if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });
   // A song's duration landed: re-rule the verdicts the batch re-opened.
   if (arrived.length > 0) {
     await recomputeSkipFlags(u);
@@ -2916,12 +2918,13 @@ async function storeSavedTracks(u: UserDb, tracks: Track[], opts: { deferRefresh
   // As in storePlaylistTracks: only the saved_tracks/tracks writes above feed a cached read,
   // so a diff that came back empty writes the three stamps below and announces nothing.
   if (stmts.length > 0) stmts.push(writeSeqStmt(), librarySeqStmt());
+  // saved_tracks is not read by the orphan verdict, but a renamed song is. In the batch, as in
+  // storePlaylistTracks, so the rename never commits without its re-judgment (70116-2).
+  stmts.push(...identityOrphanStmts(renamed));
   stmts.push(metaStmt("liked_total", String(tracks.length)));
   stmts.push(metaStmt("liked_top_added_at", tracks[0]?.addedAt ?? ""));
   stmts.push(metaStmt("saved_synced_at", new Date().toISOString()));
   await client.batch(stmts, "write");
-  // saved_tracks is not read by the orphan verdict, but a renamed song is.
-  if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });
   // A song's duration landed: re-rule the verdicts the batch re-opened.
   if (arrived.length > 0) {
     await recomputeSkipFlags(u);

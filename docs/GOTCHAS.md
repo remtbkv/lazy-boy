@@ -433,7 +433,9 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   scoped to the ids its `DELETE … RETURNING playlist_id` hands back: the purge also drops
   rows of a playlist in neither the old nor the new list, so the list diff is not the scope),
   `{identities}` when a `tracks` row's name or artist changes (`identityChanges`: the plays
-  sharing its old or new identity, from any playlist). Nothing purged runs nothing. No write
+  sharing its old or new identity, from any playlist; `storePlaylistTracks`, `storeSavedTracks`
+  and `recordPlays` run it inside the batch that writes the rename, so a failed pass rolls the
+  rename back and the rerun redoes both, findings 70114-2 and 70116-2). Nothing purged runs nothing. No write
   path runs the unscoped pass any more (it read 5,102,733 rows at 21,950 plays; it stays for
   the backfill). The predicate starts from the song (own row → `idx_tracks_artist_name` →
   `idx_pltracks_track`, order pinned by `CROSS JOIN`) instead of walking the playlist's
