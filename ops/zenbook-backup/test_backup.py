@@ -10,7 +10,8 @@ import backup
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_TS = os.path.join(HERE, "..", "..", "src", "lib", "db.ts")
-REM, FRIEND = "rem-uid-0001", "friend-uid-0002"
+# uid-shaped, as src/lib/identity.ts's UID_RE (^[a-z2-7]{12}$) and backup.py's owner_uid() require
+REM, FRIEND = "remaaaaaaaa2", "friendaaaaa3"
 
 
 def schema(name):
@@ -184,6 +185,28 @@ class Filter(unittest.TestCase):
                     backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
                 self.assertEqual(os.listdir(self.remote), [])
                 os.remove(raw)
+
+    def test_an_owner_uid_not_shaped_like_a_uid_fails_the_copy(self):
+        # 70166-3: the filter compares for equality, so a padded or malformed owner deletes Rem's own
+        # rows and the copy used to ship. Each must fail naming the variable; Rem's exact uid ships.
+        for v in ("   ", "\n", REM + "\n", " " + REM, REM + " ", "-", "rem uid", '"%s"' % REM,
+                  REM.upper(), REM[:-1], REM + "a", "remaaaaaaaa1"):
+            with self.subTest(v=v):
+                os.environ["LAZYBOY_OWNER_UID"] = v
+                raw = self.raw("zenbook.db")
+                telemetry_db(raw)
+                with self.assertRaisesRegex(RuntimeError, "LAZYBOY_OWNER_UID"):
+                    backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
+                self.assertEqual(os.listdir(self.remote), [])
+                os.remove(raw)
+        with self.subTest("control: Rem's uid"):
+            os.environ["LAZYBOY_OWNER_UID"] = REM
+            raw = self.raw("zenbook.db")
+            telemetry_db(raw)
+            gz, _, dropped = backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
+            out, _ = self.shipped(gz)
+            self.assertEqual(dropped, 3)
+            self.assertEqual(rows(out, "api_log", "user_id = '%s'" % REM)[0][-1], "'%s'" % REM)
 
     def test_the_filter_classifies_every_table_db_ts_creates(self):
         def created(sql):

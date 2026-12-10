@@ -18,7 +18,7 @@ RULINGS.md, Oct 15 6:21 PM; /privacy's five days). Rem's uid comes from LAZYBOY_
 Each target prunes first and unconditionally, so a failed night still prunes. A copy that fails
 a check is logged and NOT uploaded; the other targets still run. Exit 1 if any failed.
 """
-import glob, gzip, json, os, shutil, sqlite3, subprocess, time, urllib.request
+import glob, gzip, json, os, re, shutil, sqlite3, subprocess, time, urllib.request
 
 HOME = os.path.expanduser("~/lazyboy-backup")
 KEEP_LOCAL_DAYS = 14
@@ -42,6 +42,8 @@ TELEMETRY_ROWS = {"api_log": "user_id", "client_metrics": "user_id", "cpu_meter"
 # The recorder polls with one token chain, Rem's (quota-forensic/BRIDGE.md, "The recorder owns").
 BACKSTOP_ROWS = {"plays": None}
 NO_USER = "-"
+# src/lib/identity.ts's UID_RE. fullmatch, since Python's `$` also matches before a trailing newline.
+UID_RE = re.compile(r"[a-z2-7]{12}")
 
 
 def log(msg):
@@ -83,8 +85,10 @@ def local_counts(path):
 
 def owner_uid():
     uid = os.environ.get("LAZYBOY_OWNER_UID", "")
-    if not uid:
-        raise RuntimeError("LAZYBOY_OWNER_UID is unset: no copy can tell Rem's rows from a friend's")
+    # A padded or malformed value matches none of Rem's rows, so the filter would delete them all.
+    if not UID_RE.fullmatch(uid):
+        raise RuntimeError("LAZYBOY_OWNER_UID is unset or not a uid (%s): no copy can tell Rem's rows "
+                           "from a friend's" % UID_RE.pattern)
     return uid
 
 

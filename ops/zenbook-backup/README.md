@@ -12,7 +12,7 @@ named in backup.py.
 Deploy (Rem):
 
 1. Add `LAZYBOY_OWNER_UID=<Rem's uid, OWNER_UID in Production>` to `~/lazyboy-backup/env`. Unset,
-   every copy fails.
+   or not exactly a uid (12 characters of `a-z2-7`, no spaces or quotes), every copy fails.
 2. Copy `backup.py` over `~/lazyboy-backup/backup.py` (keep mode 700) and run the unit once by
    hand; its log's three `ok` lines now carry `dropped=` beside `stripped=`.
 
