@@ -247,6 +247,11 @@ export class PollLoop {
     if (delay === null) return;
     this.timer = setTimeout(() => {
       this.timer = null;
+      // The request from before a stop can still be out: poll once more when it lands.
+      if (this.inFlight) {
+        this.again = true;
+        return;
+      }
       void this.run();
     }, delay);
   }
@@ -301,6 +306,10 @@ export class PollLoop {
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
+      if (this.inFlight) {
+        this.again = true;
+        return;
+      }
       void this.run();
     }, next.delay);
   }
