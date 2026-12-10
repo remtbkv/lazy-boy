@@ -26,7 +26,7 @@ import {
   type TransactionMode,
 } from "@libsql/client";
 import { newUid, phase1Owner, type Uid } from "@/lib/identity";
-import { reportIsolation } from "@/lib/isolation";
+import { reportIsolation, SERVER_ONLY_EVENTS } from "@/lib/isolation";
 import { userCache } from "@/lib/user-cache";
 import type { Track } from "@/lib/spotify/types";
 import { BACKUP_PREFIX, cleanedName } from "@/lib/clean/names";
@@ -3955,8 +3955,9 @@ export async function getClientLoadSpeed(): Promise<ClientLoadSpeed> {
       });
     }
     // Server rows carry raw request paths and no view id; letting them fall through minted
-    // blank all-dashes page rows in the per-page table. They exist for the errors list only.
-    if (event === "server-error") continue;
+    // blank all-dashes page rows in the per-page table. server-error rows exist for the errors
+    // list only; isolation rows (page "server") are the health check's (finding 70118-1).
+    if (SERVER_ONLY_EVENTS.has(event)) continue;
     const value = row.value === null ? null : Number(row.value);
     const finite = value !== null && Number.isFinite(value);
 
