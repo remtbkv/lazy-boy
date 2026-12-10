@@ -954,19 +954,13 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
     playedAt: string;
   }[];
   const existing = new Set(existingRows.map(playKey));
-  // The newest play already in the store — the boundary that tells an ordinary tail append
-  // (every new play newer than this) apart from an OUT-OF-ORDER insert (a gap-fill landing
-  // between existing plays), which is the only case that needs verdicts re-opened.
-  const newestExisting = existingRows.reduce((m, r) => (r.playedAt > m ? r.playedAt : m), "");
 
   const stmts: InStatement[] = tracksNeedingWrite(tracks, cached).map(trackUpsertStmt);
   const renamed = identityChanges(tracks, cached);
   const arrived = durationArrivals(tracks, cached);
   stmts.push(...reopenVerdictStmts(arrived));
   const insertResultIdx: number[] = [];
-  const inserted: string[] = [];
   for (const r of newPlays(plays, existing)) {
-    inserted.push(r.playedAt);
     insertResultIdx.push(stmts.length);
     // Keep OR IGNORE as a race guard — a concurrent sync may have inserted the same play
     // between our read and this write.
@@ -980,7 +974,34 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
         contextUri: r.contextUri,
       },
     });
+    // An out-of-order insert (a gap-fill landing BETWEEN existing plays) makes the row
+    // immediately AFTER it wrong: a verdict is measured from the previous play's end
+    // (played_at is an END stamp, C1), and that row's previous play just changed. Re-open
+    // the successor of each insert — and ONLY that row. (Under the old start-stamp rule
+    // this re-opened the predecessor; a first cut used the whole batch's minAt and re-opened
+    // a verdict ~50 rows deep on every landed tick — wave-2 adversarial review, finding A.)
+    // It runs inside the batch, right after its INSERT, so it is decided against the store at
+    // commit: a harvest that committed a newer play since our read is seen (finding 70114-3),
+    // and a call cut off after the batch leaves nothing undone for its rerun, which inserts
+    // nothing (70114-2). A tail append has no successor, and `skipped IS NOT NULL` keeps the
+    // just-inserted play's NULL from counting as a written row.
+    // The reset covers TIE-MATES too: a play landing AT a timestamp already in the store can
+    // become its tie-mate's predecessor, so the same three rows must not count differently
+    // depending on delivery order (wave-3 independent adversarial suite, F2/F3).
+    stmts.push({
+      sql: `UPDATE plays SET skipped = NULL
+            WHERE skipped IS NOT NULL AND (
+                  (played_at = :at AND (context_type IS NULL OR context_type <> 'backfill'))
+               OR id = (
+                SELECT p.id FROM plays p
+                WHERE p.played_at > :at AND ${NOT_BACKFILL}
+                ORDER BY p.played_at ASC, p.track_id ASC LIMIT 1))`,
+      args: { at: r.playedAt },
+    });
   }
+  // A renamed song can move the verdict of older plays, from any playlist. In the batch, after
+  // the `tracks` rows it reads, so a cut-off call never commits the rename without it (70114-2).
+  stmts.push(...identityOrphanStmts(renamed));
   // Only announce a change if there IS one. A tick that found nothing new writes just the
   // last_sync stamp below — a meta key, which nothing cached is derived from — and the sync
   // runs every couple of minutes, so bumping unconditionally would throw away every cached
@@ -990,39 +1011,14 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // Stamp last_sync atomically with the plays.
   stmts.push(lastSyncStmt());
   const results = await client.batch(stmts, "write");
-  // A renamed song can move the verdict of older plays, from any playlist.
-  if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });
   // A no-change tick (the steady-state cron every couple of minutes) wrote only last_sync —
   // nothing a cached read serves — so skip the orphan recompute (~0.2s UPDATE over zero rows)
   // it would otherwise pay each tick.
   if (insertResultIdx.length > 0) {
     // Give the plays we just inserted their membership verdict before anything reads them.
     await recomputeOrphanFlags(u, { newOnly: true });
-    // An out-of-order insert (a gap-fill landing BETWEEN existing plays) makes the row
-    // immediately AFTER it wrong: a verdict is measured from the previous play's end
-    // (played_at is an END stamp, C1), and that row's previous play just changed. Re-open
-    // the successor of each such insert — and ONLY those. (Under the old start-stamp rule
-    // this re-opened the predecessor; a first cut used the whole batch's minAt and re-opened
-    // a verdict ~50 rows deep on every landed tick — wave-2 adversarial review, finding A.)
-    // Ordinary tail appends (every insert newer than everything stored) have no successor
-    // and skip this entirely.
-    // `<=`, and the reset covers TIE-MATES too: a play landing AT a timestamp already in
-    // the store can become its tie-mate's predecessor, so the same three rows must not count
-    // differently depending on delivery order (wave-3 independent adversarial suite, F2/F3).
-    const outOfOrder = [...new Set(inserted.filter((at) => at <= newestExisting))];
-    for (const at of outOfOrder) {
-      await client.execute({
-        sql: `UPDATE plays SET skipped = NULL
-              WHERE (played_at = :at AND (context_type IS NULL OR context_type <> 'backfill'))
-                 OR id = (
-                SELECT p.id FROM plays p
-                WHERE p.played_at > :at AND ${NOT_BACKFILL}
-                ORDER BY p.played_at ASC, p.track_id ASC LIMIT 1)`,
-        args: { at },
-      });
-    }
-    // …and rule on skips: every pending play — the new ones and the re-opened successors —
-    // has its predecessor in the store now.
+    // …and rule on skips: every pending play — the new ones and the successors the batch
+    // re-opened — has its predecessor in the store now.
     await recomputeSkipFlags(u);
   } else if (arrived.length > 0) {
     // No new play, but a song's duration landed and the batch re-opened its plays' verdicts.
@@ -1213,6 +1209,26 @@ function playlistOrphanStmts(playlistIds: string[]): InStatement[] {
   return stmts;
 }
 
+/** The `{ identities }` re-judgment as statements, one per chunk of identities; empty for an
+ *  empty list. recordPlays runs them inside its batch, after the `tracks` rows they read, so a
+ *  rename never commits without them (finding 70114-2: a throw after the batch left the rename
+ *  stored, and the rerun saw no rename and never re-judged the song's older plays). */
+function identityOrphanStmts(identities: { name: string; artist: string }[]): InStatement[] {
+  const stmts: InStatement[] = [];
+  for (let i = 0; i < identities.length; i += ORPHAN_SCOPE_CHUNK) {
+    const ids = identities.slice(i, i + ORPHAN_SCOPE_CHUNK);
+    stmts.push(
+      orphanUpdateStmt(
+        `${ORPHAN_STALE} AND p.track_id IN (SELECT x.id FROM tracks x WHERE ${ids
+          .map(() => "(lower(x.artist) = lower(?) AND lower(x.name) = lower(?))")
+          .join(" OR ")})`,
+        ids.flatMap((t) => [t.artist, t.name]),
+      ),
+    );
+  }
+  return stmts;
+}
+
 /** Refresh the stored `ctx_orphan` verdict, and return how many rows changed.
  *
  *  A verdict reads two things: the play's playlist's memberships, and the identity (name,
@@ -1253,17 +1269,7 @@ async function recomputeOrphanFlags(
   } else if (opts.playlistIds) {
     scoped.push(...playlistOrphanStmts(opts.playlistIds));
   } else if (opts.identities) {
-    for (let i = 0; i < opts.identities.length; i += ORPHAN_SCOPE_CHUNK) {
-      const ids = opts.identities.slice(i, i + ORPHAN_SCOPE_CHUNK);
-      scoped.push(
-        orphanUpdateStmt(
-          `${ORPHAN_STALE} AND p.track_id IN (SELECT x.id FROM tracks x WHERE ${ids
-            .map(() => "(lower(x.artist) = lower(?) AND lower(x.name) = lower(?))")
-            .join(" OR ")})`,
-          ids.flatMap((t) => [t.artist, t.name]),
-        ),
-      );
-    }
+    scoped.push(...identityOrphanStmts(opts.identities));
   } else {
     // Only the UNSCOPED pass is ledgered here; the rewrite's purge pass is ledgered by its
     // caller, and the rest are bounded by construction (a ≤50-row partial index, one
