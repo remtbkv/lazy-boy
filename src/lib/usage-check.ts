@@ -205,19 +205,27 @@ export async function runUsageCheck(allowance = DEFAULT_ALLOWANCE): Promise<Usag
     await ledgerSet(reconcileDay, "_platform_error", 0);
     reconcile = { day: reconcileDay, error: "platform day usage unavailable" };
   } else {
-    const modeled = await ledgerDayModeledTotal(reconcileDay);
-    const verdict = residualVerdict(platformRows, modeled);
-    await ledgerSet(reconcileDay, "_platform_total", platformRows);
-    await ledgerSet(reconcileDay, "_residual", verdict.residual);
-    residualAlarm = verdict.alarm;
-    reconcile = {
-      day: reconcileDay,
-      platformRows,
-      modeledRows: modeled,
-      residual: verdict.residual,
-      threshold: verdict.threshold,
-      alarm: verdict.alarm,
-    };
+    // The ledger lives on the telemetry store, and its read is the one ledger call that
+    // rejects. The pace verdict above is already known; an unreadable ledger is a gap in the
+    // instrument like an unreachable platform API, recorded in the answer and not alarmed
+    // (finding 70117-4). No ledger row: the store that failed the read is where it would go.
+    const modeled = await ledgerDayModeledTotal(reconcileDay).catch(() => null);
+    if (modeled === null) {
+      reconcile = { day: reconcileDay, platformRows, error: "ledger unavailable" };
+    } else {
+      const verdict = residualVerdict(platformRows, modeled);
+      await ledgerSet(reconcileDay, "_platform_total", platformRows);
+      await ledgerSet(reconcileDay, "_residual", verdict.residual);
+      residualAlarm = verdict.alarm;
+      reconcile = {
+        day: reconcileDay,
+        platformRows,
+        modeledRows: modeled,
+        residual: verdict.residual,
+        threshold: verdict.threshold,
+        alarm: verdict.alarm,
+      };
+    }
   }
   afterResponse(() => ledgerAdd("usage_check", USAGE_CHECK_ROWS));
 
