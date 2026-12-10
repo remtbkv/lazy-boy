@@ -170,8 +170,9 @@ export type DayStats = {
 //     (VERCEL_ENV=production) or on a local file; a dev server, a test or a script pointed
 //     at a remote database refuses, so a branch's schema never reaches Rem's database first;
 //   - a local file with none of the keys (dev's data/listens.db, a test's throwaway file) is
-//     provisioned for the uid that opens it; a remote database without them is refused
-//     (scripts/phase1-meta-keys.mjs writes them into Rem's).
+//     provisioned for the uid that opens it, unless its min_reader already refuses it; a
+//     remote database without them is refused (scripts/phase1-meta-keys.mjs writes them
+//     into Rem's). The open raises schema_version and never lowers it.
 // `store_epoch` is a random value written at provisioning (and by a restore); it goes into
 // every user cache key and both search ETags, so a restored database cannot meet entries
 // cached under the versions it re-issues.
@@ -346,14 +347,15 @@ export function openVerdict(
   if (keys.owner_uid !== undefined && keys.owner_uid !== uid) {
     return { kind: "refuse", code: "owner-mismatch", message: "this database belongs to another user" };
   }
+  // Before provisioning, so a database a rebuild put ahead of this code is written nothing.
+  const minReader = Number(keys.min_reader ?? "0") || 0;
+  if (minReader > code) {
+    return { kind: "refuse", code: "too-new", message: `updating: the database needs schema ${minReader}` };
+  }
   if (keys.owner_uid === undefined || keys.store_epoch === undefined) {
     return opts.local
       ? { kind: "provision" }
       : { kind: "refuse", code: "unprovisioned", message: "the database has no owner_uid or store_epoch" };
-  }
-  const minReader = Number(keys.min_reader ?? "0") || 0;
-  if (minReader > code) {
-    return { kind: "refuse", code: "too-new", message: `updating: the database needs schema ${minReader}` };
   }
   const version = Number(keys.schema_version ?? "0") || 0;
   // A rebuild is the migrate script's (PLAN §4.5 items 3 and 5), never request code's, except
@@ -386,8 +388,11 @@ function openKeysOf(rs: ResultSet): OpenKeys {
   return out;
 }
 
+/** Raise a numeric meta key, never lower it: a database ahead of this code keeps its version
+ *  (PLAN §4.5 item 3, a rolled-back build keeps working). */
 const metaUpsert = (key: string, value: string): InStatement => ({
-  sql: `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  sql: `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)`,
   args: [key, value],
 });
 

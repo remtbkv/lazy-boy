@@ -480,7 +480,8 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   `store_epoch` (db.ts, "Clients"). A remote database without them is refused: Rem's `lazyboy`
   needs `scripts/phase1-meta-keys.mjs --user <OWNER_UID> --apply` BEFORE the first deploy of
   this code, or every request fails with "the database has no owner_uid or store_epoch". A
-  local file without them is provisioned for whoever opens it first.
+  local file without them is provisioned for whoever opens it first, unless its `min_reader`
+  is above the code's schema (refused "updating", nothing written).
 - **`.env.local`'s `OWNER_UID` must be production's** when it points at Rem's database. A dev
   server with another uid is refused there ("this database belongs to another user") and
   records an `isolation` event; if `.env.local` also points telemetry at the Zenbook, that
