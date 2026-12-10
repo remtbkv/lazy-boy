@@ -122,8 +122,11 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
     Read the count as `raw.tracks?.total ?? raw.items?.total`.
   - Playlist item rows: the track is under **`item`**, not `track`. Read
     `i.item ?? i.track`.
-- The HTTP client (`client.ts`) retries **403** (transient rate-limit) with
-  backoff, like 429.
+- The HTTP client (`client.ts`) retries a **403** once, 500 ms later (`FORBIDDEN_RETRIES`):
+  Spotify sends 403 both for a transient burst and for a real refusal (another account's
+  playlist in development mode, next bullet), so a second 403 is returned at once. A 429 is
+  retried 3 times (patient: 12) on its Retry-After; one asking for more than 120 s
+  (`HARD_BAN_S`) is returned at once.
 - **Development-mode restriction:** the Spotify app is in dev mode, so reading
   **any other user's** profile/playlists returns **403** (confirmed even for the
   official `spotify` account). This blocks **Compare-a-friend, the playlist
