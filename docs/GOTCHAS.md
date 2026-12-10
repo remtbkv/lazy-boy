@@ -182,7 +182,11 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   playlist is never re-paginated, and a changed one is always caught. `PlaylistTracksSync`
   is rendered only on a snapshot mismatch; it POSTs the new snapshot to
   `/api/playlists/[id]/tracks`, which re-fetches + stores, then `router.refresh()`. Cold
-  cache streams a live fetch that fills it. `removeFromPlaylistAction` updates the cache so
+  cache streams a live fetch that fills it, reading the header before the tracks as the route,
+  `removeFromPlaylistAction` and the library sync do. A writer that stores a snapshot must
+  read it before the tracks, because a header read after the tracks
+  can store old tracks under a newer snapshot, which no check re-fetches (lane 70133, finding
+  70116-4). `removeFromPlaylistAction` updates the cache so
   removes don't reappear. Do NOT bulk-refresh every playlist on a schedule (rate-limit
   trap) — revalidate per-playlist on visit via snapshot.
 - **Listen-history backend (`src/lib/db.ts`):** **libSQL** (`@libsql/client`) against a

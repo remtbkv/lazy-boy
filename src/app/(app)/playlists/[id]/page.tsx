@@ -172,12 +172,13 @@ async function loadColdTracks(
       snapshot = live.snapshot;
       tracks = await sp.playlistTracks(id);
     } else {
-      const [pl, tr] = await Promise.all([
-        sp.playlist(id),
-        sp.playlistTracks(id),
-      ]);
-      snapshot = pl.snapshot;
-      tracks = tr;
+      // Header first, then the tracks, as the tracks route does: a change mid-read then leaves
+      // the stored snapshot older than the tracks, which the next check re-fetches. Read in
+      // parallel, the header could answer after an edit the items page missed, and the old
+      // tracks would sit under the new snapshot, which no check re-fetches (finding 70116-4).
+      // Costs one round trip on this path; the same two Spotify calls.
+      snapshot = (await sp.playlist(id)).snapshot;
+      tracks = await sp.playlistTracks(id);
     }
   } catch (e) {
     status = e instanceof SpotifyError ? e.status : 0;
