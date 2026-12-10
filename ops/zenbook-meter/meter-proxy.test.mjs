@@ -180,17 +180,22 @@ test("request shapes: execute, batch with stored SQL, sequence, cursor", () => {
 
 // ── The running proxy ───────────────────────────────────────────────────────────────────
 
-async function withProxy(fn) {
+const emptyPipeline = (req, res) => {
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ baton: null, base_url: null, results: [] }));
+};
+
+async function withProxy(fn, answer = emptyPipeline) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "meter-fence-"));
   const fenceFile = path.join(dir, "FENCE_CORE");
+  const logDir = path.join(dir, "log");
   const upstreamHits = [];
   const upstream = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       upstreamHits.push(body);
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ baton: null, base_url: null, results: [] }));
+      answer(req, res);
     });
   });
   await new Promise((r) => upstream.listen(0, "127.0.0.1", r));
@@ -199,7 +204,7 @@ async function withProxy(fn) {
       ...process.env,
       LISTEN: "127.0.0.1:0",
       UPSTREAM: `127.0.0.1:${upstream.address().port}`,
-      LOG_DIR: path.join(dir, "log"),
+      LOG_DIR: logDir,
       FENCE_FILE: fenceFile,
     },
     stdio: ["ignore", "pipe", "inherit"],
@@ -219,8 +224,20 @@ async function withProxy(fn) {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ baton: null, requests: [{ type: "execute", stmt: { sql } }, { type: "close" }] }),
     });
+  /** Every query-log line once `count` are there, or whatever is there after `ms`. */
+  const logLines = async (count, ms = 2000) => {
+    const t0 = Date.now();
+    for (;;) {
+      const files = fs.existsSync(logDir) ? fs.readdirSync(logDir) : [];
+      const lines = files.flatMap((f) =>
+        fs.readFileSync(path.join(logDir, f), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)),
+      );
+      if (lines.length >= count || Date.now() - t0 > ms) return lines;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  };
   try {
-    await fn({ post, fenceFile, upstreamHits });
+    await fn({ post, fenceFile, upstreamHits, logLines });
   } finally {
     child.kill();
     upstream.close();
@@ -248,4 +265,53 @@ test("proxy: fence off by default, 503 for core while the file exists, telemetry
     assert.equal((await post(core)).status, 200);
     assert.equal(upstreamHits.length, 3);
   });
+});
+
+const counted = JSON.stringify({
+  baton: null,
+  results: [{ type: "ok", response: { type: "execute", result: { rows_read: 3, rows_written: 0 } } }],
+});
+
+// sqld ran the statement but its reply was cut (a sqld restart, the 3 AM reboot): the request
+// still leaves its one line, as a meter error (finding 70167-4).
+test("proxy: an upstream response that breaks mid-body leaves one query-log line with a meterError", async () => {
+  await withProxy(
+    async ({ post, logLines }) => {
+      try {
+        await (await post("SELECT * FROM api_log")).arrayBuffer();
+      } catch {
+        // the client sees the broken body
+      }
+      const lines = await logLines(1);
+      assert.equal(lines.length, 1, `log after a broken upstream body: ${JSON.stringify(lines)}`);
+      assert.equal(lines[0].status, 200);
+      assert.ok(lines[0].meterError, "a cut response counts as a meter error");
+      assert.equal(lines[0].stmts, undefined);
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal((await logLines(2, 0)).length, 1, "one line per request");
+    },
+    (req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.write(counted.slice(0, 20));
+      setTimeout(() => res.socket.destroy(), 50);
+    },
+  );
+});
+
+test("proxy control: a complete response leaves exactly one line, with its counters and no meterError", async () => {
+  await withProxy(
+    async ({ post, logLines }) => {
+      assert.equal((await (await post("SELECT * FROM api_log")).json()).results.length, 1);
+      const lines = await logLines(1);
+      assert.equal(lines.length, 1);
+      assert.equal(lines[0].meterError, undefined);
+      assert.equal(lines[0].stmts[0].rr, 3);
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal((await logLines(2, 0)).length, 1, "one line per request");
+    },
+    (req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(counted);
+    },
+  );
 });

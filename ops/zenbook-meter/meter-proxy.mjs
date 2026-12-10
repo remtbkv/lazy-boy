@@ -235,12 +235,29 @@ const server = http.createServer((req, res) => {
       logLine({ ts, path: req.url, status: 503, ms: Math.round(performance.now() - t0), fenced: { fp, sql } });
       return;
     }
+    // One query-log line per request, however it ends: a complete response, a response sqld
+    // started but whose body broke (a sqld restart, the 3 AM reboot), or no response at all.
+    let logged = false;
+    const logOnce = (entry) => {
+      if (logged) return;
+      logged = true;
+      logLine(entry);
+    };
     const up = http.request(
       { host: UHOST, port: UPORT, method: req.method, path: req.url, headers: req.headers, agent },
       (ures) => {
         res.writeHead(ures.statusCode ?? 502, ures.headers);
         const resChunks = [];
         let firstByteMs = null;
+        const entryOf = () => ({
+          ts,
+          path: req.url,
+          status: ures.statusCode,
+          ms: Math.round(performance.now() - t0),
+          ttfb: firstByteMs === null ? null : Math.round(firstByteMs),
+          bytes: resChunks.reduce((n, c) => n + c.length, 0),
+          funnel: req.headers["tailscale-funnel-request"] ? 1 : 0,
+        });
         ures.on("data", (c) => {
           if (firstByteMs === null) firstByteMs = performance.now() - t0;
           resChunks.push(c);
@@ -248,15 +265,7 @@ const server = http.createServer((req, res) => {
         });
         ures.on("end", () => {
           res.end();
-          const entry = {
-            ts,
-            path: req.url,
-            status: ures.statusCode,
-            ms: Math.round(performance.now() - t0),
-            ttfb: firstByteMs === null ? null : Math.round(firstByteMs),
-            bytes: resChunks.reduce((n, c) => n + c.length, 0),
-            funnel: req.headers["tailscale-funnel-request"] ? 1 : 0,
-          };
+          const entry = entryOf();
           try {
             if (req.method === "POST" && /\/v[23]\/(pipeline|cursor)$/.test(req.url ?? "")) {
               const body = reqBuf.length ? JSON.parse(reqBuf.toString("utf8")) : null;
@@ -266,15 +275,23 @@ const server = http.createServer((req, res) => {
           } catch (e) {
             entry.meterError = String(e).slice(0, 200);
           }
-          logLine(entry);
+          logOnce(entry);
         });
-        ures.on("error", () => res.destroy());
+        // A body cut short: sqld ran the statements, but their counters never arrived, so the
+        // line carries a meterError (meter-report counts it in meter_errors) and no stmts.
+        const broken = (e) => {
+          if (ures.complete) return;
+          res.destroy();
+          logOnce({ ...entryOf(), meterError: String(e ?? "upstream response ended before its body did").slice(0, 200) });
+        };
+        ures.on("error", broken);
+        ures.on("close", () => broken());
       },
     );
     up.on("error", (e) => {
       if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" });
       res.end(`meter-proxy upstream error: ${e.message}`);
-      logLine({ ts, path: req.url, status: 502, ms: Math.round(performance.now() - t0), meterError: String(e) });
+      logOnce({ ts, path: req.url, status: 502, ms: Math.round(performance.now() - t0), meterError: String(e) });
     });
     up.end(reqBuf);
   });
