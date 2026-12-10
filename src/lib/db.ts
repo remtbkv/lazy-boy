@@ -3356,10 +3356,17 @@ export async function getRecentlyPlayedQuotaWindows(): Promise<QuotaWindow[]> {
   const client = await getTelemetryClient();
   // Bounded to the retention window and served by idx_api_log_path_ts — this used to be an
   // unbounded scan on an unindexed predicate, on the page whose subject is read cost.
+  // The read starts at the first quota-day start inside the retention, so the day the cutoff
+  // falls in is left out rather than listed with only its later calls (a low "banned at N";
+  // finding 70117-3). Reading that day from its start would not make it whole: a prune at any
+  // hour has deleted rows up to 30 days before it, which can be past that day's start.
+  const cutoff = Date.now() - API_LOG_TTL_MS;
+  const firstWholeDay =
+    RP_QUOTA_ANCHOR_MS + Math.ceil((cutoff - RP_QUOTA_ANCHOR_MS) / RP_QUOTA_DAY_MS) * RP_QUOTA_DAY_MS;
   const res = await client.execute({
     sql: `SELECT ts, status, retry_after, COALESCE(source, 'untagged') AS source
-          FROM api_log WHERE path = ? AND ts > ? ORDER BY ts`,
-    args: [RP_QUOTA_PATH, Date.now() - API_LOG_TTL_MS],
+          FROM api_log WHERE path = ? AND ts >= ? ORDER BY ts`,
+    args: [RP_QUOTA_PATH, firstWholeDay],
   });
   const rows = plainRows(res.rows) as {
     ts: number;
