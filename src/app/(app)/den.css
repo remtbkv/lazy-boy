@@ -1,5 +1,5 @@
 /* App skin — scoped entirely under #den-root so the main app's tokens/styles are
-   untouched. Cool-neutral "ink" palette (Rem's pick). Green stays semantic: green =
+   untouched. Cool-neutral "ink" palette (Rem's pick). The amber accent stays semantic: accent =
    alive/now (played today, syncing, live). */
 
 /* ---- Phone density -----------------------------------------------------------------
@@ -173,13 +173,13 @@ html:has(#den-root) body {
 .den-panda-awake  { animation: den-sway 3.2s ease-in-out infinite; transform-origin: 50% 85%; }
 
 /* ---- Now-playing ring (phone) ----------------------------------------------------
-   The playing state on the header chip's art: a thin green ring that stands OFF the
+   The playing state on the header chip's art: a thin accent ring that stands OFF the
    cover (the art span carries 2.5px of padding, so the ring never overlaps the art the
    way the old 2px box-shadow on the img did), breathing slowly while the song runs.
    Phone only — the desktop chip carries the title + progress bar instead. */
 @keyframes lb-np-pulse {
-  0%, 100% { box-shadow: 0 0 0 1.5px rgba(29, 185, 84, 0.9); }
-  50%      { box-shadow: 0 0 0 1.5px rgba(29, 185, 84, 0.35); }
+  0%, 100% { box-shadow: 0 0 0 1.5px rgba(240, 166, 60, 0.9); }
+  50%      { box-shadow: 0 0 0 1.5px rgba(240, 166, 60, 0.35); }
 }
 .np-live {
   animation: lb-np-pulse 2.6s ease-in-out infinite;

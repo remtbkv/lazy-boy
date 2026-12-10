@@ -37,7 +37,7 @@ Rem was asked on Oct 15 at 4:15 PM and has not answered yet. An answer from him 
 - No uppercase letter-spaced labels anywhere. Title case for column headers, sentence case elsewhere.
 - Figtree only (`var(--font-sans)`, already loaded). Weight and size do the work. Geist Mono
   (`var(--font-geist-mono)`, Tailwind `font-mono`) only for machine strings on the Usage page.
-- Selection is neutral: grey fills, lines or inverted ink, never green. Green (`#1db954`) means
+- Selection is neutral: grey fills, lines or inverted ink, never the accent. The amber accent (`#f0a63c`, Spotify green until Dec 10, 2026) means
   "playing now" and nothing else.
 - Hover reveals extra controls on desktop; everything is reachable by touch on the phone; every phone
   control has a 44px tap target even when it draws smaller.

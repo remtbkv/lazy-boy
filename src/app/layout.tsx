@@ -3,8 +3,8 @@ import { Figtree, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 
-// Figtree — a geometric sans close to Spotify's "Circular", so the app feels
-// familiar to Spotify users.
+// Figtree — the app's sans (not a Spotify typeface: Developer Policy,
+// Visual Differentiation).
 const fontSans = Figtree({
   variable: "--font-sans",
   subsets: ["latin"],

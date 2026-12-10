@@ -1,8 +1,9 @@
 # CONVENTIONS.md
 
-## Theme — dark, Spotify-flavored
+## Theme — dark, amber accent
 
-Goal: visually close to the Spotify app (dark, green accent) but a clean web UI. Light on
+Goal: a clean dark web UI that does not read as a Spotify product (Developer Policy, Visual
+Differentiation, effective Jan 7, 2027: no Spotify-like color scheme). Light on
 chrome, content-forward.
 
 Palette (CSS variables in `src/app/globals.css`, mapped to Tailwind/shadcn tokens):
@@ -15,14 +16,14 @@ Palette (CSS variables in `src/app/globals.css`, mapped to Tailwind/shadcn token
 | `--muted`          | `#26262d`  | subtle surfaces                      |
 | `--foreground`     | `#ededed`  | primary text                         |
 | `--muted-fore...`  | `#a1a1aa`  | secondary text                       |
-| `--primary`        | `#1db954`  | Spotify green — primary actions      |
-| `--primary-fore..` | `#0a0a0c`  | text on green                        |
+| `--primary`        | `#f0a63c`  | amber accent — primary actions       |
+| `--primary-fore..` | `#0a0a0c`  | text on the accent                   |
 | `--border`         | `#26262d`  | hairlines                            |
-| `--ring`           | `#1db954`  | focus ring                           |
+| `--ring`           | `#f0a63c`  | focus ring                           |
 | radius             | `0.75rem`  | rounded, modern                      |
 
-- Green is for **primary CTAs and active state only** — don't flood the UI with it.
-- Prefer neutral surfaces + one green accent per view.
+- The accent is for **primary CTAs and active state only** — don't flood the UI with it.
+- Prefer neutral surfaces + one accent per view.
 - Use shadcn components; don't hand-roll buttons/inputs/dialogs.
 - **Selection vs hover:** show selection with a subtle **fill** (`bg-white/[0.06]`) and hover
   with a **border change only** (`hover:border-white/20`, no fill). Keeping the fill exclusive

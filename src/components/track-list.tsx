@@ -212,7 +212,7 @@ export function TrackList({
                           });
                         }}
                         onDoubleClick={(e) => e.stopPropagation()}
-                        className="flex size-5 items-center justify-center text-[#1db954]"
+                        className="flex size-5 items-center justify-center text-primary"
                       >
                         {isPlayingNow ? (
                           <Pause className="size-3.5" fill="currentColor" />
@@ -232,7 +232,7 @@ export function TrackList({
                       <span
                         className={
                           "truncate text-sm select-text" +
-                          (isCurrent ? " text-[#1db954]" : "")
+                          (isCurrent ? " text-primary" : "")
                         }
                       >
                         {t.title}

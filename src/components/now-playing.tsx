@@ -7,7 +7,7 @@ import { useNowPlaying } from "@/components/now-playing-context";
 
 // Compact now-playing chip in the header (left of the avatar). Purely a display of what's
 // playing — album art, title/artist, and a thin in-track progress bar. On touch a tap
-// toggles play/pause (the art's green ring shows the state); long titles clip and slide on
+// toggles play/pause (the art's accent ring shows the state); long titles clip and slide on
 // hover to reveal the rest. The box width is fixed so changing songs doesn't shift the
 // header (den.css pins it further).
 export function NowPlaying() {
@@ -129,7 +129,7 @@ export function NowPlaying() {
 
   return (
     <div className="relative">
-      {/* Resting display: album art (green ring while playing) + title/artist + a thin
+      {/* Resting display: album art (accent ring while playing) + title/artist + a thin
           in-track progress bar. No chip-wide hover state — it's just a display (long titles
           still slide on hover of the text itself). */}
       <button
@@ -143,7 +143,7 @@ export function NowPlaying() {
         }}
         className="flex cursor-default items-center gap-2.5 rounded-xl px-1 py-1 text-left sm:gap-3 sm:px-2.5 sm:py-2"
       >
-        {/* Phone playing state: a thin green ring on the WRAPPER, held off the art by the
+        {/* Phone playing state: a thin accent ring on the WRAPPER, held off the art by the
             wrapper's own padding (the old 2px shadow sat directly on the img and read as
             part of the cover), breathing while the song runs — den.css .np-live. The
             padding is constant so play/pause never shifts the layout. */}

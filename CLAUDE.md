@@ -22,7 +22,7 @@ the dedupe/clean/queue-save algorithms — they are re-specified in `docs/FEATUR
 - **Auth.js v5 (NextAuth)** with the Spotify provider; access-token refresh in the JWT callback.
 - **Spotify Web API** via a typed service layer (`src/lib/spotify/`), never called directly
   from components.
-- Dark, Spotify-flavored theme (green `#1DB954` accent). See `docs/CONVENTIONS.md`.
+- Dark theme with an amber accent (`#f0a63c`), deliberately not Spotify green: the Developer Policy (effective Jan 7, 2027) bans a Spotify look-alike color scheme. See `docs/CONVENTIONS.md`.
 
 ## Where things live
 
