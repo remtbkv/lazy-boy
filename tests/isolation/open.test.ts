@@ -30,6 +30,14 @@ vi.mock("@libsql/client", async (orig) => {
   };
 });
 
+// The isolation row rides afterResponse() (finding 70113-4): after() collects its callbacks the way
+// Next holds them until the response is out, and T8 drains them before it reads the event.
+const pending = vi.hoisted(() => ({ tasks: [] as (() => unknown)[] }));
+vi.mock("next/server", () => ({ after: (task: () => unknown) => void pending.tasks.push(task) }));
+async function drainAfter() {
+  while (pending.tasks.length) await Promise.all(pending.tasks.splice(0).map((t) => t()));
+}
+
 import { forUserAt, mayApplySchema, openVerdict, StoreRefusedError, USER_SCHEMA_VERSION } from "@/lib/db";
 import { A, B, dumpDb, seedUser, useUserFiles } from "./user-dbs";
 
@@ -92,6 +100,7 @@ describe("T8: a users row pointing B at A's database", () => {
     // An empty harvest still writes the last_sync stamp (lane 7650), so the open refuses it too.
     await expect(asB.recordPlays([])).rejects.toMatchObject({ code: "owner-mismatch" });
     expect(await dumpDb("t8")).toBe(before);
+    await drainAfter();
     expect(await isolationEvents()).toContain(`owner-mismatch|${B}/${B}`);
     // A, already open in this process, is unaffected.
     expect((await a.searchHistory("")).length).toBeGreaterThan(0);
