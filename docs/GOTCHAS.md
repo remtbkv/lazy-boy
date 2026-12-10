@@ -51,7 +51,10 @@ instead of re-investigating. (Pairs with `CLAUDE.md`, `AGENTS.md`, and the other
   (capped at 30 min; lane 8054, 8024-1), and only forces re-login on a genuinely dead refresh token
   (`invalid_grant`). Older cookie-stored tokens, and the tokens a sign-in keeps in the cookie
   when its DB write fails, are migrated into the DB on the first request whose read succeeds, when
-  there is no row or the cookie's grant is newer than the row (a larger `expiresAt`; 70119-2). The
+  there is no row or the cookie's grant is newer than the row (a larger `expiresAt`; 70119-2).
+  Over a row the write is the refresh's compare-and-set on the refresh token of the row it compared
+  against, and the request then goes on with what the store holds, so a grant another request
+  migrated and refreshed in between, or a logout's delete, is not overwritten (70165-1). The
   cookie is never rewritten after sign-in (no-argument `auth()` drops its Set-Cookie), so the
   newer-than check is what stops a stale cookie overwriting a rotated row. If you ever wipe `data/listens.db` you'll need to reconnect once.
 

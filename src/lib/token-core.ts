@@ -158,6 +158,7 @@ export function createTokenCore(store: TokenStore) {
   // The refresh's write: a compare-and-set on the refresh token it refreshed from, like
   // clearTokensIfStale. A logout's delete that lands during the token call stays deleted
   // instead of the refresh writing the grant back (70117-2); sign-in keeps setTokens' upsert.
+  // The jwt callback's cookie-token migration also writes through it when it read a row (70165-1).
   async function setRefreshedTokens(uid: Uid, t: UserTokens, fromRefreshToken: string): Promise<void> {
     assertTokenOwner(t, uid);
     await store.set(uid, t, fromRefreshToken);
@@ -293,6 +294,7 @@ export function createTokenCore(store: TokenStore) {
   return {
     getStored,
     setTokens,
+    setRefreshedTokens,
     clearTokensIfStale,
     refreshShared,
     getValidAccessToken,

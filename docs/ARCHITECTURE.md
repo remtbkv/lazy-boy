@@ -43,7 +43,9 @@ Spotify HTTP — it goes through `resources.ts`. `domain.ts` imports nothing app
   after sign-in); a cookie copy is only retained as a fallback if the DB write fails, and an
   older cookie-stored session is migrated into the DB on its next request. Either kind moves
   when there is no row or the cookie's grant is newer than the row's (`expiresAt`), so a
-  sign-in whose write failed replaces the previous grant's row (70119-2).
+  sign-in whose write failed replaces the previous grant's row (70119-2). Over a row, the write
+  lands only while the row still holds the refresh token it was compared against, so a grant or
+  a logout's delete that reached the row since wins (70165-1).
 - The `jwt` callback refreshes the access token when it's within ~1 min of expiry, using
   `POST https://accounts.spotify.com/api/token` (grant_type=refresh_token). On failure it
   marks the session with `error: "RefreshAccessTokenError"` so the UI can prompt re-login.

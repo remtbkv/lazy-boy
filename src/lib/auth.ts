@@ -271,6 +271,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         t.expiresAt &&
         (!stored || t.expiresAt > stored.expiresAt)
       ) {
+        const readRt = stored?.refreshToken;
         stored = {
           uid,
           accessToken: t.accessToken,
@@ -279,7 +280,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         };
         // Best-effort: if the write fails, keep the cookie tokens and retry next time.
         try {
-          await core.setTokens(uid, stored);
+          // The newer-than check was made on the row read above, so with a row the write is the
+          // refresh's compare-and-set on that row's refresh token: a grant that landed since (another
+          // request's migration and refresh, a sign-in) or a logout's delete wins (70165-1). Then
+          // carry on with what the store holds, which is the cookie's grant only if the write landed.
+          if (readRt === undefined) await core.setTokens(uid, stored);
+          else await core.setRefreshedTokens(uid, stored, readRt);
+          stored = await core.getStored(uid);
           publishTokens(uid, stored);
           delete t.accessToken;
           delete t.refreshToken;
