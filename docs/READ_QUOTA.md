@@ -128,7 +128,11 @@ the primary, ~1,000+ calls/day.
    client patches its in-memory index with the delta instead of waiting for a rebuild —
    `refreshHistoryAction` takes the index's newest play minute and returns the plays it
    is missing (`searchHistory("", n)` head check ~3 billed rows steady-state, delta rows
-   only when there is one; includes cron-synced plays, which `added` alone would miss),
+   only when there is one; includes cron-synced plays, which `added` alone would miss;
+   **Dec 10:** since the boundary minute became inclusive (Aug 19, T2.5) the 50-row delta
+   read also runs when the client holds the newest minute, so it runs on every
+   steady-state refresh, and `history_refresh` now charges the rows its reads returned,
+   1 + 50 steady-state, in place of a flat 5: finding 70146-7, lane 70199),
    and `patchHistoryPayload` (`src/lib/history-patch.ts`, known-answer tested) merges
    them newest-first, idempotently. The 10-min lag now applies only to a cold page load
    and to the all-time list.

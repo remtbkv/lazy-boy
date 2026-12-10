@@ -8,7 +8,6 @@ import { syncRecentPlays } from "@/lib/sync/history";
 import { forUser, ledgerAdd, type DayStats, type StoredPlaylist, type TrackStats, type UserStore } from "@/lib/db";
 import { currentMode } from "@/lib/budget/mode";
 import { SYNC_ON_LOAD } from "@/lib/budget/modes";
-import { HISTORY_REFRESH_EXTRA_ROWS } from "@/lib/read-costs";
 import { tzOffsetMinutes } from "@/lib/tz";
 
 // Listen-history data actions for Home — DB reads only, except refreshHistoryAction (below),
@@ -159,47 +158,61 @@ export async function refreshHistoryAction(
     // it is the term an open tab contributes. Only the sync plus this action's own bounded
     // head/delta check are charged here — the strip, the day and the all-time list below are
     // ledgered under their own readers, and counting them twice would hide a real residual.
-    // A frozen call ran no sync, so only the head/delta check is charged.
-    afterResponse(() =>
-      harvest
-        ? store.ledgerSyncCall("history_refresh", added, HISTORY_REFRESH_EXTRA_ROWS)
-        : ledgerAdd("history_refresh", HISTORY_REFRESH_EXTRA_ROWS),
-    );
-    const tz = await tzOffsetMinutes(store);
+    // A frozen call ran no sync, so only the head/delta check is charged. The head/delta
+    // check is charged the rows its reads returned (finding 70146-7: a flat 5 under-charged
+    // the steady-state 50-row read), so the charge waits for those reads to settle, and is
+    // made whether they succeed or fail, as it was before them.
+    let deltaRows = 0;
+    const readNewest = async (limit: number) => {
+      const rows = await store.searchHistory("", limit);
+      deltaRows += rows.length;
+      return rows;
+    };
+    const charge = () =>
+      afterResponse(() =>
+        harvest
+          ? store.ledgerSyncCall("history_refresh", added, deltaRows)
+          : ledgerAdd("history_refresh", deltaRows),
+      );
     let historyBehind = false;
+    // The plays the client's index is missing, for its instant search patch.
+    // searchHistory with an empty query is "newest N plays, one row each" via
+    // idx_plays_played_at, bounded by the delta, never a scan. The steady-state cost is the
+    // 1-row head check plus a re-read of up to 50 rows: the boundary minute is inclusive
+    // (below), so the 50-row read runs whenever the client holds the newest minute, not only
+    // when there is a delta.
+    const newPlaysRead = (async (): Promise<TrackStats[] | null> => {
+      if (sinceMinute == null) return added > 0 ? readNewest(Math.min(added, 50)) : null;
+      const head = await readNewest(1);
+      const newest = head[0] ? Math.floor(Date.parse(head[0].lastPlayed) / 60000) : null;
+      // `>=` on the boundary minute, not `>`: a second play landing in the SAME minute
+      // the client already holds was strictly-greater-filtered out of every delta and
+      // stayed missing until the next cold payload (audit 2026-08-19, T2.5). The client
+      // patch dedupes on (identity, minute), so re-delivering the boundary is free; it
+      // counts per key, so a replay of the same song in that minute still lands (8026-3).
+      if (newest == null || newest < sinceMinute) return null;
+      let rows = await readNewest(50);
+      // A full 50 whose oldest row is still at or after the held minute may have cut off
+      // older plays the client lacks: a Home tab hidden for hours catches up with ONE
+      // refresh, then holds the patched payload's newest minute, so plays below the 50 were
+      // never asked for again (finding 8026-4, lane 8057). Read on to the ceiling; past it,
+      // tell the client to refetch the payload instead.
+      if (rows.length === 50 && minuteOf(rows[49]) >= sinceMinute) {
+        rows = await readNewest(HISTORY_DELTA_MAX);
+        if (rows.length === HISTORY_DELTA_MAX && minuteOf(rows[rows.length - 1]) >= sinceMinute) {
+          historyBehind = true;
+          return null;
+        }
+      }
+      const fresh = rows.filter((r) => minuteOf(r) >= sinceMinute);
+      return fresh.length > 0 ? fresh : null;
+    })();
+    void newPlaysRead.then(charge, charge);
+    const tz = await tzOffsetMinutes(store);
     const [daily, allTime, newPlays] = await Promise.all([
       store.getDailyStats(tz, Math.max(14, Math.min(days, 100000))),
       store.getAllTimeStats(),
-      // The plays the client's index is missing, for its instant search patch.
-      // searchHistory with an empty query is "newest N plays, one row each" via
-      // idx_plays_played_at, so the steady-state cost is a 1-row head check and a delta
-      // fetch only runs when there is one — bounded by the delta, never a scan.
-      (async (): Promise<TrackStats[] | null> => {
-        if (sinceMinute == null) return added > 0 ? store.searchHistory("", Math.min(added, 50)) : null;
-        const head = await store.searchHistory("", 1);
-        const newest = head[0] ? Math.floor(Date.parse(head[0].lastPlayed) / 60000) : null;
-        // `>=` on the boundary minute, not `>`: a second play landing in the SAME minute
-        // the client already holds was strictly-greater-filtered out of every delta and
-        // stayed missing until the next cold payload (audit 2026-08-19, T2.5). The client
-        // patch dedupes on (identity, minute), so re-delivering the boundary is free; it
-        // counts per key, so a replay of the same song in that minute still lands (8026-3).
-        if (newest == null || newest < sinceMinute) return null;
-        let rows = await store.searchHistory("", 50);
-        // A full 50 whose oldest row is still at or after the held minute may have cut off
-        // older plays the client lacks: a Home tab hidden for hours catches up with ONE
-        // refresh, then holds the patched payload's newest minute, so plays below the 50 were
-        // never asked for again (finding 8026-4, lane 8057). Read on to the ceiling; past it,
-        // tell the client to refetch the payload instead.
-        if (rows.length === 50 && minuteOf(rows[49]) >= sinceMinute) {
-          rows = await store.searchHistory("", HISTORY_DELTA_MAX);
-          if (rows.length === HISTORY_DELTA_MAX && minuteOf(rows[rows.length - 1]) >= sinceMinute) {
-            historyBehind = true;
-            return null;
-          }
-        }
-        const fresh = rows.filter((r) => minuteOf(r) >= sinceMinute);
-        return fresh.length > 0 ? fresh : null;
-      })(),
+      newPlaysRead,
     ]);
     const day =
       want === "latest"

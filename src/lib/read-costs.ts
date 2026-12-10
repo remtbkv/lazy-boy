@@ -94,12 +94,17 @@ export function landedSyncTickRows(plays: number = CALIBRATION.plays): number {
 }
 
 /** `refreshHistoryAction`'s own reads on top of the sync call it makes: the
- *  `searchHistory("", 1)` head check (one indexed row) and, only when the client's index is
- *  actually behind, up to 50 more delta rows (and, only when those 50 do not reach back to the
+ *  `searchHistory("", 1)` head check (one indexed row) and, when the client's index is
+ *  behind or holds the newest minute (the boundary minute is inclusive, T2.5), up to 50 more delta rows (and, only when those 50 do not reach back to the
  *  client's held minute, one read of up to 1,000: a hidden tab's catch-up, 8026-4). The strip / day / all-time reads it also
  *  triggers are ledgered under their OWN readers, so they are deliberately not counted here
- *  — including them would double-count them. */
-export const HISTORY_REFRESH_EXTRA_ROWS = 5;
+ *  — including them would double-count them.
+ *
+ *  No constant: the action charges these reads the rows they returned, counted at the call
+ *  site once they settle (history-actions.ts). The flat 5 this replaced under-charged the
+ *  steady state, where the inclusive boundary minute runs the 50-row read on every refresh
+ *  (finding 70146-7, lane 70199). Rows returned is a lower bound on what the store bills:
+ *  the 50-row read's plan visited 171 rows on lane 70146's fixture. */
 
 /** The once-a-day full context pass, `unresolvedContextUris()`: a full `plays` scan plus a
  *  `contexts` probe for every play that has a context. 7,194 + 6,951 ≈ 14.1K at calibration
