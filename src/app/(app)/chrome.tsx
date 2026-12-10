@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { announceTabReset } from "@/lib/tab-reset";
+import { announceTabReset, isTabResetClick } from "@/lib/tab-reset";
 import { clearStored, idbKV } from "@/lib/search-cache";
 import { clearThisBrowser, userStorageName } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
@@ -138,8 +138,8 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
           // The mark is a Home link too, so it clears Home's search for the same reason the
           // Home tab does — leaving one of the two inert would just be the same complaint
           // again.
-          onClick={() => {
-            if (pathname === "/home") announceTabReset("home");
+          onClick={(e) => {
+            if (isTabResetClick(e, pathname, "/home")) announceTabReset("home");
           }}
         >
           <img
@@ -164,9 +164,9 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
               }}
               // Pressing the tab you are already on is a navigation to nowhere, so the page
               // keeps whatever was in its search box. Tell it to clear (tab-reset.ts) — Rem,
-              // 2026-08-22.
-              onClick={() => {
-                if (pathname === t.href) announceTabReset(t.key);
+              // 2026-08-22. A modified click opens the tab elsewhere and leaves it alone.
+              onClick={(e) => {
+                if (isTabResetClick(e, pathname, t.href)) announceTabReset(t.key);
               }}
               className={cn(
                 // No focus ring on the tabs: arrow-key nav moves DOM focus with the

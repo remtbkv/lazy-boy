@@ -17,6 +17,22 @@ import { useEffect, useRef } from "react";
 const BUS = new EventTarget();
 const EVENT = "lb:tab-reset";
 
+/** Whether a click on a nav link to `href` is a press of the tab already showing: a primary
+ *  button with no modifier, not already handled, on that route. A Cmd/Ctrl/Shift/Alt-click is
+ *  the browser opening the link in a new tab or window, not a navigation to nowhere, so it must
+ *  leave this page's search alone (finding 70145-3). Next's Link runs the onClick before its own
+ *  modified-click check, so the chrome asks here first — the same test its arrow-key handler
+ *  applies to keys. */
+export function isTabResetClick(
+  e: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "defaultPrevented">,
+  pathname: string,
+  href: string,
+): boolean {
+  if (e.defaultPrevented || e.button !== 0) return false;
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return false;
+  return pathname === href;
+}
+
 /** Fired by the chrome when a nav target is the route already showing. */
 export function announceTabReset(tab: string): void {
   BUS.dispatchEvent(new CustomEvent(EVENT, { detail: tab }));
