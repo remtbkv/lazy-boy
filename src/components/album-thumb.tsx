@@ -1,5 +1,10 @@
 // Small square album-art thumbnail with a themed music-note fallback. Shared by
 // the track list and the listening-history table.
+
+"use client";
+
+import { useState } from "react";
+
 export function AlbumThumb({
   src,
   className = "size-10",
@@ -7,12 +12,16 @@ export function AlbumThumb({
   src?: string | null;
   className?: string;
 }) {
-  if (src) {
+  // The src whose load failed (a 404, a dropped connection) shows the note. A new src is not
+  // the failed one, so it gets the image again (finding 7416-1).
+  const [failed, setFailed] = useState<string | null>(null);
+  if (src && src !== failed) {
     return (
       <img
         src={src}
         alt=""
         loading="lazy"
+        onError={() => setFailed(src)}
         className={`${className} shrink-0 rounded bg-muted object-cover`}
       />
     );
