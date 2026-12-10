@@ -951,14 +951,22 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // read covers all the (track, played_at) pairs that could already exist.
   const minAt = plays.reduce((m, p) => (p.playedAt < m ? p.playedAt : m), plays[0].playedAt);
   const existingRes = await client.execute({
-    sql: `SELECT track_id AS trackId, played_at AS playedAt FROM plays WHERE played_at >= ?`,
+    sql: `SELECT track_id AS trackId, played_at AS playedAt, skipped, context_type AS contextType
+          FROM plays WHERE played_at >= ?`,
     args: [minAt],
   });
   const existingRows = plainRows(existingRes.rows) as unknown as {
     trackId: string;
     playedAt: string;
+    skipped: number | null;
+    contextType: string | null;
   }[];
   const existing = new Set(existingRows.map(playKey));
+  // A real play still unruled in the window: a call cut off in the passes after its batch left
+  // its new play and that play's reset successor NULL, and its rerun of the same harvest
+  // inserts nothing, so the passes run on this instead (finding 8600-1). A completed pass
+  // leaves no real play NULL, so a steady tick still runs neither.
+  const pending = existingRows.some((r) => r.skipped === null && r.contextType !== "backfill");
 
   const stmts: InStatement[] = tracksNeedingWrite(tracks, cached).map(trackUpsertStmt);
   const renamed = identityChanges(tracks, cached);
@@ -1019,17 +1027,15 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // A no-change tick (the steady-state cron every couple of minutes) wrote only last_sync —
   // nothing a cached read serves — so skip the orphan recompute (~0.2s UPDATE over zero rows)
   // it would otherwise pay each tick.
-  if (insertResultIdx.length > 0) {
-    // Give the plays we just inserted their membership verdict before anything reads them.
-    await recomputeOrphanFlags(u, { newOnly: true });
-    // …and rule on skips: every pending play — the new ones and the successors the batch
-    // re-opened — has its predecessor in the store now.
-    await recomputeSkipFlags(u);
-  } else if (arrived.length > 0) {
-    // No new play, but a song's duration landed and the batch re-opened its plays' verdicts.
-    await recomputeSkipFlags(u);
-    await refreshAfterDurationArrivals(u);
-  }
+  const inserted = insertResultIdx.length > 0;
+  // Give the plays we just inserted (or a cut-off call left, `pending`) their membership
+  // verdict before anything reads them.
+  if (inserted || pending) await recomputeOrphanFlags(u, { newOnly: true });
+  // …and rule on skips: every pending play — the new ones and the successors the batch
+  // re-opened — has its predecessor in the store now. With no new play, a song's duration
+  // that landed also re-opened its plays' verdicts in the batch.
+  if (inserted || pending || arrived.length > 0) await recomputeSkipFlags(u);
+  if (!inserted && arrived.length > 0) await refreshAfterDurationArrivals(u);
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   if (changed) dropWriteSeqCache(u);
   let added = 0;
@@ -1319,7 +1325,8 @@ const NOT_SKIPPED = `(p.skipped IS NULL OR p.skipped = 0)`;
  *  permissive); when the duration lands later, the track write re-opens that song's plays
  *  (reopenVerdictStmts) and they are ruled again here. A play is ruled the moment it
  *  lands — its predecessor is already stored.
- *  Runs after each sync that inserted plays; the pending set is tiny (idx_plays_skip_null).
+ *  Runs after each sync that inserted plays, and after one whose window still holds a pending
+ *  real play (a cut-off call's rerun, finding 8600-1); the pending set is tiny (idx_plays_skip_null).
  *
  *  TIES (two plays sharing one played_at) break on track_id, everywhere a gap chain is
  *  ordered — a verdict is a fact about the TIMELINE, and the rowid tie-break made it an
