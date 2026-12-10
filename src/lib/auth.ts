@@ -260,8 +260,17 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // later request resolve the token.
         return t;
       }
-      // Migrate older sessions that kept tokens in the cookie into the DB once.
-      if (!stored && t.refreshToken && t.accessToken && t.expiresAt) {
+      // Move tokens the cookie still carries into the DB: older sessions that kept them there,
+      // and a sign-in whose token write failed (above), which usually finds the previous
+      // grant's row still stored (70119-2). Only a grant newer than the row moves. auth() never
+      // rewrites the cookie (the no-argument form drops its Set-Cookie), so these tokens come
+      // back on every request, and once a refresh has rotated the row they are stale.
+      if (
+        t.refreshToken &&
+        t.accessToken &&
+        t.expiresAt &&
+        (!stored || t.expiresAt > stored.expiresAt)
+      ) {
         stored = {
           uid,
           accessToken: t.accessToken,

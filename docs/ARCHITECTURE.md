@@ -41,7 +41,9 @@ Spotify HTTP — it goes through `resources.ts`. `domain.ts` imports nothing app
   database, read through `src/lib/token-core.ts`, keyed by uid), which is the single source of
   truth. The JWT cookie is kept lean (tokens deleted from it
   after sign-in); a cookie copy is only retained as a fallback if the DB write fails, and an
-  older cookie-stored session is migrated into the DB on its next request.
+  older cookie-stored session is migrated into the DB on its next request. Either kind moves
+  when there is no row or the cookie's grant is newer than the row's (`expiresAt`), so a
+  sign-in whose write failed replaces the previous grant's row (70119-2).
 - The `jwt` callback refreshes the access token when it's within ~1 min of expiry, using
   `POST https://accounts.spotify.com/api/token` (grant_type=refresh_token). On failure it
   marks the session with `error: "RefreshAccessTokenError"` so the UI can prompt re-login.

@@ -49,8 +49,11 @@ instead of re-investigating. (Pairs with `CLAUDE.md`, `AGENTS.md`, and the other
   (429/5xx/network) at 300 and 600 ms, except that a Retry-After longer than that backoff
   ends the refresh at once and holds that user's refreshes on this instance until it passes
   (capped at 30 min; lane 8054, 8024-1), and only forces re-login on a genuinely dead refresh token
-  (`invalid_grant`). Older cookie-stored tokens are migrated into the DB on first
-  request. If you ever wipe `data/listens.db` you'll need to reconnect once.
+  (`invalid_grant`). Older cookie-stored tokens, and the tokens a sign-in keeps in the cookie
+  when its DB write fails, are migrated into the DB on the first request whose read succeeds, when
+  there is no row or the cookie's grant is newer than the row (a larger `expiresAt`; 70119-2). The
+  cookie is never rewritten after sign-in (no-argument `auth()` drops its Set-Cookie), so the
+  newer-than check is what stops a stale cookie overwriting a rotated row. If you ever wipe `data/listens.db` you'll need to reconnect once.
 
 ## Hydration mismatches (React #418/#423/#425)
 
