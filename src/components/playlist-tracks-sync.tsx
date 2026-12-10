@@ -39,7 +39,11 @@ export function PlaylistTracksSync({
       .then((d) => {
         // Only refresh when the tracks actually changed — an unchanged snapshot returns
         // {ok:true, changed:false} and must not trigger a needless re-render.
-        if (mounted && d.ok && d.changed) router.refresh();
+        if (!(d.ok && d.changed)) return;
+        // The refreshed page renders with the snapshot the route just stored: stamp its key
+        // first, so that render does not POST again for a second header read (70155-3).
+        lastAttempt.set(`${playlistId}:${d.snapshot ?? ""}`, Date.now());
+        if (mounted) router.refresh();
       })
       .catch(() => {});
     return () => {
