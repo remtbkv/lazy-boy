@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { unstable_rethrow } from "next/navigation";
-import { signIn, signOut, getValidAccessTokenFor, spotifyAccessTokenFor } from "@/lib/auth";
+import { signIn, signOut, getValidAccessTokenFor, readSpotifyAccessToken } from "@/lib/auth";
 import type { Uid } from "@/lib/identity";
 import { requireActionUser } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
@@ -43,6 +43,16 @@ function refreshingToken(uid: Uid): () => Promise<OwnedToken> {
     until = Date.now() + 55_000;
     return t;
   };
+}
+
+// The token check for the actions that build their own client (Clean, Delete) instead of calling
+// getSpotify. The user already passed the gate, so a failed read gets getSpotify's sentence, never
+// "Not authenticated"; only a missing token row says that (70119-1, lane 8588).
+async function requireSpotifyToken(uid: Uid): Promise<void> {
+  const t = await readSpotifyAccessToken(uid).catch((e: unknown) => {
+    throw new Error("Couldn't read your Spotify session. Try again in a moment.", { cause: e });
+  });
+  if (!t) throw new Error("Not authenticated");
 }
 
 // ---- auth ----
@@ -138,7 +148,7 @@ export async function startCleanAction(
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
-    if (!(await spotifyAccessTokenFor(user.uid))) throw new Error("Not authenticated");
+    await requireSpotifyToken(user.uid);
     const store = forUser(user.uid);
     // Background bulk work can outlive the access token → refreshing getter, not a fixed
     // string (a 1h+ clean would otherwise 401 mid-run). Patient: ride out rate limits.
@@ -205,7 +215,7 @@ export async function deletePlaylistAction(
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
-    if (!(await spotifyAccessTokenFor(user.uid))) throw new Error("Not authenticated");
+    await requireSpotifyToken(user.uid);
     const store = forUser(user.uid);
     // Getter, not a fixed string: the delete is quick, but the fire-and-forget resync
     // below can outlive the token.
