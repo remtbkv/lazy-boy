@@ -3755,8 +3755,9 @@ export type ClientMetricsPage = {
  *  usage page reads across — a row per open, a column per part. */
 export type PageOpen = {
   page: string;
-  /** The beacon's arrival, so within ~10s of the open itself (metrics-client.ts flushes on a
-   *  timer and on pagehide). Exact enough to find "the slow one at 3:41pm", which is its job. */
+  /** The ts of the open's first row: the browser's observation time of its pageview since T1.8
+   *  (metrics-client.ts stamps each event's `at`); an old client's row carries the beacon's
+   *  arrival instead. Exact enough to find "the slow one at 3:41pm", which is its job. */
   at: string;
   /** `load` = the browser fetched the document; `nav` = an in-app link. Decided by whether the
    *  web vitals filed against it, which only happens for the view the document loaded. */
@@ -3863,8 +3864,9 @@ export async function getClientLoadSpeed(): Promise<ClientLoadSpeed> {
     { views: number; errors: number; visits: number[]; samples: Map<string, number[]> }
   >();
   // One entry per view, keyed by session + the view id metrics-client.ts stamped on every row
-  // of that view. `seq` is the row id it was last seen at — the only reliable ordering, since
-  // every row of one beacon shares a `ts`.
+  // of that view. The list is ordered by `at`, the open's first row's observation time; `seq`,
+  // the row id it was last seen at, breaks ties (an old client's beacon gave every row one
+  // arrival `ts`). Ordering by `seq` alone listed a long-held tab by when it closed.
   const opens = new Map<string, PageOpen & { seq: number }>();
   const errors: ClientError[] = [];
   for (const row of res.rows) {
@@ -3942,7 +3944,9 @@ export async function getClientLoadSpeed(): Promise<ClientLoadSpeed> {
   // Playlists off the list entirely on a day spent on Home.
   const perPage = new Map<string, number>();
   const recent: PageOpen[] = [];
-  for (const open of [...opens.values()].sort((a, b) => b.seq - a.seq)) {
+  for (const open of [...opens.values()].sort(
+    (a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.seq - a.seq),
+  )) {
     if (!open.page) continue;
     const n = perPage.get(open.page) ?? 0;
     if (n >= OPENS_PER_PAGE) continue;
