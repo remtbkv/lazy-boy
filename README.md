@@ -14,7 +14,7 @@ need is a (free) Spotify developer app.
 2. **Install + configure:**
    ```bash
    npm install
-   npm run setup     # creates .env.local and generates AUTH_SECRET for you
+   npm run setup     # creates .env.local and generates AUTH_SECRET and OWNER_UID for you
    ```
    Then paste your Spotify **Client ID** and **Secret** into `.env.local`. That's the only
    thing you must fill in for local use. Everything else is optional (see comments).

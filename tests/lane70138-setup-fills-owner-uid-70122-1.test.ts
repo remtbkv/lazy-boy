@@ -1,0 +1,64 @@
+// Lane 70138, finding 70122-1 (ported from lane 70122's red test). scripts/setup.mjs
+// (`npm run setup`, README step 2) filled AUTH_SECRET alone and left OWNER_UID blank, yet said
+// only the Spotify Client ID and Secret were left to paste. Since multi-user Phase 1 an unset or
+// malformed OWNER_UID refuses every sign-in (src/lib/auth.ts signIn), so a new user who followed
+// README could not sign in. The fill now writes a uid-shaped OWNER_UID (identity.ts newUid's
+// alphabet) where the copied line is blank, and never overwrites a value already set.
+//
+// setup.mjs runs as a child process with its cwd in a scratch directory under TMPDIR holding a
+// copy of .env.example. No env file is loaded, no store and no network.
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const root = path.resolve(__dirname, "..");
+const example = readFileSync(path.join(root, ".env.example"), "utf8");
+
+function scratch(exampleText?: string) {
+  const dir = mkdtempSync(path.join(tmpdir(), "lb70138-setup-"));
+  if (exampleText === undefined) copyFileSync(path.join(root, ".env.example"), path.join(dir, ".env.example"));
+  else writeFileSync(path.join(dir, ".env.example"), exampleText);
+  return dir;
+}
+
+function setup(dir: string) {
+  const r = spawnSync(process.execPath, [path.join(root, "scripts", "setup.mjs")], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { PATH: process.env.PATH!, HOME: dir },
+  });
+  return { status: r.status, out: `${r.stdout}${r.stderr}` };
+}
+
+const value = (text: string, key: string) => text.match(new RegExp(`^${key}=(.*)$`, "m"))?.[1];
+const envLocal = (dir: string) => readFileSync(path.join(dir, ".env.local"), "utf8");
+
+describe("lane 70138: npm run setup fills OWNER_UID with AUTH_SECRET (70122-1)", () => {
+  const dir = scratch();
+
+  it("the .env.local it writes lets the owner sign in: OWNER_UID is uid-shaped, AUTH_SECRET is 32 bytes", () => {
+    expect(value(example, "OWNER_UID")).toBe("");
+    const r = setup(dir);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toMatch(/that's all you need for\s+local use/);
+    const env = envLocal(dir);
+    expect(value(env, "OWNER_UID")).toMatch(/^[a-z2-7]{12}$/);
+    expect(Buffer.from(value(env, "AUTH_SECRET") ?? "", "base64").length).toBe(32);
+  });
+
+  it("control: a second run leaves the file as it was", () => {
+    const before = envLocal(dir);
+    const r = setup(dir);
+    expect(r.out).toContain(".env.local already exists");
+    expect(envLocal(dir)).toBe(before);
+  });
+
+  it("control: an OWNER_UID already set in the copied file is kept", () => {
+    const preset = scratch(example.replace(/^OWNER_UID=$/m, "OWNER_UID=prodvalue2345"));
+    const r = setup(preset);
+    expect(r.status, r.out).toBe(0);
+    expect(value(envLocal(preset), "OWNER_UID")).toBe("prodvalue2345");
+  });
+});
