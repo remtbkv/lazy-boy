@@ -14,14 +14,19 @@ import { forUserAt, openVerdict, USER_SCHEMA_VERSION } from "@/lib/db";
 import { A, dumpDb, seedUser, useUserFiles } from "./isolation/user-dbs";
 
 let dir = "";
-beforeAll(async () => {
+beforeAll(() => {
   dir = useUserFiles();
-  await seedUser(forUserAt(A, "src"), "A");
 });
 
 const fileOf = (db: string) => path.join(dir, `${db}.db`);
-/** A copy of a provisioned database under a new name: a database this process has never opened. */
-const copyAs = (from: string, to: string) => copyFileSync(fileOf(from), fileOf(to));
+// Seeded on first use by the file cases alone, so the pure openVerdict cases run (and fail) on
+// their own.
+let seeded: Promise<void> | undefined;
+/** A copy of A's seeded database under a new name: a database this process has never opened. */
+async function copySrcAs(to: string): Promise<void> {
+  await (seeded ??= seedUser(forUserAt(A, "src"), "A"));
+  copyFileSync(fileOf("src"), fileOf(to));
+}
 const local = { local: true, mayApply: true };
 const ahead = String(USER_SCHEMA_VERSION + 1);
 
@@ -43,7 +48,7 @@ async function keys(db: string): Promise<Record<string, string>> {
 
 describe("70113-2: the open never lowers schema_version, and writes nothing to a database it refuses", () => {
   it("provisioning a local file one additive step ahead keeps its schema_version, and it opens", async () => {
-    copyAs("src", "ahead-noepoch");
+    await copySrcAs("ahead-noepoch");
     await setKey("ahead-noepoch", "schema_version", ahead);
     await setKey("ahead-noepoch", "store_epoch", null);
     await forUserAt(A, "ahead-noepoch").getLastSync();
@@ -54,7 +59,7 @@ describe("70113-2: the open never lowers schema_version, and writes nothing to a
   });
 
   it("a rebuild ahead (min_reader above the code) with no epoch is refused before anything is written", async () => {
-    copyAs("src", "rebuilt-noepoch");
+    await copySrcAs("rebuilt-noepoch");
     await setKey("rebuilt-noepoch", "schema_version", ahead);
     await setKey("rebuilt-noepoch", "min_reader", ahead);
     await setKey("rebuilt-noepoch", "store_epoch", null);
@@ -76,7 +81,7 @@ describe("70113-2: the open never lowers schema_version, and writes nothing to a
 
 describe("70113-2 controls: the fix keeps raising a version behind and provisioning what min_reader admits", () => {
   it("control: a local file behind (schema_version 0, no epoch) is provisioned and raised to the code's version", async () => {
-    copyAs("src", "behind-noepoch");
+    await copySrcAs("behind-noepoch");
     await setKey("behind-noepoch", "schema_version", "0");
     await setKey("behind-noepoch", "store_epoch", null);
     await forUserAt(A, "behind-noepoch").getLastSync();
