@@ -2541,9 +2541,13 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
   // before this), so both bumps are unconditional here.
   stmts.push(writeSeqStmt(), librarySeqStmt());
   const results = await client.batch(stmts, "write");
-  // ~640 rows_written and ~31K rows_read per rewrite; the ledger accounts reads, so that is
-  // what the modeled figure carries (read-costs.ts states the write half).
-  afterResponse(() => ledgerAdd("playlist_rewrite", playlistRewriteRows()));
+  // ~640 rows_written and ~31K rows_read per rewrite at the calibration store; the ledger
+  // accounts reads, so that is what the modeled figure carries (read-costs.ts states the write
+  // half). Priced at this user's store, from the probe's rows already in hand: the probe read
+  // `cached`, and the purge walks the memberships, estimated as the cached playlists' track
+  // counts (finding 70146-3).
+  const cachedMembers = cached.reduce((sum, p) => sum + (Number(p.trackCount) || 0), 0);
+  afterResponse(() => ledgerAdd("playlist_rewrite", playlistRewriteRows(cachedMembers, cached.length)));
   // The verdict reads memberships and never `playlists`, and the purge is the only membership
   // write in this branch, so the plays that can flip are exactly those from a playlist it
   // deleted rows of. Nothing purged (a rename, a reorder, an added playlist, a removed one that
@@ -2641,16 +2645,21 @@ async function recomputeUniqueSongCount(u: UserDb): Promise<number> {
   // data and the next read re-kicks — the safe direction. Read after, a mid-scan bump
   // would label a pre-bump count as current.
   const seq = await getMeta(u, LIBRARY_SEQ_KEY).catch(() => null);
+  // GROUP BY with a per-song count, not DISTINCT: SQLite plans a DISTINCT as this GROUP BY, so
+  // the join and the rows it reads are the same, and the sum of `k` is the membership count
+  // the cost is modeled from, learned without a second read (finding 70146-3).
   const res = await client.execute(
-    `SELECT COUNT(*) AS n FROM (
-       SELECT DISTINCT lower(t.artist) AS a, lower(t.name) AS m
+    `SELECT COUNT(*) AS n, coalesce(sum(k), 0) AS members FROM (
+       SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(*) AS k
        FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+       GROUP BY a, m
      )`,
   );
   const n = res.rows[0] ? Number(res.rows[0].n) : 0;
-  // The DISTINCT count returns one row, so the scan is modeled from the library's size, not
-  // from what came back.
-  afterResponse(() => ledgerAdd("unique_song_count", uniqueSongCountRows()));
+  const members = res.rows[0] ? Number(res.rows[0].members) : 0;
+  // The count returns one row, so the scan is modeled from the library's size, not from what
+  // came back: this store's memberships, never the calibration's.
+  afterResponse(() => ledgerAdd("unique_song_count", uniqueSongCountRows(members)));
   await setMeta(u, "unique_song_count", JSON.stringify({ n, seq }));
   return n;
 }

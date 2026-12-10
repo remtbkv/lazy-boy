@@ -139,7 +139,8 @@ export function libraryPayloadRebuildRows(members: number, saved: number, playli
 
 /** `recomputeUniqueSongCount` — DISTINCT (artist, title) over `playlist_tracks` joined to
  *  `tracks`: ~30K at calibration (sibling sweep). Only runs when a library sync actually
- *  changed something. */
+ *  changed something. Its caller passes the store's membership count, which the same
+ *  statement returns (finding 70146-3); the default is the calibration store. */
 export function uniqueSongCountRows(members: number = CALIBRATION.libraryMembers): number {
   return SCAN_PLUS_PROBE * members;
 }
@@ -181,7 +182,8 @@ export function orphanPurgePassRows(
 /** `storePlaylists`' rewrite branch, READ side: the change-probe's ordered scan of `playlists`
  *  (~180) plus the purge, `DELETE FROM playlist_tracks WHERE playlist_id NOT IN (SELECT id
  *  FROM playlists)`, which walks every membership row and probes the playlists key per row
- *  (~30.7K). ~30.9K at calibration.
+ *  (~30.7K). ~30.9K at calibration. Its caller passes the store's size from the probe's rows:
+ *  their count, and their track counts summed as the membership estimate (finding 70146-3).
  *
  *  Its WRITE side is the number the forensics actually saw — ~640 rows_written per rewrite
  *  (180 deletes + 180 inserts plus index bookkeeping; the 645 / 638 / 622 writes in the same
