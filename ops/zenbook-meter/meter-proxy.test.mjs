@@ -94,6 +94,48 @@ test("classifier known answers", () => {
   for (const s of passed) assert.equal(namesCoreTable(s), null, `should pass: ${s}`);
 });
 
+// Hand-written SQL through 8090 (a script, a console session), in forms db.ts never uses
+// (finding 70167-2).
+test("classifier: a quoted schema, a comma join, UPDATE OR, a parenthesized or unspaced name, comment markers in strings", () => {
+  const fenced = [
+    'DELETE FROM "main"."plays"',
+    "DELETE FROM [main].[plays]",
+    "DELETE FROM `main`.`plays`",
+    "SELECT count(*) FROM api_log, plays",
+    "SELECT a.ts FROM api_log AS a, main.plays p WHERE p.track_id = a.path",
+    "UPDATE OR IGNORE plays SET skipped = 1",
+    "UPDATE OR REPLACE meta SET value = 'x' WHERE key = 'spotify_tokens'",
+    "SELECT * FROM (plays)",
+    'SELECT * FROM"plays"',
+    "SELECT '--' AS a, track_id FROM plays",
+    "SELECT '/*' FROM api_log; DELETE FROM plays; SELECT '*/' FROM api_log",
+  ];
+  for (const s of fenced) assert.ok(namesCoreTable(s), `should fence: ${s}`);
+  // A core name inside a string value is data, not a table.
+  assert.equal(namesCoreTable("INSERT INTO api_log (note) VALUES ('rows from plays')"), null);
+});
+
+// What the 70167-2 widening must leave alone: a comma outside a FROM list, a core word as a
+// string value or a column, a single-quoted table name, comments that are comments.
+test("classifier controls: column lists, string values and comments", () => {
+  const fenced = [
+    "DELETE FROM 'plays'",
+    "DELETE FROM /* x */ plays",
+    "DELETE FROM -- x\n plays",
+  ];
+  for (const s of fenced) assert.ok(namesCoreTable(s), `should fence: ${s}`);
+  const passed = [
+    "SELECT ts, meta FROM client_metrics",
+    "SELECT ts, session, meta FROM client_metrics, api_log WHERE meta IS NOT NULL",
+    "SELECT meta FROM client_metrics ORDER BY ts, meta",
+    "INSERT INTO api_log (path) VALUES ('/plays')",
+    "INSERT INTO api_log (path, note) VALUES ('x', 'plays')",
+    "SELECT * FROM api_log -- FROM plays",
+    "SELECT * FROM api_log /* DELETE FROM plays */",
+  ];
+  for (const s of passed) assert.equal(namesCoreTable(s), null, `should pass: ${s}`);
+});
+
 // ops/zenbook-meter's comments against the files they describe (finding 70167-7).
 test("comments: the readmeter service names the timer's interval, the header names every telemetry table", () => {
   const svc = fs.readFileSync(path.join(here, "lazyboy-readmeter.service"), "utf8");

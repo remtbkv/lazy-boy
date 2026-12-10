@@ -753,8 +753,10 @@ copy of the old core tables. Anything still pointing core statements at it — a
 old deployment, a dev server on an old `.env.local`, a script — would write plays or a rotated
 Spotify token where nobody reads them, silently. While `~/lazyboy-sqld/FENCE_CORE` exists the
 meter answers **503** to any request carrying a statement that names a core table after
-`FROM`, `JOIN`, `INTO`, `UPDATE`, `TABLE`, `ON` or `table_info(` (stored SQL resolved, comments
-stripped; an unresolvable `sql_id` is fenced too) and logs it as `fenced` in the query log.
+`FROM`, `JOIN`, `INTO`, `UPDATE` (`UPDATE OR IGNORE` too), `TABLE`, `ON`, a comma in a `FROM`
+list or `table_info(`, the schema and name quoted or not (stored SQL resolved, comments and
+string values stripped, so `'--'` in a string is text and `'rows from plays'` is not a table;
+an unresolvable `sql_id` is fenced too) and logs it as `fenced` in the query log.
 Telemetry passes; `client_metrics.meta` is a column and never follows a keyword. `touch` turns
 it on, `rm` off, no restart (`FENCE_FILE` overrides the path). A 503 from the store, surfacing as
 a store error in something that should not talk to the Zenbook any more, is this fence working:

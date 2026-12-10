@@ -18,8 +18,8 @@
 // here — an old deployment a pinned tab talks to, a dev server on an old .env.local, a
 // forgotten script — would put plays, or a rotated Spotify token, where nobody reads them. So
 // while FENCE_FILE exists, a request carrying any statement that names a core table (after
-// FROM, JOIN, INTO, UPDATE, TABLE, ON or `table_info(`, stored SQL resolved) is answered 503
-// and never reaches
+// FROM, JOIN, INTO, UPDATE, TABLE, ON, a comma in a FROM list, or `table_info(`, stored SQL
+// resolved, comments and string values stripped) is answered 503 and never reaches
 // sqld; it fails loudly instead. Off when the file is absent. `touch` it on, `rm` it off: the
 // check is a stat per request, no restart. meter-proxy.test.mjs pins the classifier on every
 // SQL statement in src/lib/db.ts.
@@ -37,21 +37,59 @@ const LOG_DIR = process.env.LOG_DIR ?? path.join(os.homedir(), "lazyboy-sqld", "
 const FENCE_FILE = process.env.FENCE_FILE ?? path.join(os.homedir(), "lazyboy-sqld", "FENCE_CORE");
 
 const CORE_TABLES = ["tracks", "plays", "contexts", "meta", "playlists", "playlist_tracks", "saved_tracks"];
-// A core table right after one of the fence's keywords (optionally `IF [NOT] EXISTS`, a
-// `main.` schema and a quote), or inside `table_info(`. `\b` after the name keeps `metadata`
-// and `tracks_archive` out; client_metrics' `meta` COLUMN never follows a keyword.
+// A core table right after one of the fence's keywords (optionally `UPDATE OR <conflict>`,
+// `IF [NOT] EXISTS`, opening parentheses, a `main.` schema, quoted or not, and a quote), after
+// a comma in a FROM or JOIN list (`FROM api_log, plays`), or inside `table_info(`. A quote or
+// `(` may follow the keyword with no space. `\b` after the name keeps `metadata` and
+// `tracks_archive` out; client_metrics' `meta` COLUMN never follows a keyword. The list scan
+// stops at the next clause keyword, `;` or parenthesis, so a column list's commas
+// (`ORDER BY ts, meta`) are not a FROM list's, and each scan ends at the next FROM or JOIN,
+// which keeps the match linear in the statement's length.
+const LIST_END = "FROM|JOIN|WHERE|GROUP|ORDER|HAVING|LIMIT|WINDOW|UNION|EXCEPT|INTERSECT|ON|USING|SET|VALUES|RETURNING|SELECT";
 const CORE_RE = new RegExp(
-  String.raw`(?:\b(?:FROM|JOIN|INTO|UPDATE|TABLE|ON)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?|\btable_info\(\s*)` +
-    String.raw`(?:main\.)?["'\`\[]?(${CORE_TABLES.join("|")})\b`,
+  String.raw`(?:\b(?:FROM|JOIN|INTO|UPDATE(?:\s+OR\s+(?:ROLLBACK|ABORT|REPLACE|FAIL|IGNORE))?|TABLE|ON)` +
+    String.raw`(?:\s+|(?=["'\`\[(]))(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:\(\s*)*` +
+    String.raw`|\b(?:FROM|JOIN)\s(?:(?!\b(?:${LIST_END})\b)[^;()])*?,\s*(?:\(\s*)*|\btable_info\(\s*)` +
+    String.raw`(?:["\`\[]?main["\`\]]?\s*\.\s*)?["'\`\[]?(${CORE_TABLES.join("|")})\b`,
   "i",
 );
 
-/** The core table a statement names, or null. Comments are stripped first. */
+/** The SQL with comments blanked and string values emptied, read in one pass so that `--` or
+ *  `/*` inside a string is text, not a comment. A single-quoted bare word stays: SQLite reads
+ *  `FROM 'plays'` as a table name. Quoted identifiers ("…", `…`, […]) stay as written. */
+function codeOf(sql) {
+  const s = String(sql ?? "");
+  let out = "";
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "-" && s[i + 1] === "-") {
+      const nl = s.indexOf("\n", i);
+      i = nl < 0 ? s.length : nl;
+      out += " ";
+    } else if (c === "/" && s[i + 1] === "*") {
+      const end = s.indexOf("*/", i + 2);
+      i = end < 0 ? s.length : end + 2;
+      out += " ";
+    } else if (c === "'" || c === '"' || c === "`" || c === "[") {
+      const close = c === "[" ? "]" : c;
+      let j = i + 1;
+      // A quote doubled inside the quotes is the quote itself ('it''s'); brackets don't escape.
+      while (j < s.length && (s[j] !== close || (c !== "[" && s[j + 1] === close && ++j))) j++;
+      const text = s.slice(i, j + 1);
+      out += c === "'" && !/^'\w+'$/.test(text) ? "''" : text;
+      i = j + 1;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** The core table a statement names, or null. Comments and string values are stripped first. */
 export function namesCoreTable(sql) {
-  const code = String(sql ?? "")
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/--[^\n]*/g, " ");
-  return code.match(CORE_RE)?.[1] ?? null;
+  return codeOf(sql).match(CORE_RE)?.[1] ?? null;
 }
 
 /** The first statement in a hrana request body that names a core table, or null. Covers
