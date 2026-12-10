@@ -2400,7 +2400,12 @@ export type StoredPlaylist = {
 };
 
 /** Replace the stored library with a fresh full scan (kept in native order). */
-async function storePlaylists(u: UserDb, rows: StoredPlaylist[], meId: string | null): Promise<void> {
+async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: string | null): Promise<void> {
+  // /me/playlists is paged by offset, so a playlist created or followed mid-scan repeats an
+  // entry on the next page; its second INSERT below would hit `id TEXT PRIMARY KEY` and abort
+  // the whole sync. Keep the first copy of each id (finding 70116-1).
+  const seen = new Set<string>();
+  const rows = incoming.filter((r) => !seen.has(r.id) && !!seen.add(r.id));
   const client = await u.client();
   const now = new Date().toISOString();
 
