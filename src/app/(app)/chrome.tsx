@@ -322,7 +322,7 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
           >
             <Avatar className="size-8">
               {image ? <AvatarImage src={image} alt="" className="object-cover" /> : null}
-              <AvatarFallback>{name.charAt(0).toUpperCase()}</AvatarFallback>
+              <AvatarFallback>{(Array.from(name)[0] ?? "").toUpperCase()}</AvatarFallback>
             </Avatar>
           </span>
         </DropdownMenuTrigger>
