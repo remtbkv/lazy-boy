@@ -22,9 +22,9 @@ export function ownerTokenStore(owner: () => string | null): TokenStore {
     async get(uid) {
       return isOwner(uid) ? forUser(uid).getSpotifyTokens() : null;
     },
-    async set(uid, t) {
+    async set(uid, t, fromRefreshToken) {
       if (!isOwner(uid)) refuse(uid);
-      await forUser(uid).setSpotifyTokens({ accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt });
+      await forUser(uid).setSpotifyTokens({ accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt }, fromRefreshToken);
     },
     async clear(uid) {
       if (!isOwner(uid)) refuse(uid);

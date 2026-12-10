@@ -36,7 +36,9 @@ instead of re-investigating. (Pairs with `CLAUDE.md`, `AGENTS.md`, and the other
   several concurrent requests that each refresh with the same (soon-invalidated)
   token, and the losers get `invalid_grant` → forced re-login. Now an in-process
   lock (`refreshShared`, in `src/lib/token-core.ts`, one per user since multi-user Phase 1)
-  coordinates one refresh, writes the new tokens to the DB,
+  coordinates one refresh, writes the new tokens to the DB (only while the row still holds
+  the refresh token it refreshed from, so a logout's delete during the refresh stays deleted,
+  70117-2; sign-in's write is a plain upsert),
   and everyone reads the latest from there. Within one request that read is deduped
   through a `cache()` promise box (`readTokensShared` in `auth.ts`) — layout + page
   `auth()` calls and both callbacks share a single primary read (measured 4 → 1 per

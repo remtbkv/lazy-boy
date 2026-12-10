@@ -3208,8 +3208,19 @@ export type SpotifyTokens = { accessToken: string; refreshToken: string; expires
 const SPOTIFY_TOKENS_KEY =
   process.env.NODE_ENV === "production" ? "spotify_tokens" : "spotify_tokens_dev";
 
-async function setSpotifyTokens(u: UserDb, t: SpotifyTokens): Promise<void> {
-  await setMeta(u, SPOTIFY_TOKENS_KEY, JSON.stringify(t));
+/** Without `fromRefreshToken`, a plain upsert (sign-in). With it, the refresh's write: a
+ *  compare-and-set that lands only while the row still holds the refresh token the refresh
+ *  started from, so a logout's delete in between stays deleted and a new grant is kept (70117-2). */
+async function setSpotifyTokens(u: UserDb, t: SpotifyTokens, fromRefreshToken?: string): Promise<void> {
+  if (fromRefreshToken === undefined) {
+    await setMeta(u, SPOTIFY_TOKENS_KEY, JSON.stringify(t));
+    return;
+  }
+  const client = await u.client();
+  await client.execute({
+    sql: "UPDATE meta SET value = ? WHERE key = ? AND json_extract(value, '$.refreshToken') = ?",
+    args: [JSON.stringify(t), SPOTIFY_TOKENS_KEY, fromRefreshToken],
+  });
 }
 
 async function getSpotifyTokens(u: UserDb): Promise<SpotifyTokens | null> {

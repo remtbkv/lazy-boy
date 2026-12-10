@@ -19,7 +19,9 @@ export type UserTokens = SpotifyTokens & { uid: Uid };
 
 export interface TokenStore {
   get(uid: Uid): Promise<SpotifyTokens | null>;
-  set(uid: Uid, t: SpotifyTokens): Promise<void>;
+  /** With `fromRefreshToken`, writes only while the row still holds that refresh token (the
+   *  refresh's write: a logout's delete or a new sign-in in between wins, 70117-2). */
+  set(uid: Uid, t: SpotifyTokens, fromRefreshToken?: string): Promise<void>;
   clear(uid: Uid): Promise<void>;
   /** A cross-instance lease on this user's refresh; the owner string, or null if held. */
   lock(uid: Uid, ttlMs: number): Promise<string | null>;
@@ -153,6 +155,14 @@ export function createTokenCore(store: TokenStore) {
     await store.set(uid, t);
   }
 
+  // The refresh's write: a compare-and-set on the refresh token it refreshed from, like
+  // clearTokensIfStale. A logout's delete that lands during the token call stays deleted
+  // instead of the refresh writing the grant back (70117-2); sign-in keeps setTokens' upsert.
+  async function setRefreshedTokens(uid: Uid, t: UserTokens, fromRefreshToken: string): Promise<void> {
+    assertTokenOwner(t, uid);
+    await store.set(uid, t, fromRefreshToken);
+  }
+
   // Guard against a cross-process rotation race wiping good tokens. A terminal
   // `invalid_grant` only means the refresh token *we* sent is dead — but if another
   // process already refreshed successfully in the meantime, the stored refresh token
@@ -220,8 +230,9 @@ export function createTokenCore(store: TokenStore) {
         try {
           current = await getStored(uid); // the winner may have just written
           if (current && isFresh(current)) return current;
-          const updated = own(uid, await refreshAccessToken(current?.refreshToken ?? triedToken));
-          await setTokens(uid, updated);
+          const from = current?.refreshToken ?? triedToken;
+          const updated = own(uid, await refreshAccessToken(from));
+          await setRefreshedTokens(uid, updated, from);
           return updated;
         } finally {
           await store.unlock(uid, lockOwner);
@@ -238,8 +249,9 @@ export function createTokenCore(store: TokenStore) {
     // Last resort: refresh ourselves rather than fail the request — with the STORE's current
     // refresh token, not the one this caller started with, which the winner may have rotated.
     const latest = await getStored(uid);
-    const updated = own(uid, await refreshAccessToken(latest?.refreshToken ?? triedToken));
-    await setTokens(uid, updated);
+    const from = latest?.refreshToken ?? triedToken;
+    const updated = own(uid, await refreshAccessToken(from));
+    await setRefreshedTokens(uid, updated, from);
     return updated;
   }
 
