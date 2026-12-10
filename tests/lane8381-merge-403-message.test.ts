@@ -5,7 +5,8 @@
 // answers SpotifyError.message: the toast was Spotify's raw body, `{"error":{"status":403,...}}`. A 403
 // on a source read now answers the sentence the playlist page shows for the same refusal
 // (FORBIDDEN_PLAYLIST). A 403 on Merge's own create is not a source read and must not claim another
-// account. Controls: two owned playlists merge, and the create's 403 keeps its old answer.
+// account. Controls: two owned playlists merge, and the create's 403 keeps its old answer. Lane 8468
+// (finding 8388-2): a deleted source's 404 is not another account either, so the mapping holds to 403 only.
 //
 // Real mergeAction -> getSpotify -> Service -> Resources -> HttpClient over a scripted fetch; the store
 // is the throwaway SQLite file from tests/setup.ts.
@@ -46,10 +47,12 @@ const rawTrack = (u: string) => ({
   type: "track",
 });
 const forbidden = () => Response.json({ error: { status: 403, message: "Forbidden" } }, { status: 403 });
+const notFound = () => Response.json({ error: { status: 404, message: "Resource not found" } }, { status: 404 });
 
 // `refuse`: which call answers 403. "items:<id>" = that playlist's tracks, "playlist:<id>" = that
 // playlist object (both another account's, in development mode), "create" = POST /me/playlists.
-function scriptedSpotify(playlists: Record<string, string[]>, refuse: string[]) {
+// `missing`: which source read answers 404 (a deleted playlist), same keys as `refuse`.
+function scriptedSpotify(playlists: Record<string, string[]>, refuse: string[], missing: string[] = []) {
   const s = { created: [] as { id: string; uris: string[] }[] };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
@@ -69,11 +72,13 @@ function scriptedSpotify(playlists: Record<string, string[]>, refuse: string[]) 
     }
     if (m && method === "GET" && m[2]) {
       if (refuse.includes(`items:${m[1]}`)) return forbidden();
+      if (missing.includes(`items:${m[1]}`)) return notFound();
       const items = playlists[m[1]] ?? [];
       return Response.json({ items: items.map((u) => ({ added_at: null, item: rawTrack(u) })), total: items.length, next: null });
     }
     if (m && method === "GET") {
       if (refuse.includes(`playlist:${m[1]}`)) return forbidden();
+      if (missing.includes(`playlist:${m[1]}`)) return notFound();
       return Response.json({
         id: m[1],
         name: m[1].toUpperCase(),
@@ -131,6 +136,15 @@ describe("8362-2: Merge with another account's playlist", () => {
     const s = scriptedSpotify({ aaa: [uri("a1")], bbb: [uri("b1")] }, ["create"]);
     const out = await merge(["aaa", "bbb"]);
     console.log(`[8381 create] outcome=${JSON.stringify(out)}`);
+    expect(out.ok).toBe(false);
+    expect((out as { error: string }).error).not.toBe(FORBIDDEN_PLAYLIST);
+    expect(s.created).toHaveLength(0);
+  });
+
+  it("control: a 404 on a deleted playlist's object does not claim another account", async () => {
+    const s = scriptedSpotify({ aaa: [uri("a1")] }, [], ["playlist:gone"]);
+    const out = await merge(["aaa", "gone"]);
+    console.log(`[8468 source 404] outcome=${JSON.stringify(out)} playlistsCreated=${s.created.length}`);
     expect(out.ok).toBe(false);
     expect((out as { error: string }).error).not.toBe(FORBIDDEN_PLAYLIST);
     expect(s.created).toHaveLength(0);
