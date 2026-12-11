@@ -228,7 +228,9 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   search filter a payload the browser holds (`/api/search/{library,history}`), and what remains
   are indexed, bounded hits. Scanning reads that survive — the two payload rebuilds, the
   all-time list — run once per content version behind `userCache`, keyed on the user, the
-  store epoch and `meta.write_seq`.
+  store epoch and a content version: `meta.library_seq` for the library payload, the slow
+  marker (`write_seq` published at most every 10 min, `slowSeq`) for the history payload and
+  the all-time list.
 - **The store lives on the Zenbook, and stays there.** Turso's free org hard-blocked reads on
   2026-08-08 at 102.8% of the month's rows_read; production could render nothing, and the
   emergency bridge became the architecture when Rem chose to keep it. `sqld` holds the data at
