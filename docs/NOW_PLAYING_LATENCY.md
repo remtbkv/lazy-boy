@@ -66,7 +66,7 @@ SELECT ts, value, meta FROM client_metrics
 WHERE event = 'handoff' AND (meta LIKE 'commit|%' OR meta LIKE 'pending|%') AND value >= 0 ORDER BY ts DESC LIMIT 50;
 ```
 
-(a `pending` row is a run within 1.5 s of the skip bar; it is retracted if the store rules the play a skip)
+(a `pending` row is a run within 1.5 s of the skip bar of a song whose length is known; it drops off after 5 min if the store never lists the play)
 
 ## 3. Spotify's limits as they apply here, and the call budget
 
@@ -126,7 +126,7 @@ The burst is capped (6 × ~1 s) and happens at most once per track, so it cannot
 A skip made in the Spotify app is not predictable, so only the steady rate bounds it. The handoff
 also credits only songs that were current for at least 40% of their length (30 s when the length is
 unknown; `SKIP_FRACTION` in `lib/skip-rule.ts`, applied by `lib/handoff.ts`), so an early skip never makes a row at
-any rate; a run within 1.5 s of that bar makes a pending row, retracted if the store rules the play a skip; this matters only for late skips. Per visible hour of playback, one browser:
+any rate; when the length is known, a run within 1.5 s of that bar makes a pending row, which the store may rule a skip and never list, and which drops off after 5 min (`PROVISIONAL_TTL_MS`, `lib/optimistic-play.ts`) if it is not listed; this matters only for late skips. Per visible hour of playback, one browser:
 
 | steady rate | skip seen within (mean) | polls / visible hour | 30 s window | what it risks |
 |---|---|---|---|---|

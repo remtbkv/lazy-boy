@@ -235,7 +235,8 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   hard-blocked reads on 2026-08-08 at 102.8% of the month's rows_read; production could render
   nothing, and the emergency bridge became the architecture when Rem chose to keep it: a
   self-hosted `sqld` on the Zenbook (data at `~/lazyboy-sqld/data`, listening on 127.0.0.1 only,
-  authenticating an Ed25519-signed JWT), published through a permanent Tailscale Funnel hostname
+  authenticating an Ed25519-signed JWT), published first through a Cloudflare quick tunnel and
+  from 2026-08-10 through a permanent Tailscale Funnel hostname
   (`docs/quota-forensic/BRIDGE.md`), served production, unmetered, with every scanning read 5–8×
   faster than it was on Turso. The price, accepted deliberately then: an apartment machine was a
   production dependency, and a Zenbook off the tailnet left production with no database (the
@@ -374,11 +375,12 @@ hour-old cache and the probe cadences in §6's table are not built here (Phase 3
   burst if Spotify has not moved yet, every 15s paused or idle, boundaries only while hidden,
   and Retry-After on a 429 (docs/NOW_PLAYING_LATENCY.md). The bar interpolates the progress
   locally each second between polls. Renders only when there's genuine active playback. No active device → nothing shown.
-- **Track right-click menu** (`components/track-context-menu.tsx`): Play now / Play from
-  <playlist> / Add to queue / Save to Liked Songs / Remove from playlist / Share (copies the
-  track's open.spotify.com link), via `playTrackAction` / `playFromPlaylistAction` /
-  `addToQueueAction` / `saveToLikedAction` / `removeFromPlaylistAction`. Rows in search and the
-  day list show the play-only subset.
+- **Track right-click menu** (`components/track-context-menu.tsx`): on a track list's rows
+  (`track-list.tsx`), Add to queue / Save to Liked Songs / Remove from playlist (the user's own
+  playlists) / Share (copies the track's open.spotify.com link); on search and day-list rows
+  (`identity-track-menu.tsx`), Play now / Play from <playlist> / Add to queue. Via
+  `playTrackAction` / `playFromPlaylistAction` / `addToQueueAction` / `saveToLikedAction` /
+  `removeFromPlaylistAction`.
 
 ## Shared client helpers (keep these DRY)
 
