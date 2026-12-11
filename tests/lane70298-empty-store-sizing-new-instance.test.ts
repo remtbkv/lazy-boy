@@ -31,13 +31,22 @@ async function chargedSince(reader: string, from: { calls: number; rows: number 
   return { calls: 0, rows: 0 };
 }
 
+// The daily count writes `plays_rows` fire-and-forget (afterResponse runs at once outside a
+// request), so wait for the key to appear, bounded at 2 s like chargedSince (finding 70421-3).
+async function countedPlaysRows() {
+  for (let i = 0; i < 100; i++) {
+    if ((await q("SELECT value FROM meta WHERE key = 'plays_rows'")).length > 0) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
 beforeAll(async () => {
   await resetStore();
   await owner.getLastSync();
   await ledgerAdd("lane70298_open", 0);
   expect(Number((await q("SELECT COUNT(*) AS n FROM plays"))[0].n)).toBe(0);
   await owner.unresolvedContextUris(); // the daily pass: its count finds 0 rows
-  await new Promise((r) => setTimeout(r, 300));
+  await countedPlaysRows();
 });
 afterAll(() => vi.restoreAllMocks());
 
