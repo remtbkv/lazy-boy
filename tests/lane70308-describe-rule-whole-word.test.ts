@@ -1,0 +1,78 @@
+// Lane 70308, finding 70291-3: a name in the rule (a playlist's name, a text filter's value, a
+// "played from" context) must be a whole-word span of what the user typed, 3 or more characters,
+// so the model can copy a span the user typed but cannot carve one out of a word ("ym" of "Gym")
+// or pick a short scrap ("in"). Known answers for validateRule, with controls that stay green.
+import { describe, expect, it } from "vitest";
+import { validateRule } from "@/lib/ai/rule";
+
+const NOT_TYPED = (what: string) => `The rule's ${what} isn't in what you typed, so Lazy Boy won't look for it.`;
+const TOO_SHORT = (what: string) => `The rule's ${what} was too short for Lazy Boy to look for.`;
+
+const notIn = (name: string) => ({ source: { kind: "liked" }, filters: [{ type: "playlist", name, in: false }] });
+const from = (name: string) => ({ source: { kind: "playlist", name } });
+
+function error(input: unknown, text: string): string {
+  const v = validateRule(input, text);
+  expect(v.kind, JSON.stringify(input)).toBe("invalid");
+  return v.kind === "invalid" ? v.error : "";
+}
+
+describe("70308 refused: a fragment of the typed words", () => {
+  const TEXT = "my liked songs, not the ones in Gym";
+
+  it("a mid-word fragment of a typed name", () => {
+    expect(error(notIn("ym"), TEXT)).toBe(TOO_SHORT("playlist name"));
+    expect(error(notIn("Gy"), TEXT)).toBe(TOO_SHORT("playlist name"));
+  });
+
+  it("a 2-character whole word", () => {
+    expect(error(notIn("in"), TEXT)).toBe(TOO_SHORT("playlist name"));
+  });
+
+  it("a 3+ character span that starts or ends inside a word", () => {
+    const t = "songs from my Gymnasium playlist";
+    expect(error(from("Gym"), t)).toBe(NOT_TYPED("playlist name"));
+    expect(error(from("nasium"), t)).toBe(NOT_TYPED("playlist name"));
+    expect(error(from("songs fr"), t)).toBe(NOT_TYPED("playlist name"));
+    expect(error(from("ngs from my"), t)).toBe(NOT_TYPED("playlist name"));
+  });
+
+  it("a fragment as a text filter's value or a plays context", () => {
+    const t = "songs by Kalinda Vos I played from Workout";
+    const text = { source: { kind: "liked" }, filters: [{ type: "text", field: "artist", match: "contains", value: "alind" }] };
+    expect(error(text, t)).toBe(NOT_TYPED("text"));
+    const ctx = { source: { kind: "history" }, filters: [{ type: "plays", min: 1, context: "orko" }] };
+    expect(error(ctx, t)).toBe(NOT_TYPED("“played from”"));
+  });
+});
+
+describe("70308 control: a name typed whole still resolves", () => {
+  it("a 3-letter playlist name typed as a word", () => {
+    expect(validateRule(notIn("Gym"), "my liked songs, not the ones in Gym").kind).toBe("rule");
+    // Case and spacing fold as before; punctuation next to the word is a boundary.
+    expect(validateRule(from("GYM"), "songs from gym's  list").kind).toBe("rule");
+    expect(validateRule(from("gym"), "(Gym) songs").kind).toBe("rule");
+  });
+
+  it("a multi-word name typed whole, in each field that holds one", () => {
+    const t = "songs by Kalinda Vos in Late  Night Drive I played from Sunday Morning";
+    expect(validateRule(from("late night drive"), t).kind).toBe("rule");
+    const v = validateRule(
+      {
+        source: { kind: "history" },
+        filters: [
+          { type: "playlist", name: "Late Night Drive", in: true },
+          { type: "text", field: "artist", match: "contains", value: "Kalinda Vos" },
+          { type: "plays", min: 1, context: "sunday morning" },
+        ],
+      },
+      t,
+    );
+    expect(v.kind).toBe("rule");
+  });
+
+  it("a name that is the whole text, or appears mid-word first and whole later", () => {
+    expect(validateRule(from("Gym"), "Gym").kind).toBe("rule");
+    expect(validateRule(from("Gym"), "Gymnasium, no, just Gym").kind).toBe("rule");
+  });
+});

@@ -103,9 +103,10 @@ describe("70290 validateRule: known answers", () => {
   it("refuses more than 8 filters and more than 4 named playlists", () => {
     const many = Array.from({ length: 9 }, () => ({ type: "liked", in: true }));
     invalid({ ...good, filters: many });
-    const t = "a b c d e in any of them";
-    const five = ["a", "b", "c", "d", "e"].map((n) => ({ type: "playlist", name: n, in: true }));
-    invalid({ source: { kind: "liked" }, filters: five }, t);
+    // Names of 3+ characters, so the cap refuses them, not the name floor (lane 70308).
+    const t = "aaa bbb ccc ddd eee in any of them";
+    const five = ["aaa", "bbb", "ccc", "ddd", "eee"].map((n) => ({ type: "playlist", name: n, in: true }));
+    expect(invalid({ source: { kind: "liked" }, filters: five }, t)).toBe("A description can name at most 4 playlists.");
   });
 
   it("refuses a name the user did not type (the model cannot introduce a name)", () => {
@@ -120,7 +121,8 @@ describe("70290 validateRule: known answers", () => {
   it("matches the user's words case-, space- and Han-script-insensitively", () => {
     expect(validateRule({ source: { kind: "playlist", name: "GYM" } }, "songs in my  gym playlist").kind).toBe("rule");
     // Typed in traditional, the model copied it in simplified: the same words to the app.
-    expect(validateRule({ source: { kind: "playlist", name: "再见" } }, "songs in 再見").kind).toBe("rule");
+    // 3 characters: a name under 3 is refused (lane 70308, finding 70291-3).
+    expect(validateRule({ source: { kind: "playlist", name: "周杰伦" } }, "songs in 周杰倫").kind).toBe("rule");
   });
 
   it("refuses an empty or over-long name", () => {

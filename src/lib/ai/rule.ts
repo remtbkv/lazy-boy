@@ -24,6 +24,8 @@ export const MAX_FILTERS = 8;
 /** Playlists one rule may name (source and filters together): each is one indexed read. */
 export const MAX_NAMED_PLAYLISTS = 4;
 const MAX_NAME = 200;
+/** The shortest name a rule may hold, in characters of its match form (finding 70291-3). */
+const MIN_NAME = 3;
 const MAX_ASKED_FOR = 60;
 
 export type Day = string; // YYYY-MM-DD in the user's zone; `to` is inclusive
@@ -226,12 +228,31 @@ function window(o: Record<string, unknown>): { from?: Day; to?: Day } {
   return { ...(from ? { from } : {}), ...(to ? { to } : {}) };
 }
 
-/** A name from the rule, held to the user's own words. */
+const WORD_START = /^[\p{L}\p{N}\p{M}]/u;
+const WORD_END = /[\p{L}\p{N}\p{M}]$/u;
+
+/** Whether `name` is a whole-word span of `text` (both already in match form): some occurrence
+ *  neither starts nor ends inside a word of the text, so the model can copy a span the user typed
+ *  but cannot carve one out of a word (finding 70291-3). */
+function wholeWordsOf(text: string, name: string): boolean {
+  for (let i = text.indexOf(name); i !== -1; i = text.indexOf(name, i + 1)) {
+    const before = text.slice(0, i);
+    const after = text.slice(i + name.length);
+    const cutStart = WORD_END.test(before) && WORD_START.test(name);
+    const cutEnd = WORD_START.test(after) && WORD_END.test(name);
+    if (!cutStart && !cutEnd) return true;
+  }
+  return false;
+}
+
+/** A name from the rule, held to the user's own words: a whole-word span of the typed text, at
+ *  least MIN_NAME characters. */
 function usersWord(v: unknown, text: string, what: string): string {
   if (typeof v !== "string" || !v.trim()) return refuse(`The rule's ${what} was empty.`);
   if (v.length > MAX_NAME) refuse(`The rule's ${what} was too long.`);
-  if (!matchForm(text).includes(matchForm(v))) {
-    // Never quoted: a value that reaches this line is by definition not in the user's text.
+  if (Array.from(matchForm(v)).length < MIN_NAME) refuse(`The rule's ${what} was too short for Lazy Boy to look for.`);
+  if (!wholeWordsOf(matchForm(text), matchForm(v))) {
+    // Never quoted: a value that reaches this line is by definition not a span of the user's words.
     refuse(`The rule's ${what} isn't in what you typed, so Lazy Boy won't look for it.`);
   }
   return v;
