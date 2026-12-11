@@ -24,12 +24,14 @@ type Track = { id: string; artist: string; title: string; uri: string }
 ## Implemented features
 
 ### 1. List playlists
-Get the user's playlists, sorted by name (case-insensitive). Optionally filter to
-"only mine" (owner == current user). Endpoint: `GET /v1/me/playlists` (paginated).
+The Playlists page lists the user's playlists from the store (filled by the library sync from
+`GET /v1/me/playlists`, paged 50 at a time), in Spotify's own library order ("Recents"), with
+Name and Songs sorts and a name filter.
 
 ### 2. View playlist
-Show a playlist's tracks with album art, title, artists. `GET /v1/playlists/{id}` +
-paginate `tracks`.
+Show a playlist's tracks with album art, title, artists. Tracks come from the store when the
+playlist is cached; otherwise `GET /v1/playlists/{id}` + paginate `GET /v1/playlists/{id}/items`
+(the old `/tracks` path answers 403; GOTCHAS → Spotify Web API).
 
 ### 3. Merge playlists  →  `mergePlaylists(sources)`
 Create one new private playlist from N sources, concatenated **in order**, with duplicates
@@ -39,9 +41,9 @@ the one Spotify stores.
 A second Merge of the same playlists while one runs (another click, tab or device) answers `A merge of these playlists is already running.` before any Spotify call (`withActionLock` in actions.ts, finding 7898-2).
 Reference: `PlaylistManager.merge_playlists`.
 
-### 4. Clean playlist  →  `cleanPlaylist(target, library)`  [LONG-RUNNING]
+### 4. Clean playlist  →  `startCleanAction` (`cleanPhase1` + `reconcileClean`, src/lib/clean/run.ts)  [LONG-RUNNING]
 Create `"Cleaned: {name}"` containing the target's tracks **minus any track already saved
-elsewhere** in the user's library (liked songs + all the user's other playlists).
+elsewhere** in the user's library (Liked Songs + every other playlist you own; followed playlists do not count).
 - "Already saved" = `(artist, title)` present in the union of the rest of the library.
 - **Other `Cleaned: …` playlists count as library** — they're real playlists you listen to,
   so a song kept in an earlier clean is purged from later ones (first clean wins, so the
@@ -50,17 +52,22 @@ elsewhere** in the user's library (liked songs + all the user's other playlists)
   keeps (counting it would make the reconcile pass empty the playlist). Backups
   (`Dupes removed from: …`) are discard piles and never count. See `db.getLibraryTracks`.
 - Removed tracks can optionally be backed up to `"Dupes removed from: {name}"`.
-- This scans the entire library, so it runs as a **background task** with progress
-  (processed / total) polled by the client. See `src/lib/tasks/`.
+- Phase 1 runs inside the action against the synced library index (instant on a warm index;
+  a never-synced store is scanned first) and creates the playlists. Phase 2 runs as a
+  background task (`src/lib/tasks/`): it rescans the library and the target from Spotify and
+  reconciles the cleaned playlist and its backup to the fresh result. The client shows a
+  "Tidying up…" pill while it runs and speaks only if the reconcile changed something
+  (`CleanProgressWatcher`).
 Reference: `PlaylistManager.clean_out_playlist`.
 
 ### 5. Save queue  →  `saveQueue()`  [PLAYBACK, PREMIUM]
 Persist the user's current playback queue to a new playlist named `"Saved queue — <date, time>"`, one per save. Spotify's
 `GET /v1/me/player/queue` answers 403 for many apps, so we walk the queue by skipping tracks, as
-the prototype did: queue a sentinel track and then the current track, mute, skip forward
-collecting each song until the sentinel is followed by the re-queued current track, then restore
-the position and volume (`saveQueue` in service.ts). Captures up to 100 items. Requires an active
-device and Premium. Reference: `PlaylistManager.save_queue`.
+the prototype did: mute (when the device allows it), queue a sentinel track and then the current
+track, skip forward collecting each song until the sentinel is followed by the re-queued current
+track, then restore the position and volume (`saveQueue` in service.ts). Walks at most 106 queue
+entries (the loop runs while its step count is at most `MAX + 5`, `MAX` = 100), so a save holds up
+to 106 songs; a longer queue is cut there. Requires an active device and Premium. Reference: `PlaylistManager.save_queue`.
 Podcast episodes and local files in the queue are skipped over and not saved; the walk carries
 on to the end of the queue (finding 7909-1, lane 8315).
 A second Save queue while one walks answers `Save queue is already running.`: one account has one device queue (finding 7898-2).
@@ -69,7 +76,7 @@ A second Save queue while one walks answers `Save queue is already running.`: on
 Maintain a `"Liked songs as playlist"` playlist that exactly mirrors the user's liked songs.
 Replaces the playlist's items with the current liked set. Reference: `liked_songs_as_playlist`.
 
-### 7. Compare another user's playlists  →  `comparePlaylists(theirs, mine)`  [HIGH PRIORITY]
+### 7. Compare another user's playlists  →  `Service.compareUser(userId)`  [HIGH PRIORITY]
 Given another user's public profile, for each of their playlists split tracks into:
 - **Unsaved** — `(artist, title)` not in my library.
 - **Saved** — already in my library.
