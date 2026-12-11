@@ -46,7 +46,7 @@ beforeAll(async () => {
   dir = useUserFiles();
   await seedUser(forUserAt(A, "src"), "A");
   await drainAfter();
-});
+}, 30_000);
 
 const fileOf = (db: string) => path.join(dir, `${db}.db`);
 

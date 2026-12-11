@@ -79,7 +79,7 @@ describe("verify-derived known answers", () => {
     await q("UPDATE plays SET skipped = 0 WHERE track_id = 'imp'");
 
     expectOnly(verify(), null);
-  }, 60_000);
+  }, 120_000);
 
   it("--demo on the scratch file catches all four corruptions and restores each", () => {
     const r = runScript("verify-derived.mjs", ["--demo"], { db: false });

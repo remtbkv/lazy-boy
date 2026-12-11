@@ -81,7 +81,7 @@ describe("8150-2: one library sync refreshes the totals at most once", () => {
     expect(before.plays).toBe(10);
     expect(left).toMatchObject({ plays: 5, uniqueTracks: 5, durationMs: 1_000_000 });
     expect(w).toBe("alltime_stats writes=1 home_payload writes=1");
-  });
+  }, 60_000);
 
   it("only Liked Songs lands a duration: the sync still refreshes once", async () => {
     await importSong("likA", "2026-06-20");

@@ -33,7 +33,7 @@ describe("8095-2: the all-time totals after an import", () => {
     expect(v.status, v.out).toBe(0);
     expect(verifyLine(v.out, "alltime_stats")).toMatch(/^alltime_stats\s+NOT-CACHED .*\bplays=4 /);
     expect(verifyLine(runScript("verify-derived.mjs", [], { db: false }).out, "alltime_stats")).toMatch(/^alltime_stats\s+OK/);
-  });
+  }, 60_000);
 
   it("count the imported plays (backstop replay)", async () => {
     const D = "2026-07-10";

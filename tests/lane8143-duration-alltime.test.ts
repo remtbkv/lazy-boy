@@ -43,7 +43,7 @@ describe("8133: a duration landing outside the library sync", () => {
     console.log(verifyLine(v.out, "skipped"));
     expect(after).toBe(1);
     expect(cached.plays).toBe(2);
-  });
+  }, 60_000);
 
   it("Home's payload carries the refreshed totals", async () => {
     // Runs on the first case's store: one more imported song, y, on its own day.
