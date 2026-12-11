@@ -81,6 +81,11 @@ describe("70213: playlists grid order", () => {
   it("Name ascending is A to Z", () => {
     expect(order(render(LIB, ["", "name", "asc"]))).toEqual(["a", "b", "c"]);
   });
+
+  // 70374-1 (lane 70393): Name must honor the direction too; red when the sort drops `f *`.
+  it("Name descending is Z to A", () => {
+    expect(order(render(LIB, ["", "name", "desc"]))).toEqual(["c", "b", "a"]);
+  });
 });
 
 describe("70213: playlists grid sort control", () => {
