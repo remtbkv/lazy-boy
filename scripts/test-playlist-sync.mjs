@@ -111,7 +111,9 @@ const orphanScopedSql = (n) => `UPDATE plays AS p SET ctx_orphan = (${ORPHAN_PRE
     AND p.context_uri IN (${Array(n).fill("?").join(", ")})`;
 
 // ── the path under test, assembled from the imported decisions + the copied SQL ─────────
-async function storePlaylists(client, rows, meId) {
+async function storePlaylists(client, incoming, meId) {
+  const seen = new Set();
+  const rows = incoming.filter((r) => !seen.has(r.id) && !!seen.add(r.id));
   const now = new Date().toISOString();
   const cached = (await client.execute(PROBE_SQL)).rows.map((r) => ({ ...r }));
   const diff = diffPlaylistList(rows, cached);
