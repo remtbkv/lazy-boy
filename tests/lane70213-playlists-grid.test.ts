@@ -86,6 +86,14 @@ describe("70213: playlists grid order", () => {
   it("Name descending is Z to A", () => {
     expect(order(render(LIB, ["", "name", "desc"]))).toEqual(["c", "b", "a"]);
   });
+
+  // 70400-1 (lane 70416): LIB's ids follow its names, so a sort by id passed both Name cases.
+  // Here the ids run against the names: by id is a, b, c; by name is b, c, a.
+  it("Name sorts by the name when the ids run the other way", () => {
+    const L = [pl("a", "Charlie", 1), pl("b", "Alpha", 2), pl("c", "Bravo", 3)];
+    expect(order(render(L, ["", "name", "asc"]))).toEqual(["b", "c", "a"]);
+    expect(order(render(L, ["", "name", "desc"]))).toEqual(["a", "c", "b"]);
+  });
 });
 
 describe("70213: playlists grid sort control", () => {
