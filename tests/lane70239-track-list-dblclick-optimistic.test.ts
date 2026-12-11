@@ -88,4 +88,17 @@ describe("track-list.tsx: a double-click shows that row's song as playing (revie
     expect(state.np).toHaveLength(1);
     expect((state.np[0][0] as { id: string }).id).toBe("x");
   });
+
+  // Lane 70396 (finding 70374-4): the duration the bar shows is pinned too, as the track-menu file
+  // pins it for Play from. Red when the call passes 0 instead of `t.durationMs ?? 0` (mutant H5).
+  it("playOptimistic gets the row's song length", async () => {
+    state.si = 0;
+    state.seed = { 5: TRACKS };
+    const el = TrackList({ tracks: TRACKS, duplicatePositions: [], playlistId: "p1" });
+    const rows = findAll(el, (e) => typeof e.props?.onDoubleClick === "function" && "onContextMenu" in e.props!);
+    (rows[0].props!.onDoubleClick as () => void)();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(state.np).toHaveLength(1);
+    expect(state.np[0][1]).toBe(1000);
+  });
 });
