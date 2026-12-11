@@ -82,7 +82,7 @@ From docs/multi-user/01f-platform.md §1.4, 01c-sync.md §2.5–2.7 and PLAN.md 
   estimated, not read (01f §2.3).
 - **Client 429 handling before this change:** none. `/api/now-playing` answered every failure 503 and
   the poll kept its 6 s cadence. Now the route answers a Spotify 429 as 429 with `Retry-After` (the
-  instance's cooldown, `spotifyCooldownMs()`), and the poller waits that long (capped at 5 min); other
+  instance's cooldown, `spotifyCooldownMs()`), and the poller waits that long, never less than the error back-off and at most 5 min; other
   errors back off 12, 24, 48, 60 s.
 
 Budget per browser (one leader tab), by state:
