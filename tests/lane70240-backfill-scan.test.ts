@@ -2,12 +2,21 @@
 // test past its --user check. It runs here as a child process on this file's throwaway store
 // (TURSO_DATABASE_URL = the scratch file, HOME = the helpers' scratch folder, so the backups land
 // there), on a Scan folder of exactly 70 playlists plus two that must not match. The control runs
-// first, on the empty store: the script must stop at its 70-playlist check before any insert.
-import { describe, expect, it } from "vitest";
+// on the empty store: the script must stop at its 70-playlist check before any insert.
+import { beforeEach, describe, expect, it } from "vitest";
 import { ownerStore } from "./owner-store";
 import { play, q, runScript } from "./lane8112-helpers";
 
 const owner = ownerStore();
+
+// Each case starts from an empty history, so the control holds in any order (finding 70408-1,
+// lane 70450): the plays and playlists the scripts read, and the meta keys they read or write
+// past the four open keys. The schema is created first, as the controls do.
+beforeEach(async () => {
+  await owner.recomputeAllTimeStats();
+  for (const t of ["plays", "playlist_tracks", "playlists"]) await q(`DELETE FROM ${t}`);
+  await q("DELETE FROM meta WHERE key IN ('alltime_stats', 'alltime_at', 'home_payload')");
+});
 const SENTINEL = "2026-05-30T00:00:00.000Z";
 const tr = (id: string) => ({ id, artist: "Artist", title: `Song ${id}`, uri: `spotify:track:${id}`, durationMs: 200_000 });
 

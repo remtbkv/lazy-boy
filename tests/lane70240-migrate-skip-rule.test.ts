@@ -2,13 +2,22 @@
 // no test past its --user check. It runs here as a child process on this file's throwaway store:
 // verdicts the app's own recordPlays ruled are scrambled, then the dry run must write nothing,
 // --apply must restore exactly the app's verdicts and all-time totals, and a second --apply must
-// find nothing to do. The control runs first, on the empty store, and checks only what every
+// find nothing to do. The control runs on the empty store, and checks only what every
 // branch prints.
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { ownerStore } from "./owner-store";
 import { play, q, runScript, verifyLine } from "./lane8112-helpers";
 
 const owner = ownerStore();
+
+// Each case starts from an empty history, so the control holds in any order (finding 70408-1,
+// lane 70450): the plays and playlists the scripts read, and the meta keys they read or write
+// past the four open keys. The schema is created first, as the controls do.
+beforeEach(async () => {
+  await owner.recomputeAllTimeStats();
+  for (const t of ["plays", "playlist_tracks", "playlists"]) await q(`DELETE FROM ${t}`);
+  await q("DELETE FROM meta WHERE key IN ('alltime_stats', 'alltime_at', 'home_payload')");
+});
 const D = "2026-07-30";
 
 const verdicts = async () =>

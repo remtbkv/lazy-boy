@@ -1,13 +1,22 @@
 // Lane 70240 (finding 70209-6, ported from lane 70209's audit): migrate-skip-rule.mjs must refuse
 // to write when the history no longer looks like END stamps (skip-rule.ts playedAtConvention: 20+
 // close pairs whose gap matches the EARLIER play's length more often than the later one's). Its
-// own file, so the inverted history is the whole store. The control runs first, on the empty
+// own file, so the inverted history is the whole store. The control runs on the empty
 // store, where there is nothing to refuse.
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { ownerStore } from "./owner-store";
 import { play, q, runScript } from "./lane8112-helpers";
 
 const owner = ownerStore();
+
+// Each case starts from an empty history, so the control holds in any order (finding 70408-1,
+// lane 70450): the plays and playlists the scripts read, and the meta keys they read or write
+// past the four open keys. The schema is created first, as the controls do.
+beforeEach(async () => {
+  await owner.recomputeAllTimeStats();
+  for (const t of ["plays", "playlist_tracks", "playlists"]) await q(`DELETE FROM ${t}`);
+  await q("DELETE FROM meta WHERE key IN ('alltime_stats', 'alltime_at', 'home_payload')");
+});
 
 describe("migrate-skip-rule refusal (lane 70240)", () => {
   it("control: an empty history has no close pairs and is not refused", async () => {
