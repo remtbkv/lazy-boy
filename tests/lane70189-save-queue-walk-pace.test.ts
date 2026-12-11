@@ -66,6 +66,9 @@ describe("lane 70189: Save queue walk pace and the paused device", () => {
     console.log(`M8: nextTrack calls over the stalled walk = ${p.nexts}`);
     // 15 s / 1.5 s = 10 nudges plus the walk's own skips; every 150 ms would be about 90.
     expect(p.nexts).toBeLessThanOrEqual(15);
+    // Lane 70395 (finding 70374-3): and no slower than once per 1.5 s. Fake timers fake Date.now()
+    // too, so the count is fixed (11 at main); nudged every 3 s it is 6.
+    expect(p.nexts).toBeGreaterThanOrEqual(9);
     expect(p.volume).toBe(50);
   });
 
