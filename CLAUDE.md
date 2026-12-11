@@ -203,9 +203,12 @@ npm test         # MUST pass before declaring done — the simulated environment
                  # real lib code against a throwaway local SQLite file + a scripted fetch
                  # standing in for Spotify. Touches NO real store, NO Spotify, NO Vercel.
                  # Every audit-class bug fix gets a regression test here (vitest), plus the
-                 # known-answer suites: node:test (store-diff, meter fence) and plain node scripts
+                 # known-answer suites: node:test (store-diff, meter fence, and the meter proxy's
+                 # endpoints in ops/zenbook-meter/meter-proxy-70212.test.mjs) and plain node scripts
                  # that exit 1 on failure (scripts/test-build-skew.mjs, scripts/test-ledger.mjs),
-                 # then `python3 -m unittest discover -s ops/zenbook-backup` (backup.py's tests).
+                 # then `python3 -m unittest discover -s ops/zenbook-backup` (backup.py's tests)
+                 # and `python3 -m unittest discover -s ops/zenbook-meter` (meter-report.py's and
+                 # readmeter.sh's).
 ```
 
 Spotify redirect URI registered in the dashboard. Local default:
