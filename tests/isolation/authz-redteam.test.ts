@@ -48,6 +48,7 @@ import {
   REM_PLAYLIST,
   SECRETS,
   become,
+  dump,
   installSpotify,
   observe,
   request,
@@ -85,8 +86,13 @@ async function cron(headers: Record<string, string> = {}, path = "/api/cron/sync
 }
 
 // 70227: load the module graph once under its own timeout, so the first case's 15 s is not spent on the cold transform.
+// The first case no longer sees an import-time effect, so the hook checks for one itself (70421-6).
 beforeAll(async () => {
+  const before = await dump();
+  const calls = spotifyCalls.length;
   await import("@/app/api/search/library/route");
+  expect(await dump(), "the library search route wrote the store at import time").toBe(before);
+  expect(spotifyCalls.slice(calls), "the library search route called Spotify at import time").toEqual([]);
 }, 120_000);
 
 describe("cache keys and ETags across users", () => {
