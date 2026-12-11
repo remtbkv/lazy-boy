@@ -768,7 +768,8 @@ old deployment, a dev server on an old `.env.local`, a script — would write pl
 Spotify token where nobody reads them, silently. While `~/lazyboy-sqld/FENCE_CORE` exists the
 meter answers **503** to any request carrying a statement that names a core table after
 `FROM`, `JOIN`, `INTO`, `UPDATE` (`UPDATE OR IGNORE` too), `TABLE`, `ON`, a comma in a `FROM`
-list or `table_info(`, the schema and name quoted or not (stored SQL resolved, comments and
+list (also after a join's `ON` or `USING (…)` constraint, `JOIN c ON 1 = 1, plays`; an
+`ON CONFLICT`, `ON DELETE` or `ON UPDATE` starts no list) or `table_info(`, the schema and name quoted or not (stored SQL resolved, comments and
 string values stripped, so `'--'` in a string is text and `'rows from plays'` is not a table;
 an unresolvable `sql_id` is fenced too) and logs it as `fenced` in the query log.
 Telemetry passes; `client_metrics.meta` is a column and never follows a keyword. `touch` turns
