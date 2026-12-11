@@ -54,6 +54,9 @@ describe("backfill-scan (lane 70240)", () => {
     expect(dry.out).toContain("Scan playlists matched: 70");
     expect(dry.out).toContain("1 already have plays; 1 to backfill");
     expect(await q("SELECT track_id FROM plays WHERE track_id = 'b'")).toEqual([]);
+    // The dry run leaves meta alone too: the payload stays and write_seq does not move (finding 70408-2).
+    expect(await q("SELECT key FROM meta WHERE key = 'home_payload'")).toHaveLength(1);
+    expect(Number((await q("SELECT value FROM meta WHERE key = 'write_seq'"))[0].value)).toBe(seq);
 
     const run = runScript("backfill-scan.mjs", ["--run"], { db: false });
     expect(run.status, run.out).toBe(0);

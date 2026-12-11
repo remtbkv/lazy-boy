@@ -55,6 +55,11 @@ describe("migrate-skip-rule (lane 70240)", () => {
     expect(dry.status, dry.out).toBe(0);
     expect(dry.out).toMatch(/verdicts to write\s+3 /);
     expect(await verdicts()).toEqual(["m1:1", "m2:0", "m3:null"]);
+    // The dry run leaves meta alone too: the payload stays, write_seq does not move and the
+    // scrambled totals are not rewritten (finding 70408-2).
+    expect(await meta("home_payload")).not.toBeNull();
+    expect(Number(await meta("write_seq"))).toBe(seq);
+    expect(await meta("alltime_stats")).toBe('{"plays":0}');
 
     const apply = runScript("migrate-skip-rule.mjs", ["--apply"], { db: false });
     expect(apply.status, apply.out).toBe(0);
