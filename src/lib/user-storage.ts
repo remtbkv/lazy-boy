@@ -18,7 +18,7 @@ export const USER_DATA_NAMES = [
   "lb-nowplaying-leader", // the polling leader's Web Lock
   "lb-days", // Home's day list (sessionStorage)
   "clean:active", // a clean in progress (localStorage)
-  "lb-ring:", // the now-playing ring colour per album image (sessionStorage)
+  "lb-ring:", // the account avatar ring color per profile picture URL; only chrome.tsx reads and writes it (sessionStorage)
   "lb-search", // Home's search payloads (an IndexedDB database, search-cache.ts)
 ] as const;
 
