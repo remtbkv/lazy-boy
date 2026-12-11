@@ -122,7 +122,7 @@ export default function PrivacyPage() {
         That case: on the Playlists page, Describe a playlist sends
         the words you type in its box to Anthropic, an AI company, whose model turns them into a
         rule; the app then runs that rule on your own library and history and shows you the result
-        before anything changes in Spotify. Only your typed words are sent: none of your songs,
+        before anything changes in Spotify. Only your typed words and today&apos;s date are sent: none of your songs,
         playlists, listening history or anything else from Spotify goes with them. Lazy Boy does
         not store what you type or what Anthropic sends back. Anthropic handles the words it
         receives under its own privacy policy. If you never use Describe a playlist, nothing is
