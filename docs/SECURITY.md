@@ -62,7 +62,7 @@ a rollback and for a suspected cross-user exposure are at the end.
   health check, which also accepts cron-job.org's `CRON_SECRET_EXT`). An unset `CRON_SECRET` rejects every
   caller (it does not wave them through), so no cron route can be triggered anonymously in a
   misconfigured deploy. `store-bench` returns timings and the store's host, never a token.
-  `/api/cron/sync` alone also takes `CRON_SECRET_EXT` (cron-job.org's, `cronCaller()`), answers it
+  `/api/cron/sync` and `/api/cron/health` also take `CRON_SECRET_EXT` (cron-job.org's, `cronCaller()`); sync answers it
   a bare `{"ok":true}` before the tick runs (in `after()`), and does at most one tick per 90 s
   whoever calls (docs/ARCHITECTURE.md).
 - **`CRON_SECRET` holders.** A rotation must update every copy, or that caller 401s silently:
@@ -72,7 +72,7 @@ a rollback and for a suspected cross-user exposure are at the end.
   `/etc/lazyboy-sync.env` (the root `lazyboy-sync.timer`) holds a pre-07-01 secret and is
   slated for removal, not update (burn lazyboy-review 2026-10-03, Z1/Z2).
 - **`CRON_SECRET_EXT` holders:** Vercel production env (`CRON_SECRET_EXT`, Sensitive) and the
-  cron-job.org job's `Authorization` header. Nowhere else: it opens only `/api/cron/sync`.
+  cron-job.org job's `Authorization` header. Nowhere else: it opens `/api/cron/sync` and `/api/cron/health` (`cronCaller`), no other route.
 - **CSRF.** Auth.js protects its routes; Next.js server actions are POST-only with origin checks.
 - **Baseline security headers** in `next.config.ts` (`X-Content-Type-Options`,
   `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, HSTS).
