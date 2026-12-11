@@ -172,7 +172,7 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   90 s. The owner alarm (503 "no token", read before the stamp) and the outcome go to `CRON_SECRET`
   callers only; cron-job.org always gets a bare `{"ok":true}`, since it keeps reply bodies and
   durations and disables a job after a run of failures. It gets that reply at once and its tick
-  runs in `after()`, so neither the reply's timing nor a 30 s timeout tells whether a harvest ran. `CRON_SECRET_EXT` opens `/api/cron/sync` and nothing else;
+  runs in `after()`, so neither the reply's timing nor a 30 s timeout tells whether a harvest ran. `CRON_SECRET_EXT` opens `/api/cron/sync` and `/api/cron/health` (`cronCaller`) and nothing else;
   `CRON_SECRET` opens every cron route.
   (A GitHub Actions cron drove this initially but was removed: GitHub schedules best-effort
   and stretched to multi-hour gaps, losing plays against the 50-play window.)
@@ -278,8 +278,18 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
 - `auth/[...nextauth]` — Auth.js handler.
 - `tasks/[id]` — clean-playlist progress polling.
 - `playlists/sync` (POST) — one full library scan → DB; client fires it when the store is stale.
-- `now-playing` — live "what's playing"; returns `{ playing: null }` when idle (never stale).
+- `now-playing` — live "what's playing"; returns `{ playing: null }` when idle (never stale);
+  503 when it cannot tell, 429 with Retry-After when rate-limited.
 - `sync` (POST) — on-load history sync; server debounces, skipping if synced <~60 s ago.
+- `metrics` (POST) — the browser's timings → `client_metrics`; 204, 413 over 16 KiB or 50 events.
+- `search/library`, `search/history` (GET) — Home's two search payloads; `private, no-store`, the
+  uid in the ETag and body.
+- `playlists/[id]/tracks` (POST) — one playlist's snapshot check and re-page.
+- `playlists/describe` (POST) — Describe a playlist's preview; 503 without the key or in freeze,
+  429 past 20 a day.
+- `build` (GET) — this deployment's build id; unauthenticated, no DB, fetched with credentials
+  omitted.
+- `cron/health` (GET) — the hourly health check (cron-job.org); 500 with reasons.
 - `cron/sync` (GET) — scheduled history sync. On-time triggers are the Zenbook's
   `lazyboy-cron-sync.timer` (2 min) and the cron-job.org job (2 min, `CRON_SECRET_EXT`), at most
   one tick per 90 s between them; a daily Vercel Cron (07:00 UTC) is the backstop.
@@ -287,7 +297,7 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
 - `cron/daily` (GET) — the daily chores, Vercel Cron at 09:00 UTC (after the Zenbook's ~07:00
   UTC reboot, since the prunes and ledger rows go to the telemetry store on it): all-time heal,
   Home payload rebuild, `api_log` + `client_metrics` prunes, the `played_at` convention check,
-  the usage check. Each isolated; answers 200 with every chore's outcome; notifies nobody.
+  the usage check, the budget record (`runBudgetChore`). Each isolated; answers 200 with every chore's outcome; notifies nobody.
 - `cron/usage-check` (GET) — the Turso quota guard (dormant 2026-08-08 to 2026-10-16) + the ledger reconciliation (see
   the listen-history section; logic in `src/lib/usage-check.ts`); 500 on breach or
   misconfiguration so a calling job's failure e-mail is the alarm.
@@ -295,10 +305,13 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   ×30, a one-key `meta` read ×10, the history payload ×2) or `?store=telemetry` (`SELECT 1` ×10);
   per probe n/p50/p95/max/failures, plus region, store host and cold start. Reads only.
 
-All check `auth()` and 401 on no session, except the `cron/*` routes: those take
-`Authorization: Bearer $CRON_SECRET` (`src/lib/cron-auth.ts`, constant-time, fail-closed: an
-unset secret rejects all callers) and no session; `cron/sync` alone also takes
-`Bearer $CRON_SECRET_EXT`.
+The session routes gate with `requireRouteUser()` (`now-playing` with `requireUser()`): 401
+with the signed-out marker on no session, 503 when the identity check cannot run. Two
+exceptions: `now-playing` answers a signed-out caller 200 `{ playing: null }`, and `build` is
+public. `auth/[...nextauth]` is Auth.js's own handler. The `cron/*` routes take
+`Authorization: Bearer $CRON_SECRET` instead (`src/lib/cron-auth.ts`, constant-time,
+fail-closed: an unset secret rejects all callers) and no session; `cron/sync` and `cron/health`
+also take `Bearer $CRON_SECRET_EXT`.
 
 ## The budget: the CPU meter and the modes (`src/lib/budget/`)
 
