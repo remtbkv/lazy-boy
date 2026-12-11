@@ -25,6 +25,7 @@ describe("auth Location pinning and the build probe's headers (lane 70162, M74 M
     const { GET, POST } = await import("@/app/api/auth/[...nextauth]/route");
     for (const handler of [GET, POST]) {
       const res = await handler(new Request("http://127.0.0.1:3000/api/auth/signin") as never);
+      expect(res.status).toBe(302);
       expect(res.headers.get("location")).toBe(
         "http://127.0.0.1:3000/login?callbackUrl=http%3A%2F%2F127.0.0.1%3A3000%2Fhome",
       );
