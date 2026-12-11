@@ -57,7 +57,8 @@ Spotify HTTP — it goes through `resources.ts`. `domain.ts` imports nothing app
   change" is the wrong signal). The lock is owner-tokened: `acquireLock` returns a token
   that `releaseLock` requires, so a holder that overran its TTL can't free a lock someone
   else has since taken.
-- `session` callback exposes `session.uid`, `session.admin` and `session.error`, never a token.
+- `session` callback exposes `session.uid`, `session.admin`, `session.idUnavailable` (the identity
+  check could not run) and `session.error`, never a token.
   `spotifyAccessTokenFor(uid)` reads the request's token after the gate;
   `getValidAccessTokenFor(uid)` is the session-less accessor for background jobs (cron, tasks) —
   it reuses the same DB tokens and shared lock, so request and background refreshes coordinate.
