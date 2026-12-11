@@ -12,7 +12,7 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       `_ensure_token()` smell from `future.txt` low-priority item)
 - [x] Typed Spotify service layer with pagination + 429/Retry-After handling
 - [x] Pure domain logic (dedupe/merge/clean/compare) — unit-testable
-- [x] Header tabs: **Me** (home), **Playlists** (management), **Friends** (placeholder)
+- [x] Header tabs: **Home**, **Playlists** (management), **Friends** (placeholder)
       — from `future.txt` "User behavior: tabs in header"
 - [x] Background-task registry + progress polling seam (for clean playlist)
 
@@ -25,7 +25,8 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
 - [x] Find duplicates
 - [ ] Remove songs → new playlist — backend was never wired to UI; removed as dead code
       in the cleanup pass (restore from git history if/when a UI is built)
-- [x] Liked songs → mirror playlist
+- [ ] Liked songs → mirror playlist — built, then removed on request in `cec79c2`; the restore kit is
+      `docs/archive/sync-liked.md` (the Liked Songs index that Clean reads stays).
 - [x] Save queue — `GET /v1/me/player/queue` answers 403 for many apps, so it walks the
       queue by skipping tracks, as the prototype did (FEATURES §5, `saveQueue` in service.ts)
 - [x] Pick up where you left off — "Resume" pill picks a playlist and starts it on the
@@ -55,12 +56,16 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       button. The cadence is deliberate: `recently-played` only returns the last 50 plays, so
       polling must outrun a heavy listener. Home's search island covers title/artist search
       over the whole history. ("Where saved" — which playlists contain a song — was the Find
-      panel, removed in `045d4a1`; nothing replaces it yet.)
+      panel, deleted in `b96a2ff` with its `/api/find*` routes following in `045d4a1`; a search
+      result's expansion on Home now lists the playlists the song is in, from the library
+      payload: FEATURES "Library search".)
 
 ## Phase 3 — user behavior (`future.txt`)
 
 - [~] **Premium gate at login**, not per-action. Login stores `product`; gate playback
-      features (save queue) on it. (Scopes + product read wired; enforce in UI.)
+      features (save queue) on it. (The `user-read-private` scope is requested and `me()` in
+      resources.ts returns `product`, but sign-in neither reads nor stores it and nothing gates
+      on it yet.)
 - [ ] **Tasks survive refresh** — clean-playlist progress persists across reloads. The task
       registry interface is the swap point (move from in-memory Map to Redis/DB).
 - [ ] **Friends** — let them queue songs for you; the song is held server-side and
@@ -95,8 +100,9 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       user's own store, restates it, previews the matches, and creates the playlist only on
       Create. Off without `ANTHROPIC_API_KEY`, 20 calls a user a day (FEATURES.md, lane 70290).
 - [x] **Playlist subtracter "visualizer"** — done for your *own* playlists as the Subtract
-      quick action (FEATURES §10): base − others, unique/shared split, save the diff or
-      strip the shared in place. The friend-vs-you variant stays blocked above.
+      quick action (FEATURES §10): base − others, unique/shared split, save the unique set as
+      a new playlist (stripping the shared songs in place went with the old panel in
+      `b96a2ff`). The friend-vs-you variant stays blocked above.
 - [ ] **Visual merge-sort ranking** — rank songs by preference via pairwise comparisons.
 - [ ] **Synced jam over different wifi** — shared live queue across users (depends on Spotify
       queue API improving; explicitly "future, unlikely").
