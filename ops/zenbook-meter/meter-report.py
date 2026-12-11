@@ -17,9 +17,13 @@ def load(day):
     reqs = errors = 0
     for line in open(os.path.join(LOG_DIR, f"{day}.jsonl"), errors="replace"):
         # The Zenbook's 3 AM reboot can leave a run of NUL bytes where unflushed lines were. It
-        # takes their newline too, so the next good line starts after the NULs: strip them.
+        # takes their newline too, so the next good line starts after the NULs: parse the text
+        # after the last NUL. The run starts at a lost page's boundary, usually inside a line, so
+        # a cut prefix can sit before it: that prefix is one meter error (finding 70421-2).
+        cut, _, line = line.rpartition("\0")
+        errors += bool(cut.strip("\0"))
         try:
-            e = json.loads(line.lstrip("\0"))
+            e = json.loads(line)
         except ValueError:
             errors += 1
             continue
