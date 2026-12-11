@@ -3,15 +3,15 @@
 // buildEntries and scopeToDay were reached by a test before (lane 70148); everything inside the
 // component (the day click, the refresh, the handoff mint, the search ranking) ran in no test.
 // Lane 70324 landed the day click (finding 70174-1), the refresh and the strip's extend (70174-2)
-// and the handoff mint and its reconcile (70174-3), plus a control that holds on every mutant;
-// the search cases (D14, D29-D33) are lane 70325's.
+// and the handoff mint and its reconcile (70174-3), plus a control that holds on every mutant.
+// Lane 70325 landed the search cases (D14, D29-D33, finding 70174-4).
 //
 // The repo has no DOM test environment: components are called as functions with React's hooks
 // stubbed (lane 70203's style). This file goes one step further, because DenHome's behavior lives
 // in state that moves across renders: a small hook-slot renderer (useState with live setters,
 // useRef, useMemo and deps-aware useEffect, one slot per call in call order, as React keeps them)
 // re-renders until no state changes, and reads the view back off the elements DenHome returns
-// (DayCards' props) and off the `tracks` state slot.
+// (DayCards' props, SongResult/ArtistResult's props) and off the `tracks` state slot.
 // Real: den-home.tsx, handoff.ts, optimistic-play.ts, home-recovery.ts, history-days.ts,
 // day-strip.ts, budget/sync-interval.ts, han-fold.ts. Stubbed: the history server actions (no
 // store), the search payload pair and its IndexedDB copy (no fetch), the now-playing provider
@@ -263,6 +263,12 @@ const cards = () => named(tree, "DayCards")[0].props as {
   onExtend: (n: number) => Promise<boolean>;
 };
 const tracks = () => H.slots.find((s) => s.kind === "state" && s.init === props.initialTracks)!.v as Row[];
+const island = () => named(tree, "SearchIsland")[0].props as {
+  onQuery: (q: string) => void;
+  onFocusChange: (f: boolean) => void;
+  children: unknown;
+};
+const songs = () => named(tree, "SongResult").map((e) => (e.props.entry as { name: string }).name);
 async function click(d: string) {
   cards().onSelect(d);
   render();
@@ -508,5 +514,109 @@ describe("70174: the handoff mint and its reconcile (den-home.tsx finish, doRefr
     console.log(`D20/D21/D22/D26: after the unlisted refresh: card ${cards().daily[0].plays}, Song A ${songA(tracks())} (want 11, 3)`);
     expect(cards().daily[0].plays).toBe(11);
     expect(songA(tracks())).toBe(3);
+  });
+});
+
+describe("70174: the search (den-home.tsx groups memo, the phone's scope)", () => {
+  const LIB = {
+    images: [],
+    albums: [],
+    playlists: ["P"],
+    tracks: [
+      ["Glove", "Artist", -1, -1, [0]],
+      ["Lovely", "Artist", -1, -1, [0]],
+      ["Love", "Artist", -1, -1, [0]],
+    ],
+  };
+  // Two prefix hits, played on different days; a song played only on T; one at 10 PM Dec 8 local.
+  const SHIST = {
+    images: [],
+    albums: [],
+    sources: ["Mix"],
+    tracks: [
+      ["Love Song", "Artist", -1, -1, 0],
+      ["Love Me", "Artist", -1, -1, 0],
+      ["Night Drive", "Other", -1, -1, 0],
+      ["Night Today", "Other", -1, -1, 0],
+    ],
+    plays: [
+      [3, minute("2026-12-10T15:00:00Z"), 0],
+      [1, minute("2026-12-09T15:00:00Z"), 0],
+      [2, minute("2026-12-09T03:00:00Z"), 0],
+      [0, minute("2026-12-08T15:00:00Z"), 0],
+    ],
+  };
+  async function withSet() {
+    await mount();
+    H.pair!.d.onSettle({ status: "memory", build: true, playsKnown: true, lib: LIB, hist: SHIST }, SHIST);
+    render();
+    await flush();
+  }
+  async function type(q: string) {
+    island().onQuery(q);
+    render();
+    await flush();
+  }
+
+  it("D33: an exact title ranks above a prefix, which ranks above a substring", async () => {
+    await withSet();
+    await type("love");
+    console.log(`D33: songs for "love" = ${songs()}`);
+    expect(songs().slice(0, 1)).toEqual(["Love"]);
+    expect(songs().indexOf("Lovely")).toBeLessThan(songs().indexOf("Glove"));
+  });
+
+  it("D31: inside one rank the most recently played comes first", async () => {
+    await withSet();
+    await type("love");
+    // Love Me (played Dec 9) and Love Song (Dec 8) share the prefix rank; Lovely was never played.
+    console.log(`D31: songs for "love" = ${songs()}`);
+    expect(songs()).toEqual(["Love", "Love Me", "Love Song", "Lovely", "Glove"]);
+  });
+
+  it("D32: an artist row's last play is the artist's newest", async () => {
+    await withSet();
+    await type("other");
+    const btn = (() => {
+      const all: El[] = [];
+      walk(island().children, all);
+      return all.find((e) => e.type === "button" && e.props.children === "artists")!;
+    })();
+    (btn.props.onClick as () => void)();
+    render();
+    await flush();
+    const g = named(tree, "ArtistResult")[0].props.group as { last: number; plays: number };
+    console.log(`D32: Other's last = ${g.last} (want ${minute("2026-12-10T15:00:00Z")}), plays ${g.plays}`);
+    expect(g.last).toBe(minute("2026-12-10T15:00:00Z"));
+  });
+
+  it("D30: on desktop a picked past day does not narrow the search", async () => {
+    H.days.set(B, [row("b1", "Song B")]);
+    await withSet();
+    await click(B);
+    await type("night");
+    console.log(`D30: desktop, ${B} picked, songs for "night" = ${songs()}`);
+    expect(songs()).toEqual(["Night Today", "Night Drive"]);
+  });
+
+  it("D29 D14: on a phone a picked day scopes by the local day, and stays picked when search ends", async () => {
+    H.phone = true;
+    H.days.set(B, [row("b1", "Song B")]);
+    H.allTimeRows = [row("t1", "Song T", 9)]; // search mode opens on All time
+    await withSet();
+    island().onFocusChange(true);
+    render();
+    await flush();
+    expect(cards().selected).toBe("all");
+    await type("night");
+    await click(B);
+    console.log(`D29: phone, ${B} picked, songs for "night" = ${songs()} (10 PM Dec 8 local = 03:00Z Dec 9)`);
+    expect(songs()).toEqual(["Night Drive"]);
+    await type("");
+    island().onFocusChange(false);
+    render();
+    await flush();
+    console.log(`D14: after leaving search the strip shows ${cards().selected} (want ${B})`);
+    expect(cards().selected).toBe(B);
   });
 });
