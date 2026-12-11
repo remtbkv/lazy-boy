@@ -14,7 +14,10 @@ the round trip); getting that to ~1 s costs a 6× rate, priced in §5 and not bu
 ## 1. The chain, step by step
 
 A song ends on Rem's phone or desktop at time B. The new row appears when a reply from
-`/api/now-playing` showing a different song (or nothing) reaches the browser: the provider's
+`/api/now-playing` showing a different song reaches the browser, or, for "nothing playing", a
+second empty reply at least 500 ms after the first (a lone empty reply is held and asked again;
+`screenAnswer` in `lib/now-playing-poll.ts`, which also ignores a flip back to the song that just
+ended): the provider's
 `setPlaying` re-renders Home, whose handoff effect (`den-home.tsx`, guards in `lib/handoff.ts`)
 adds the finished song to today's list in the same render. Everything after that only confirms it.
 
