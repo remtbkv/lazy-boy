@@ -93,8 +93,10 @@ export default async function PlaylistDetailPage({
   const trackCount = cached?.trackCount ?? cachedTracks.length;
   const isMine = !!meId && ownerId === meId;
   const totalMs = cachedTracks.reduce((sum, t) => sum + (t.durationMs ?? 0), 0);
-  // Cold cache: start the live fetch here, behind the gate; <Tracks> only awaits it.
-  const coldLoad = cachedTracks.length === 0 ? loadColdTracks(store, id, coldLive) : null;
+  // Cold cache: start the live fetch here, behind the gate; <Tracks> only awaits it. Cold means
+  // no tracks AND no snapshot: an empty playlist's [] stored with its snapshot is cached (70173-1).
+  const coldLoad =
+    cachedTracks.length === 0 && cachedSnapshot === null ? loadColdTracks(store, id, coldLive) : null;
 
   // The (app) layout no longer wraps children in a <main> — each page owns its own, because
   // Home needs a viewport lock and the others don't. This is the standard page container.
@@ -127,7 +129,8 @@ export default async function PlaylistDetailPage({
 
         {/* Serve the cached track list instantly (no Spotify pagination on render); a
           background check refreshes it only when the playlist's snapshot_id changed.
-          First ever visit (cold cache) streams a live fetch that also fills the cache. */}
+          First ever visit (cold cache: no tracks and no snapshot stored) streams a live fetch
+          that also fills the cache. */}
         {coldLoad === null ? (
           <>
             <TrackList
