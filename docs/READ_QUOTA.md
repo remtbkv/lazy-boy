@@ -255,7 +255,11 @@ ledger. It returns **500 — the same email path as a pace breach** — when the
 unexplained: `|residual| > max(1,000,000, 0.5 × platform_day_total)` **and**
 `platform_day_total > 200,000`. A platform API that times out records `_platform_error` and
 does **not** alarm; it hung for 20+ minutes on Aug 7, and paging on an unreachable meter
-trains you to ignore the one email that matters. `fetchPlatformDayUsage` is isolated and
+trains you to ignore the one email that matters. A day's ledger that cannot be read (the
+telemetry store down at the daily chore) is the same kind of gap: no ledger row is written,
+the answer's `reconcile` says `error: "ledger unavailable"`, nothing alarms, and the pace
+verdict above still stands, so the daily chore still records it (finding 70117-4).
+`fetchPlatformDayUsage` is isolated and
 marked swappable for the same reason: if the windowed endpoint proves unreliable, the
 replacement strategy behind the same signature is differencing daily snapshots of the
 month-to-date total.
