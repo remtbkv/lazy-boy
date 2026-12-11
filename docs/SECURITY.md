@@ -55,7 +55,8 @@ a rollback and for a suspected cross-user exposure are at the end.
   play counts; `/usage` carried the ledger. The gate must not sit in a `Promise.all` with the
   reads either, or they run anyway.
 - **Centralized token refresh** in `src/lib/auth.ts` (no scattered token handling).
-- **No SQL injection.** All libSQL (`@libsql/client`) queries use bound params (`:name`/`?`).
+- **No SQL injection.** All libSQL (`@libsql/client`) queries bind their values (`:name`/`?`); the one exception, the
+  browser's timezone offset in db.ts's `localDay`, is clamped to an integer in [-720, 840] before it is inlined.
 - **Cron auth (fail-closed).** Every `/api/cron/*` route (`sync`, `daily`, `usage-check`,
   `store-bench`, `health`) is session-less; each requires `Authorization: Bearer $CRON_SECRET`,
   checked in constant time (`src/lib/cron-auth.ts`: `cronAuthorized`; `cronCaller` for the
