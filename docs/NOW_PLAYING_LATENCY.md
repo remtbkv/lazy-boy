@@ -147,7 +147,8 @@ route keeps answering a Spotify 429 as 429 with `Retry-After` and any other fail
 200 `{playing:null}` on an error makes Home finish the song mid-play).
 
 **Multi-user (docs/multi-user/PLAN.md §6.6, §7.6, Phase 4a).**
-- The 15 s mid-track cadence is `STEADY_MS`. Keep the end-of-track poll and its burst (01c §5.5 already
+- PLAN §7.6's 15 s mid-track cadence, if it is adopted, is a change to `STEADY_MS` (6 s today,
+  `src/lib/now-playing-poll.ts`). Keep the end-of-track poll and its burst (01c §5.5 already
   says so): they are what make a change show fast, and they cost ~0–6 calls a track.
 - The planned ~5 s per-user server memo on `/api/now-playing` must not outlive the song it memoizes:
   expire it at `min(5 s, duration − progress)` of the memoized answer, or the boundary poll and every
