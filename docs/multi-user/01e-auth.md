@@ -793,7 +793,7 @@ out of the Vercel runtime when the second user arrives; it serves `/usage` and a
    no KMS (§5.3).
 8. **Who may sign up:** recommend an app-side invite list next to Spotify's allowlist, capped at what
    development mode allows (five, §5.4). Whether to seek extended quota for more is 01f's question and
-   Rem's. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; 01f §1.2-1.3 has the sources.]
+   Rem's. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.]
 9. **Dev against the production store:** recommend moving dev to a local or separate store once a
    second user exists (§5.9).
 10. **`TURSO_PLATFORM_TOKEN` in the runtime:** recommend removing it with the second user (§6).

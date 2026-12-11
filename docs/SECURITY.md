@@ -95,7 +95,7 @@ a rollback and for a suspected cross-user exposure are at the end.
 - [ ] **Spotify's Personal tier (development mode until Dec 8, 2026) allows the owner plus five other accounts** (the dashboard's
       User Management; Spotify's access-tiers page; multi-user PLAN §13.2, RULINGS Oct 15 12:46 PM). Each friend is added by hand in the dashboard;
       at most five under Spotify's rule, and the multi-user plan sizes for Rem plus four (PLAN target U). Other accounts get Spotify's 403 at sign-in.
-      Extended quota (now the Business tier: a registered business and KYB verification) is not sought.
+      Extended quota (now the Business tier: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration) is not sought.
 - [ ] **Content-Security-Policy.** Add a strict CSP with per-request nonces for Next's inline
       runtime (omitted now because a naive CSP breaks the app).
 - [ ] **Rate limiting** on route handlers / server actions (e.g. per-IP or per-user) to protect

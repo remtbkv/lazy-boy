@@ -75,8 +75,8 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
 > app is in **development mode** (the Personal tier since Dec 8, 2026), so reading any other user's data returns **403** (even the
 > official `spotify` account). The user must add each friend to the app's allowlist in the
 > Spotify dashboard → User Management (the owner plus up to five others), or move the app to the
-> Business tier (formerly extended quota: a registered business, KYB verification, no 250K MAU
-> minimum). Not fixable in code. See `docs/GOTCHAS.md`.
+> Business tier (formerly extended quota: any registered business can apply, and it needs KYB
+> verification and Spotify's approval of the integration, with no 250K MAU minimum). Not fixable in code. See `docs/GOTCHAS.md`.
 > Spotify's December 2026 changelog says `GET /playlists/{id}/items` reads accessible user-owned
 > playlists without ownership or collaboration, "subject to playlist visibility and authorization".
 > The 403 above predates it; a live re-probe of a friend's public playlist has not run (QUEUE,

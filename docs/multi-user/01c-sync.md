@@ -16,7 +16,7 @@ the exact commands are in Appendix A. "Rem's day" below means UTC 2026-10-14 unl
   biggest single read is the all-time recompute (53% on Oct 14), a full `plays` scan up to 144 times
   a day that grows with history (§2.2).
 - **N is at most 5.** Development mode allows five users per app and extended quota mode is closed to
-  individuals (§4). The 25 and 250 in the planning brief are not reachable. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; 01f §1.2-1.3 has the sources.]
+  individuals (§4). The 25 and 250 in the planning brief are not reachable. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.]
 - **The binding limit is Spotify's recently-played quota**, ~725-800 calls a day in August (01f),
   which Spotify's docs say belongs to the developer account, shared by every user. Rem alone spends
   ~235-415. Five Rem-like users on today's policy need ~800-1,700. They fit only if harvests are
@@ -272,7 +272,7 @@ Whether the owner counts toward the five is not stated (01f §1.2). Extended quo
 reach: "Spotify only accepts applications from organizations (not individuals)" and requires "at
 least 250k MAUs" (quota modes). So N ≤ 5, Rem included. The 25 and 250 the planning program asks
 about are not reachable on this app.
-[Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; 01f §1.2-1.3 has the sources.]
+[Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.]
 
 **A rate limit per app, over 30 seconds.** "Spotify's API rate limit is calculated based on the
 number of calls that your app makes to Spotify in a rolling 30 second window … The limit varies
@@ -622,7 +622,7 @@ against today's tables and two token rows; doing it single-user keeps them that 
 1. **How many users.** Development mode allows five per app (§4); whether Rem counts toward the five
    is not documented, and whether this app is grandfathered above five shows in the dashboard's User
    Management list. Extended quota mode is closed to individuals. Several Client IDs share one quota
-   and conflict with the Developer Terms (01f §1.3). Recommendation: plan for Rem plus up to four. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; 01f §1.2-1.3 has the sources.]
+   and conflict with the Developer Terms (01f §1.3). Recommendation: plan for Rem plus up to four. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.]
 2. **Closed-app freshness if the quota is shared.** Today's 2-minute closed-app capture does not fit
    five users in one recently-played budget (5.1). Options, with their cost in work: (i) harvest on
    track changes, small, no freshness lost, not enough alone; (iii) one harvest per 15 min of

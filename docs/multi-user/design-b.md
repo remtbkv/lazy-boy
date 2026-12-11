@@ -14,7 +14,7 @@ Status: complete, 2026-10-14.
 
 - **Targets, refined (§1).** Five users, because Spotify's development mode allows five per app and
   extended quota is closed to individuals; 250 stays as the sizing point for everything Spotify does
-  not control. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; 01f §1.2-1.3 has the sources.] Search: first visit ≤ 2 s and repeat ≤ 300 ms after first paint, keystroke ≤ 50 ms, on a
+  not control. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.] Search: first visit ≤ 2 s and repeat ≤ 300 ms after first paint, keystroke ≤ 50 ms, on a
   4×-throttled CPU at 10 Mbit/s. Freshness split in two: what any screen shows is always within 2
   minutes; what the store holds with the app closed is within 2 minutes for up to two heavy listeners
   and ~10 at five, if the quota is shared as Spotify documents. Per heavy user a day: ≤ 100,000 rows
@@ -67,7 +67,7 @@ only thing that binds. §10 carries every budget at 5, 25 and 250. The path past
 policy is each person running their own copy (01f §5.2, option E); the per-user work in this design
 speeds those copies up too, since a one-user copy runs the same code. Today: one account (the owner
 guard, `src/lib/owner.ts:10-14`). Checked by: the dashboard's User Management list, which also says
-whether the owner counts toward the five (01f §1.2, unverified). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; 01f §1.2-1.3 has the sources.]
+whether the owner counts toward the five (01f §1.2, unverified). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.]
 
 **T2 — Search.** Briefed: first payload under 2 s on a phone, keystroke filtering under 50 ms.
 Refined, using 01d's definitions (01d §2.3, §5.2, decision 3):

@@ -14,7 +14,7 @@ Status: complete, 2026-10-14.
   takes only organizations with "at least 250k MAUs"; spreading users over several Client IDs breaks
   "You may not use more than one Security Code for each SDA". 25 and 250 users cannot be served from
   one app. `docs/SECURITY.md` and this program's design brief both say 25, which is out of date (1.2,
-  1.3). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; §1.2-1.3 have the sources.]
+  1.3). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; §1.2-1.3 have the sources.]
 - **Spotify's dev-mode quota is documented as one pool per developer account.** The one quota this
   app has hit, recently-played's daily budget, banned it at roughly 725-800 calls a day in August;
   Rem plus the recorder use ~325 a day now, so two Rem-like users fit at today's harvest rate.
@@ -297,7 +297,7 @@ Developer Policy (15 May 2025).
 2. **Extended quota mode is unreachable** (organizations only, 250k MAU). Past five, the only
    policy-clean path is for each person to run their own copy with their own Spotify developer app,
    which needs their own Premium; the README's "Deploy with Vercel" button already supports that
-   shape. It gives up anything shared between users. Section 5 prices it. [Dec 8, 2026: extended quota is now the Business tier, open to any registered business after KYB verification, with no 250K MAU minimum; §1.3 has the source.]
+   shape. It gives up anything shared between users. Section 5 prices it. [Dec 8, 2026: extended quota is now the Business tier, with no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; §1.3 has the source.]
 3. **Spotify calls are likely the scarcest per-user resource at five users**, ahead of any database or
    Vercel limit, if the documented per-developer-account pooling holds. Today's harvest rate fits about
    two Rem-like users in recently-played's daily budget.
@@ -745,7 +745,7 @@ app.
 
 1. **How many people.** Plan for five accounts on the one Spotify app, Rem included. Recommended,
    because Spotify's policy allows no more (1.2, 1.3) and no amount of money changes that. If more
-   people want lazyboy, option E (each runs their own copy) serves them without any multi-user code. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) takes any registered business after KYB verification, with no 250K MAU minimum; §1.2-1.3 have the sources.]
+   people want lazyboy, option E (each runs their own copy) serves them without any multi-user code. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; §1.2-1.3 have the sources.]
 2. **Two one-minute dashboard reads before the designs settle.** Spotify Developer Dashboard → the
    app → User Management: how many accounts are listed, and whether more than five survived Mar 9.
    Vercel → the team → Usage → Active CPU over 30 days, per project. Recommended now: the first fixes
