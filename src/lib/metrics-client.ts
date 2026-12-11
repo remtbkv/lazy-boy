@@ -76,8 +76,8 @@ let visibleMs = 0; // visible time accumulated for this view
 let pendingNav: { path: string; at: number } | null = null;
 let errorsRecorded = 0;
 
-/** Stable per-tab id. sessionStorage so a reload starts a new one — a "session" here means
- *  one sitting in one tab, which is the unit a slow page is experienced in. */
+/** Stable per-tab id. sessionStorage so a new tab starts a new one and a reload keeps it — a
+ *  "session" here means one sitting in one tab, which is the unit a slow page is experienced in. */
 function sessionId(): string {
   if (sessionMemo) return sessionMemo;
   try {
