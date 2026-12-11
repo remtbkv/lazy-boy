@@ -14,7 +14,7 @@ import { normalizePage } from "@/lib/metrics-client";
 //   • SELF-HEAL: one guarded reload. The known transient classes both recover on retry —
 //     a stale-build server-action id after a deploy, and a first-query-of-the-morning
 //     timeout against the store over the funnel (Rem's stale-tab refresh, 2026-08-15).
-//     The 10s timestamp guard means a genuinely persistent failure reloads once, comes
+//     The 10-minute timestamp guard means a genuinely persistent failure reloads once, comes
 //     back here, and shows the real error page instead of looping.
 //   • The sign-in link, for the auth case where a reload can't help.
 export default function AppError({
