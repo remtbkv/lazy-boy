@@ -16,9 +16,10 @@ def load(day):
     per_q = defaultdict(lambda: [0, 0, 0, ""])  # fp -> [calls, rows_read, rows_written, sql]
     reqs = errors = 0
     for line in open(os.path.join(LOG_DIR, f"{day}.jsonl"), errors="replace"):
-        # The Zenbook's 3 AM reboot can leave a run of NUL bytes where unflushed lines were.
+        # The Zenbook's 3 AM reboot can leave a run of NUL bytes where unflushed lines were. It
+        # takes their newline too, so the next good line starts after the NULs: strip them.
         try:
-            e = json.loads(line)
+            e = json.loads(line.lstrip("\0"))
         except ValueError:
             errors += 1
             continue
