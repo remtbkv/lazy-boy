@@ -63,8 +63,10 @@ above; a skip reads negative. After a deploy:
 
 ```sql
 SELECT ts, value, meta FROM client_metrics
-WHERE event = 'handoff' AND meta LIKE '%commit|%' AND value >= 0 ORDER BY ts DESC LIMIT 50;
+WHERE event = 'handoff' AND (meta LIKE 'commit|%' OR meta LIKE 'pending|%') AND value >= 0 ORDER BY ts DESC LIMIT 50;
 ```
+
+(a `pending` row is a run within 1.5 s of the skip bar; it is retracted if the store rules the play a skip)
 
 ## 3. Spotify's limits as they apply here, and the call budget
 
