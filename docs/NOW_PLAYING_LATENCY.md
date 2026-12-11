@@ -96,6 +96,11 @@ Budget per browser (one leader tab), by state:
 | two or more tabs | one leader, but a hidden leader kept the lock: a visible tab saw changes only through a ~24–36 s rescue poll | a visible tab takes the lock (Web Locks `steal`), so the visible tab is always the one on the fast schedule; a starved visible follower takes the lead instead of polling beside it |
 | requests in flight | interval, end timer, focus and refresh could overlap | one per leader; a refresh during a request asks once more right after it |
 
+These rates are normal mode's. In the budget's economy and freeze modes the route's `minPollMs`
+(`NOW_PLAYING_MIN_POLL_MS`, `src/lib/budget/modes.ts`: 30 s and 60 s) floors every scheduled poll,
+the end poll and the burst included, so a change shows up to that late; a kick (the tab coming back,
+an in-app player action) still polls at once (GOTCHAS.md).
+
 The burst is capped (6 × ~1 s) and happens at most once per track, so it cannot become a sustained rate.
 
 ## 4. What was built
