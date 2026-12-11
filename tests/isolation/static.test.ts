@@ -239,30 +239,41 @@ describe("S4: module-scope state is on a reviewed list", () => {
 
   const MUTATORS = new Set(["set", "add", "delete", "clear", "push", "pop", "splice", "shift", "unshift", "sort", "reverse", "fill"]);
 
-  function mutated(sf: ts.SourceFile, name: string, isLet: boolean): boolean {
-    let hit = false;
+  // 70227: one walk per file collects every name it writes, instead of one walk of the whole
+  // file per module-scope binding (the per-binding walk took 19 s at load 93-155).
+  const WRITES = new Map<ts.SourceFile, { direct: Set<string>; member: Set<string> }>();
+  function writes(sf: ts.SourceFile): { direct: Set<string>; member: Set<string> } {
+    const cached = WRITES.get(sf);
+    if (cached) return cached;
+    const direct = new Set<string>();
+    const member = new Set<string>();
     visit(sf, (n) => {
-      if (hit) return;
       if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
         const left = n.left;
         const root = ts.isPropertyAccessExpression(left) || ts.isElementAccessExpression(left) ? left.expression : left;
-        if (ts.isIdentifier(root) && root.text === name && (isLet || root !== left)) hit = true;
+        if (ts.isIdentifier(root)) (root === left ? direct : member).add(root.text);
       }
       // ++ and -- only: `!x` and `-x` read a binding, they do not change it.
       if (
         (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) &&
         (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken) &&
-        ts.isIdentifier(n.operand) &&
-        n.operand.text === name
+        ts.isIdentifier(n.operand)
       ) {
-        hit = true;
+        member.add(n.operand.text);
       }
       if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
         const obj = n.expression.expression;
-        if (ts.isIdentifier(obj) && obj.text === name && MUTATORS.has(n.expression.name.text)) hit = true;
+        if (ts.isIdentifier(obj) && MUTATORS.has(n.expression.name.text)) member.add(obj.text);
       }
     });
-    return hit;
+    const w = { direct, member };
+    WRITES.set(sf, w);
+    return w;
+  }
+  // A `let` counts when reassigned; a `const` only when its members are written or mutated.
+  function mutated(sf: ts.SourceFile, name: string, isLet: boolean): boolean {
+    const w = writes(sf);
+    return w.member.has(name) || (isLet && w.direct.has(name));
   }
 
   function found(): string[] {
