@@ -326,7 +326,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/playlists/describe/route.ts",
     kind: "route",
     gate: "const user = await requireRouteUser();",
-    does: "counts a model call in meta (ai_describe_calls); sends only the typed text to Anthropic; reads Rem's playlists, Liked Songs and the search payloads to preview a rule; no Spotify call",
+    does: "counts a model call in meta (ai_describe_calls); sends only the typed text and today's date to Anthropic; reads Rem's playlists, Liked Songs and the search payloads to preview a rule; no Spotify call",
     cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
     invoke: async () => {
       process.env.ANTHROPIC_API_KEY = "authz-not-a-key";

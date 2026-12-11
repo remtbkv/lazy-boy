@@ -166,7 +166,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 ### POST /api/playlists/describe
 
 - File: `src/app/api/playlists/describe/route.ts`. Gate today: `src/app/api/playlists/describe/route.ts:37`.
-- Does, when allowed: counts a model call in meta (ai_describe_calls); sends only the typed text to Anthropic; reads Rem's playlists, Liked Songs and the search payloads to preview a rule; no Spotify call.
+- Does, when allowed: counts a model call in meta (ai_describe_calls); sends only the typed text and today's date to Anthropic; reads Rem's playlists, Liked Songs and the search payloads to preview a rule; no Spotify call.
 - Calls (from the source): store `forUser`, `ledgerAdd (w)`; via `afterResponse`, `anthropicKey`, `askForRule`, `runRule`, `storeLoaders`, `defaultPlaylistName`, `restateRule`, `unsupportedMessage`, `validateRule`, `currentMode`, `describePlaylistRows`, `requireRouteUser`, `tzOffsetMinutes`.
 - `anon`: D — requireRouteUser: no session → 401 with the signed-out marker before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
