@@ -48,6 +48,23 @@ describe("70305 a model-written value not in the text is never quoted", () => {
     expect(err).toBe("The rule had a date that doesn't exist.");
   });
 
+  // Finding 70309-4: the text holds the start of the model's value but not all of it, so a quote
+  // check reading only part of the value (hand mutants H305b and H305d) would quote the rest.
+  it("an unknown key whose first word the user typed (obj)", () => {
+    const err = invalid({ source: { kind: "liked" }, [`see ${PLANT}`]: 1 }, "see my liked songs");
+    expect(err).not.toContain(PLANT);
+    expect(err).toBe("The rule had a field Lazy Boy doesn't know.");
+  });
+
+  it("a date that does not exist, its year typed (dayOf)", () => {
+    const err = invalid(
+      { source: { kind: "liked" }, filters: [{ type: "last_played", from: "2031-02-30" }] },
+      "songs from 2031",
+    );
+    expect(err).not.toContain("2031-02-30");
+    expect(err).toBe("The rule had a date that doesn't exist.");
+  });
+
   it("a name not in the text (usersWord)", () => {
     const err = invalid({ source: { kind: "playlist", name: `Call 555-0100 at ${PLANT}` } }, "my liked songs");
     expect(err).not.toContain(PLANT);
