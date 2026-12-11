@@ -65,6 +65,17 @@ describe("70305 a model-written value not in the text is never quoted", () => {
     expect(err).toBe("The rule had a date that doesn't exist.");
   });
 
+  // Finding 70400-4: the text holds the year and month of the model's date, so a quote check on
+  // its first 7 characters (hand mutant HM7) would quote the date.
+  it("a date that does not exist, its year and month typed (dayOf)", () => {
+    const err = invalid(
+      { source: { kind: "liked" }, filters: [{ type: "last_played", from: "2031-02-30" }] },
+      "songs from 2031-02",
+    );
+    expect(err).not.toContain("2031-02-30");
+    expect(err).toBe("The rule had a date that doesn't exist.");
+  });
+
   it("a name not in the text (usersWord)", () => {
     const err = invalid({ source: { kind: "playlist", name: `Call 555-0100 at ${PLANT}` } }, "my liked songs");
     expect(err).not.toContain(PLANT);
