@@ -121,6 +121,18 @@ describe("70213: search-island scroll travel", () => {
     expect(progressFrom(0.8)).toEqual([1]);
   });
 
+  // 70374-2 (lane 70394): progress floors at 0, so scrolling up past the lock from a resting pill
+  // never makes it negative (a negative translate3d would lift the pill above its rest position).
+  it("scrolling UP from rest, below the top lock, keeps the pill at rest", () => {
+    const win = stubWindow(400);
+    island();
+    h.setters = [];
+    win.scrollY = 300;
+    scroll!();
+    rafs.shift()!();
+    expect(progressFrom(0)).toEqual([0]);
+  });
+
   it("at exactly the 48px top lock the pill is docked", () => {
     const win = stubWindow(0);
     island();
