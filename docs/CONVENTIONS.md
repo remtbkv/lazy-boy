@@ -8,6 +8,13 @@ chrome, content-forward.
 
 Palette (CSS variables in `src/app/globals.css`, mapped to Tailwind/shadcn tokens):
 
+The authed app (everything under `#den-root`, `src/app/(app)/layout.tsx`) overrides the
+neutrals in `src/app/(app)/den.css` (Rem's cool-neutral "ink" pick): background `#0b0b0e`,
+card `#15151a`, popover `#1b1b21`, muted and border `#232329`, foreground `#ececf1`,
+muted-foreground `#a0a0aa`, plus `--bamboo` `#9aa3b2` for selection marks. The values below
+are globals.css's, which the login and legal pages use; the amber primary, ring and radius are
+the same in both.
+
 | Token              | Value      | Use                                  |
 |--------------------|------------|--------------------------------------|
 | `--background`     | `#0a0a0c`  | app background (near-black)          |
@@ -25,10 +32,11 @@ Palette (CSS variables in `src/app/globals.css`, mapped to Tailwind/shadcn token
 - The accent is for **primary CTAs and active state only** — don't flood the UI with it.
 - Prefer neutral surfaces + one accent per view.
 - Use shadcn components; don't hand-roll buttons/inputs/dialogs.
-- **Selection vs hover:** show selection with a subtle **fill** (`bg-white/[0.06]`) and hover
-  with a **border change only** (`hover:border-white/20`, no fill). Keeping the fill exclusive
-  to the selected item is what keeps selected vs. merely-hovered legible (day strip, all-time
-  card).
+- **Selection vs hover (cards):** a selected card gets a subtle fill (`bg-white/[0.05]`) and a
+  bamboo-tinted border; hover changes the border only (`color-mix` of border and
+  muted-foreground), no fill (day strip, all-time card: `home/day-cards.tsx`). **Rows** follow
+  den.css's `.den-rowstate`: a 7% white wash on hover, 16% while selected (Rem, 2026-08-16),
+  so the row a context menu acts on stays marked.
 - **Counts animate, they don't jolt.** Numbers that update live (plays, listened time on the
   day + all-time cards) roll from the old value to the new via `AnimatedNumber` (ease-out,
   reduced-motion aware, no count-up on first paint). Use it for any number that changes under
@@ -45,9 +53,13 @@ Palette (CSS variables in `src/app/globals.css`, mapped to Tailwind/shadcn token
 - TypeScript strict. No `any` in the service/domain layers; use the types in
   `src/lib/spotify/types.ts`.
 - Server Components by default. Add `'use client'` only for interactivity (forms, polling).
-- Server mutations: a `actions.ts` colocated with the feature, `'use server'` at top.
-- Names: `camelCase` functions/vars, `PascalCase` components/types, files `kebab-case.tsx`
-  except components which are `PascalCase.tsx`.
+- Server mutations: server actions live in `src/app/(app)/actions.ts` (`'use server'` at top,
+  results typed `ActionResult`, and a catch that maps an error to a result calls
+  `unstable_rethrow` first, directly or through `fail()`; GOTCHAS.md); Home's history reads and
+  its sync are in `history-actions.ts`. A new action goes in one of these unless its feature
+  grows its own file.
+- Names: `camelCase` functions/vars, `PascalCase` components/types; every file is `kebab-case`
+  (`playlist-thumb.tsx` exports `PlaylistThumb`).
 - Keep domain logic in `domain.ts` pure — no `fetch`, no React, no `next/*` imports.
 - Follow the global CLAUDE.md: simplest thing that works, surgical changes, no speculative
   abstraction.
