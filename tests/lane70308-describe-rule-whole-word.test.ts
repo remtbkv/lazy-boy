@@ -76,3 +76,22 @@ describe("70308 control: a name typed whole still resolves", () => {
     expect(validateRule(from("Gym"), "Gymnasium, no, just Gym").kind).toBe("rule");
   });
 });
+
+// Lane 70391, finding 70309-3: one case for each hand mutant of the 70309 review that every
+// related test let through (H308a, H308b, H308c).
+describe("70309-3: the floor, digits as word characters, a name that starts with punctuation", () => {
+  it("the floor counts the match form's code points, not the raw string (H308a)", () => {
+    // "  in  " is 6 UTF-16 units but "in" in match form; "🔥🔥" is 4 units but 2 code points.
+    expect(error(notIn("  in  "), "my liked songs, not the ones in Gym")).toBe(TOO_SHORT("playlist name"));
+    expect(error(from("🔥🔥"), "songs from my 🔥🔥 playlist")).toBe(TOO_SHORT("playlist name"));
+  });
+
+  it("a digit next to a name is part of its word, so a fragment beside digits is refused (H308b)", () => {
+    expect(error(from("mix"), "songs from mix2024")).toBe(NOT_TYPED("playlist name"));
+    expect(error(from("mix"), "songs from 2024mix")).toBe(NOT_TYPED("playlist name"));
+  });
+
+  it("a name that starts with punctuation right after a word is accepted (H308c)", () => {
+    expect(validateRule(from("'s list"), "songs from gym's list").kind).toBe("rule");
+  });
+});
