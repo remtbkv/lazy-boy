@@ -13,9 +13,10 @@ export function fuzzyFilter<T>(items: T[], query: string, name: (t: T) => string
   if (!q) return items;
   const tokens = q.split(/\s+/).filter(Boolean);
   const first = tokens[0];
+  const whole = tokens.join(" ");
   const rank = (it: T) => {
     const n = hanFold(name(it));
-    if (n.includes(q)) return 0;
+    if (n.includes(whole)) return 0;
     if (n.startsWith(first)) return 1;
     return 2;
   };
