@@ -16,7 +16,7 @@ export function fuzzyFilter<T>(items: T[], query: string, name: (t: T) => string
   const whole = tokens.join(" ");
   const rank = (it: T) => {
     const n = hanFold(name(it));
-    if (n.includes(whole)) return 0;
+    if (n.replace(/\s+/g, " ").includes(whole)) return 0;
     if (n.startsWith(first)) return 1;
     return 2;
   };
