@@ -113,5 +113,6 @@ describe("ui/sonner.tsx (lane 70253 hand mutants)", () => {
     const style = el(Toaster({})).props.style as Record<string, string>;
     expect(style["--normal-bg"]).toBe("var(--foreground)");
     expect(style["--normal-text"]).toBe("var(--background)");
+    expect(style["--normal-border"]).toBe("transparent");
   });
 });
