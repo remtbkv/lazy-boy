@@ -43,7 +43,8 @@ seen") drives the new `PollLoop` and a line-for-line model of the old provider s
 scripted player: track "a" ends at 60 s, Spotify samples the player 200 ms after a request leaves,
 the reply lands 300 ms after it leaves, and the page opened at each of 60 phases (every 100 ms) of
 the 6 s cadence. Latency is B → the first reply showing the next song. Re-run with
-`npx vitest run tests/now-playing-poll.test.ts --silent=false`.
+`npx vitest run tests/now-playing-poll.test.ts --silent=false --reporter=verbose` (with the default
+reporter the run passes but printed no `[latency]` line under vitest 4.1.11, lane 70428).
 
 | Spotify lag L | before p50 / p95 / max | after p50 / p95 / max | polls per 80 s, before → after |
 |---|---|---|---|
