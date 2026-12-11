@@ -93,9 +93,10 @@ playlist and one or more playlists to subtract; the base's tracks split into:
 From the preview: save the unique set as a new playlist named `"A minus B + C"`, cut to its first 100 characters (the create's clamp)
 (`createFromUris`). Reads the synced index — instant, and as fresh as the last library
 sync, like Clean's phase 1 — and reads a pick the sync never cached (a followed playlist) live
-from Spotify, where another account's playlist shows `FORBIDDEN_PLAYLIST` in development mode;
-the preview recomputes live (debounced) as the selection
-changes.
+from Spotify, where another account's playlist shows `FORBIDDEN_PLAYLIST` in development mode.
+The preview is computed once, when Subtract is pressed, and the result replaces the picker in the
+same sheet; the rows and Clear are held while it runs, so the answer and the saved name carry the
+picks it was asked for (finding 70405-1).
 A second save of the same diff while one runs answers `A save of this comparison is already running.` (`saveCompareDiffAction`, finding 7898-2).
 
 ## Listen-history quick actions (added after the port)

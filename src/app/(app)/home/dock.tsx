@@ -323,6 +323,7 @@ function ActionSheet({
       switch (action.key) {
         case "resume": {
           // The bar shows the song Resume started when the action returns (NOW_PLAYING_2S L1).
+          const name = nameOf(picked[0]); // the pick sent, read before the await (70405-1)
           const r = await playThenShow(
             () => settleAction(resumePlaylistAction(picked[0])),
             (startedAt, done) => {
@@ -333,7 +334,7 @@ function ActionSheet({
               refresh();
             },
           );
-          if (r.ok) toast.success(`Resuming "${nameOf(picked[0])}"`);
+          if (r.ok) toast.success(`Resuming "${name}"`);
           else toast.error(r.error);
           break;
         }
@@ -509,6 +510,9 @@ function ActionSheet({
                   key={p.id}
                   type="button"
                   onClick={() => tap(p.id)}
+                  // Held while a request runs, as the confirm is: the answer is named after the
+                  // picks it was asked for (finding 70405-1).
+                  disabled={pending}
                   aria-pressed={on}
                   className={cn(
                     "flex w-full items-center gap-3 px-5 py-3 text-left transition-colors sm:py-2.5",
@@ -546,6 +550,7 @@ function ActionSheet({
                 setOthers([]);
                 setGroup("base");
               }}
+              disabled={pending}
               className="text-[15px] font-medium text-muted-foreground transition-colors hover:text-foreground sm:text-sm"
             >
               Clear
