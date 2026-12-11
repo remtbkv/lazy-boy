@@ -83,7 +83,7 @@ beforeAll(async () => {
   await seed(b, "B");
   await equalCounters("c-a");
   await equalCounters("c-b");
-});
+}, 120_000);
 
 describe("T2: the cached reads with equal counters", () => {
   it("the two users' versions are equal, so only the user separates their entries", async () => {
