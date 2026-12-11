@@ -111,7 +111,10 @@ a rollback and for a suspected cross-user exposure are at the end.
       lightly coerced; tighten before exposing publicly.
 - [ ] **HTTPS enforced** end-to-end (HSTS is set, but confirm the host redirects HTTP→HTTPS).
 - [ ] **No token/secret logging.** Keep the temporary `console.log` debugging out of committed
-      code (none currently); scrub any error reporting of tokens.
+      code. Two deliberate diagnostics remain, neither with a token: db.ts's one-line
+      `storePlaylists-diff` (a playlist id and the changed field's values, in Vercel's logs) and
+      the browser-side, opt-in (`/home?perf=1`) `[lb-perf]` line (search-perf.ts). Scrub any
+      error reporting of tokens.
 - [ ] `allowedDevOrigins` is dev-only and harmless in prod, but review it isn't masking a real
       CORS need.
 
