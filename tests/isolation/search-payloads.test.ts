@@ -49,7 +49,8 @@ beforeAll(async () => {
       DELETE FROM meta WHERE key = 'slow_seq_pub';`);
     c.close();
   }
-});
+  // 70410: two databases provisioned and seeded on disk; 4-5 s alone at load 39-94, past vitest's 10 s hook default in full runs.
+}, 60_000);
 
 describe("T7: the search payloads with two users", () => {
   for (const kind of Object.keys(ROUTES) as (keyof typeof ROUTES)[]) {
