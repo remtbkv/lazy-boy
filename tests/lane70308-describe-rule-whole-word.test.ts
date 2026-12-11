@@ -107,4 +107,11 @@ describe("70400-2, 70400-3: a name that ends with punctuation, combining marks a
     // Devanagari: "गान" carved from "गाना", the next code point a vowel sign (\p{Mc}).
     expect(error(from("गान"), "मेरा गाना सुनो")).toBe(NOT_TYPED("playlist name"));
   });
+
+  // Lane 70440, finding 70420-2: the case above cuts before a mark (WORD_START); this one ends
+  // on a mark, so it holds WORD_END's \p{M}.
+  it("a fragment that ends in a combining mark, carved from a longer word, is refused", () => {
+    // "गाना" ends in the vowel sign ा (\p{Mc}); in "गानावाला" the next code point is the letter व.
+    expect(error(from("गाना"), "मेरा गानावाला सुनो")).toBe(NOT_TYPED("playlist name"));
+  });
 });
