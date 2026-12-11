@@ -68,7 +68,8 @@ generate one). Nothing else changes for a single user.
   of this branch and the previous build coordinate during a deploy. `auth.ts` exports
   `spotifyAccessTokenFor(uid)` and `getValidAccessTokenFor(uid)`; `spotifyAccessToken()` and
   `getValidAccessToken()` remain as owner-bound shims for the callers in queued files, which
-  Phase 1's mechanical edit moves onto the uid forms.
+  Phase 1's mechanical edit moves onto the uid forms. (Both shims are gone at main: every caller uses
+  `spotifyAccessTokenFor(uid)` or `getValidAccessTokenFor(uid)`.)
 - **Process state** (§6.2 layer 4): the 60-second process-wide playlist-list cache in
   `src/lib/spotify/resources.ts` is deleted; the running library sync is a `Map<Uid, task id>`
   and `startLibrarySync` takes the gated user as an argument; tasks record their owner
@@ -237,7 +238,8 @@ What landed, by PLAN section:
   `min_reader` with it; a remote one waits for the migrate script, lane 8594), a remote database without the keys. A local file
   without them is provisioned for its first opener (dev, the tests). Schema version 1 is
   `CORE_SCHEMA` plus `migrateCore`, so a database at the current version pays none of `init()`'s eight
-  serial round trips. `scripts/phase1-meta-keys.mjs` writes the keys (lane 14, §4).
+  serial round trips. (`init()` is gone at main; schema 1 is `USER_SCHEMA`'s one additive step in
+  db.ts.) `scripts/phase1-meta-keys.mjs` writes the keys (lane 14, §4).
 - **Caches and state** (§6.2 layer 4). The seven cached reads ride `userCache` (the uid and the store
   epoch in every key, the owner stamped on every entry; S1's pending entry closed); the two `cache()`
   boxes and the two module memos are keyed by (uid, db_name) (S4's pending list closed).
@@ -301,10 +303,12 @@ Choices where PLAN or the brief left one open, and why:
   the four open keys.
 - `src/app/(app)/layout.tsx`: lane 1905 renders a constant user key; this branch renders
   `<UserProvider uid>`. Use the uid (`useUid()`).
-- `src/app/(app)/chrome.tsx`, the sign-out form: this branch's `onSubmit={() => clearThisBrowser()}`;
+- `src/app/(app)/chrome.tsx`, the sign-out form: this branch's `onSubmit={() => clearThisBrowser()}`
+  (at main `clearThisBrowser(uid)`);
   lane 1905 adds its IndexedDB clear to the same form. Both run.
 - `src/app/(app)/home/den-home.tsx`: `fetchPayload(url, uid, ok)` drops a body whose `u` is not the
-  page's and clears on the signed-out 401. Lane 1905's stored copy is checked the same way
+  page's and clears on the signed-out 401. (At main `fetchPayload(url, uid, ok, held, keep)` lives in
+  `src/lib/search-cache.ts`, behind `PayloadCopy`.) Lane 1905's stored copy is checked the same way
   (`bodyIsFor`) and keyed `(uid, epoch, kind, segment, version, shape)`; the store epoch is in both
   ETags (`"lib-<shape>-<uid>-<epoch>-<version>-<day>"`), not yet in the body, so lane 33 either reads
   it from the ETag or adds it to the body as `e`.
