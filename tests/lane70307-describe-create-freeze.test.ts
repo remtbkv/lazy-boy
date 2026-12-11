@@ -5,7 +5,7 @@
 // lane70290-describe-route.test.ts mocks it; the store is the throwaway SQLite file from tests/setup.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ mode: "normal" as "normal" | "economy" | "freeze" }));
+const state = vi.hoisted(() => ({ mode: "normal" as "normal" | "economy" | "freeze", tokenReads: 0 }));
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -21,7 +21,11 @@ vi.mock("@/lib/require-user", async () => {
 });
 vi.mock("@/lib/auth", async () => {
   const { ownerUid } = await import("./owner-store");
-  const t = async () => ({ uid: ownerUid(), accessToken: "t" });
+  // 70309-5: every token read is counted, so the freeze case can pin "before the token read".
+  const t = async () => {
+    state.tokenReads++;
+    return { uid: ownerUid(), accessToken: "t" };
+  };
   return {
     signIn: async () => {},
     signOut: async () => {},
@@ -55,6 +59,7 @@ async function create(name: string) {
 
 beforeEach(() => {
   state.mode = "normal";
+  state.tokenReads = 0;
   process.env.ANTHROPIC_API_KEY = "test-key-not-real";
   scriptedSpotify();
 });
@@ -68,6 +73,7 @@ describe("70307 createDescribedPlaylistAction in freeze", () => {
       error: "Describe a playlist is paused while the app keeps under its monthly budget.",
     });
     expect(calls).toEqual([]);
+    expect(state.tokenReads).toBe(0);
   });
 
   it("control: normal and economy still create", async () => {
@@ -85,5 +91,6 @@ describe("70307 createDescribedPlaylistAction in freeze", () => {
         "/playlists/new70307/items",
       ]);
     }
+    expect(state.tokenReads).toBeGreaterThan(0);
   });
 });
