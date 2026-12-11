@@ -231,16 +231,19 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   store epoch and a content version: `meta.library_seq` for the library payload, the slow
   marker (`write_seq` published at most every 10 min, `slowSeq`) for the history payload and
   the all-time list.
-- **The store lives on the Zenbook, and stays there.** Turso's free org hard-blocked reads on
-  2026-08-08 at 102.8% of the month's rows_read; production could render nothing, and the
-  emergency bridge became the architecture when Rem chose to keep it. `sqld` holds the data at
-  `~/lazyboy-sqld/data`, listens on 127.0.0.1 only, authenticates an Ed25519-signed JWT, and is
-  published through a permanent Tailscale Funnel hostname (`docs/quota-forensic/BRIDGE.md`).
-  Nothing is metered, and every scanning read got 5–8× faster than it was on Turso. The price,
-  accepted deliberately: an apartment machine is now a production dependency — if the Zenbook
-  drops off the tailnet, production has no database (the backstop recorder means nothing is
-  lost, but the site is down for the duration). **Turso is a restore target, not a
-  dependency**; the revert procedure is written down in BRIDGE.md before it is needed.
+- **The store lived on the Zenbook from 2026-08-08 to 2026-10-16.** Turso's free org
+  hard-blocked reads on 2026-08-08 at 102.8% of the month's rows_read; production could render
+  nothing, and the emergency bridge became the architecture when Rem chose to keep it: a
+  self-hosted `sqld` on the Zenbook (data at `~/lazyboy-sqld/data`, listening on 127.0.0.1 only,
+  authenticating an Ed25519-signed JWT), published through a permanent Tailscale Funnel hostname
+  (`docs/quota-forensic/BRIDGE.md`), served production, unmetered, with every scanning read 5–8×
+  faster than it was on Turso. The price, accepted deliberately then: an apartment machine was a
+  production dependency, and a Zenbook off the tailnet left production with no database (the
+  backstop recorder meant nothing was lost, but the site was down for the duration). The store
+  migration moved Rem's data to Turso `lazyboy` (STORE_MIGRATION.md). Since then the Zenbook's
+  sqld holds the telemetry tables and a frozen copy of the old core tables, and the meter's core
+  fence answers 503 to any core statement sent there (`ops/zenbook-meter/meter-proxy.mjs`). A
+  Zenbook outage now costs telemetry, not the site.
 - **The history's loss floor is the Zenbook backstop recorder, not Turso.** Spotify hands
   back only the last ~50 plays, so any window where nothing can write (Turso quota-blocked —
   all four metered dimensions hard-block every query — or plain unreachable) is a permanent
