@@ -191,7 +191,10 @@ art → `album-thumb`; sort dropdown → `sort-menu`; bottom search pill → `se
   `127.0.0.1`, needed so the Spotify OAuth round-trip + cookies stay on one host) is done
   **client-side** by an inline script in the root layout — a server redirect can't do it
   because Next's dev server normalizes the two hosts to one origin and just loops.
-- We do **not** enable Cache Components. Data is user-specific and fetched fresh per request.
+- We do **not** enable Cache Components. Data is user-specific; Spotify reads are fresh per
+  request, and the store's heavy reads go through `userCache` (`src/lib/user-cache.ts`, the only
+  `unstable_cache` caller), keyed on the uid, the store epoch and a write marker, so a write
+  changes the key (db.ts, the comment above `playsByDayFrozen`).
 
 ## Build / run
 

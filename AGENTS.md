@@ -14,7 +14,8 @@ Next.js 16 API deltas it must respect. Project overview is in `CLAUDE.md`; deep 
 1. Read `CLAUDE.md` + the relevant `docs/*.md`. Don't re-derive what's already written.
 2. For Spotify behavior, read `docs/FEATURES.md` (algorithms) before touching `src/lib/spotify/`.
 3. Implement the smallest change that satisfies the task. Keep domain logic pure.
-4. `npm run build` + `npm run lint` must pass before you call something done.
+4. `npm run build`, `npm run lint` and `npm test` must pass before you call something done (CLAUDE.md,
+   Build / run).
 5. Update `docs/ROADMAP.md` status when you finish a backlog item.
 
 ## Roles to adopt
@@ -32,15 +33,15 @@ style. No speculative abstraction. Every Spotify call through `src/lib/spotify/`
 access token ever exposed client-side? Are paginated calls actually paginated? Is 429 handled?
 Are `params`/`cookies()` awaited (Next 16)? Does the build pass?
 
-**Designer** — when touching UI. Stay on the dark Spotify palette (`docs/CONVENTIONS.md`),
-reuse shadcn primitives, keep it light and uncluttered. No new color tokens without reason.
+**Designer** — when touching UI. Stay on the dark amber palette (`docs/CONVENTIONS.md`;
+deliberately not a Spotify look-alike, per Spotify's Developer Policy), reuse shadcn primitives, keep it light and uncluttered. No new color tokens without reason.
 
 ## Next.js 16 deltas (must heed)
 
 - `params`, `searchParams` are **Promises**: `const { id } = await params`.
 - `cookies()`, `headers()` are **async**: `const c = await cookies()`.
 - Route handler signature: `export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> })`.
-- `fetch` is **not cached by default**. We don't enable Cache Components; data is fetched fresh per request.
-- Middleware → **Proxy** (`src/proxy.ts`). We don't use it — auth gating is server-side in the `(app)` layout. Host canonicalization (`localhost` → `127.0.0.1`) is client-side via an inline script in the root layout (a server redirect loops — Next normalizes the two hosts to one origin).
+- `fetch` is **not cached by default**. We don't enable Cache Components. Spotify reads are fresh per request; the store's heavy reads go through `userCache` (`src/lib/user-cache.ts`, the only `unstable_cache` caller), keyed on the uid, the store epoch and a write marker (`meta.write_seq` for the play and playlist reads, the library and slow markers for the two search indexes), so a write changes the key (db.ts, the comment above `playsByDayFrozen`).
+- Middleware → **Proxy** (`src/proxy.ts`). We don't use it — each page gates itself with `requirePageUser()` before its first read; the `(app)` layout gates too, but a layout is not a gate (it renders in parallel with its page; CLAUDE.md, docs/SECURITY.md). Host canonicalization (`localhost` → `127.0.0.1`) is client-side via an inline script in the root layout (a server redirect loops — Next normalizes the two hosts to one origin).
 - Server Actions: `'use server'`, revalidate with `revalidatePath`/`revalidateTag` from `next/cache`.
-- Generated route types available: `PageProps<'/route'>`, `LayoutProps<'/route'>` from `next`.
+- Generated route types: `PageProps<'/route'>`, `LayoutProps<'/route'>`, `RouteContext<'/route'>` are global after `next typegen`/build; no import.
