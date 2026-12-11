@@ -323,8 +323,8 @@ itself and backs off before a limit (docs/multi-user/CAPACITY.md §6).
 - **The meter** (`request-meter.ts`, `meter.ts`). Each invocation's process CPU
   (`process.cpuUsage()`), wall time and, where the route reports them (`meteredBody`: now-playing
   and the two search payloads), response bytes, keyed by (UTC day, route, uid or `-`). The hooks
-  are at the two choke points: `requireUser()` (pages, gated routes, actions) and the cron secret
-  check (`cronAuthorized`, `cronCaller`). The route name and one-record-per-request come from
+  are at the two choke points, `requireUser()` (pages, gated routes, actions) and the cron secret
+  check (`cronAuthorized`, `cronCaller`), plus `/api/build`, which meters itself. The route name and one-record-per-request come from
   Next's request scope (`workAsyncStorage`), so the layout's and the page's gates count once. The
   process's CPU before its first metered request is its own `(boot)` row. Counts collect in
   process (on `globalThis`: Next loads a copy of the module per bundle) and flush in `after()`,
@@ -358,8 +358,7 @@ itself and backs off before a limit (docs/multi-user/CAPACITY.md §6).
   hourly health check answers 500 (`budget`) while the stored mode is economy or freeze, and
   (`meter`) when `cpu_meter` has not been written for six hours or ever.
 
-Where this differs from CAPACITY §6 (CAPACITY.md is not on this branch's base; fold these in
-when it is): the thresholds are read as shares of the hard limit (so normal = the room rule); a
+Where this differs from CAPACITY §6 (not yet folded into CAPACITY.md): the thresholds are read as shares of the hard limit (so normal = the room rule); a
 `(boot)` row meters cold starts, which §1 estimated at 0.13-1.25 h a month; the other projects'
 allowance is also given for CDN requests (105,000, §2.2's "~3,500 others" a day) and origin
 transfer (0.6 GB, their Fast Data Transfer in §2.1), and CDN requests are metered invocations ×
@@ -375,8 +374,11 @@ hour-old cache and the probe cadences in §6's table are not built here (Phase 3
   burst if Spotify has not moved yet, every 15s paused or idle, boundaries only while hidden,
   and Retry-After on a 429 (docs/NOW_PLAYING_LATENCY.md). The bar interpolates the progress
   locally each second between polls. Renders only when there's genuine active playback. No active device → nothing shown.
-- **Track right-click menu** (`components/track-context-menu.tsx`): Add to queue / Save to
-  Liked / Open in Spotify, via `addToQueueAction` / `saveToLikedAction`.
+- **Track right-click menu** (`components/track-context-menu.tsx`): Play now / Play from
+  <playlist> / Add to queue / Save to Liked Songs / Remove from playlist / Share (copies the
+  track's open.spotify.com link), via `playTrackAction` / `playFromPlaylistAction` /
+  `addToQueueAction` / `saveToLikedAction` / `removeFromPlaylistAction`. Rows in search and the
+  day list show the play-only subset.
 
 ## Shared client helpers (keep these DRY)
 
