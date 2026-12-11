@@ -9,6 +9,8 @@ const state = vi.hoisted(() => ({
   si: 0,
   seed: {} as Record<number, unknown>,
   np: [] as unknown[][],
+  stamps: [] as number[],
+  atAction: -1,
 }));
 
 vi.mock("react", async (orig) => {
@@ -46,7 +48,11 @@ vi.mock("@/app/(app)/actions", () => {
     playTrackAction: ok,
     removeFromPlaylistAction: ok,
     saveToLikedAction: ok,
-    playPlaylistTrackAction: ok,
+    // Records how many Date.now stamps were taken when the action went out (lane 70419's case).
+    playPlaylistTrackAction: async () => {
+      state.atAction = state.stamps.length;
+      return { ok: true };
+    },
     trackMenuAction: ok,
   };
 });
@@ -100,5 +106,32 @@ describe("track-list.tsx: a double-click shows that row's song as playing (revie
     await new Promise((r) => setTimeout(r, 10));
     expect(state.np).toHaveLength(1);
     expect(state.np[0][1]).toBe(1000);
+  });
+
+  // Lane 70419 (finding 70400-5): the third argument is when the action went out, which
+  // now-playing-context keeps as the np-change click time (inAppAtRef). Date.now hands out
+  // strictly increasing stamps, so the stamp taken before the action differs from any taken after
+  // it returns. Red when the call passes Date.now() instead of `startedAt` (mutant HM4).
+  it("playOptimistic gets the stamp taken before the play action went out", async () => {
+    state.si = 0;
+    state.seed = { 5: TRACKS };
+    state.stamps = [];
+    state.atAction = -1;
+    const now = vi.spyOn(Date, "now").mockImplementation(() => {
+      const v = 5_000 + state.stamps.length * 7;
+      state.stamps.push(v);
+      return v;
+    });
+    try {
+      const el = TrackList({ tracks: TRACKS, duplicatePositions: [], playlistId: "p1" });
+      const rows = findAll(el, (e) => typeof e.props?.onDoubleClick === "function" && "onContextMenu" in e.props!);
+      (rows[0].props!.onDoubleClick as () => void)();
+      await new Promise((r) => setTimeout(r, 10));
+    } finally {
+      now.mockRestore();
+    }
+    expect(state.np).toHaveLength(1);
+    expect(state.atAction).toBeGreaterThan(0);
+    expect(state.np[0][2]).toBe(state.stamps[state.atAction - 1]);
   });
 });
