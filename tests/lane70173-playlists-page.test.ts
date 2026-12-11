@@ -11,7 +11,7 @@
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ownerStore } from "./owner-store";
-import { resetStore } from "./adversarial/helpers";
+import { rawClient, resetStore } from "./adversarial/helpers";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -45,8 +45,14 @@ function all(node: unknown, out: El[] = []): El[] {
 const named = (root: unknown, name: string) =>
   all(root).filter((e) => typeof e.type === "function" && (e.type as { name: string }).name === name);
 
+// Lane 70468 (finding 70421-1): imported once here, after the mocks, so the first case no longer
+// pays the page graph's cold transform inside its 15 s. The store's first open (rawClient
+// provisions the throwaway file's schema and the log tables) runs here too: inside the first
+// beforeEach it went past the 10 s hook timeout at load 57.
+const { default: Page } = await import("@/app/(app)/playlists/page");
+const { setBudgetMode } = await import("@/lib/db");
+await rawClient();
 async function page() {
-  const { default: Page } = await import("@/app/(app)/playlists/page");
   return Page();
 }
 
@@ -85,5 +91,19 @@ describe("70173: the playlists page's derived props", () => {
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-test");
     const root = await page();
     expect(named(root, "DescribePlaylist")).toHaveLength(1);
+  });
+
+  // Lane 70468 (finding 70421-5): the other half of describeEnabled. Red on H2 (page.tsx's
+  // `describeEnabled(mode)` as `describeEnabled("normal")`). setBudgetMode also sets the
+  // process's 10-minute mode memo, which resetStore does not clear, so the case puts it back.
+  it("with a key but the budget mode freeze, Describe a playlist does not show (H2)", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-test");
+    await setBudgetMode("freeze");
+    try {
+      const root = await page();
+      expect(named(root, "DescribePlaylist")).toHaveLength(0);
+    } finally {
+      await setBudgetMode("normal");
+    }
   });
 });

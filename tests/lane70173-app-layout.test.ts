@@ -10,7 +10,11 @@
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ host: "127.0.0.1:3000", name: "Rem Turatbekov" as string | null }));
+const state = vi.hoisted(() => ({
+  host: "127.0.0.1:3000",
+  name: "Rem Turatbekov" as string | null,
+  image: null as string | null,
+}));
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
   redirect: () => {
@@ -22,7 +26,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),
 }));
 vi.mock("@/lib/require-user", () => ({ requirePageUser: async () => ({ uid: "aaaaaaaaaaaa", admin: true }) }));
-vi.mock("@/lib/auth", () => ({ auth: async () => ({ user: { name: state.name, image: null } }) }));
+vi.mock("@/lib/auth", () => ({ auth: async () => ({ user: { name: state.name, image: state.image } }) }));
 
 type El = ReactElement<Record<string, unknown> & { children?: unknown }>;
 function all(node: unknown, out: El[] = []): El[] {
@@ -39,8 +43,10 @@ function all(node: unknown, out: El[] = []): El[] {
 const named = (root: unknown, name: string) =>
   all(root).find((e) => typeof e.type === "function" && (e.type as { name: string }).name === name);
 
+// Lane 70468 (finding 70421-1): imported once here, after the mocks, so the first case no longer
+// pays the layout graph's cold transform inside its 15 s.
+const { default: AppLayout } = await import("@/app/(app)/layout");
 async function layout() {
-  const { default: AppLayout } = await import("@/app/(app)/layout");
   return AppLayout({ children: null });
 }
 
@@ -48,6 +54,7 @@ describe("70173: the (app) layout's chrome", () => {
   afterEach(() => {
     state.host = "127.0.0.1:3000";
     state.name = "Rem Turatbekov";
+    state.image = null;
   });
 
   it("on 127.0.0.1 it renders the chrome with the gated uid for the browser (L1, L3)", async () => {
@@ -80,5 +87,14 @@ describe("70173: the (app) layout's chrome", () => {
     state.name = null;
     const root = await layout();
     expect(named(root, "DenChrome")?.props.name).toBe("You");
+  });
+
+  // Lane 70468 (finding 70421-4): the avatar picture DenChrome shows. Red on H8 (layout.tsx's
+  // `const image = session?.user?.image ?? null;` as `const image = null;`).
+  it("the session's image is DenChrome's image, and null when the session has none (H8)", async () => {
+    state.image = "https://i.scdn.co/image/ab6775700000ee85test70468";
+    expect(named(await layout(), "DenChrome")?.props.image).toBe("https://i.scdn.co/image/ab6775700000ee85test70468");
+    state.image = null;
+    expect(named(await layout(), "DenChrome")?.props.image).toBeNull();
   });
 });

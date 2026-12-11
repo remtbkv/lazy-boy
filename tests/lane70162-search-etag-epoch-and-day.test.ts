@@ -26,9 +26,13 @@ vi.mock("@/lib/db", async (orig) => {
   };
 });
 
+// Lane 70468 (finding 70421-1): both routes imported once here, after the mocks, so the first
+// case no longer pays the route graph's cold transform inside its 15 s.
+const libraryRoute = await import("@/app/api/search/library/route");
+const historyRoute = await import("@/app/api/search/history/route");
 const ROUTES = {
-  library: async () => (await import("@/app/api/search/library/route")).GET,
-  history: async () => (await import("@/app/api/search/history/route")).GET,
+  library: async () => libraryRoute.GET,
+  history: async () => historyRoute.GET,
 };
 const get = async (kind: keyof typeof ROUTES, etag?: string) =>
   (await ROUTES[kind]())(new Request(`http://127.0.0.1:3000/api/search/${kind}`, { headers: etag ? { "if-none-match": etag } : {} }));
