@@ -53,9 +53,11 @@ function oneNewPlay(): FakeSp {
   } as unknown as FakeSp;
 }
 
-// What a sync + payload read costs against a local file with nothing else going on. Generous:
-// the bound it checks is "did not wait on telemetry" (4 s), not a benchmark.
-const NORMAL_MS = 1_500;
+// What a sync + payload read may cost against a local file. Generous: the bound it checks is
+// "did not wait on telemetry", so it only has to stay under the telemetry fetch's 4 s
+// deadline, which a path that awaits the hung fetch cannot beat. 1.5 s failed one full run
+// on a loaded Mac (1579 ms, finding 70172-1), so it is not a benchmark.
+const NORMAL_MS = 3_000;
 
 async function userPath(): Promise<number> {
   const t0 = Date.now();
