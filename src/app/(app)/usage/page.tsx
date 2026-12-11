@@ -374,7 +374,7 @@ export default async function UsagePage() {
       {/* ── Spotify traffic, by source ──────────────────────────────────────────────────── */}
       {/* Who talks to Spotify and how much — the view a rate limit gets analysed from.
           Every call is tagged with its caller (api_log.source); errors = anything ≥400
-          or a network failure, 429s broken out. A week of raw rows sits in api_log for
+          or a network failure, 429s broken out. Thirty days of raw rows sit in api_log for
           deeper digging. */}
       <section className="mt-12">
         <div className="flex items-baseline justify-between border-b border-border/60 pb-1">
