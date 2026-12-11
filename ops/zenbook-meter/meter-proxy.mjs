@@ -41,7 +41,8 @@ const CORE_TABLES = ["tracks", "plays", "contexts", "meta", "playlists", "playli
 // A core table right after one of the fence's keywords (optionally `UPDATE OR <conflict>`,
 // `IF [NOT] EXISTS`, opening parentheses, a `main.` schema, quoted or not, and a quote), after
 // a comma in a FROM or JOIN list (`FROM api_log, plays`) or after a join's ON or USING (…)
-// constraint (`JOIN c ON 1 = 1, plays`), or inside `table_info(`. A quote or
+// constraint (`JOIN c ON 1 = 1, plays`), or inside `table_info(`. A column constraint's or an
+// upsert's ON (`ON CONFLICT`, `ON DELETE`, `ON UPDATE`) starts no list. A quote or
 // `(` may follow the keyword with no space. `\b` after the name keeps `metadata` and
 // `tracks_archive` out; client_metrics' `meta` COLUMN never follows a keyword. The list scan
 // stops at the next clause keyword, `;` or parenthesis, so a column list's commas
@@ -51,7 +52,7 @@ const LIST_END = "FROM|JOIN|WHERE|GROUP|ORDER|HAVING|LIMIT|WINDOW|UNION|EXCEPT|I
 const CORE_RE = new RegExp(
   String.raw`(?:\b(?:FROM|JOIN|INTO|UPDATE(?:\s+OR\s+(?:ROLLBACK|ABORT|REPLACE|FAIL|IGNORE))?|TABLE|ON)` +
     String.raw`(?:\s+|(?=["'\`\[(]))(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:\(\s*)*` +
-    String.raw`|\b(?:(?:FROM|JOIN|ON)\s|USING\s*\([^()]*\))(?:(?!\b(?:${LIST_END})\b)[^;()])*?,\s*(?:\(\s*)*|\btable_info\(\s*)` +
+    String.raw`|\b(?:(?:FROM|JOIN)\s|ON\s(?!\s*(?:CONFLICT|DELETE|UPDATE)\b)|USING\s*\([^()]*\))(?:(?!\b(?:${LIST_END})\b)[^;()])*?,\s*(?:\(\s*)*|\btable_info\(\s*)` +
     String.raw`(?:["'\`\[]?main["'\`\]]?\s*\.\s*)?["'\`\[]?(${CORE_TABLES.join("|")})\b`,
   "i",
 );

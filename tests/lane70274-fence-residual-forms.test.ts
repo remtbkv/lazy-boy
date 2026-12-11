@@ -33,5 +33,14 @@ describe("lane 70274: the fence's residual forms", () => {
     expect(
       namesCoreTable("INSERT INTO usage_ledger (day, v) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET v = excluded.v, day = excluded.day"),
     ).toBeNull();
+    // Lane 70326 (finding 70277-1): a column constraint's ON and a target-less upsert start no list.
+    expect(
+      namesCoreTable("CREATE TABLE IF NOT EXISTS client_metrics2 (id INTEGER, uid TEXT REFERENCES users(id) ON DELETE CASCADE, meta TEXT)"),
+    ).toBeNull();
+    expect(namesCoreTable("CREATE TABLE IF NOT EXISTS t (uid TEXT REFERENCES u(id) ON UPDATE CASCADE, plays INTEGER)")).toBeNull();
+    expect(namesCoreTable("CREATE TABLE IF NOT EXISTS budget_days2 (day TEXT PRIMARY KEY ON CONFLICT REPLACE, tracks INTEGER)")).toBeNull();
+    expect(
+      namesCoreTable("INSERT INTO client_metrics (ts, meta) VALUES (?, ?) ON CONFLICT DO UPDATE SET ts = excluded.ts, meta = excluded.meta"),
+    ).toBeNull();
   });
 });
