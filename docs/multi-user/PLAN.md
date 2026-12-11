@@ -13,6 +13,13 @@ the first lane ran, §20 what the revision ran.
 
 Status: complete, Oct 15, 2026, 1:05 AM. Every section is revised; §19 accounts for every finding.
 
+Rem's rulings in RULINGS.md (Oct 15) override this plan where they differ. Among them: decision 16 (no canary
+account), 17 and 18 (no paid Turso or Vercel plan), 19 (Log out stops capture on every browser and says so;
+Disconnect removes the account), 20 (a dead grant gets a short, helpful error, never a silent redirect), 22 (a
+friend's history is kept while they stay connected: no dormant pause and no twelve-month deletion, so §12.2 and
+§12.6's retention text is out of date) and 28 (two-minute updates for everyone; the brake only as the app-wide
+safety valve).
+
 ## 0. For Rem: the plan on one screen
 
 **What it takes.** Each person gets their own Turso database (yours is the `lazyboy` database the store

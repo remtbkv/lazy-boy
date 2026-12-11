@@ -169,6 +169,11 @@ together with the change above.
 
 **The canary week: 7 days on one account Rem controls.**
 
+[Oct 15, 9:27 PM: Rem ruled out the canary account and the 48-hour canary (RULINGS.md, decision 16 revised). In
+their place: a two-user rehearsal on a production build through the scripted Spotify stand-in, covering this
+section's list, and the first friend's first hour as the exit checks, with SIGNUPS=owner as the freeze. The text
+below is the Oct 15 afternoon plan, kept for its list.]
+
 - **What it buys.** The first production run with two real users (PLAN §6.5, completeness H4). It covers:
   - `cache()` in route handlers;
   - the Data Cache across environments;
