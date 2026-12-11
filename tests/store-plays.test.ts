@@ -124,17 +124,24 @@ describe("plays pipeline (simulated store)", () => {
   });
 
   it("locks: nonce owners, expiry takeover, release only frees your own", async () => {
-    const a = await store.acquireLock("simtest", 200);
-    expect(a).not.toBeNull();
-    expect(await store.acquireLock("simtest", 200)).toBeNull(); // held
-    await new Promise((r) => setTimeout(r, 250));
-    const b = await store.acquireLock("simtest", 60_000); // expired → takeover
-    expect(b).not.toBeNull();
-    expect(b).not.toBe(a);
-    await store.releaseLock("simtest", a as string); // stale owner: must NOT free b's lock
-    expect(await store.acquireLock("simtest", 60_000)).toBeNull();
-    await store.releaseLock("simtest", b as string);
-    expect(await store.acquireLock("simtest", 60_000)).not.toBeNull();
+    // The TTL is read from Date.now(): pin only Date, so a store round-trip slower than 200 ms
+    // under load cannot expire the lock before the "held" check, and step the clock past it (70410).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const a = await store.acquireLock("simtest", 200);
+      expect(a).not.toBeNull();
+      expect(await store.acquireLock("simtest", 200)).toBeNull(); // held
+      vi.setSystemTime(Date.now() + 250);
+      const b = await store.acquireLock("simtest", 60_000); // expired → takeover
+      expect(b).not.toBeNull();
+      expect(b).not.toBe(a);
+      await store.releaseLock("simtest", a as string); // stale owner: must NOT free b's lock
+      expect(await store.acquireLock("simtest", 60_000)).toBeNull();
+      await store.releaseLock("simtest", b as string);
+      expect(await store.acquireLock("simtest", 60_000)).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
