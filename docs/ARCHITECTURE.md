@@ -270,8 +270,8 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
 - **Token refresh coordination:** the `meta` table doubles as a cross-instance mutex
   (`acquireLock`/`releaseLock`, a TTL compare-and-set) so concurrent serverless instances
   don't race Spotify's rotating refresh token into `invalid_grant`. See `src/lib/auth.ts`.
-- **Not yet user-scoped** — single-user only. Before multi-user, key rows by user. See
-  `docs/SECURITY.md`.
+- **User-scoped by database**: each user's rows sit in their own database, reached only through
+  `forUser(uid)` (above). Phase 1 maps `OWNER_UID` alone; see `docs/SECURITY.md`.
 
 ## Routes (`src/app/api/**`)
 
