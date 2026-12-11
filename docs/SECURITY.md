@@ -9,6 +9,9 @@ a rollback and for a suspected cross-user exposure are at the end.
 - **Tokens never reach the browser.** The Spotify access/refresh tokens live in the DB
   (source of truth; the Auth.js JWT cookie is kept lean) and are only read server-side
   (Server Components, actions, route handlers). `src/lib/session.ts` is `server-only`.
+  One exception: when the sign-in's token write fails, the tokens stay in the session cookie
+  until a later request moves them to the DB. That cookie is Auth.js's encrypted JWE
+  (A256CBC-HS512) and httpOnly, so no script on the origin can read them.
 
   This bullet was aspirational until 2026-08-11 and the audit that day caught it. The session
   callback set `session.accessToken`, and **everything on the `Session` object is serialized to
