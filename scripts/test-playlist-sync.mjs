@@ -160,10 +160,12 @@ async function storePlaylists(client, incoming, meId) {
   const results = await client.batch(stmts, "write");
   const purgedIds = [...new Set(results[purgeAt].rows.map((r) => String(r.playlist_id)))];
   if (purgedIds.length > 0) {
-    await client.execute({
+    const res = await client.execute({
       sql: orphanScopedSql(purgedIds.length),
       args: purgedIds.map((id) => `spotify:playlist:${id}`),
     });
+    // db.ts recomputeOrphanFlags: a pass that flipped rows announces them with its own bump.
+    if (Number(res.rowsAffected) > 0) await client.execute({ sql: WRITE_SEQ_SQL, args: [] });
   }
   return { diff, purgedIds };
 }
