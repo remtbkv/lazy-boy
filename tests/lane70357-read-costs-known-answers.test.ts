@@ -59,7 +59,7 @@ describe("70357: the derived list and the render reads", () => {
     expect(dailyStatsRows()).toBe(2_880);
     expect(dailyStatsRows(229)).toBe(458);
   });
-  it("the usage check's own reads: 30 (read-costs.ts:317-320)", () => {
+  it("the usage check's own reads: 30, the constant itself (read-costs.ts:320); its comment gives ~15 range rows plus two upserts and no total", () => {
     expect(USAGE_CHECK_ROWS).toBe(30);
   });
 });
