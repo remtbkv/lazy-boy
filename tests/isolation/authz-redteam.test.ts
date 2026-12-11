@@ -84,6 +84,11 @@ async function cron(headers: Record<string, string> = {}, path = "/api/cron/sync
   return (await CRON_ROUTES[path]()).GET(request(path, { headers }));
 }
 
+// 70227: load the module graph once under its own timeout, so the first case's 15 s is not spent on the cold transform.
+beforeAll(async () => {
+  await import("@/app/api/search/library/route");
+}, 120_000);
+
 describe("cache keys and ETags across users", () => {
   it("a friend sending Rem's library ETag gets no 304 onto Rem's body (P1: the uid in the ETag, the friend refused)", async () => {
     await seedRem();

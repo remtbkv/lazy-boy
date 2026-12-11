@@ -12,7 +12,7 @@
 // session.
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -84,6 +84,11 @@ async function render(id: string, itemsStatus: number) {
   console.log(`[8355] items status=${itemsStatus} tracksText="${text}"`);
   return text;
 }
+
+// 70227: load the module graph once under its own timeout, so the first case's 15 s is not spent on the cold transform.
+beforeAll(async () => {
+  await import("@/app/(app)/playlists/[id]/page");
+}, 120_000);
 
 describe("8313-1: <Tracks>' fallback names the cause like the cold header read", () => {
   afterEach(() => vi.unstubAllGlobals());

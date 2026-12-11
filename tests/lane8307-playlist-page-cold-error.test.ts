@@ -9,7 +9,7 @@
 // Service -> HttpClient; Spotify's GET /playlists/{id} answers 403, 500, 429 or 404. The gate is
 // mocked as the owner's session.
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -52,6 +52,11 @@ async function render(status: number) {
   console.log(`[8307] status=${status} spotifyCalls=${calls} text="${text.trim()}"`);
   return { text, calls };
 }
+
+// 70227: load the module graph once under its own timeout, so the first case's 15 s is not spent on the cold transform.
+beforeAll(async () => {
+  await import("@/app/(app)/playlists/[id]/page");
+}, 120_000);
 
 describe("7898-4: the playlist page's cold-path error names the real cause", () => {
   afterEach(() => vi.unstubAllGlobals());
