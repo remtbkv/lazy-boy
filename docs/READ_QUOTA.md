@@ -219,7 +219,11 @@ a render or fail a batch is worse than no attribution. It is meta-class data, so
 reason).
 
 Instrumentation sits at the choke points, and inside the read rather than at its call site,
-so a cache HIT costs nothing and is counted as nothing. The readers:
+so a cache HIT costs nothing and is counted as nothing. One path is charged at its call site
+instead: `describe_playlist`, which the Describe route (`src/app/api/playlists/describe/route.ts`)
+charges from the rows its uncached loaders returned (`storeLoaders`' `rowsRead`,
+src/lib/ai/describe-run.ts). Its cached reads (the playlist grid and the two search payloads) go
+through no counter there, so a cache HIT is still counted as nothing (finding 70291-7). The readers:
 
 | reader | what it counts |
 |---|---|
@@ -237,6 +241,7 @@ so a cache HIT costs nothing and is counted as nothing. The readers:
 | `orphan_full_pass` | the UNSCOPED `recomputeOrphanFlags()` — once the ~2.5M term (5.1M at 21,950 plays); no write path runs it since L10, so it is the backfill or a manual repair |
 | `orphan_purge_pass` | the pass after a list rewrite, scoped to the playlists its purge deleted rows of; modeled as purged playlists × average plays per playlist × 10 (`orphanPurgePassRows`). The other scopes are bounded and not ledgered |
 | `playlist_rewrite` | `storePlaylists`' delete-all + reinsert branch (its read side: the probe and the purge) |
+| `describe_playlist` | `POST /api/playlists/describe`, one line per preview whose validated rule ran over the store, charged at the route in a `finally`, so a run that refuses or throws is charged too: 2 per row returned by the uncached reads, each named playlist's tracks (`getPlaylistTracks`, ≤ 4 a rule), Liked Songs (`getLikedForDescribe`) and the identity probe (`getTracksByIdentity`) (`describePlaylistRows`). The grid and the two search payloads are not counted here; the payloads charge their own rebuilds. No fixed bound: the worst preview grows with the user's sizes (`describePlaylistWorstRows`, finding 70291-8). ≤ 20 previews a user a day |
 | `usage_check` | the daily guard's own reads |
 
 Two readers are reserved and written by the reconciliation, not by a read path:
