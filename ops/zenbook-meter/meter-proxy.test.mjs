@@ -239,7 +239,11 @@ async function withProxy(fn, answer = emptyPipeline) {
   try {
     await fn({ post, fenceFile, upstreamHits, logLines });
   } finally {
+    // Wait for the proxy to exit: its query-log append (logLine) runs after the response and can
+    // recreate a file in logDir while rmSync walks it (ENOTEMPTY under load, 70410).
+    const exited = child.exitCode === null && child.signalCode === null ? new Promise((r) => child.once("exit", r)) : null;
     child.kill();
+    await exited;
     upstream.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
