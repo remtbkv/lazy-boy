@@ -154,8 +154,8 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   **no manual sync button** — it's all automatic. Triggered (no `setInterval` — serverless
   can't run one): in-app while the site is open (`SyncOnLoad` syncs on load, every 2 min,
   and on tab-focus → `POST /api/sync`, debounced server-side to ~60 s, so an open tab is
-  effectively live; the home history view also refreshes each minute via
-  `refreshHistoryAction`); and — the coverage path for when the app is closed — an **external
+  effectively live; the home history view also refreshes on the same cadence via
+  `refreshHistoryAction` (every 2 min, 5 in economy and freeze; `sync-interval.ts`)); and — the coverage path for when the app is closed — an **external
   pinger** hitting `/api/cron/sync` with the stored token every 2 min: the Zenbook's user
   timer `lazyboy-cron-sync.timer` (`~/lazyboy-cron/ping.sh`). A daily **Vercel Cron**
   (`vercel.json`, 07:00 UTC) is the backstop. All sync hits share `/api/cron/sync`
