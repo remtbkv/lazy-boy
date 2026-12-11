@@ -95,3 +95,16 @@ describe("70309-3: the floor, digits as word characters, a name that starts with
     expect(validateRule(from("'s list"), "songs from gym's list").kind).toBe("rule");
   });
 });
+
+// Lane 70417, findings 70400-2 and 70400-3: one case for each hand mutant of the 70400 review
+// that the cases above let through (HM2, HM3).
+describe("70400-2, 70400-3: a name that ends with punctuation, combining marks as word characters", () => {
+  it("a name that ends with punctuation right before a word is accepted (HM2, the mirror of H308c)", () => {
+    expect(validateRule(from("gym!"), "songs from gym!mix").kind).toBe("rule");
+  });
+
+  it("a fragment that stops before a combining mark is refused (HM3)", () => {
+    // Devanagari: "गान" carved from "गाना", the next code point a vowel sign (\p{Mc}).
+    expect(error(from("गान"), "मेरा गाना सुनो")).toBe(NOT_TYPED("playlist name"));
+  });
+});
