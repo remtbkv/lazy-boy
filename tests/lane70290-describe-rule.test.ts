@@ -118,6 +118,18 @@ describe("70290 validateRule: known answers", () => {
     invalid({ ...good, filters: [{ type: "plays", min: 1, context: "Workout" }] });
   });
 
+  // Finding 70291-4: the playlist filter's name, not only the source's, is held to the user's words.
+  const otherMix = { ...good, filters: [{ type: "playlist", name: "Somebody Else's Mix", in: false }] };
+
+  it("refuses a playlist filter naming a playlist the user did not type", () => {
+    expect(invalid(otherMix)).toBe("The rule's playlist name isn't in what you typed, so Lazy Boy won't look for it.");
+  });
+
+  it("accepts the same playlist filter once the user typed that name (control)", () => {
+    const typed = `${TEXT}, not in Somebody Else's Mix`;
+    expect(validateRule(otherMix, typed)).toEqual({ kind: "rule", rule: otherMix });
+  });
+
   it("matches the user's words case-, space- and Han-script-insensitively", () => {
     expect(validateRule({ source: { kind: "playlist", name: "GYM" } }, "songs in my  gym playlist").kind).toBe("rule");
     // Typed in traditional, the model copied it in simplified: the same words to the app.
