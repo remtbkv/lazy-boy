@@ -1,6 +1,6 @@
 // Lane 70409 (hand mutants of src/app/(app)/error.tsx). Pins what tests/lane70206-app-error-boundary.test.ts
 // leaves open, each written to fail on one surviving mutant:
-//   70409-1  :17's header comment states the guard window the code (:46-51) replaced (fails at HEAD).
+//   70409-1  :17's header comment states the guard window the code (:46-51) replaced (failed at 45b4e1b, before 4ed4f1c).
 //   70409-2  the self-heal window is 10 minutes, measured from the stamp, and the boundary millisecond
 //            reloads (mutants 7, 8: `<=` and the old `10 * 1000`).
 //   70409-3  the self-heal reload shows "Reloading…" (mutant 12: setRetrying(false)).
