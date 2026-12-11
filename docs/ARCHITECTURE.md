@@ -115,7 +115,9 @@ user.
   (e.g. Vercel), the instance that polls `/api/tasks/[id]` may not be the one that ran the
   task, so progress can 404 — fine for local/single-instance use; the Redis/DB swap is what
   makes it production-safe. The same per-instance limit applies to the Spotify client's
-  rate-limit cooldown (module-scoped). Each task records its owner, and `getTaskFor(id, uid)`
+  ordinary 429 cooldown (module-scoped); a ban longer than `HARD_BAN_S` is also written to the
+  admin database's `meta.spotify_cooldown_until`, which the history sync and the library scan
+  check before calling Spotify. Each task records its owner, and `getTaskFor(id, uid)`
   answers another user's task as missing. See `docs/GOTCHAS.md`.
 
 ## Data fetching & caching
