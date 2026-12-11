@@ -248,7 +248,7 @@ export function dayPlaysRows(playsInDay: number = TYPICAL_PLAYS_PER_DAY): number
 
 /** `readDailyStats` — the day strip. An indexed window of (days + 2) days with a `tracks`
  *  probe per play: ~2.9K for the default 14-day strip at the typical day size (the sibling
- *  sweep quotes the scan half of that, "~1.7K + probes"). Bounded by the window, not by
+ *  sweep quotes the scan half of that, ~1.4K at 90 plays a day). Bounded by the window, not by
  *  history. Callers that know the real row count should pass it. */
 export function dailyStatsRows(windowPlays: number = 16 * TYPICAL_PLAYS_PER_DAY): number {
   return SCAN_PLUS_PROBE * windowPlays;

@@ -3721,8 +3721,9 @@ export async function getApiLogSummary(): Promise<{
 // continuously, which is the exact cost the marker exists to avoid.
 //
 // IT MUST NEVER BREAK OR SLOW THE THING IT MEASURES. ledgerAdd swallows every error and
-// every call site fires it with `void`, off the awaited path (the same contract as
-// logSpotifyRequest). A missing attribution row is a hole in a diagnostic; an attribution
+// every call site runs it after the response, `afterResponse(() => ledgerAdd(...))`, off the
+// awaited path (the same contract as logSpotifyRequest; a bare `void` insert is lost when
+// Vercel suspends the function, src/lib/after-response.ts). A missing attribution row is a hole in a diagnostic; an attribution
 // row that throws, or that adds a round trip to a render, is an outage caused by the
 // instrument. Where a call site already runs a `client.batch` write the ledger deliberately
 // stays OUT of that batch: saving one round trip is not worth a ledger failure being able
