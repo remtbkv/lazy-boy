@@ -508,9 +508,11 @@ async function modeSearch() {
   const LIB_LISTS = "SELECT id, name FROM playlists";
   const HIST_INDEX = `SELECT t.name AS name, t.artist AS artist, t.album AS album, t.album_image AS image,
             t.duration_ms AS durationMs,
-            p.played_at AS playedAt, ${sourceExpr("p", "c")} AS source
+            p.played_at AS playedAt, ${sourceExpr("p", "c")} AS source,
+            NOT (p.context_type IS NULL OR p.context_type <> 'backfill') AS catalog
      FROM plays p JOIN tracks t ON t.id = p.track_id
        LEFT JOIN contexts c ON c.uri = p.context_uri
+     WHERE (p.skipped IS NULL OR p.skipped = 0)
      ORDER BY p.played_at DESC`;
   const META = "SELECT value FROM meta WHERE key = ?";
 
@@ -589,7 +591,9 @@ async function modeSearch() {
         Number(r.durationMs) || 0,
       ]);
     }
-    return [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), hi.sources.put(r.source)];
+    const play = [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), hi.sources.put(r.source)];
+    if (Number(r.catalog) === 1) play.push(1);
+    return play;
   });
 
   const { cells } = await runGroup(
