@@ -144,11 +144,11 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   authorization". The 403s above were seen before that change. Whether a friend's public playlist now
   reads for this app is unprobed, so keep the handling below until a live read says otherwise.
   `GET /users/{id}/playlists` is still absent from the reference (sources: lane 70296's REPORT).
-  What the app shows for it: Merge and Subtract picking a followed playlist, and the playlist
-  page opening one, show `FORBIDDEN_PLAYLIST` (`lib/spotify/messages.ts`). Only a 403 maps to
+  What the app shows for it: Merge and Subtract picking a followed playlist, Resume starting one
+  the library sync never cached, and the playlist page opening one, show `FORBIDDEN_PLAYLIST` (`lib/spotify/messages.ts`). Only a 403 maps to
   it; any other status keeps its own message (Merge and Subtract pass Spotify's on, the playlist
   page shows not-found for a 404 and its own rate-limit or retry note), so a deleted playlist or
-  a rate limit is never reported as another account's (findings 8362-2, 8388-1, 8472-1, 8472-2).
+  a rate limit is never reported as another account's (findings 8362-2, 8388-1, 8472-1, 8472-2, 70159-1).
 - **Sign-in by an account outside that allowlist:** `/v1/me` answers 403 with a plain-text
   body ("The user is not registered for this application..."). Auth.js JSON-parsed it and
   showed its generic "problem with the server configuration" page (production, 2026-10-14).
