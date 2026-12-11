@@ -2,9 +2,11 @@
 """Generate src/lib/han-fold.ts: a per-character traditional→simplified table from ICU's
 Hant-Hans transform (icu4c's uconv), keeping only 1:1 mappings.
 
-Each record is written as `<codepoint-hex>\t<char>` so the mapping is recovered by INDEX, not
-by line position — uconv drops or substitutes some unassigned code points, which silently
-shifted a positional zip (that produced 見 -> 蜗)."""
+Each record is written as `<codepoint-hex>\t<char>` so the mapping is recovered by the code point
+the record carries, not by line position, in case uconv drops or substitutes an unassigned code
+point (ICU 78.3 drops none, lane 70460). The 見 -> 蜗 mis-mapping came from indexing the paired
+TRAD/SIMP strings by UTF-16 code unit past the astral simplified forms (㠣 -> 𫵷); the generated
+han-fold.ts builds its table by code point for that reason."""
 import os, subprocess, sys
 
 UCONV = "/opt/homebrew/opt/icu4c/bin/uconv"
