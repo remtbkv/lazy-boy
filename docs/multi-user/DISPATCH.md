@@ -14,6 +14,17 @@ it split from production's line at 9e90a88.]
 Every date below is an estimate; each lane's gate is what moves it. `rem_x` is `markers/rem_x.done`, and the markers
 live in `~/.claude/broke/scratch/lazyboy_mu/markers/`.
 
+[Dec 11, 2026 (lane 70507): the table and dates below are the Oct 25 plan, and no friend has connected. Lane 24
+deployed Phase 4a and installed its `backup.py`, then stopped at §13.2's deletion-and-restore gate
+(`markers/1945_lb_mu_24_p4a_deploy.blocked_1025`): a friend restored as `lb-u-<uid>-r<N>` could not be deleted. Fix
+lanes 0513-0524, 0527-0528 and 0619, with their reviews, followed on `mu/i-p4a-restore` to `mu/i-p4a-restore8`
+(3c17811, Oct 29), not pushed or deployed; review 0620 left no marker. Lanes 0510 and 0511 finished (0511: one
+finding, no `np_l3_ship.ok`), then 0525 and 0526 on `np/l3-i` (30361d1, again no ship). Lanes 24b, 29, 30, 0512,
+0631, 0632 and cap03-cap05 have been held in `~/.claude/broke/wavequeue/held_for_dmodel_20261030/` since Oct 30, for
+Rem's Oct 29, 9:20 PM "pause other work". No `rem_friend_email`, `rem_np_sitting` or `rem_dashboard_reads_2` marker
+exists, `freeze.sh` was never written and `cap/shares` was never made. Every date below has passed; nothing moves
+until the held lanes are restored.]
+
 | # | lane | does | waits on | rough date |
 |---|---|---|---|---|
 | 1 | 1945_lb_mu_24_p4a_deploy | §13.2's gates, then Phase 4a (`mu/h-p4a`) under `SIGNUPS=owner`. It also installs 4a's `backup.py` on the Zenbook, proves deletion and restore on a throwaway user, re-runs the fault injection and fires the planted probe | running since 12:35 AM; V4's evidence is in (189 plays since Phase 3) | Oct 25, 1-5 AM |
