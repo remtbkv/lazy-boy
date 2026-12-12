@@ -58,6 +58,8 @@ elsewhere** in the user's library (Liked Songs + every other playlist you own; f
   reconciles the cleaned playlist and its backup to the fresh result. The client shows a
   "Tidying up…" pill while it runs and speaks only if the reconcile changed something
   (`CleanProgressWatcher`).
+- When nothing would be removed and the target holds no song twice, no playlist is created and
+  Phase 2 does not run; the action answers that the playlist is unique (`unique: true`, run.ts).
 Reference: `PlaylistManager.clean_out_playlist`.
 
 ### 5. Save queue  →  `saveQueue()`  [PLAYBACK, PREMIUM]
