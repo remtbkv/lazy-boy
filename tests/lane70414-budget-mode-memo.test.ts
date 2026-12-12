@@ -79,6 +79,20 @@ describe("getBudgetMode when the store fails", () => {
     expect(await getBudgetMode()).toBe("economy");
   });
 
+  // Lane 70710 (finding 70709-2): each failed read re-stamps the memo, so the memo's mode outlasts
+  // the first renewal and holds through an outage of any length.
+  it("the store still down at minute 20: one more failed read, and the hot path still sees freeze", async () => {
+    await storeMode("freeze");
+    expect(await getBudgetMode()).toBe("freeze");
+    store.down = true;
+    at(10, 0);
+    expect(await currentMode()).toBe("freeze");
+    const reads = store.modeReads;
+    at(20, 0);
+    expect(await currentMode()).toBe("freeze");
+    expect(store.modeReads, "the renewed memo aged out, so minute 20 reads the store once").toBe(reads + 1);
+  });
+
   it("maxAgeMs 0 (the health check) throws on a failed read even with a memo", async () => {
     await storeMode("economy");
     expect(await getBudgetMode()).toBe("economy");
