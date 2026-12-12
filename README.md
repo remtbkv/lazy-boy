@@ -57,9 +57,10 @@ For full `AUTH_URL` / redirect-URI details, see `.env.example` and the comment o
 - Find a song or artist across your playlists, with last-played info included
 - Resume a playlist where you last left off
 - Save your current queue 
-- Compare another user's playlists (savable song diff)
+- Compare another user's playlists (savable song diff; in the service layer, not yet in the app)
 - Listening history (per-day + all-time, searchable)
-- Mirror liked songs into a playlist (not shown in app).
+- Describe a playlist in your own words, preview the matching songs, then create it (optional; needs `ANTHROPIC_API_KEY`)
+- Flag repeat copies of a song inside a playlist
 
 See `docs/FEATURES.md`.
 
@@ -74,7 +75,7 @@ See `docs/FEATURES.md`.
 - `docs/SECURITY.md` — token handling + pre-production checklist.
 - `docs/ROADMAP.md` — prioritized backlog (from the prototype's `future.txt`).
 
-Each `docs/*.md` ends with a **Related** line linking the others, so you can follow the chain
+Each of the `docs/*.md` files listed above ends with a **Related** line linking the others, so you can follow the chain
 from whichever one you land in.
 
 ## Stack
