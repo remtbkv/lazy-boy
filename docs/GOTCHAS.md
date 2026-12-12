@@ -262,7 +262,7 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   re-reads on the same interval); and the **app-closed coverage** path — an **external pinger**
   hitting `/api/cron/sync` with the stored token every 2 min (the Zenbook's user timer
   `lazyboy-cron-sync.timer`, and the cron-job.org job with its own secret; next bullet), with a daily **Vercel Cron** (`vercel.json`) as the backstop. Every scheduled hit carries `Authorization: Bearer $CRON_SECRET`
-  or, from cron-job.org, `Bearer $CRON_SECRET_EXT` (fail-closed: an unset secret rejects all callers; `src/lib/cron-auth.ts`). A GitHub Actions cron drove this at
+  or, from cron-job.org, `Bearer $CRON_SECRET_EXT` (fail-closed: an unset secret matches nobody, so the pinger holding it is refused; `src/lib/cron-auth.ts`). A GitHub Actions cron drove this at
   first but was removed — GitHub schedules best-effort and real spacing stretched to hours,
   which loses plays against the 50-play window; a dedicated pinger holds a tight cadence.
   A rotation of `CRON_SECRET` must update every copy listed in `docs/SECURITY.md`; a pinger
