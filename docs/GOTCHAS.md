@@ -556,8 +556,8 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
 - **Every store script needs `--user <OWNER_UID>`** (`scripts/script-user.mjs`), checked before
   it opens anything, and refuses a database whose `owner_uid` names someone else. The
   backstop replay runs for the admin alone.
-- **`OWNER_UID` unset** refuses every sign-in, and the cron, the daily chores, the bench and
-  the health check answer 503/500 "no owner".
+- **`OWNER_UID` unset** refuses every sign-in, and the cron, the daily chores and the bench
+  answer 503 "no owner", and the health check answers 500 with `reasons: ["store"]`.
 - **The per-user cache boxes and memos are keyed by (uid, db_name)**: `seqBox`, the ordered
   plays box, the unique-song throttle, the store-size memo. A new per-request box or module
   memo in db.ts takes the same key, or static check S4 names it.
@@ -641,8 +641,9 @@ are easy to break:
 
 - The dev server is usually already running in the background; HMR is reliable now
   that the project is outside OneDrive (see Runtime / dev environment above).
-- Auth expires ~hourly → re-auth in the browser: `/login` → "Connect Spotify" →
-  "Agree" (the Spotify account stays logged in, so it's two clicks).
+- A signed-out Playwright profile re-auths in the browser: `/login` → "Connect Spotify" →
+  "Agree" (the Spotify account stays logged in, so it's two clicks). The app session then
+  lasts 30 days; the hourly Spotify token refreshes server-side (Runtime / dev environment).
 - Save screenshots to `~/.claude/screenshots/` (user rule), never the project.
 
 ## Player simulation (now-playing + track menu)
