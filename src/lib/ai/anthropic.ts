@@ -9,6 +9,7 @@
 //
 // Spend: a small max_tokens, a 15 s timeout, one retry on 429 or 5xx, and the route's per-user
 // daily cap (rule.ts DESCRIBE_DAILY_CAP). Off without ANTHROPIC_API_KEY and in freeze mode.
+import "server-only";
 import type { Mode } from "@/lib/budget/modes";
 import { systemPrompt } from "./prompt";
 import { RULE_TOOL } from "./rule";

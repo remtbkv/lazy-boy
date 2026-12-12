@@ -10,6 +10,7 @@
 //     so a refactor that shares a promise or cache across users fails on the first mixed call.
 // The refresh rules themselves (retries, the fresh-token veto, the lock and its waits) are the
 // single-user code's, unchanged; their comments say why each is there.
+import "server-only";
 import type { SpotifyTokens } from "@/lib/db";
 import type { Uid } from "@/lib/identity";
 
