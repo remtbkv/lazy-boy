@@ -57,6 +57,7 @@ const PV_TAG = "pv:"; // `meta` prefix that files a row under one page open (db.
 const SESSION_KEY = "lb:metrics-session";
 const FLUSH_AFTER_LOAD_MS = 10_000;
 const MAX_BATCH = 50; // the route rejects more than this in one body
+const MAX_BODY_BYTES = 16 * 1024; // ...and a body over this in UTF-8 (route.ts answers 413)
 const MAX_BUFFER = 200; // a runaway mark loop must not grow the buffer without bound
 const MAX_ERRORS = 5; // per VIEW (reset in setPage): the first few throws say what broke
 const MAX_ERROR_CHARS = 180; // the route truncates `meta` at 200 anyway
@@ -128,9 +129,18 @@ function record(
 function flush(): void {
   try {
     while (buffer.length) {
-      const batch = buffer.slice(0, MAX_BATCH);
-      buffer = buffer.slice(MAX_BATCH);
-      const body = JSON.stringify({ session: sessionId(), events: batch });
+      // Halve the batch until its body fits the route's byte cap: 35 js-errors of 180
+      // non-ASCII code units each made a 50-event body of 23 KB, refused whole (70661-1).
+      let n = Math.min(MAX_BATCH, buffer.length);
+      let body = JSON.stringify({ session: sessionId(), events: buffer.slice(0, n) });
+      while (n > 1 && new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
+        n = Math.ceil(n / 2);
+        body = JSON.stringify({ session: sessionId(), events: buffer.slice(0, n) });
+      }
+      buffer = buffer.slice(n);
+      // One event alone over the cap (only an uncut page path or event name can get there)
+      // would be refused anyway: drop it rather than send it.
+      if (new TextEncoder().encode(body).length > MAX_BODY_BYTES) continue;
       const blob = new Blob([body], { type: "application/json" });
       if (!navigator.sendBeacon?.(ENDPOINT, blob)) {
         // sendBeacon refuses over its queue limit; keepalive fetch is the same guarantee.
