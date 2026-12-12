@@ -125,7 +125,10 @@ is a judgment from the cited evidence, not a measured rate.
   sooner for a friend who keeps the app open a lot.
 
 **P2's week of capture matching the recorder.** It shows that the accumulator does not drift. Only Rem's
-data is involved, and the daily heal records any drift within a day (PLAN §7.11). It drops off the friend's path
+data is involved, and the daily heal records any drift within a day (PLAN §7.11). [Dec 12, 2026: at main a8701bba
+the daily heal recomputes the all-time totals and overwrites them (`src/lib/db.ts:1606-1612`, run by
+`src/app/api/cron/daily/route.ts:30`) without recording whether they differed; the `drift` event is PLAN §7.11's
+planned drift heal, which is not built on main.] It drops off the friend's path
 together with the change above.
 
 ### 2.3 Soaks on Rem alone
@@ -160,7 +163,9 @@ together with the change above.
   - the second pinger working.
 - **How likely for five people.** Low to moderate. Losing a play takes more than 50 plays between
   harvests. While a pinger runs, the 25-change completeness rule and the session-tail harvest prevent
-  that.
+  that. [Dec 12, 2026: at main a8701bba only the session-tail harvest is built: `src/lib/harvest-gate.ts:20-24`
+  harvests while playing, on the first idle tick after playback, and hourly as a backstop. The 25-change
+  completeness rule is Phase 3's (PLAN §7.4) and is not on main.]
 - **Fast path.** 48 hours, run alongside the canary (the canary's plays are Rem's test data).
 - **Risk of the change.** A listening pattern the 48 hours did not include, such as a device the probe
   cannot see, reaches the friend first. Rem's recorder diff over those 48 hours is the check.
