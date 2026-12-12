@@ -227,6 +227,24 @@ describe("70406-2 pressing the track", () => {
     expect(el.scrollLeft).toBe(40);
   });
 
+  it("a tap at the track's near start scrolls to the start and drags right from there (70455 O1)", () => {
+    const el = scroller(800, 200, 600);
+    const h = mount(el, { left: 75, width: 25 })!.props;
+    h.onPointerDown(ev(1, 5));
+    expect(el.scrollLeft).toBe(0);
+    h.onPointerMove(ev(1, 15)); // 10 px right: 0 + 40
+    expect(el.scrollLeft).toBe(40);
+  });
+
+  it("a press mid rubber-band past the end anchors the drag at the strip's real end (70455 O2)", () => {
+    const el = scroller(800, 200, 640);
+    const h = mount(el, { left: 75, width: 25 })!.props;
+    h.onPointerDown(ev(1, 190));
+    expect(el.scrollLeft).toBe(600);
+    h.onPointerMove(ev(1, 180)); // 10 px left: 600 - 40
+    expect(el.scrollLeft).toBe(560);
+  });
+
   it("captures the pointer and stops the default on the press (M16, M17)", () => {
     const el = scroller(800, 200);
     const h = mount(el, { left: 0, width: 25 })!.props;

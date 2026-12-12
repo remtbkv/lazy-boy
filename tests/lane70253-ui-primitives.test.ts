@@ -114,5 +114,6 @@ describe("ui/sonner.tsx (lane 70253 hand mutants)", () => {
     expect(style["--normal-bg"]).toBe("var(--foreground)");
     expect(style["--normal-text"]).toBe("var(--background)");
     expect(style["--normal-border"]).toBe("transparent");
+    expect(style["--border-radius"]).toBe("var(--radius)");
   });
 });
