@@ -230,7 +230,10 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   all-time list — run once per content version behind `userCache`, keyed on the user, the
   store epoch and a content version: `meta.library_seq` for the library payload, the slow
   marker (`write_seq` published at most every 10 min, `slowSeq`) for the history payload and
-  the all-time list.
+  the all-time list. A payload read with no version runs fresh and caches nothing
+  (`getLibraryIndex`, `getHistoryIndex`): a search route's or a Describe a playlist preview's
+  read when its version read fails, and the preview's rerun when its identity probe misses a
+  picked song (`describe-run.ts`, `runRule`), each time it happens.
 - **The store lived on the Zenbook from 2026-08-08 to 2026-10-16.** Turso's free org
   hard-blocked reads on 2026-08-08 at 102.8% of the month's rows_read; production could render
   nothing, and the emergency bridge became the architecture when Rem chose to keep it: a
@@ -347,7 +350,11 @@ itself and backs off before a limit (docs/multi-user/CAPACITY.md §6).
   the meter's month-to-date and Turso's (`fetchOrgUsage`, the usage check's platform read), write
   one `budget_days` row per dimension (telemetry; `/usage` shows the latest day) and the app-wide
   mode to `meta.budget_mode` in the admin's database, which the hot paths read through a
-  10-minute per-process memo (`getBudgetMode`, `currentMode`).
+  10-minute per-process memo (`getBudgetMode`, `currentMode`). When the stored mode cannot be
+  read, a dimension with neither a measurement nor a last record has no mode: it gets no row and
+  takes no part in the app's mode, and a run left with no dimension writes no mode and fails the
+  chore. The rows fail soft (a failed write stores none and the outcome says "record not
+  stored"); a failed mode write fails the chore.
 - **The modes** (`modes.ts`, CAPACITY §6's app-wide column). Now-playing replies carry
   `minPollMs` (0, 30 s, 60 s), a floor under every scheduled poll (`planNextPoll`); `/api/sync`
   replies carry `intervalMs` (2, 5, 5 minutes), which SyncOnLoad's loop and Home's open-tab
