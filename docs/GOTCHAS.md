@@ -195,8 +195,8 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   old per-page `/api/playlists?offset=` waterfall and its `myPlaylistsPage` chain
   were deleted.) `playlists-grid.tsx` has fuzzy search; thumbnails are lazy.
   **Creating a playlist must also write the store** — the
-  grid renders only from the DB, so merge / save-queue / clean / save-diff call
-  `recordNewPlaylist()` (→ `db.upsertStoredPlaylist`, position −1 = sorts first) right
+  grid renders only from the DB, so merge / save-queue / clean / save-diff / Describe's
+  create (`createDescribedPlaylistAction`) call `recordNewPlaylist()` (→ `db.upsertStoredPlaylist`, position −1 = sorts first) right
   after the Spotify create; without that the new playlist is invisible until the next
   full sync (up to 30 min in normal mode, 120 in economy, none in freeze). The backup
   Clean's Phase 2 creates when Phase 1 made none (`reconcileClean`, after its own scan)
@@ -222,10 +222,12 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   70116-4). `removeFromPlaylistAction` updates the cache so
   removes don't reappear. Do NOT bulk-refresh every playlist on a schedule (rate-limit
   trap) — revalidate per-playlist on visit via snapshot.
-- **Listen-history backend (`src/lib/db.ts`):** **libSQL** (`@libsql/client`) against a
-  **self-hosted `sqld`** on the Zenbook (Tailscale Funnel), so it persists on Vercel's
-  serverless runtime. `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` select it — the names are
-  historical, they carried Turso Cloud until 2026-08-08; with both unset (dev) it falls back to
+- **Listen-history backend (`src/lib/db.ts`):** **libSQL** (`@libsql/client`) against
+  Turso `lazyboy` since 2026-10-16 (from 2026-08-08 to then a **self-hosted `sqld`** on the
+  Zenbook over the Tailscale Funnel served it; that sqld now holds only the telemetry tables),
+  so it persists on Vercel's serverless runtime. `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`
+  select it (they carried Turso Cloud until 2026-08-08, the sqld until 2026-10-16, and Turso
+  again since); with both unset (dev) it falls back to
   a local file at `data/listens.db` (gitignored). **All `db.ts` functions are async**
   (network DB) — `await` them. Synced from `/me/player/recently-played` in
   `sync/history.ts`. Tables: `tracks`, `plays` (deduped on `played_at`), `contexts`
@@ -235,9 +237,12 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   local file DB.** `.env.local` carries `TURSO_DATABASE_URL`, so `next dev`, every open
   localhost tab, `npm run build` prerenders, and every `bench-reads.mjs` run hit the real
   store. On Turso that was billed: two dev-heavy days (2026-08-01 and 08-04/05) each burned on
-  the order of 100M rows and drove a 75%-quota warning email. The self-hosted store meters
-  nothing, so the money reason is gone and the other two remain — a local dev server WRITES to
-  production data, and its load lands on a laptop in Rem's apartment that production depends on.
+  the order of 100M rows and drove a 75%-quota warning email. From 2026-08-08 the self-hosted
+  store metered nothing, so the money reason was gone and the other two remained — a local dev
+  server WRITES to production data, and its load landed on a laptop in Rem's apartment that
+  production depended on. Since 2026-10-16 the data is on Turso `lazyboy` again, so a local dev
+  run spends the metered quota again, still WRITES to production data, and loads the store
+  production depends on.
   Rule: benchmark/verification/agent runs default to the local file (`data/listens.db` — run
   with `TURSO_DATABASE_URL` unset) unless the point is to measure the real store. Don't leave
   localhost tabs open on a dev server pointed at it — the 2-min sync poll re-renders all day.
@@ -250,9 +255,11 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
 - **History sync runs without `setInterval`** (serverless has no long-running process),
   and there is **no manual sync button** — it's fully automatic. One shared core
   (`syncRecentPlays`), triggered by: **in-app polling** while the site is open
-  (`SyncOnLoad` → `POST /api/sync` on load, every 2 min, and on tab-focus; server skips
+  (`SyncOnLoad` → `POST /api/sync` on load, on tab-focus, and every 2 min in normal mode,
+  5 min in economy and freeze (the interval each reply carries, `lib/budget/sync-interval.ts`);
+  in freeze the route harvests nothing (`skipped: "freeze"`); server skips
   if synced <60 s ago — so an open tab is effectively live, and the home history view also
-  refreshes each minute); and the **app-closed coverage** path — an **external pinger**
+  re-reads on the same interval); and the **app-closed coverage** path — an **external pinger**
   hitting `/api/cron/sync` with the stored token every 2 min (the Zenbook's user timer
   `lazyboy-cron-sync.timer`, and the cron-job.org job with its own secret; next bullet), with a daily **Vercel Cron** (`vercel.json`) as the backstop. Every scheduled hit carries `Authorization: Bearer $CRON_SECRET`
   or, from cron-job.org, `Bearer $CRON_SECRET_EXT` (fail-closed: an unset secret rejects all callers; `src/lib/cron-auth.ts`). A GitHub Actions cron drove this at
@@ -267,7 +274,7 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   So calling the route twice to test it runs one tick, and a reply with `skipped` is health, not a
   fault. A failed stamp skips the tick too (`skipped: "store unavailable"`): nothing gets past the
   guard without it, or a leaked secret in a loop would reach Spotify. `CRON_SECRET_EXT`
-  (cron-job.org) opens `/api/cron/sync` only and always gets a bare `{"ok":true}` at once, before its
+  (cron-job.org) opens `/api/cron/sync` and `/api/cron/health` and nothing else, and on sync always gets a bare `{"ok":true}` at once, before its
   tick runs in `after()`, even when capture is broken: the owner alarm (503 "no token") answers `CRON_SECRET` alone, read before the stamp so
   it does not depend on which pinger ticked. To see what ticks did, read the Zenbook's `ping.log`,
   never cron-job.org's execution history. Never fold `CRON_SECRET_EXT` into `cronAuthorized()`: that
@@ -337,9 +344,10 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   and everything touching `meta` were always on the primary — the token/lock rows must never be
   read from a copy another instance's refresh hasn't reached, which is the `invalid_grant` race
   `acquireLock` exists to prevent.
-- **The dock actions that create a playlist hold a store lock while they run.** Merge (per
-  source set), Save queue (per user), Subtract's save (`saveCompareDiffAction`, per name) and
-  Clean (per playlist) take `acquireLock(name, 5 min)`, a `lock:<name>` row in the user's
+- **The dock actions that create a playlist, and Describe's create, hold a store lock while
+  they run.** Merge (per source set), Save queue (per user), Subtract's save
+  (`saveCompareDiffAction`, per name), Clean (per playlist) and Describe's create
+  (`createDescribedPlaylistAction`, per title; "This playlist is already being created.") take `acquireLock(name, 5 min)`, a `lock:<name>` row in the user's
   `meta`, and answer "… is already running." while it is held (finding 7898-2). The lock is
   released in `finally`; a function that dies before that holds it until the 5 minutes pass.
   The nightly backups drop `lock:%` rows ("Backups hold no Spotify token").
@@ -351,7 +359,8 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   strip 896 ms (235–3,008), the whole-history strip 1,405 ms (1,047–4,474) — the last of which
   fired on *every* Home mount. (A second session half an hour later put the same day read at
   136 ms; absolute figures are session weather, the shape isn't. `bench-reads.mjs day` re-runs it.) So `getPlaysByDay` / `getDailyStats` / `getAllTimePlays` /
-  `getStoredPlaylists` are wrapped in `unstable_cache` in two shapes:
+  `getStoredPlaylists` are wrapped in `userCache` (`src/lib/user-cache.ts`, the only
+  `unstable_cache` caller, which also keys every entry on the uid and the store epoch) in two shapes:
   **LIVE** (today, yesterday, the strip, the playlist grid) takes
   `meta.write_seq` as an argument purely so it lands in the cache KEY — any write that changes
   what they read bumps the marker, so the next read has a different key and recomputes. That is
@@ -382,7 +391,7 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   primary.
 - **The Data Cache OUTLIVES THE DEPLOY, so a cache key must identify the payload SHAPE, not
   just the data.** This shipped broken on 2026-08-05 and is the one cross-deploy hazard every
-  `unstable_cache` entry in `db.ts` shares. The search index was keyed on
+  `userCache` entry in `db.ts` shares. The search index was keyed on
   (key parts + `MAX(rowid)` version); adding album art changed what the cached function
   RETURNED but moved neither, so the new deploy hit the previous deploy's entry, got the old
   bare-array value, destructured it as `{ images, tracks }` into two undefineds and served a
@@ -505,9 +514,10 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   plays in that playlist to the most recent session (>3 h gap splits sessions), takes the end
   of the longest in-order run within it (tolerating small skips), and resumes at the next
   track. It matches plays to playlist positions by id **then by `(name, artist)`** so relinked
-  ids still count (see the relinking note under Spotify Web API). Reads are cached
-  (`getPlaylistTracks`) + run in parallel with auth; the only network write is the Spotify
-  play call.
+  ids still count (see the relinking note under Spotify Web API). Auth runs first; then its
+  two store reads (`getPlaylistTrackOrder`, `playedTracksInContext`) run in parallel, never
+  in one `Promise.all` with the gate. A playlist the store never cached is read live from
+  Spotify and written back to the store; the only Spotify write is the play call.
 - **`db.ts` query conventions (follow them for new queries — they're in the file header).**
   Everything goes through the user's database (`u.client()` inside db.ts, `forUser(uid)`
   outside it); there is no second client for user data. Keep a scan off every
