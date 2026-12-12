@@ -2,6 +2,7 @@
 
 Kept as the record of how the verdict was reached; the live truth is in PREREG.md's
 outcome sections and (once pruned) READ_QUOTA.md.
+[Dec 11, 2026: READ_QUOTA.md was pruned in 241f276, Aug 8.]
 
 ## The verdict
 

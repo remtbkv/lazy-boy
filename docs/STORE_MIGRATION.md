@@ -9,6 +9,10 @@ seats, after STAT 139 work (section 7). This file is the contract every lane wor
 a lane that finds a premise here wrong stops and says so (its outcome log, section 12) rather than
 working around it.
 
+[Dec 11, 2026, on "lane 1909 ... is still queued" above: the repo records no run of lane 1909 (no commit names
+it, and ops/zenbook-backup/backup.py still keeps the frozen core copy "until lane 1909 drops it"); its Oct 23 gate
+has passed.]
+
 ## 1. Why
 
 Production's store is `sqld` on the Zenbook, reached from Vercel (iad1, AWS us-east-1) through a
@@ -587,14 +591,17 @@ Open items found on the way (both in `.claude/QUEUE.md`, self-startable):
   `database.total` or a map in `database.instances`, the endpoint returns top-level `total`,
   `database.usage` and an array of `{uuid, usage}`, so every day records `_platform_error`
   (READ_QUOTA.md, "The reconciliation").
+  [Dec 11, 2026: still open on local main 058c10e; the parser fix 5d26dda is on the unmerged branch fix/2963_lb_usage_check_turso_shape.]
 - Cron-tick telemetry is lost on the separate client: `void logSpotifyRequest`/`ledgerAdd` are
   dropped when the function returns first (`api_log` cron rows 12-17 per 10 min before the flip, 0
   after). Wrap them in `after()` (GOTCHAS, "Two clients").
+  [Dec 11, 2026: closed by b07bd6f, Oct 22.]
 - Whether Turso charges a `count(*)` per row or per page (§9's backup cost question) is not settled:
   the usage endpoint lags (rows_read sat at 5,209,457 from 09:06 to 09:12 UTC, then read 5,356,811
   at 09:21), and the +147,354 step covers four `/dump` reads (~45,900 rows each if charged per
   row), the count queries, the daily heal and production's own traffic, so it cannot be separated.
   The next days' figures, with one backup a night, can.
+  [Dec 11, 2026: settled by lane 1908 in this section's Outcome above: a whole-table `count(*)` is charged by pages.]
 
 Open for Rem, not for a lane:
 - Delete the old Turso database `lazy-boy` (August state, 0 B counted)? Nothing reads it after the move.
