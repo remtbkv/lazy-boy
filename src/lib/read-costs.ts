@@ -15,6 +15,7 @@
 // names the path behind a regression, and the reconciliation against Turso's counter was the
 // half that went dormant, not the accounting. The reconciliation is wired again, and records
 // `_platform_error` until its parser matches the usage endpoint (READ_QUOTA, "The reconciliation").
+// [Dec 12, 2026: the parser fix landed on local main as 2b65faef (lane 70563, Dec 11) and reads the captured body (tests/usage-check-parse.test.ts); that landing did not deploy it.]
 //
 // EVERY FIGURE HERE IS A MODEL, not a measurement of the call that just ran. Each one states
 // what it was calibrated against and when. Two consequences, stated rather than buried:

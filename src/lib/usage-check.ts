@@ -15,6 +15,7 @@ import { USAGE_CHECK_ROWS, residualVerdict } from "@/lib/read-costs";
 // renders. Only the pace half was dormant; the ledger stayed live. The reconciliation records
 // `_platform_error` each day until its parser matches the usage endpoint's shape
 // (docs/READ_QUOTA.md, "The reconciliation").
+// [Dec 12, 2026: the parser fix landed on local main as 2b65faef (lane 70563, Dec 11) and reads the captured body (tests/usage-check-parse.test.ts); that landing did not deploy it.]
 //
 // The quota guard. Twice in one week a metered Turso dimension was discovered at 86% by
 // accident (syncs on Aug 3, rows read on Aug 6, both from a dashboard visit) — this route
