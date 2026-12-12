@@ -41,14 +41,16 @@ a rollback and for a suspected cross-user exposure are at the end.
   grant is gone is refused everywhere. `/api/now-playing` answers `{playing:null}`;
   `/api/build` is deliberately public and carries no personal data. Also public, reading no
   user data: `/` (a redirect to /home), `/login`, `/reconnect`, `/signed-out`, `/privacy` and
-  `/terms` with the legal pages' layout, the root layout, the `login` action (it starts a
-  sign-in) and Auth.js's own `/api/auth/*` routes. The
+  `/terms` with the legal pages' layout, the root layout and the `login` action (it starts a
+  sign-in). Auth.js's own `/api/auth/*` routes are public too: they take no `require*User()`
+  gate, run the identity check in the jwt callback (`src/lib/auth.ts:249`) and read only the
+  cookie holder's own token row after it (:256). The
   census (`tests/isolation/entry-points.test.ts`) and the authorization map
   (`docs/multi-user/AUTHZ.md`, every entry point against twelve principals through the real
   Auth.js) fail on an entry point nobody accounted for.
 - **The session names its user, checked on every request** (multi-user Phase 1): the cookie
   carries a uid, a session epoch and `auth_time`; the identity check refuses a cookie with no
-  uid, an unknown uid, a user whose status is not signed-in, a stale epoch, a sign-in over
+  uid or no sign-in time (`auth_time`), an unknown uid, a user whose status is not signed-in, a stale epoch, a sign-in over
   30 days old (or stamped more than 5 minutes ahead), and, while `SIGNUPS=owner` (the
   default), anyone but the admin.
 - **A database names its owner.** The first open of a user's database in a process checks its
