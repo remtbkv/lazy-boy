@@ -1,12 +1,12 @@
 // Lane 70683 (hand mutants over src/lib/usage-check.ts at b036c704). Two promises of the file
 // that every test in the suite let go:
-//   - fetchPlatformDayUsage, :74-75: "Returns null on any failure — a hang, an error status, or a
+//   - fetchPlatformDayUsage, :75-76: "Returns null on any failure — a hang, an error status, or a
 //     body without the field. The caller records that and does NOT alarm." The suite only ever
 //     answers the day read; a read that THROWS (a hang's abort, a refused connection, a body that
-//     is not JSON) reaches the `catch { return null; }` at :125 in no test (mutant UC7: rethrow).
-//   - :56-58: "The platform API hung for over 20 minutes on 2026-08-08. Whatever it does, it does
-//     not get to hold the guard open": PLATFORM_TIMEOUT_MS = 15_000 (:58), and the org read's
-//     `AbortSignal.timeout(15000)` (:141). Neither bound is read by any test (UC11, UC13: 1,500 s).
+//     is not JSON) reaches the `catch { return null; }` at :126 in no test (mutant UC7: rethrow).
+//   - :57-59: "The platform API hung for over 20 minutes on 2026-08-08. Whatever it does, it does
+//     not get to hold the guard open": PLATFORM_TIMEOUT_MS = 15_000 (:59), and the org read's
+//     `AbortSignal.timeout(15000)` (:142). Neither bound is read by any test (UC11, UC13: 1,500 s).
 // Turso's platform API is a stubbed fetch; the ledger is a recorded mock. No store, no network.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -61,7 +61,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("70683: a day read that throws is a gap in the instrument, not a failed check (:74-75)", () => {
+describe("70683: a day read that throws is a gap in the instrument, not a failed check (:75-76)", () => {
   it.each([
     ["the read timing out (the 2026-08-08 hang, cut by the abort)", () => Promise.reject(new DOMException("The operation was aborted due to timeout", "TimeoutError"))],
     ["a refused connection", () => Promise.reject(new TypeError("fetch failed"))],
@@ -75,7 +75,7 @@ describe("70683: a day read that throws is a gap in the instrument, not a failed
   });
 });
 
-describe("70683: neither platform read may hold the guard open (:56-58, :141)", () => {
+describe("70683: neither platform read may hold the guard open (:57-59, :142)", () => {
   it("UC11/UC13: the org read and the day read each carry a 15 s abort", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     turso(async () => Response.json({ total: { rows_read: 5 } }));

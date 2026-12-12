@@ -81,8 +81,8 @@ describe("the 40% skip boundary", () => {
   // Reading chosen for the two tests below: with two plays at the same instant the rule's
   // "previous play" is ambiguous, so the store may rule either one the zero-length listen. What
   // it may NOT do is let the answer depend on which one was handed to recordPlays first —
-  // db.ts:556-563 exists precisely so a verdict is a fact about the timeline rather than an
-  // arrival artifact, and db.ts:786-790 states the rule in terms of the timeline only.
+  // db.ts:1335-1337 and :1358 exist precisely so a verdict is a fact about the timeline rather
+  // than an arrival artifact, and db.ts:1326-1327 states the rule in terms of the timeline only.
   const tiedPair = async (first: "A" | "B") => {
     const at = iso(BASE);
     const A = play("A", at, DUR);
