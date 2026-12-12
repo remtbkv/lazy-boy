@@ -67,7 +67,7 @@ export type IdentityVerdict =
   | { kind: "refused"; reason: RefuseReason }
   | { kind: "unavailable" };
 
-// needs_reconnect still signs in: the page gates send a dead grant to /login (§5.4).
+// needs_reconnect still signs in: the page gates send a dead grant to /reconnect (§5.4).
 const SIGNED_IN_STATUSES = new Set(["active", "needs_reconnect"]);
 
 /** The check every request makes before it can read user data (§5.1). Refused signs the
