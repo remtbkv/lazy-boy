@@ -4,8 +4,8 @@
 // getLibraryIndexVersion's doc, audit 2026-08-19 T2.4; slowSeq's catch, wave-2 finding J: "Any
 // store failure past the liveKey read must ALSO resolve to null"). No test made the store fail
 // under either read. Known answers over the throwaway local SQLite file (tests/setup.ts): a
-// trigger refuses the slow marker's publish, then `meta` is dropped so every version read fails.
-// The cases run in order; the last one breaks the store for the rest of the file.
+// trigger refuses the slow marker's publish, then `meta` is renamed away so every version read fails.
+// Each case restores what it changed: the trigger is dropped and `meta` renamed back, each in a `finally`.
 import { describe, expect, it } from "vitest";
 import { ownerStore } from "./owner-store";
 import { rawClient, resetStore } from "./adversarial/helpers";
