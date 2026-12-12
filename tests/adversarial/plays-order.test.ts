@@ -67,13 +67,16 @@ async function feed(order: Order): Promise<void> {
 }
 
 describe("recordPlays — arrival order must not change the timeline's verdicts", () => {
-  beforeEach(resetStore);
+  // 70475-4: the file's first store open; 0.7-4.3 s alone at load 51-80 (70575), so 60 s, not the 10 s default.
+  beforeEach(resetStore, 60_000);
 
+  // 70475-4: the singles rows (ten sequential recordPlays) took 0.2-9.2 s alone at load 51-80 (70575), so 60 s, not the 15 s default; it.each gives every row the same timeout.
   it.each(ORDERS)("$name → the documented per-play verdicts", async (order) => {
     await feed(order);
     expect(await verdicts()).toEqual(EXPECTED_VERDICTS);
-  });
+  }, 60_000);
 
+  // 70475-4: the singles rows (ten sequential recordPlays) took 0.2-9.2 s alone at load 51-80 (70575), so 60 s, not the 15 s default; it.each gives every row the same timeout.
   it.each(ORDERS)("$name → the same all-time totals", async (order) => {
     await feed(order);
     const stats = await store.recomputeAllTimeStats();
@@ -81,8 +84,9 @@ describe("recordPlays — arrival order must not change the timeline's verdicts"
     expect(stats.uniqueTracks).toBe(COUNTED);
     expect(stats.durationMs).toBe(LISTENED_MS);
     expect(stats.since).toBe(SINCE);
-  });
+  }, 60_000);
 
+  // 70475-4: the singles rows (ten sequential recordPlays) took 0.2-9.2 s alone at load 51-80 (70575), so 60 s, not the 15 s default; it.each gives every row the same timeout.
   it.each(ORDERS)("$name → the same day strip and the same all-time list", async (order) => {
     await feed(order);
     const daily = await store.getDailyStats(0, 400);
@@ -91,7 +95,7 @@ describe("recordPlays — arrival order must not change the timeline's verdicts"
     ]);
     const list = await store.getAllTimePlays(500);
     expect(list.reduce((n, t) => n + t.plays, 0)).toBe(COUNTED);
-  });
+  }, 60_000);
 });
 
 describe("recordPlays — idempotency", () => {
