@@ -286,4 +286,37 @@ describe("70645-2 a preview outlives the words it was asked for", () => {
     await flush();
     expect(H.actionCalls).toEqual([]);
   });
+
+  // Lane 70693's cases.
+  it("words edited while the answer is on its way: the late preview does not offer Create", async () => {
+    await openAndType();
+    const release = held();
+    enter();
+    render();
+    textarea().props.onChange({ target: { value: "songs from Morning Run" } });
+    render();
+    release(reply(200, preview(25, 25)));
+    await flush();
+    expect(buttons("Create playlist")).toHaveLength(0);
+    expect(pressPrimary()).toBe("preview");
+    expect(H.actionCalls).toEqual([]);
+  });
+
+  it("the default name follows the new words' preview; a name the user typed stays", async () => {
+    await openAndType();
+    await previewWith(reply(200, preview(25, 25)));
+    textarea().props.onChange({ target: { value: "songs from Morning Run" } });
+    render();
+    await previewWith(reply(200, { ...preview(3, 3), name: "Songs from Morning Run" }));
+    expect(nameInput().props.value).toBe("Songs from Morning Run");
+    nameInput().props.onChange({ target: { value: "My run" } });
+    render();
+    textarea().props.onChange({ target: { value: "songs from Evening Run" } });
+    render();
+    expect(nameInput()).toBeUndefined();
+    await previewWith(reply(200, { ...preview(4, 4), name: "Songs from Evening Run" }));
+    expect(nameInput().props.value).toBe("My run");
+    expect(pressPrimary()).toBe("create");
+    expect(H.actionCalls).toEqual([["My run", preview(4, 4).uris]]);
+  });
 });

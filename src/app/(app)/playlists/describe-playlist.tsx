@@ -18,6 +18,8 @@ import { cn } from "@/lib/utils";
 
 type Row = { title: string; artist: string; album: string | null; durationMs: number | null; plays: number | null; uri: string };
 type Preview = { restated: string[]; count: number; limit: number; rows: Row[]; uris: string[]; name: string };
+/** A preview and the exact words it was asked for. */
+type Asked = Preview & { text: string };
 type Answer =
   | ({ ok: true; kind: "preview" } & Preview)
   | { ok: true; kind: "unsupported"; message: string }
@@ -47,9 +49,15 @@ function DescribeSheet({ onClose }: { onClose: () => void }) {
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [asked, setAsked] = useState<Asked | null>(null);
   const [name, setName] = useState("");
+  // True once the user has typed a name of their own; a new preview then keeps it.
+  const [ownName, setOwnName] = useState(false);
   const [pending, start] = useTransition();
+  // The preview, its name and Create belong to the words they were asked for (finding 70645-2):
+  // once the box holds other words (an edit, or an edit while the answer was on its way) the
+  // preview is gone and the footer is back to Preview.
+  const preview = asked && asked.text === text ? asked : null;
   const box = useRef<HTMLTextAreaElement>(null);
 
   // Same exit as the dock's sheet: every close path glides down, then unmounts.
@@ -76,7 +84,7 @@ function DescribeSheet({ onClose }: { onClose: () => void }) {
     setAsking(true);
     setError(null);
     setNote(null);
-    setPreview(null);
+    setAsked(null);
     let answer: Answer;
     try {
       const res = await fetch("/api/playlists/describe", {
@@ -93,8 +101,8 @@ function DescribeSheet({ onClose }: { onClose: () => void }) {
     if (!answer.ok) setError(answer.error);
     else if (answer.kind === "unsupported") setNote(answer.message);
     else {
-      setPreview(answer);
-      setName(answer.name);
+      setAsked({ ...answer, text });
+      if (!ownName) setName(answer.name);
     }
   };
 
@@ -204,7 +212,10 @@ function DescribeSheet({ onClose }: { onClose: () => void }) {
               <input
                 value={name}
                 maxLength={100}
-                onChange={(e) => setName(e.target.value)}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setOwnName(e.target.value.trim() !== "");
+                }}
                 aria-label="Playlist name"
                 className="h-12 min-w-0 flex-1 rounded-xl border border-border bg-card px-3 text-[16px] text-foreground focus:border-ring focus:outline-none sm:h-10 sm:text-sm"
               />
