@@ -87,6 +87,17 @@ describe("70404 the one retry", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(box.value).toEqual({ ok: true, input: TOOL_INPUT });
   });
+
+  it("a 429 without a usable Retry-After waits 1 s (lane 70485, mutant H5)", async () => {
+    model(() => new Response("slow down", { status: 429 }), toolAnswer());
+    const { box } = start();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(box.value).toEqual({ ok: true, input: TOOL_INPUT });
+  });
 });
 
 describe("70404 error mapping", () => {
