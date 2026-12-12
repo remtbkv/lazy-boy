@@ -212,8 +212,8 @@ art → `album-thumb`; sort dropdown → `sort-menu`; bottom search pill → `se
   request, and the store's heavy reads go through `userCache` (`src/lib/user-cache.ts`, the only
   `unstable_cache` caller), keyed on the uid, the store epoch and a write marker, so a write
   changes the key (up to 10 min late for the all-time list and the history index, which ride the
-  slow marker; the library index rides `meta.library_seq`, which moves only when the set of
-  tracks in the library changes, so an in-place edit of a track's name, artist, album or art
+  slow marker; the library index rides `meta.library_seq`, which moves only when the playlist
+  list or the set of tracks in the library changes, so an in-place edit of a track's name, artist, album or art
   reaches it up to ~24h late; db.ts).
 
 ## Build / run
