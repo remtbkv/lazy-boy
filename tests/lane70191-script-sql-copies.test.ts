@@ -16,7 +16,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Client } from "@libsql/client";
 import { ownerStore } from "./owner-store";
 import { rawClient, resetStore } from "./adversarial/helpers";
@@ -80,9 +80,9 @@ async function libraryOutcome(c: Client, run: () => Promise<unknown>) {
   };
 }
 
+let copy: CopyFn;
 async function bothLibrary(playFrom: string, flag: number, incoming: ReturnType<typeof pl>[]) {
   const c = await rawClient();
-  const copy = await loadPlaylistCopy();
   await plantLibrary(c, playFrom, flag);
   const db = await libraryOutcome(c, () => store.storePlaylists(incoming, "me"));
   await plantLibrary(c, playFrom, flag);
@@ -92,7 +92,12 @@ async function bothLibrary(playFrom: string, flag: number, incoming: ReturnType<
 }
 
 describe("test-playlist-sync.mjs's storePlaylists copy against db.ts", () => {
-  beforeEach(resetStore);
+  // 70475-18: load the copy once under its own timeout instead of inside each case (11-375 ms per load alone, load 45-94, lane 70579).
+  beforeAll(async () => {
+    copy = await loadPlaylistCopy();
+  }, 120_000);
+  // 70475-18: the first run is the file's first store open, 582-6,688 ms alone at load 45-94 (lane 70579).
+  beforeEach(resetStore, 60_000);
 
   it("70169-1 a repeated playlist id: the copy keeps the first, as db.ts does", async () => {
     const { db, cp } = await bothLibrary("p1", 0, [pl("p1"), pl("p2"), pl("p2", "Later copy"), pl("p3")]);
