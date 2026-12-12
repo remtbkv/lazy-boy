@@ -32,8 +32,11 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
 - [x] Pick up where you left off — "Resume" pill picks a playlist and starts it on the
       active device at the song after where you left off. The leave-off point is scoped to
       your most recent listening session (via `playedTracksInContext` timestamps), then the
-      end of the longest in-order run within it — so an older/deeper session can't push you
-      past where you actually stopped, while a stray tap is still ignored. Plays map to
+      end of the in-order run within it holding the most recent play (a gap of up to 10
+      positions stays one run), or the end of the longest run when that run is a single
+      song — so an older/deeper session can't push you past where you actually stopped,
+      while a stray tap is still ignored unless every run in the session is a single song
+      (then the newest play wins). Plays map to
       playlist positions by id, then by `(name, artist)`, so Spotify's relinked/duplicate ids
       still count (see GOTCHAS § Spotify Web API). `home/dock.tsx`, `resumePlaylistAction`.
 - [x] Right-click a track in a playlist → Remove from playlist / Save to Liked / Add to
@@ -50,9 +53,12 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       `src/lib/db.ts`. DONE: listen history synced from `/me/player/recently-played`
       (`tracks`/`plays`/`contexts` tables), the listen-history view on the home page (per-day
       cards + searchable log with play counts, last-played, album art, duration, resolved
-      "From" playlist names). Background sync runs in-app every 2 min while open (`/api/sync`),
-      plus an external pinger (the Zenbook's 2-min timer) as the app-closed trigger with a daily
-      Vercel Cron as backstop (all → `/api/cron/sync`); no manual sync
+      "From" playlist names). Background sync runs in-app every 2 min while open (`/api/sync`;
+      2 min is the budget's normal mode and the tab must be visible: every 5 min in economy,
+      and in freeze the tab's call harvests nothing and only the cron tick captures,
+      lib/budget/modes.ts), plus two external pingers (the Zenbook's 2-min timer, and a
+      cron-job.org job every 2 min so capture survives a Zenbook outage) as the app-closed
+      trigger with a daily Vercel Cron as backstop (all → `/api/cron/sync`); no manual sync
       button. The cadence is deliberate: `recently-played` only returns the last 50 plays, so
       polling must outrun a heavy listener. Home's search island covers title/artist search
       over the whole history. ("Where saved" — which playlists contain a song — was the Find
