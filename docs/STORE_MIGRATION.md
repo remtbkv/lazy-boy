@@ -133,6 +133,18 @@ Zenbook: sqld (telemetry + the frozen pre-cutover core copy for 7 days), backsto
          nightly backups of BOTH stores, the 2-min cron pinger, the meter
 ```
 
+[Dec 12, 2026, lane 70620: the telemetry store holds five tables, not three, since 751e0498 (Oct 16): api_log,
+client_metrics, usage_ledger, cpu_meter and budget_days (src/lib/db.ts, the TELEMETRY_SCHEMA and the note above
+getTelemetryClient).]
+
+[Dec 12, 2026, lane 70620: since multi-user Phase 1 (32f9e7dc, re-applied as 4b44cf04, Oct 16) there is one
+client per user database, reached only through `forUser(uid)` in src/lib/db.ts. `OWNER_UID` maps to `lazyboy`
+(TURSO_DATABASE_URL); any other database's URL comes from `STORE_URL_TEMPLATE` (unset in Phase 1, .env.example).
+docs/multi-user/PHASE1.md.]
+
+[Dec 12, 2026, lane 70620: lane 1909 archived and dropped the frozen core copy on Oct 23 (see the bracket under
+the Status line); the Zenbook's sqld has held only the telemetry tables since.]
+
 Env (Production, Preview and `.env.local`):
 
 | var | value |
@@ -142,6 +154,10 @@ Env (Production, Preview and `.env.local`):
 | `TURSO_DATABASE_NAME` | `lazyboy` (Production only; the usage-check guard reads it) |
 | `TELEMETRY_DATABASE_URL` | `https://ubuntu.tail026729.ts.net` |
 | `TELEMETRY_AUTH_TOKEN` | the Zenbook sqld JWT (today's `TURSO_AUTH_TOKEN` value) |
+
+[Dec 12, 2026, lane 70620: Preview has had no `TURSO_*` variables since lane 1903 removed them (section 12,
+"1903"), and `TURSO_AUTH_TOKEN` has held the Turso `lazyboy` token since that flip; "today's" in the last row
+means Oct 13.]
 
 With `TELEMETRY_DATABASE_URL` unset, or equal to `TURSO_DATABASE_URL`, telemetry uses the core client:
 tests, dev and today's single-store setup behave exactly as now.
