@@ -7,7 +7,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { ownerStore, ownerUid } from "./owner-store";
 
 const DB = process.env.TURSO_DATABASE_URL!;
@@ -35,7 +35,8 @@ const row = (seq: number) =>
    ('2026-12-01T00:0${seq}:00.000Z', 's1', 'np-change', 730, 'pv:ab12cd34|path=poll|kind=skip|seq=${seq}', '${ownerUid()}');`;
 
 describe("lane 70140: np-latency's telemetry client falls back to the core store", () => {
-  it("prepare: one np-change row in the core store, two in a separate telemetry store", async () => {
+  // One np-change row in the core store, two in a separate telemetry store.
+  beforeAll(async () => {
     await ownerStore().setUserTzOffset(-240); // opens and provisions the core file for the owner
     const core = createClient({ url: DB });
     await core.executeMultiple(TABLE + row(1));
