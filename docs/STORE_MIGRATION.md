@@ -13,6 +13,12 @@ working around it.
 it, and ops/zenbook-backup/backup.py still keeps the frozen core copy "until lane 1909 drops it"); its Oct 23 gate
 has passed.]
 
+[Dec 12, 2026, lane 70620: lane 1909 did run, on Oct 23 from 7:00 to 7:08 AM, and passed: it archived the
+Zenbook's seven core tables, token and lock rows stripped, to
+`onedrive-backup:lazyboy-db/archive/zenbook-core-final-20261023T110305Z.db.gz` and dropped them from sqld
+(`~/.claude/broke/scratch/lazyboy_store/OUTCOMES.md`, "1909 Zenbook cleanup", and `markers/1909.done`). No commit
+names it because it changed only the Zenbook.]
+
 ## 1. Why
 
 Production's store is `sqld` on the Zenbook, reached from Vercel (iad1, AWS us-east-1) through a
@@ -87,6 +93,8 @@ premise failed.
   holds rows from Aug 11 and `api_log` from Aug 9 despite 30-day retention, so the daily heal, the
   prunes and the cron-job.org watchdog are all dead. Whether a cron-job.org job fires at all is
   unverified. The comment at `route.ts:49` mentions a second external pinger; nobody has identified it.
+  [Dec 12, 2026, lane 70620: that comment ("Backstop sync, triggered by the schedulers") has moved and now names
+  both pingers, the Zenbook's `lazyboy-cron-sync.timer` and the cron-job.org job.]
 - **The quota guard is dead too**: `/api/cron/usage-check` writes a `usage_check` ledger row per call,
   and the last one is from 2026-08-10. Nothing watches Turso's usage today.
 - Vercel's runtime logs age out within about an hour (`src/instrumentation.ts`), so "the last N days
@@ -171,6 +179,8 @@ All in `src/lib/db.ts` unless named. Branch `store-split` in a worktree.
    options) with a store fetch of **one attempt and a 4 s timeout**; otherwise it returns `getClient()`.
    Add the options to `makeStoreFetch` (`{ attempts, attemptTimeoutMs }`), defaults unchanged (3, 15 s),
    with tests in `tests/store-fetch.test.ts`.
+   [Dec 12, 2026, lane 70620: `getClient()` was removed by multi-user Phase 1 (32f9e7dc, re-applied as
+   4b44cf04); a user's database is reached through `forUser(uid)`.]
 2. **Split `init()`** into a core init (core tables, their migrations and indexes) and a telemetry init
    (the three telemetry tables, `idx_api_log_*`, `idx_client_metrics_ts`, the `api_log.source`
    migration). Same client → run both, as today. A separate telemetry client never creates core tables
@@ -202,6 +212,9 @@ All in `src/lib/db.ts` unless named. Branch `store-split` in a worktree.
    `src/app/api/cron/usage-check/route.ts`, imported rather than copied) so Turso's real month-to-date
    usage lands in the ledger every day and shows on /usage. It does not notify anyone (R6). The first run
    prunes ~80K old `api_log` rows on the telemetry store: one indexed DELETE, fine.
+   [Dec 12, 2026, lane 70620: the burn review was offloaded on 2026-10-25 to
+   `onedrive-backup:claude-burn-archive/burn-20261003.tar.zst` (~/.claude/burn/OFFLOADED.md). Lane 1901 put the
+   usage-check logic in `src/lib/usage-check.ts` (75aea82b); the route imports `runUsageCheck`.]
 8. **The meter's core fence** (`ops/zenbook-meter/meter-proxy.mjs`): while the file
    `~/lazyboy-sqld/FENCE_CORE` exists, the meter answers HTTP 503 to any request carrying a statement
    that names a core table after `FROM`, `JOIN`, `INTO`, `UPDATE`, `TABLE`, `ON` or `table_info(`
@@ -310,6 +323,8 @@ through the meter. Comparison work uses a small script in the lane's scratch wit
    store variables before any redeploy; a production build without them falls back to
    `file:data/listens.db` (`db.ts:127-128`) and fails every query. Then `vercel redeploy <url> --target production`
    with `<url>` from `vercel ls lazy-boy --prod` (not `vercel --prod`, which uploads a working tree).
+   [Dec 12, 2026, lane 70620: the `db.ts:127-128` above are now the `FILE_URL` and `url` lines in db.ts's
+   "Clients" section.]
    Wait for Ready; record the new deployment url.
 10. **Fence and tokens**, at once: `ssh ubuntu touch ~/lazyboy-sqld/FENCE_CORE`. From here every
     statement naming a core table that reaches the Zenbook through the Funnel gets a 503, so an old
@@ -384,6 +399,7 @@ one-click rollback could reach during the cutover was built after the `AUTH_SECR
 - **The 7-day cleanup** is lane 1909, already queued and gated on the L3 marker's age: it archives
   the Zenbook's stale core tables (snapshot, token rows stripped as above, gz, rclone) and then drops them from sqld so nothing can
   read a week-old copy by mistake.
+  [Dec 12, 2026, lane 70620: 1909 ran on Oct 23; see the bracket under the Status line.]
 
 ## 10. Phase E: search from the browser's copy (L5, reviewed by L6)
 
@@ -427,6 +443,12 @@ Folded in from `~/.claude/broke/scratch/lazyboy_store/OUTCOMES.md` by lane 1904 
 1910b, 1911, 1908; 1909 has not run). Each lane's step-by-step evidence is in its scratch `NOTES.md`
 (`~/.claude/broke/scratch/lb_<lane>/`).
 
+[Dec 12, 2026, lane 70620: 1909 ran on Oct 23; see the bracket under the Status line.]
+
+[Dec 12, 2026, lane 70620: the `~/.claude/broke/scratch/lb_<lane>/` folders, `lb_1908/` and
+`lb_1910/counterexample.sql` among them, no longer exist; each lane's outcome text survives in
+`~/.claude/broke/scratch/lazyboy_store/OUTCOMES.md`.]
+
 ### Outcome (lane 1908, 2026-10-20, 4.5 days after the cutover)
 
 **The program is closed.** R1, R2, R5 and R6 are met (R1 on the median run; one cold run of eight sits 0.4 ms over its p50 bar). R3 is met on the one first visit there is and
@@ -435,6 +457,8 @@ writes and for reads at the use actually seen, and **missed on the heavy-day rea
 (about 61% of the free plan against the 50% bar). Lane 1909 (archive and drop the Zenbook's stale
 core tables) is still queued, gated to Oct 23 5:03 AM by the 1903 marker's age; nothing else of the
 program is open. Evidence: `~/.claude/broke/scratch/lb_1908/` (NOTES.md, bench.log, q/r3.out, vd.out).
+
+[Dec 12, 2026, lane 70620: 1909 ran on Oct 23; see the bracket under the Status line.]
 
 | R | bar | measured (n, command) | verdict |
 |---|---|---|---|
@@ -497,6 +521,10 @@ per UTC day; `turso plan show` at 7:17 PM Oct 20: 25.3M read (5%), 0.1M written 
 - What would close it (not queued; Rem's call): a 20-minute gate (`ALLTIME_RECOMPUTE_MIN_MS`, 72
   runs a day at most) puts the heavy month near 171M (34%). The incremental all-time accumulator
   that `read-costs.ts` names as the queued lever takes the scan out of the read budget (~40M).
+  [Dec 12, 2026, lane 70620: `ALLTIME_RECOMPUTE_MIN_MS` was removed in 751e0498 (Oct 16, before this outcome was
+  written). The gate is `ALLTIME_GATE_MS[mode]` in src/lib/budget/modes.ts: 10 minutes in normal mode and 30 in
+  economy and freeze, so the 144-run ceiling above holds in normal mode and a 20-minute gate means changing its
+  `normal` entry.]
 - Settled on the way (§9's backup-cost question): Turso charges a whole-table `count(*)` by pages,
   not rows. `SELECT count(*) FROM plays` read 208 rows for 22,876 plays, so the nightly backup's
   source counts cost a few hundred rows. A `count(*)` with a WHERE clause is charged per row.
