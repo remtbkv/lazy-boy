@@ -108,7 +108,7 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
 - **A native `<input>` nested in a `<label>` double-fires `onChange`** here (one
   click → two toggles → net zero). For clickable rows, put a single `onClick` on
   the row and keep the checkbox **visual-only** (`ui/checkbox.tsx`). The rows that
-  did this left with the Clean, Find and Subtract panels in b96a2ffb; nothing
+  did this left with the Clean, Merge and Subtract panels in b96a2ffb; nothing
   imports `ui/checkbox` today.
 - **`DropdownMenuLabel` must sit inside a `Menu.Group`** or Base UI throws
   `MenuGroupContext is missing` (crashed the profile menu → "page couldn't
