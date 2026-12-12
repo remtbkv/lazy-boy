@@ -25,8 +25,8 @@ export default async function PlaylistDetailPage({
   // so the layout's redirect does not stop this page from reading the store and flushing the
   // result into the redirect's body (see the same note on ../page.tsx). The cached path below
   // never calls getSpotify(), so without this there is no session check on it at all.
-  // requirePageUser: refused → /login; identity check down → a retryable error, never a read.
-  // A dead Spotify grant still goes to /login (multi-user PLAN.md §5.4, decision 20).
+  // requirePageUser: no session or uid → /login; a dead Spotify grant → /reconnect (multi-user
+  // PLAN.md §5.4, decision 20); identity check down → a retryable error, never a read.
   const store = forUser((await requirePageUser()).uid);
 
   // Render entirely from the local store — no Spotify call on the critical path. A live

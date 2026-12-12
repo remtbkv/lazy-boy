@@ -1,5 +1,6 @@
 // Server-only helper: an authed Spotify service bound to the gated user's token.
-// With no token (the row is gone) it redirects to /login (consistent with the page gates)
+// With no token (the row is gone) it redirects to /login (the page gates send a dead grant,
+// a session with `error` set, to /reconnect; this check runs after them and keeps /login)
 // instead of throwing, so pages don't surface noisy auth errors. A failed token READ throws
 // instead: the user is still signed in, so an action shows it as an error and a page as its
 // error boundary, never a trip to /login (8024-5, lane 8074).

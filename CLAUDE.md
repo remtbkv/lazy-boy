@@ -27,7 +27,9 @@ the dedupe/clean/queue-save algorithms — they are re-specified in `docs/FEATUR
 ## Where things live
 
 ```
-src/app/(auth)/          login page (unauthenticated shell; its consent line links the two below)
+src/app/(auth)/          unauthenticated shell: /login (its consent line links the two below),
+                         /reconnect (requirePageUser sends a dead Spotify grant here) and
+                         /signed-out (where Log out lands)
 src/app/(legal)/         /privacy and /terms, public, no session or data reads: the privacy policy
                          and end-user agreement Spotify's Developer Terms §V require. Every line
                          must stay true of the code; change what the app stores, change /privacy

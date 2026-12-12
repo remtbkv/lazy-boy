@@ -19,8 +19,8 @@ export default async function DraftPlaylistsPage() {
   // name and cover URL alongside `location: /login`. Every page that reads personal data
   // gates for itself, BEFORE it reads any (never in a Promise.all with the reads — that
   // fetches them anyway).
-  // requirePageUser: refused → /login; identity check down → a retryable error, never a read.
-  // A dead Spotify grant still goes to /login (multi-user PLAN.md §5.4, decision 20).
+  // requirePageUser: no session or uid → /login; a dead Spotify grant → /reconnect (multi-user
+  // PLAN.md §5.4, decision 20); identity check down → a retryable error, never a read.
   const store = forUser((await requirePageUser()).uid);
 
   const [playlists, meId, uniqueSongs, syncedAt, mode] = await Promise.all([

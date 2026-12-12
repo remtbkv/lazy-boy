@@ -88,7 +88,9 @@ the same in both.
 - The client throws `SpotifyError { status, message }`. Actions catch and return a typed
   `{ ok: false, error }` to the UI; pages can show a toast/inline message.
 - A `session.error === "RefreshAccessTokenError"` means re-login — the session gate refuses it
-  (`session-gate.ts`), and `requirePageUser()` (each page, and the `(app)` layout) redirects to `/login`.
+  (`session-gate.ts`, marked `deadGrant`), and `requirePageUser()` (each page, and the `(app)` layout)
+  redirects it to `/reconnect`, which says what happened before the sign-in; a request with no session (or
+  one without a uid) goes to `/login`.
 
 ---
 
