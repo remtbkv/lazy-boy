@@ -88,4 +88,21 @@ describe("/api/metrics boundaries (lane 70631)", () => {
     const [row] = state.recorded[0] as { event: string; meta: string }[];
     expect({ status: res.status, event: row.event.length, meta: row.meta.length }).toEqual({ status: 204, event: 64, meta: 200 });
   });
+
+  // Lane 70672, finding 70661-2: MT2 pins the accepted 16,384; this pins the refused 16,385
+  // (route.ts:30 `> MAX_BODY_BYTES`; a `+ 1` there records it). The euro sign is 3 UTF-8 bytes
+  // and 1 code unit, so that body is 16,385 bytes in about 5,500 code units.
+  it.each([
+    ["ASCII", "m"],
+    ["multi-byte", "€"],
+  ])("70661-2 (%s): a body of exactly 16,385 bytes is refused with 413 and nothing recorded", async (_label, pad) => {
+    const head = JSON.stringify({ session: "s1", events: [{ page: "/home", event: "fcp", value: 1, meta: "" }] });
+    const room = 16 * 1024 + 1 - new TextEncoder().encode(head).length;
+    const per = new TextEncoder().encode(pad).length;
+    const raw = head.replace('"meta":""', `"meta":"${pad.repeat(Math.floor(room / per)) + "m".repeat(room % per)}"`);
+    expect(new TextEncoder().encode(raw).length).toBe(16 * 1024 + 1);
+    const res = await post(raw);
+    await flush();
+    expect({ status: res.status, recorded: state.recorded }).toEqual({ status: 413, recorded: [] });
+  });
 });
