@@ -1,6 +1,6 @@
 // Lane 8025, finding 8025-2: the usage check's pace line counts the current UTC day as wholly
-// elapsed (usage-check.ts:159-161, monthFrac = getUTCDate() / daysInMonth), where its own
-// comment (:37-38) says "the elapsed fraction of the month". The daily chores run it at
+// elapsed (usage-check.ts:197, monthFrac = getUTCDate() / daysInMonth), where its own
+// comment (:44) says "the elapsed fraction of the month". The daily chores run it at
 // 09:00 UTC, so on the 1st the line sits at 1.5 x 1/31 (4.8%) where 1.5 x 9h/744h is 1.8%.
 // The store, the ledger and Turso's API are stubbed: no network, no store.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
