@@ -153,8 +153,8 @@ dropped count shown under the list.
 While the payloads are still loading (or if both failed) `searchPlaysAction` answers instead, so
 the box is never dead — it just answers over the history alone.
 
-(The older **Find** panel — "which playlists contain this song" — and its `/api/find*` routes
-and FTS5 trigram index were removed in `045d4a1`. The library payload answers the same question
+(The older **Find** panel — "which playlists contain this song" — was deleted in `b96a2ff`, and its
+`/api/find*` routes and FTS5 trigram index in `045d4a1`. The library payload answers the same question
 inside a search result's expansion, without an index to maintain.)
 
 ### Resume  →  `resumePlaylistAction`  [PLAYBACK, PREMIUM]
