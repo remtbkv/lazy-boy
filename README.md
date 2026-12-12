@@ -29,11 +29,11 @@ requires the app's owner to have Premium for the app to work).
 Only needed if you want an always-on instance that keeps syncing your history while the app is
 closed. A hosted instance adds a persistent DB + a scheduler.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/remtbkv/lazy-boy&env=AUTH_SECRET,SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET,AUTH_URL,TURSO_DATABASE_URL,TURSO_AUTH_TOKEN,CRON_SECRET&envDescription=See%20.env.example%20for%20what%20each%20value%20is)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/remtbkv/lazy-boy&env=AUTH_SECRET,OWNER_UID,SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET,AUTH_URL,TURSO_DATABASE_URL,TURSO_AUTH_TOKEN,CRON_SECRET&envDescription=See%20.env.example%20for%20what%20each%20value%20is)
 
 1. **Database** — create a [Turso](https://turso.tech) (libSQL) DB and set `TURSO_DATABASE_URL`
    (`turso db show <name> --url`) and `TURSO_AUTH_TOKEN` (`turso db tokens create <name>`). Get the CLI to run these comands or just find it somewhere in the site.
-2. **Vercel env** — set `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `AUTH_SECRET`, the two Turso vars, `CRON_SECRET`
+2. **Vercel env** — set `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `AUTH_SECRET`, `OWNER_UID` (the value `npm run setup` wrote into `.env.local`, or a new one from the one-liner in `.env.example`; without it every sign-in is refused), the two Turso vars, `CRON_SECRET`
    (`openssl rand -base64 32`), and `AUTH_URL` = your deployed origin (e.g.
    `https://<project-name>.vercel.app`).
 3. **Spotify** — add `https://<your-domain>/api/auth/callback/spotify` as a Redirect URI.
@@ -41,11 +41,14 @@ closed. A hosted instance adds a persistent DB + a scheduler.
    history keeps syncing when the app isn't open: a systemd timer on an always-on machine
    (this deployment uses one on the Zenbook) or a free [cron-job.org](https://cron-job.org)
    job, every 2 minutes — method GET, one header `Authorization: Bearer <CRON_SECRET>`
-   (same value as in Vercel). The URL is your deployed origin + `/api/cron/sync`. Without
-   `CRON_SECRET` the endpoint stays closed. When you rotate the secret, update the pinger too
+   (same value as in Vercel). For a third-party pinger such as cron-job.org, you can instead
+   set `CRON_SECRET_EXT` in Vercel and send that: it opens only `/api/cron/sync` and
+   `/api/cron/health`, so the service never holds the key to the other cron routes (this
+   deployment does this). The URL is your deployed origin + `/api/cron/sync`. With neither
+   `CRON_SECRET` nor `CRON_SECRET_EXT` set, the endpoint stays closed. When you rotate the secret, update the pinger too
    (`docs/SECURITY.md` lists every copy). Claude can set this up for you :)
 
-For full `AUTH_URL` / redirect-URI / token-coordination details, see `docs/ARCHITECTURE.md` and `docs/GOTCHAS.md`.
+For full `AUTH_URL` / redirect-URI details, see `.env.example` and the comment over `CALLBACK_URL` in `src/lib/auth.ts`; for token coordination, `docs/ARCHITECTURE.md`; for the traps behind them, `docs/GOTCHAS.md`.
 
 ## Features
 
