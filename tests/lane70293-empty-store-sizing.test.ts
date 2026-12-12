@@ -52,43 +52,46 @@ beforeAll(async () => {
   expect(Number((await q("SELECT COUNT(*) AS n FROM plays"))[0].n)).toBe(0);
 });
 
-describe("70201-2: a store not yet counted", () => {
-  it("control: history_payload before any daily count is sized from the calibration", async () => {
-    expect(await q("SELECT value FROM meta WHERE key = 'plays_rows'")).toEqual([]);
-    const from = await ledger("history_payload");
-    const index = await owner.getHistoryIndex(null);
-    const got = await chargedSince("history_payload", from);
-    expect(index.plays.length).toBe(0);
-    expect(got).toEqual({ calls: 1, rows: historyPayloadRebuildRows(CALIBRATION.plays, 0) });
-  });
-});
-
-describe("70201-2: an empty store the daily pass counted is charged the 0 rows its scans read", () => {
-  beforeAll(async () => {
-    // The daily pass on the empty store: its count finds 0 rows.
-    await owner.unresolvedContextUris();
-    await countedPlaysRows();
+// The control must run before the counted suite's beforeAll, so the two suites keep file order (70485-5).
+describe("70201-2 in file order", { shuffle: false }, () => {
+  describe("70201-2: a store not yet counted", () => {
+    it("control: history_payload before any daily count is sized from the calibration", async () => {
+      expect(await q("SELECT value FROM meta WHERE key = 'plays_rows'")).toEqual([]);
+      const from = await ledger("history_payload");
+      const index = await owner.getHistoryIndex(null);
+      const got = await chargedSince("history_payload", from);
+      expect(index.plays.length).toBe(0);
+      expect(got).toEqual({ calls: 1, rows: historyPayloadRebuildRows(CALIBRATION.plays, 0) });
+    });
   });
 
-  it("history_payload over 0 plays rows charges 0", async () => {
-    const from = await ledger("history_payload");
-    const index = await owner.getHistoryIndex(null);
-    const got = await chargedSince("history_payload", from);
-    expect(index.plays.length).toBe(0);
-    expect(got).toEqual({ calls: 1, rows: 0 });
-  });
+  describe("70201-2: an empty store the daily pass counted is charged the 0 rows its scans read", () => {
+    beforeAll(async () => {
+      // The daily pass on the empty store: its count finds 0 rows.
+      await owner.unresolvedContextUris();
+      await countedPlaysRows();
+    });
 
-  it("alltime_recompute over 0 plays rows charges 0", async () => {
-    const from = await ledger("alltime_recompute");
-    const stats = await owner.recomputeAllTimeStats();
-    const got = await chargedSince("alltime_recompute", from);
-    expect(stats.plays).toBe(0);
-    expect(got).toEqual({ calls: 1, rows: 0 });
-  });
+    it("history_payload over 0 plays rows charges 0", async () => {
+      const from = await ledger("history_payload");
+      const index = await owner.getHistoryIndex(null);
+      const got = await chargedSince("history_payload", from);
+      expect(index.plays.length).toBe(0);
+      expect(got).toEqual({ calls: 1, rows: 0 });
+    });
 
-  it("control: the daily pass's own charge on the empty store is its exact 0", async () => {
-    const r = await ledger("contexts_full_pass");
-    expect(r.calls).toBeGreaterThanOrEqual(1);
-    expect(r.rows).toBe(0);
+    it("alltime_recompute over 0 plays rows charges 0", async () => {
+      const from = await ledger("alltime_recompute");
+      const stats = await owner.recomputeAllTimeStats();
+      const got = await chargedSince("alltime_recompute", from);
+      expect(stats.plays).toBe(0);
+      expect(got).toEqual({ calls: 1, rows: 0 });
+    });
+
+    it("control: the daily pass's own charge on the empty store is its exact 0", async () => {
+      const r = await ledger("contexts_full_pass");
+      expect(r.calls).toBeGreaterThanOrEqual(1);
+      expect(r.rows).toBe(0);
+    });
   });
 });
