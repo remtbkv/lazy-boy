@@ -1,8 +1,9 @@
 // Lane 70633, hand-mutant pass over src/app/(app)/home/lock-viewport.tsx. The only test reading the
-// file checks its comment (lane 8572); Home's page tests render the page, which never runs the client
-// effect. Each case below is green at main and red on a one-line mutant that passed every related
-// test: L1 a class name den.css does not style, L3 the wrong element id (both leave Home scrolling as
-// a page), L2 no cleanup (Playlists, a long grid that "MUST scroll", stays locked after Home).
+// file checks its comment (lane 8572); Home's page test (lane 70173) calls the page and reads its
+// element tree without rendering it, so the client effect never runs. Each case below is green at main
+// and red on a one-line mutant that passed every related test: L1 a class name den.css does not style,
+// L3 the wrong element id (both leave Home scrolling as a page), L2 no cleanup (Playlists, a long grid
+// that "MUST scroll", stays locked after Home).
 //
 // The repo has no DOM test environment, so useEffect runs its callback at once and keeps the cleanup,
 // as in tests/lane8336-search-mode-zoom.test.ts. Stubbed: document, with a #den-root whose classList

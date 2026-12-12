@@ -1,10 +1,10 @@
 // Lane 70633, hand-mutant pass over src/components/album-thumb.tsx. The failed-image fallback is pinned
 // (lanes 8571, 8585); the img's attributes are not. Each case below is green at main and red on a
 // one-line mutant that passed every related test: A2 a non-empty alt (a screen reader reads "Album art"
-// before every track-list row, beside the title the row already has; lane 70529-10 set alt="" as the
-// convention for art beside its own text), A7 eager loading (a long playlist fetches every cover up
-// front, against docs/CONVENTIONS.md "lazy-load the rest so mobile/cellular doesn't fetch everything up
-// front"), A8 the note's svg exposed to assistive tech.
+// before every track-list row, beside the title the row already has; finding 70529-10 (lane 70610)
+// gave PlaylistThumb the same alt="", the convention for art beside its own text), A7 eager loading (a
+// long playlist fetches every cover up front, against docs/CONVENTIONS.md "lazy-load the rest so
+// mobile/cellular doesn't fetch everything up front"), A8 the note's svg exposed to assistive tech.
 //
 // Rendered with react-dom/server, as the control rows of tests/lane8571-album-thumb-failed-image.test.ts.
 import { createElement } from "react";
