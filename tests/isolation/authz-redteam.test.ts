@@ -94,6 +94,14 @@ beforeAll(async () => {
   expect(await dump(), "the library search route wrote the store at import time").toBe(before);
   expect(spotifyCalls.slice(calls), "the library search route called Spotify at import time").toEqual([]);
 }, 120_000);
+// 70573: `pinned P4a` (F3) was the first import of the sync route, inside its case (116-162 ms alone at load 69-131, finding 70475-7).
+beforeAll(async () => {
+  const before = await dump();
+  const calls = spotifyCalls.length;
+  await import("@/app/api/sync/route");
+  expect(await dump(), "the sync route wrote the store at import time").toBe(before);
+  expect(spotifyCalls.slice(calls), "the sync route called Spotify at import time").toEqual([]);
+}, 120_000);
 
 describe("cache keys and ETags across users", () => {
   it("a friend sending Rem's library ETag gets no 304 onto Rem's body (P1: the uid in the ETag, the friend refused)", async () => {
@@ -309,6 +317,7 @@ describe("the cron and pinger secrets", () => {
     return Number(r.rows[0].n) === 1;
   }
 
+  // 70573: seeding, the tick and the daily chores took 0.36-17.6 s alone at load 69-131 (finding 70475-7).
   it("x-vercel-cron opens nothing on /api/cron/sync: the chores run only on /api/cron/daily (F7, fixed by 75aea82)", async () => {
     await seedRem();
     await seedOldMetric();
@@ -317,8 +326,9 @@ describe("the cron and pinger secrets", () => {
     expect(await oldMetricSurvived()).toBe(true);
     await cron({}, "/api/cron/daily");
     expect(await oldMetricSurvived()).toBe(false);
-  });
+  }, 120_000);
 
+  // 70573: seeding and the tick took 1.7-17.2 s alone at load 69-131 (finding 70475-7).
   it("CRON_SECRET_EXT opens none of the daily, bench and usage routes, nor the chores by header (tripwire for lane 07, F7)", async () => {
     await seedRem();
     await seedOldMetric();
@@ -329,8 +339,9 @@ describe("the cron and pinger secrets", () => {
       expect((await cron({}, path)).status, path).toBe(401);
     }
     expect(await oldMetricSurvived()).toBe(true);
-  });
+  }, 120_000);
 
+  // 70573: seeding, the reply and the tick took 1.1-17.4 s alone at load 69-131 (finding 70475-7).
   it("cron-job.org's secret opens /api/cron/sync, and its reply is a bare {\"ok\":true} (F10, lane 07)", async () => {
     await seedRem();
     await become("cronjobOrg");
@@ -338,7 +349,7 @@ describe("the cron and pinger secrets", () => {
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: '{"ok":true}' });
     await flushAfter(); // the tick runs after the reply, with Rem's grant
     expect(spotifyCalls.some((c) => (c.bearer ?? "").startsWith("at-REM"))).toBe(true);
-  });
+  }, 120_000);
 
   it("the Zenbook pinger still gets the 503 owner alarm when no token is stored", async () => {
     await seedRem();
