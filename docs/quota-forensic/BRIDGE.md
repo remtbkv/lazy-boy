@@ -63,6 +63,7 @@ it over `~/lazyboy-sqld/meter-proxy.mjs` and restarting `lazyboy-meter`.
 - The app is unchanged. `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` are just pointed somewhere
   else; `@libsql/client` speaks the same Hrana-over-HTTP protocol to `sqld` that it speaks to
   Turso.
+  [Dec 12, 2026, lane 70670: since 2026-10-16 (STORE_MIGRATION.md section 6) TURSO_DATABASE_URL and TURSO_AUTH_TOKEN point at Turso lazyboy again, and the app reaches this sqld through a second client, TELEMETRY_DATABASE_URL and TELEMETRY_AUTH_TOKEN, which holds only api_log, client_metrics, usage_ledger, cpu_meter and budget_days (src/lib/db.ts, the header and getTelemetryClient).]
 - **Auth is a JWT**, not a Turso token. `sqld` runs with `--auth-jwt-key-file` holding an
   Ed25519 *public* key; the token in `TURSO_AUTH_TOKEN` is an `EdDSA`-signed JWT minted on the
   Zenbook (`~/lazyboy-sqld/mint-jwt.mjs`, valid 12 months). An unauthenticated request gets
@@ -102,6 +103,7 @@ window is exactly 277 — no duplicates, nothing dropped.
 **Writes land on the Zenbook, not on Turso.** Everything the app records between now and the
 revert — plays, playlist syncs, tokens, `write_seq` — lives only in `~/lazyboy-sqld/data`
 until it is replayed back into Turso on Sep 1.
+[Dec 12, 2026, lane 70670: history since 2026-10-16 07:52 UTC. Plays, playlist syncs, tokens and write_seq are written to Turso lazyboy (STORE_MIGRATION.md, Status and section 12, lane 1903), and only the telemetry tables are written here.]
 
 That is survivable because **the plays are never solely on the bridge**: `lazyboy-recorder`
 (`~/lazyboy-recorder`, `lazyboy-recorder.timer`, every 15 min) keeps its own independent
@@ -197,6 +199,8 @@ On the **Zenbook** (all additive, all `lazyboy-*`; nothing `diveloop-*` was touc
 | `~/.config/systemd/user/lazyboy-sqld.service` | `Restart=always`, user unit, lingering already on |
 | `~/.config/systemd/user/lazyboy-tunnel.service` | `Restart=always`, `After=lazyboy-sqld.service` |
 
+[Dec 12, 2026, lane 70670: the lazyboy-tunnel rows are retired since 2026-08-10 (ARMED removed, lazyboy-tunnel.service disabled; "Funnel cutover" below). Since 2026-10-16 ~/lazyboy-sqld/data is the telemetry store, its core tables dropped by lane 1909 on 2026-10-23 (STORE_MIGRATION.md, Status brackets), and jwt-token.txt is production's TELEMETRY_AUTH_TOKEN, not TURSO_AUTH_TOKEN. Added since and not in this table: lazyboy-meter.service with ~/lazyboy-sqld/meter-proxy.mjs, querylog/ and FENCE_CORE (ops/zenbook-meter/), lazyboy-readmeter.service and .timer (ops/zenbook-meter/), ~/lazyboy-cron/ with lazyboy-cron-sync.service and .timer ("The cron sync pinger"), ~/lazyboy-backup/ with lazyboy-backup.service and .timer ("The nightly snapshot").]
+
 No secret in this table has its value written into this repo — the repo is public.
 
 ## Latency
@@ -290,6 +294,7 @@ Funnel had to be enabled once for the tailnet from the admin console (Rem did th
 `https://` request failed the TLS handshake while Let's Encrypt validated the DNS-01 challenge;
 `sudo tailscale cert ubuntu.tail026729.ts.net` on the third try logged `got cert`, and
 tailscaled renews it from then on.
+[Dec 12, 2026, lane 70670: automatic renewal failed from 2026-10-10 (ACME 409 alreadyReplaced). Lane 1907 ordered a fresh certificate by hand on 2026-10-16 (notAfter 2027-01-14 04:21 UTC), and the root cause was not diagnosed. Watch the next renewal (STORE_MIGRATION.md section 3 and section 12, "1907, Funnel certificate").]
 
 Then `TURSO_DATABASE_URL` (env id `MYq6jff96jW0aPcS`) was patched to
 `https://ubuntu.tail026729.ts.net` (200) and production redeployed
@@ -355,6 +360,7 @@ Rem's cron-job.org account: delete the job, or paste the new `CRON_SECRET` (in `
 into its Authorization header and keep it as a second pinger for whenever the Zenbook is
 down. The second is only worth it after Sep 1 — while the bridge is up, a Zenbook that is
 down means there is no database to sync into anyway.
+[Dec 12, 2026, lane 70670: since 2026-10-16 (11a95185) the cron-job.org sync job authenticates with its own CRON_SECRET_EXT and runs as the second 2-minute pinger, and the daily route no longer runs ensureCronJobEnabled (GOTCHAS.md, the pinger bullets and the daily-route bullet; src/app/api/cron/daily/route.ts). Whether the cron-job.org usage-check job still runs is unknown (STORE_MIGRATION.md section 12, open items).]
 
 ## Posture change (2026-08-10): the bridge is the architecture
 
@@ -392,6 +398,7 @@ not a replication problem.
 3. Only then gzip and `rclone copy` to `onedrive-backup:lazyboy-db`. **A snapshot that fails
    either check is kept locally and never uploaded**, so a bad copy cannot overwrite good ones
    offsite. Retention: 14 days local, 60 days remote.
+   [Dec 12, 2026, lane 70670: no longer kept locally. backup.py as deployed (ed0c164b, 2026-10-24) deletes a failed copy's raw .db at once ("never leave an unstripped raw copy") and the next run's prune deletes any left over, so a failed night leaves only its FAIL line in ~/lazyboy-backup/backup.log. It is still never uploaded.]
 
 First run, 2026-08-10 22:16 UTC: `7972KB plays=7522`, uploaded. Verified as a *restore*, not
 just as an upload — the file was pulled back down from OneDrive, decompressed, and opened:
@@ -410,6 +417,8 @@ first and unconditionally (14 days local, a per-target remote `--min-age`), each
 | the Zenbook sqld file (telemetry, plus the frozen core copy until lane 1909) | online backup API, as before; counts within 50 rows of the live file | `onedrive-backup:lazyboy-db` (`zenbook-*.db.gz`; the older `lazyboy-*.db.gz` are the pre-cutover full store) | 60 days |
 | `~/lazyboy-recorder/backstop.db` | online backup API | `onedrive-backup:lazyboy-backstop` | 60 days |
 
+[Dec 12, 2026, lane 70670: lane 1909 ran on 2026-10-23 and dropped the frozen core tables from sqld, so the Zenbook copy holds telemetry only. The final core copy is onedrive-backup:lazyboy-db/archive/zenbook-core-final-20261023T110305Z.db.gz (STORE_MIGRATION.md, the Dec 12 bracket under Status).]
+
 The Turso list is `TURSO_DBS = [("lazyboy", 60)]` at the top of `backup.py`; a new database is
 one more pair. The URL and token come from `~/lazyboy-backup/env` (mode 600), which the unit
 loads through the drop-in `~/.config/systemd/user/lazyboy-backup.service.d/env.conf`.
@@ -421,6 +430,8 @@ meanwhile), and the restored `meta` count is short by the stripped rows. Restori
 `PRAGMA journal_mode=WAL; PRAGMA wal_checkpoint(TRUNCATE);` on the restored copy first. The job
 also removes the `-wal`/`-shm` files earlier versions left beside every snapshot (132 of them on
 Oct 16).
+[Dec 12, 2026, lane 70670: the repo's prune also deletes any raw *.db copy a stopped run left (ca0ccfc3) and any *.db-journal a strip stopped before its commit left (42617bc9), both 2026-12-10, since each can hold friends' rows. It deletes these on every run, whatever their age.]
+[Dec 12, 2026, lane 70670: since ab94d7ea (2026-10-24) the repo's backup.py also keeps only Rem's rows in every copy: a table not named in CORE_ROWS, TELEMETRY_ROWS or BACKSTOP_ROWS fails that copy, the Turso copy must carry meta.owner_uid equal to LAZYBOY_OWNER_UID, and since a65b06f1 (2026-12-10) every copy fails when LAZYBOY_OWNER_UID in ~/lazyboy-backup/env is unset or not exactly a uid. ops/zenbook-backup/ is the source and README.md there is Rem's deploy step. Whether the Zenbook's copy is current is not recorded in the repo.]
 
 Restore drill, 2026-10-16 09:07 UTC: the Turso snapshot pulled back from OneDrive, gunzipped,
 `integrity ok`, every table equal to Turso's live count (plays 22,249, tracks 15,872,
@@ -435,6 +446,7 @@ Zenbook is lost, production comes back with one env patch instead of standing up
 that is replaceable — a fresh Turso DB can be created from a dump in minutes — so the account
 is worth keeping only because it costs nothing and its quota resets Sep 1. No nightly import
 into Turso is built; a restore into it would be a one-shot, done on the day it is needed.
+[Dec 12, 2026, lane 70670: history since 2026-10-16. Turso lazyboy is production's core store (STORE_MIGRATION.md), the nightly job backs it up as a source, and the way back to the Zenbook is STORE_MIGRATION section 8, "Rollback".]
 
 ## The revert (now the fallback procedure, not a Sep 1 event)
 
@@ -516,11 +528,13 @@ standing insurance for the listen history.
 - **Zenbook offline / asleep → production has no database.** The app degrades the way it does
   against any unreachable primary. The recorder still captures, so nothing is permanently
   lost, but the site is down for the duration. This is the real cost of the $0 route.
+  [Dec 12, 2026, lane 70670: since 2026-10-16 the core data is on Turso, so a Zenbook outage costs only telemetry (api_log, client_metrics, usage_ledger, cpu_meter, budget_days writes and /usage's log sections), the backstop recorder, the 2-minute Zenbook pinger and the nightly backups. Pages keep working (STORE_MIGRATION.md R2, met by lane 1903's fault injection).]
 - ~~**`cloudflared` restarts → new hostname.**~~ Gone with the Funnel cutover: the hostname is
   permanent, nothing patches Vercel, and no Vercel credential lives on the Zenbook. It cost a
   day and a half of production downtime before it was fixed — see "Funnel cutover" above.
 - **The Funnel's hostname is only as reachable as `tailscaled`.** Same shape of dependency as
   before, minus the rotation: if the node drops off the tailnet, production has no database.
+  [Dec 12, 2026, lane 70670: since 2026-10-16 only the telemetry store sits behind the Funnel, so a Funnel or tailscaled outage loses log rows, not the database (src/lib/db.ts header, STORE_MIGRATION.md R2).]
 - **A copied Vercel CLI token expires within days.** `auth.json`'s `token` is a short-lived
   OAuth access token that the CLI refreshes in place; a copy on another machine dies quietly
   and every API call comes back `403 invalidToken`. If anything on the Zenbook ever needs the
@@ -530,3 +544,4 @@ standing insurance for the listen history.
   bearer does not match `CRON_SECRET`, so scheduled syncs have not been running at all. That
   is a separate breakage from the quota block and it survives the bridge; the in-app 2-minute
   sync still works while a tab is open.
+  [Dec 12, 2026, lane 70670: fixed 2026-08-10 ("The cron sync pinger" above). Since 2026-10-16 two pingers call /api/cron/sync every 2 minutes (the Zenbook's lazyboy-cron-sync.timer with CRON_SECRET, cron-job.org with CRON_SECRET_EXT, 11a95185), with Vercel cron at 07:00 UTC as the backstop (CLAUDE.md, GOTCHAS.md). The open tab syncs every 2 minutes in normal budget mode and every 5 in economy and freeze (src/lib/budget/sync-interval.ts).]
