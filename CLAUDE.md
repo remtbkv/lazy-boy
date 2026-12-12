@@ -35,14 +35,19 @@ src/app/(app)/           authed shell: layout gates (requirePageUser), renders t
                          browser (components/user-context.tsx) + owns the chrome (chrome.tsx,
                          den.css skin, now-playing provider); pages bring their own <main>
                          home/ (greeting, action dock, day strip, song table), playlists/,
-                         playlists/[id]/, friends/, usage/ (per-page load speed, then the
-                         rows-read ledger below it; no nav link)
-                         history-actions.ts  Home's listen-history reads + the Spotify sync
+                         playlists/[id]/, friends/, usage/ (history capture, the budget, per-page
+                         load speed, Spotify calls, the recently-played quota, then the
+                         rows-read ledger; no nav link)
+                         history-actions.ts  Home's listen-history reads, the action dock's data
+                         (dockDataAction) + the Spotify sync
 src/app/api/auth/        Auth.js route handler (NextAuth catch-all)
 src/app/api/tasks/       background-task progress polling endpoint
 src/app/api/metrics/     the browser's timings (lib/metrics-client.ts beacon) → client_metrics under the session's uid; 204 whether or not the insert lands, 413 over 16 KiB or 50 events, 401/503 from the gate
 src/app/api/playlists/sync  one full library scan → DB, as a background task (the cron tick
-                         keeps the store fresh; the client only fires this on a cold/empty store)
+                         keeps the store fresh; the client fires this when the store is empty or
+                         was last synced over 2 h ago, components/playlists-sync.tsx, and the
+                         server skips a store synced within 2 h, lib/playlists-sync.ts; only a
+                         cold start is watched to completion)
 src/app/api/playlists/[id]/tracks/  one playlist's freshness check: re-pages its tracks into the DB unless the client's snapshot_id and Spotify's match (no snapshot from either side re-pages)
 src/app/api/playlists/describe/  "Describe a playlist" preview (POST, gated): the typed text → the model → a
                          validated rule → run over the store; 503 without ANTHROPIC_API_KEY or in freeze,
@@ -58,7 +63,8 @@ src/app/api/now-playing/ live "what's playing"; 200 null when idle or signed out
 src/app/api/build/       this deployment's build id, unauthenticated, no DB — fetched with
                          credentials omitted so it escapes Vercel's deployment pinning
 src/app/api/sync/        on-load listen-history sync (POST; debounced server-side)
-src/app/api/cron/sync/   scheduled history sync (the Zenbook's 2-min timer; Vercel cron at
+src/app/api/cron/sync/   scheduled history sync (the Zenbook's 2-min timer and the cron-job.org
+                         job, every 2 min each, at most one tick per 90 s; Vercel cron at
                          07:00 UTC as the last-resort backstop) + the library rescan, self-gated
                          to every 30 min (120 in economy, none in freeze; budget/modes.ts)
 src/app/api/cron/daily/  the daily chores (Vercel cron, 09:00 UTC): all-time heal + Home payload
@@ -83,7 +89,8 @@ src/lib/user-cache.ts    the only caller of unstable_cache (uid + owner stamp); 
                          records an event when a check catches a cross-user value
 src/lib/session.ts       getSpotify(uid): server-only Spotify client for the gated user
 src/lib/user-storage.ts  per-user browser storage names, sign-out clearing, the signed-out 401
-src/lib/spotify/         client.ts (fetch+pagination+429/403), resources.ts, domain.ts, types.ts
+src/lib/spotify/         client.ts (fetch+pagination+429/403), resources.ts, domain.ts, types.ts,
+                         messages.ts (the user-facing text for Spotify's refusals, FORBIDDEN_PLAYLIST)
 src/lib/spotify/service.ts  composes resources.ts + domain.ts into the UI's operations (merge, find duplicates, save queue, compareUser)
 src/lib/spotify/index.ts    the layer's public entry: spotifyClient(uid, token, patient, source) → Service
 src/lib/spotify/userinfo.ts  sign-in's raw /v1/me read; any non-OK answer (the dev-mode 403 among them) becomes the spotify-not-registered profile
@@ -108,7 +115,10 @@ src/lib/budget/          the Vercel/Turso budget (docs/multi-user/CAPACITY.md §
                          invocation's CPU at requireUser and the cron secret check (and /api/build, which meters itself), flushed to the
                          telemetry store's cpu_meter; budget.ts projects the month per limit and
                          sets normal/economy/freeze; daily.ts records it (the daily chores) and
-                         writes meta.budget_mode; modes.ts is what each mode slows. ARCHITECTURE.md
+                         writes meta.budget_mode; modes.ts is what each mode slows; meter.ts sums
+                         each invocation until a flush; mode.ts is the hot paths' read of the
+                         stored mode (10-min memo, normal when unreadable); sync-interval.ts is
+                         the open tab's sync cadence from /api/sync's reply. ARCHITECTURE.md
 src/lib/build-skew.ts    when a tab running an old bundle reloads itself (debounce/throttle/
                          defer). The unpinned /api/build probe overrules the cheaper
                          now-playing beacon, which a pinned tab can fake. GOTCHAS.md
@@ -126,7 +136,9 @@ src/lib/filter.ts        fuzzyFilter — substring+prefix name search (shared)
 src/components/ui/       UI primitives — Base UI under the hood, NOT Radix (see GOTCHAS.md)
 src/components/          app components + shared: album-thumb, playlist-thumb, sort-menu,
                          now-playing(-context), track-context-menu, identity-track-menu,
-                         track-list, clean-progress, hover-tip, sync-on-load, playlists-sync
+                         track-list, clean-progress, hover-tip, sync-on-load, playlists-sync,
+                         hover-scroll, touch-scrubber, playlist-tracks-sync, metrics-collector,
+                         timezone-cookie, scrollbar-hover
                          (the playlists grid is app/(app)/playlists/playlists-grid.tsx; the
                          bottom search pill is app/(app)/search-island.tsx)
 docs/                    ARCHITECTURE, FEATURES, ROADMAP, CONVENTIONS, GOTCHAS, SECURITY,
