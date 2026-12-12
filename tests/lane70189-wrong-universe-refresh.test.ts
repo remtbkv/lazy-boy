@@ -20,7 +20,7 @@
 // in state that moves across renders: a small hook-slot renderer (useState with live setters,
 // useRef, useMemo and deps-aware useEffect, one slot per call in call order, as React keeps them)
 // re-renders until no state changes, and reads the view back off the elements DenHome returns
-// (DayCards' props, SongResult/ArtistResult's props) and off the `tracks` state slot.
+// (DayCards' props).
 // Real: den-home.tsx, handoff.ts, optimistic-play.ts, home-recovery.ts, history-days.ts,
 // day-strip.ts, budget/sync-interval.ts, han-fold.ts. Stubbed: the history server actions (no
 // store), the search payload pair and its IndexedDB copy (no fetch), the now-playing provider
