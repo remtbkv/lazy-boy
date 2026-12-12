@@ -118,7 +118,7 @@ describe("a restored database never reads entries cached before the restore", ()
       expect(after, `${name} served an entry cached before the restore`).toBe(truth);
       // The key parts end at the epoch for the reads that add none of their own.
       expect(__cache.keys().some((k) => /^[,-]/.test(k.split(`u,${name},${A},restoredepch`)[1] ?? ""))).toBe(true);
-      // 70475-16, lane 70574: each case seeds, rewrites and reopens a fresh file; 483-8,932 ms alone at load 48-214, over 15 s in a full run.
+      // 70475-16, lane 70574: each case seeds, rewrites and reopens a fresh file; 483-8,932 ms alone at load 27-214, over 15 s in a full run.
     }, 60_000);
 
     it(`${name}: control, the same rewrite under the same epoch is served from the cache`, async () => {

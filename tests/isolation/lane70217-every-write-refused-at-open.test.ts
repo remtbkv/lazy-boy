@@ -62,7 +62,7 @@ describe("every write method, as B's first statement on A's database, is refused
       const before = await dumpDb(db);
       await expect(call(forUserAt(B, db))).rejects.toMatchObject({ code: "owner-mismatch" });
       expect(await dumpDb(db), `${name} as B changed A's database`).toBe(before);
-      // 70475-17, lane 70574: each case seeds a fresh file and dumps it twice; 827-8,127 ms alone at load 48-214, over 15 s in a full run.
+      // 70475-17, lane 70574: each case seeds a fresh file and dumps it twice; 520-9,614 ms alone at load 19-214, over 15 s in a full run.
     }, 60_000);
   }
 });
