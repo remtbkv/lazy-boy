@@ -194,7 +194,8 @@ art → `album-thumb`; sort dropdown → `sort-menu`; bottom search pill → `se
 - We do **not** enable Cache Components. Data is user-specific; Spotify reads are fresh per
   request, and the store's heavy reads go through `userCache` (`src/lib/user-cache.ts`, the only
   `unstable_cache` caller), keyed on the uid, the store epoch and a write marker, so a write
-  changes the key (db.ts, the comment above `playsByDayFrozen`).
+  changes the key (up to 10 min late for the all-time list and the history index, which ride the
+  slow marker; db.ts).
 
 ## Build / run
 

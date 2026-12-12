@@ -54,8 +54,9 @@ the same in both.
   `src/lib/spotify/types.ts`.
 - Server Components by default. Add `'use client'` only for interactivity (forms, polling).
 - Server mutations: server actions live in `src/app/(app)/actions.ts` (`'use server'` at top,
-  results typed `ActionResult`, and a catch that maps an error to a result calls
-  `unstable_rethrow` first, directly or through `fail()`; GOTCHAS.md); Home's history reads and
+  results typed `ActionResult`, and a catch whose `try` can throw one of Next's control-flow
+  errors (a gate, `getSpotify`, anything that redirects) calls `unstable_rethrow` before mapping
+  the error to a result, directly or through `fail()`; GOTCHAS.md); Home's history reads and
   its sync are in `history-actions.ts`. A new action goes in one of these unless its feature
   grows its own file.
 - Names: `camelCase` functions/vars, `PascalCase` components/types; every file is `kebab-case`
