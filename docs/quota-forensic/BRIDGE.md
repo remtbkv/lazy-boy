@@ -399,6 +399,7 @@ not a replication problem.
    either check is kept locally and never uploaded**, so a bad copy cannot overwrite good ones
    offsite. Retention: 14 days local, 60 days remote.
    [Dec 12, 2026, lane 70670: no longer kept locally. backup.py as deployed (ed0c164b, 2026-10-24) deletes a failed copy's raw .db at once ("never leave an unstripped raw copy") and the next run's prune deletes any left over, so a failed night leaves only its FAIL line in ~/lazyboy-backup/backup.log. It is still never uploaded.]
+   [Dec 12, 2026, lane 70679: the next-run prune of a left-over raw .db is the repo's ca0ccfc3 (2026-12-10), not ed0c164b, whose prune removes only the *.db-wal and *.db-shm sidecars. Whether the Zenbook runs ca0ccfc3 is not recorded in the repo (the 70670 ab94d7ea bracket below says the same of the Zenbook's copy of backup.py).]
 
 First run, 2026-08-10 22:16 UTC: `7972KB plays=7522`, uploaded. Verified as a *restore*, not
 just as an upload — the file was pulled back down from OneDrive, decompressed, and opened:
@@ -529,6 +530,7 @@ standing insurance for the listen history.
   against any unreachable primary. The recorder still captures, so nothing is permanently
   lost, but the site is down for the duration. This is the real cost of the $0 route.
   [Dec 12, 2026, lane 70670: since 2026-10-16 the core data is on Turso, so a Zenbook outage costs only telemetry (api_log, client_metrics, usage_ledger, cpu_meter, budget_days writes and /usage's log sections), the backstop recorder, the 2-minute Zenbook pinger and the nightly backups. Pages keep working (STORE_MIGRATION.md R2, met by lane 1903's fault injection).]
+  [Dec 12, 2026, lane 70679: the backstop recorder runs on the Zenbook (~/lazyboy-recorder, lazyboy-recorder.timer; CLAUDE.md, scripts/backfill-from-backstop.mjs) and stops with it, so the old "The recorder still captures" holds only for a bridge outage with the Zenbook up. During a Zenbook outage plays reach Turso through the app's own syncs: the cron-job.org pinger every 2 minutes (CRON_SECRET_EXT), Vercel cron at 07:00 UTC (vercel.json, /api/cron/sync), and an open tab's /api/sync (src/components/sync-on-load.tsx).]
 - ~~**`cloudflared` restarts → new hostname.**~~ Gone with the Funnel cutover: the hostname is
   permanent, nothing patches Vercel, and no Vercel credential lives on the Zenbook. It cost a
   day and a half of production downtime before it was fixed — see "Funnel cutover" above.
