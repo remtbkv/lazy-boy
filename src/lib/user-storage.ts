@@ -111,9 +111,13 @@ export function browserCleared(): boolean {
  *  user's IndexedDB database (clearUserDatabases, off the caller's path). Called by the sign-out
  *  form before it submits, by the fetchers on the signed-out 401, and by a tab that finds the
  *  browser signed in as someone else. Storage that is unavailable (private mode, a server render)
- *  clears nothing. */
+ *  clears nothing. The metrics collector's buffer goes too (discardMetrics): Log out's soft
+ *  navigation and the 401 keep the document and its pagehide/hide flush, which would send this
+ *  user's breadcrumbs with whatever cookie the browser holds then, filed under that uid
+ *  (finding 70644-1). */
 export function clearThisBrowser(pageUid: string): string[] {
   cleared = true;
+  discardMetrics();
   try {
     if (typeof indexedDB !== "undefined") void clearUserDatabases(indexedDB, pageUid).catch(() => {});
   } catch {

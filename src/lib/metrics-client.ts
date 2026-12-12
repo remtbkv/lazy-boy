@@ -216,9 +216,10 @@ export function recordAppEvent(event: string, meta?: string, value?: number): vo
 }
 
 /** Drop what the collector holds and end the current view, for a tab that is leaving one user
- *  for another (user-storage.ts leaveForAnotherUser). The reload's pagehide would otherwise
- *  flush the previous user's breadcrumbs (handoff's `id=`/`pred=`) with the new user's cookie,
- *  and /api/metrics files rows under the cookie's uid. With `page` cleared that pagehide records
+ *  for another (user-storage.ts leaveForAnotherUser) or signing its user out (clearThisBrowser:
+ *  Log out and the signed-out 401, finding 70644-1). The reload's or the next hide's flush would
+ *  otherwise send the previous user's breadcrumbs (handoff's `id=`/`pred=`) with the new user's
+ *  cookie, and /api/metrics files rows under the cookie's uid. With `page` cleared that pagehide records
  *  no visit row either, so it sends nothing. */
 export function discardMetrics(): void {
   buffer = [];
