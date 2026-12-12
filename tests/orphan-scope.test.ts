@@ -161,7 +161,8 @@ describe("library-list rewrite: the pass covers exactly the purged playlists", (
   beforeEach(async () => {
     await resetStore();
     sent.length = 0;
-  });
+    // 70578: first call 0.99-5.4 s alone at load 47-58 (census 70475: up to 7.1 s with the first case, load 26), past vitest's 10 s hook default in full runs.
+  }, 60_000);
 
   it("1910's counterexample: a playlist in neither list, cached, then a rename-only rewrite", async () => {
     await store().storePlaylists([pl("L1")], "me");
@@ -626,5 +627,6 @@ describe("on a per-user store: one user's library change", () => {
     } finally {
       cb.close();
     }
-  });
+    // 70578: 3.1-13.5 s alone at load 47-58; census 70475 timed out alone at 15.6 s (load 26), so 4 x 15.6 s > 60 s gives 120 s.
+  }, 120_000);
 });
