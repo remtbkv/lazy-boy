@@ -19,5 +19,7 @@ describe("70415-1: the api_log retention the /usage comment states", () => {
 
   it("docs: the page comment does not say a week of rows sits in api_log", () => {
     expect(usagePage).not.toMatch(/A week of raw rows sits in api_log/);
+    // Lane 70605, finding 70505-1: the old phrase alone lets any other wrong age pass.
+    expect(usagePage).toMatch(/Thirty days of raw rows sit in api_log/);
   });
 });
