@@ -122,7 +122,8 @@ src/lib/budget/          the Vercel/Turso budget (docs/multi-user/CAPACITY.md §
                          stored mode (10-min memo; normal when nothing is stored, or when the
                          store cannot be read and this process has no memo; a failed read with
                          a memo answers the memo's mode, freeze included, for 10 more
-                         minutes); sync-interval.ts is
+                         minutes, renewed by each failed read, so a process keeps it
+                         through an outage of any length); sync-interval.ts is
                          the open tab's sync cadence from /api/sync's reply. ARCHITECTURE.md
 src/lib/build-skew.ts    when a tab running an old bundle reloads itself (debounce/throttle/
                          defer). The unpinned /api/build probe overrules the cheaper

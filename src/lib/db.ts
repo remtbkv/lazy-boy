@@ -3251,7 +3251,8 @@ const BUDGET_MODE_KEY = "budget_mode";
 const BUDGET_MODE_MEMO_MS = 10 * 60_000;
 
 /** null = never written (or not a mode). `maxAgeMs` 0 reads the store (the health check). A
- *  failed read answers the memo's value for another 10 minutes if there is one, else throws. */
+ *  failed read answers the memo's value for another 10 minutes if there is one, renewed by each
+ *  failed read, so a process keeps it through an outage of any length, else throws. */
 export async function getBudgetMode(maxAgeMs = BUDGET_MODE_MEMO_MS): Promise<Mode | null> {
   const memo = g.__lbBudgetMode;
   if (memo && maxAgeMs > 0 && Date.now() - memo.at < maxAgeMs) return memo.mode;
