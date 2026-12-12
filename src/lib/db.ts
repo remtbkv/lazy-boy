@@ -784,13 +784,13 @@ async function bumpWriteSeq(u: UserDb): Promise<void> {
 }
 
 // ── The library marker (`meta.library_seq`) ─────────────────────────────────────────────
-// A second counter, bumped by the writes that change WHICH TRACKS ARE IN THE LIBRARY —
-// playlists, playlist_tracks, saved_tracks — and by nothing else. It versions the library
-// search payload ("The client-side search payloads" below), which is the largest body this app
-// serves and must therefore survive a listening session in the browser cache. write_seq cannot
-// do that job: it bumps on every play, so the payload would be re-downloaded whole after every
-// listen. It rides ALONGSIDE write_seq (never instead of it) — the same write still has to
-// move the LIVE cache keys.
+// A second counter, bumped by the LIBRARY WRITES — playlists, playlist_tracks (which tracks,
+// their order), saved_tracks, and a re-page's refresh of a track's fields — and by nothing else.
+// It versions the library search payload ("The client-side search payloads" below), the largest
+// body this app serves, which must therefore survive a listening session in the browser cache.
+// write_seq cannot do that job: it bumps on every play, so the payload would be re-downloaded
+// whole after every listen. It rides ALONGSIDE write_seq (never instead of it) — the same write
+// still has to move the LIVE cache keys.
 //
 // Same discipline as write_seq: bump in the same batch as the data, and only when the batch
 // actually changed something. A missing bump serves a stale library; an extra one costs a
@@ -2137,8 +2137,8 @@ export type HistoryIndex = {
  *  Defined in search-shape.ts, which the browser can import. */
 export { LIBRARY_INDEX_SHAPE, HISTORY_INDEX_SHAPE };
 
-/** The library payload's version: `meta.library_seq`, bumped by the writes that change which
- *  tracks are in the library and by nothing else (see the marker's note). NOT write_seq —
+/** The library payload's version: `meta.library_seq`, bumped by the library writes (membership,
+ *  order, a re-page's field refresh) and by nothing else (see the marker's note). NOT write_seq —
  *  that moves on every play, and this payload is the half that must survive a listening
  *  session in the browser cache.
  *
