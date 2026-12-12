@@ -7,6 +7,10 @@ and deployed for use across multiple accounts, with friends on their own Spotify
 Spotify's User Management by hand. The sign-up page's UI waits until he asks (`.claude/QUEUE.md`, "Rem: later").
 
 Production (`origin/main` 9e120c3) runs Phase 1, the meter, Phase 2 and Phase 3 for Rem alone under `SIGNUPS=owner`.
+[Dec 11, 2026: lane 24 deployed Phase 4a (`mu/deploy-p4a` f2c8937, rebased onto 9e120c3) for Rem alone under
+`SIGNUPS=owner` early on Oct 25 (QUEUE.md, "Backups keep only Rem's rows"), and the last fetched `origin/main` ref
+reads 2bc2688 (Oct 26), which contains it. Local `main` holds Phase 1 and the meter but not Phase 2, 3 or 4a:
+it split from production's line at 9e90a88.]
 Every date below is an estimate; each lane's gate is what moves it. `rem_x` is `markers/rem_x.done`, and the markers
 live in `~/.claude/broke/scratch/lazyboy_mu/markers/`.
 
@@ -35,8 +39,9 @@ Rem plays five songs in the morning, and he approves the friend's request once l
    failure e-mail will arrive; it is lane 24's planted probe and is expected.
 3. `rem_friend_email`, once lane 29's line appears in NEEDS_REM:
    - send the friend https://lazy-spotify.vercel.app/join;
-   - when their request arrives, `cd ~/projects/lazyboy && node scripts/invite.mjs --list`, then
-     `node scripts/invite.mjs --approve <id>`;
+   - when their request arrives, run `node scripts/invite.mjs --list`, then `node scripts/invite.mjs --approve <id>`,
+     from a checkout of production's code (`mu/deploy-p4a` f2c8937 or a later 4a branch). [Dec 11, 2026: the shared
+     checkout's `main` has no `scripts/invite.mjs`; it lacks Phase 4a.]
    - the friend connects from the same browser, or with the join link the script prints;
    - the lane manager then touches `rem_friend_email`.
 4. After lane 0512: one sitting of about 30 minutes for the now-playing proof. Lane 0512 writes the exact line, with
@@ -56,8 +61,10 @@ Rem plays five songs in the morning, and he approves the friend's request once l
 
 **Open, and no lane carries it:**
 - The telemetry `after()` fix (b07bd6f on local `main`, 7134de4 on `fix/2964_after_on_p2`) was never re-cut onto
-  Phase 3. Lane 23b left it open, and its fault injection lost one tick's `api_log` row. It needs a code lane on `main`
-  after lane 24.
+  Phase 3. Lane 23b left it open, and its fault injection lost one tick's `api_log` row. It needs a code lane on production's line
+  (`mu/deploy-p4a` and the `mu/i-p4a-restore*` branches after it), after lane 24. [Dec 11, 2026: local `main` has
+  b07bd6f but none of Phase 2-4a, so QUEUE.md's tick for this fix ("done b07bd6f on local main") covers local `main`
+  only.]
 - QUEUE.md's "Backups keep only Rem's rows" item: lane 24's step 2 installs 4a's `backup.py`, which never dumps a
   friend's database and keeps only Rem's rows in every copy, telemetry included. That supersedes ab94d7e's filter, which was written for the
   single-database layout, so Rem need not deploy ab94d7e. Lane 24 ticks the item.
