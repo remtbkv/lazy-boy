@@ -33,8 +33,11 @@ function play(
   };
 }
 
-describe("plays pipeline (simulated store)", () => {
+// The cases build on each other's rows, so they run in file order even under --sequence.shuffle (70485-4).
+describe("plays pipeline (simulated store)", { shuffle: false }, () => {
   beforeAll(async () => {
+    // Start empty: the C1 suite below leaves its last case's rows when it runs first (70485-4).
+    await resetStore();
     // Warm the store (runs migrations once).
     await store.recordPlays([]);
   });
