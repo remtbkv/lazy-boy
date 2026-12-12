@@ -27,7 +27,7 @@ export async function POST(req: Request) {
 
   try {
     const raw = await req.text();
-    if (raw.length > MAX_BODY_BYTES) return new Response(null, { status: 413 });
+    if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) return new Response(null, { status: 413 });
 
     const body = JSON.parse(raw) as {
       session?: unknown;
