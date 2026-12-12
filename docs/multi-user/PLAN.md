@@ -18,7 +18,7 @@ account), 17 and 18 (no paid Turso or Vercel plan), 19 (Log out stops capture on
 Disconnect removes the account), 20 (a dead grant gets a short, helpful error, never a silent redirect), 22 (a
 friend's history is kept while they stay connected: no dormant pause and no twelve-month deletion, so the retention text
 in §0's table, §4.2's `users` table, §6.4's T5 row, §7.11, §12.2, §12.3, §12.6, §18's decision 22 and §19.4's M5
-and L3 rows is out of date, as is the `dormant` status in §4.2, §5.1, §5.2 and §6.4's T6 row) and 28 (two-minute updates for everyone; the brake only as the app-wide
+and L3 rows is out of date, as is the `dormant` status in §4.2, §5.1, §5.2, §6.4's T6 row and §12.4) and 28 (two-minute updates for everyone; the brake only as the app-wide
 safety valve).
 
 ## 0. For Rem: the plan on one screen
