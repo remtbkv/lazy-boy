@@ -166,7 +166,7 @@ inside a search result's expansion, without an index to maintain.)
 - Within that session, group the played positions into runs (a gap of up to 10 positions stays
   one run) and take the end of the run holding the most recent play, so a deliberate jump of two
   or more songs wins; when that run is a single play (one stray tap), take the end of the longest
-  run instead.
+  run instead. When every run in the session is a single play, the newest play wins.
 - Resume at the next track; if the run already reached the end, start from the top.
 - Match plays to playlist positions by id, then fall back to **`(name, artist)`** — Spotify
   hands the same song different ids in a playlist vs. recently-played (see [GOTCHAS → Spotify

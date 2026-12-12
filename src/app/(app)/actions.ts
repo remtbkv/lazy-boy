@@ -682,9 +682,9 @@ export async function playPlaylistTrackAction(
 //     restarted and only played a few songs, today's short session wins — we don't shove
 //     you back to the old deep spot. (This was the bug: the all-time longest run let an
 //     older, deeper session push the resume point far past where you actually stopped.)
-//   - In-session robustness (newest run, longest as fallback): a deliberate jump of two or
-//     more songs wins, while a one-off accidental tap deep in the list is its own length-1
-//     run and won't win, so we never skip you past songs you haven't heard.
+//   - In-session robustness (newest run, longest as fallback): a deliberate jump of two or more songs wins,
+//     while a one-off accidental tap deep in the list is its own length-1 run and won't win, so we never
+//     skip you past songs you haven't heard, unless every run in the session is one play (the newest wins).
 // No history for that playlist → start from the top. Needs an active device + Premium.
 export async function resumePlaylistAction(
   playlistId: string,
