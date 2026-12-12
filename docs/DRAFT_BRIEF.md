@@ -3,7 +3,7 @@
 Status (Dec 2026): shipped. The draft became the app in `8ea32b7` and `/draft` was removed in
 `045d4a1`. Everything below is the July 2026 brief, kept as history; it is not current
 direction. Where it differs from the app, the app wins: amber accent, not green (CLAUDE.md,
-Developer Policy), Figtree only (den.css), cool-steel `--bamboo`, no time-of-day tint, day
+Developer Policy), Figtree, no display font (den.css), cool-steel `--bamboo`, no time-of-day tint, day
 cards rather than bars. Delete this file when its rules (44px targets, no chip-pills) are
 moved to docs/CONVENTIONS.md or docs/design/.
 
