@@ -72,24 +72,21 @@ Podcast episodes and local files in the queue are skipped over and not saved; th
 on to the end of the queue (finding 7909-1, lane 8315).
 A second Save queue while one walks answers `Save queue is already running.`: one account has one device queue (finding 7898-2).
 
-### 6. Liked songs as playlist  →  `syncLikedToPlaylist()`
-Maintain a `"Liked songs as playlist"` playlist that exactly mirrors the user's liked songs.
-Replaces the playlist's items with the current liked set. Reference: `liked_songs_as_playlist`.
-
 ### 7. Compare another user's playlists  →  `Service.compareUser(userId)`  [HIGH PRIORITY]
+Not wired to the UI: `Service.compareUser` exists and is unit-shaped, but no page or action calls
+it; the Friends page lists "Compare libraries" as coming. Spotify's development mode answers 403
+for another user's data (ROADMAP's BLOCKER note).
 Given another user's public profile, for each of their playlists split tracks into:
 - **Unsaved** — `(artist, title)` not in my library.
 - **Saved** — already in my library.
 Lets me save the "unsaved" set as a new playlist (song diff). Read-only on their account.
 Reference: prototype's compare/unique/similar views + `load_playlist_from_profile`.
 
-### 8. Find duplicates  →  `findDuplicates(tracks)`
-Within a single playlist, list tracks whose `(artist, title)` appears more than once.
+### 8. Find duplicates  →  `duplicatePositions(tracks)`
+The playlist page badges every copy after the first of a song whose `(artist, title)` repeats in
+that playlist; removing a badged row removes that one copy (`removeFromPlaylistAction`,
+`reinsertPositions`).
 Reference: `check_playlist_for_duplicates`.
-
-### 9. Remove songs  →  `removeTracks(playlist, ids)`
-Create a new playlist = the original minus a given set of track ids. Reference:
-`remove_songs_from_playlist`.
 
 ### 10. Subtract playlists  →  `subtractPreviewAction(base, others)`
 Set difference between the user's own playlists, as a quick action. Pick a **base**
@@ -106,6 +103,13 @@ same sheet; the rows and Clear are held while it runs, so the answer and the sav
 picks it was asked for (finding 70405-1).
 A second save of the same diff while one runs answers `A save of this comparison is already running.` (`saveCompareDiffAction`, finding 7898-2).
 
+### Removed: Liked songs as playlist; Remove songs → new playlist
+These were sections 6 and 9 (finding 70491-8). The Liked Songs mirror was built and removed on
+request in `cec79c2` (restore kit: `docs/archive/sync-liked.md`; the Liked Songs index Clean
+reads stays). Remove-songs-to-a-new-playlist was never wired to a UI and was deleted as dead code
+(ROADMAP Phase 1). Removing one track in place is the track menu's Remove from playlist
+(`removeFromPlaylistAction`).
+
 ## Listen-history quick actions (added after the port)
 
 These aren't from the prototype; they're built on the local listen-history store (`db.ts`).
@@ -113,8 +117,8 @@ Stats/sync internals live in [ARCHITECTURE](ARCHITECTURE.md) and [GOTCHAS](GOTCH
 
 ### Library search  →  the two search payloads + `SearchIsland`
 The bottom search pill on Home searches your **library** — every song in a playlist, in Liked
-Songs, or in the listen history — by title or artist; the client groups the matches per song or
-per artist behind the songs/artists switch. DB-only — it never calls Spotify, and album art is
+Songs, or in the listen history — by title in Songs mode, by artist in Artists mode (the
+songs/artists switch); Artists mode folds every song by a matching artist into one row. DB-only — it never calls Spotify, and album art is
 the URL already stored on the track row, so typing can't cost API calls or hit a rate limit.
 
 **Matching runs in the browser, over two payloads** (db.ts, "The client-side search payloads"),
@@ -129,7 +133,8 @@ against the primary.
   `[track, minute, source]` (2,959 songs, 7,050 plays, 168 KB gzipped); a catalog (backfill)
   play carries a fourth slot, `1`, which an unscoped search ignores and Home's day lists skip, as
   does a search scoped to a picked day (its per-day count). Its version is the
-  write marker, so it is re-fetched after any listening — which is why it is the small half.
+  slow marker (`slow_seq_pub`, write_seq published at most every 10 minutes), so it is
+  re-fetched after listening, and a new play reaches the payload up to 10 minutes late.
 
 The two are merged on the song's **identity**, `lower(artist) + lower(name)`, not on the track
 id: Spotify hands the same song a different id in a playlist than in recently-played, so an id
@@ -156,8 +161,10 @@ inside a search result's expansion, without an index to maintain.)
 "Pick up where you left off" in a playlist, assuming in-order (non-shuffled) listening:
 - Scope the playlist's plays to the **most recent session** (a >3 h gap starts a new session),
   so an older, deeper run can't push the resume point past where you actually stopped.
-- Within that session, take the end of the **longest in-order run** (small skips tolerated), so
-  one accidental deep tap doesn't skip you ahead.
+- Within that session, group the played positions into runs (a gap of up to 10 positions stays
+  one run) and take the end of the run holding the most recent play, so a deliberate jump of two
+  or more songs wins; when that run is a single play (one stray tap), take the end of the longest
+  run instead.
 - Resume at the next track; if the run already reached the end, start from the top.
 - Match plays to playlist positions by id, then fall back to **`(name, artist)`** — Spotify
   hands the same song different ids in a playlist vs. recently-played (see [GOTCHAS → Spotify
@@ -213,18 +220,22 @@ All operate on `Track[]` and return `Track[]` / ids — no I/O:
 
 - `dedupeByKey(tracks)` — keep first occurrence per `(artist, title)`.
 - `mergeUnique(lists)` — concat in order, then `dedupeByKey`.
-- `subtract(tracks, others)` — tracks whose key is NOT in `others`' key set.
-- `intersect(tracks, others)` — tracks whose key IS in `others`' key set.
-- `findDuplicateKeys(tracks)` — keys (and the extra occurrences) appearing >1 time.
-- `keyOf(track)` — `` `${artist.toLowerCase()}\x00${title.toLowerCase()}` ``.
+- `subtract(tracks, others)` — `tracks`, deduped by key, minus every key in `others`.
+- `intersect(tracks, others)` — `tracks`, deduped by key, keeping only keys in `others`.
+- `findDuplicates(tracks)` — every track after the first that shares a key with an earlier one.
+- `duplicatePositions(tracks)` — the positions of those later copies (the playlist page's badges).
+- `reinsertPositions(uris, uri, position)` — where the other copies of a uri go back after
+  Spotify's DELETE removed them all.
+- `keyOf(track)` — `` `${a.length}:${a}\x00${title.toLowerCase()}` `` with
+  `a = artist.toLowerCase()`; the length prefix keeps the key injective.
 
 Keeping these pure makes the whole app testable without hitting Spotify.
 
 ## Rate limiting (must respect)
 
 The prototype hit "mysterious rate limits". The client layer (`src/lib/spotify/client.ts`)
-handles 429 by reading the `Retry-After` header and backing off, and batches writes
-(add/replace items) in chunks of 100. Don't issue unbatched bulk calls.
+handles 429 by reading the `Retry-After` header and backing off; `resources.ts` batches writes
+(add, replace and remove items) in chunks of 100. Don't issue unbatched bulk calls.
 
 ---
 
