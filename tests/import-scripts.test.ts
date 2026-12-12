@@ -121,7 +121,8 @@ describe("backfill-from-backstop (D3)", () => {
       await owner.recordPlays([play(id, t(hhmm))]);
     }
     await owner.rebuildHomePayload();
-  });
+    // 70496-3: 0.3-1.8 s alone and 5.3-10.2 s with three copies at once, at load 113-136 (70557), so 60 s, not the 10 s default.
+  }, 60_000);
 
   it("re-opens the neighbours on BOTH sides of EVERY inserted run, and nothing else", async () => {
     for (const hhmm of ["09:00", "10:00", "10:30", "11:00", "12:00", "12:30"]) {
