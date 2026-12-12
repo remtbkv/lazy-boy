@@ -7,6 +7,8 @@
 // Lane 70605, finding 70505-2: this file holds only the 7 request-log and quota-window cases.
 // The rest are in tests/lane70415-ledger-meter.test.ts on lane 70502's branch
 // backfill/70502-ledger-meter-prune-pins-70415-6-8, not on main at b99297fa.
+// Lane 70686, finding 70642-2: that file is now on main. 1ab7253d (lane 70502) landed it and
+// eb1e0865 (lane 70625) gave it its header.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getApiLogSummary,
