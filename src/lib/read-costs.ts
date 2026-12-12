@@ -278,15 +278,17 @@ export function searchHistoryLikeRows(plays: number = CALIBRATION.plays, matched
  *  with the user's sizes, `describePlaylistWorstRows` below (lane 70322, finding 70291-8). Four
  *  500-song playlists and 2,000 Liked Songs model 13K; four 5,000-song playlists and 2,000 Liked
  *  Songs model 49K. ≤ 20 previews a user a day (rule.ts DESCRIBE_DAILY_CAP). The two search
- *  payloads it also reads are cached and charge their own rebuilds (`history_payload`,
+ *  payloads it also reads are cached (read fresh and uncached on a rerun, describe-run.ts
+ *  `runRule`) and charge their own rebuilds (`history_payload`,
  *  `library_payload`); the grid is not instrumented (`playlistGridRows`). A model from the plans,
  *  not a measurement. */
 export function describePlaylistRows(rowsRead: number): number {
   return SCAN_PLUS_PROBE * rowsRead;
 }
 
-/** The identity probe's most identities a preview: describe-run.ts MAX_DURATION_PROBE (2,000, a
- *  length filter) plus rule.ts MAX_LIMIT (500, uris for the picked songs). Repeated here because
+/** The identity probe's most identities a pass (one `run`): describe-run.ts MAX_DURATION_PROBE
+ *  (2,000, a length filter) plus rule.ts MAX_LIMIT (500, uris for the picked songs). A preview that
+ *  reruns (describe-run.ts `runRule`) probes again, so up to twice this a preview. Repeated here because
  *  this file imports nothing; tests/lane70322-describe-read-bound.test.ts pins it to both. */
 export const DESCRIBE_PROBE_MAX_IDENTITIES = 2_500;
 
@@ -295,7 +297,9 @@ export const DESCRIBE_PROBE_MAX_IDENTITIES = 2_500;
  *  charges them. One rule reaches all of it (the library as source, four playlist filters, a
  *  Liked filter and a length filter). The probe is counted at one row per identity; each extra
  *  row Spotify's re-issues return adds 2 more. Named for the bound, NOT instrumented: the ledger
- *  charges the rows a preview really returned. */
+ *  charges the rows a preview really returned. This is the worst single pass; a rerun
+ *  (describe-run.ts `runRule`) shares the playlists and Liked Songs read but probes again in the
+ *  same charge, so up to one more DESCRIBE_PROBE_MAX_IDENTITIES. */
 export function describePlaylistWorstRows(namedPlaylistSongs: number, likedSongs: number): number {
   return describePlaylistRows(namedPlaylistSongs + likedSongs + DESCRIBE_PROBE_MAX_IDENTITIES);
 }
