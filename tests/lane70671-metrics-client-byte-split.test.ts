@@ -120,3 +120,62 @@ describe("metrics-client keeps every beacon body within the route's 16 KiB (lane
     expect({ rows: got.rows, refused: got.statuses.filter((s) => s !== 204) }).toEqual({ rows: 48, refused: [] });
   });
 });
+
+// Lane 70678, finding 70674-1: the client's MAX_BODY_BYTES is a second copy of the route's, and the
+// rows above test bodies far from it. These two put one 50-event batch at exactly 16,385 and 16,384
+// bytes, so a client cap of `16 * 1024 + 1` (which would send a 16,385-byte body the route refuses
+// whole) fails the first, and a `>=` in the halving test fails the second.
+describe("metrics-client's byte cap sits at the route's 16,384 (lane 70678, 70674-1)", () => {
+  beforeEach(() => {
+    // The view id is Math.random().toString(36).slice(2, 10), which can come out shorter than 8:
+    // fix it so a batch's size does not move between the measuring run and the measured one.
+    vi.spyOn(Math, "random").mockReturnValue(0.123456789);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** One 50-event batch: a pageview under a path of `pad` dashes (every event carries that page,
+   *  and the client does not cut it), then 49 crumbs, the first with `extra` more meta characters
+   *  (under the client's 180-character cut). The 50th event flushes. */
+  async function batch(pad: number, extra: number) {
+    state.sent = [];
+    const client = await startClient();
+    client.setPage("/" + "-".repeat(pad));
+    for (let i = 0; i < 49; i++) client.recordAppEvent("crumb", i === 0 ? "x" + "x".repeat(extra) : `n=${i}`);
+    return state.sent.slice();
+  }
+
+  /** The pad that makes the client's own serialized batch exactly `target` bytes, measured from an
+   *  unpadded batch: a dash adds one byte to each of the 50 events, an `extra` character one byte. */
+  async function padFor(target: number) {
+    const base = await batch(0, 0);
+    expect(base).toHaveLength(1);
+    const d = target - bytes(base[0]);
+    expect(d).toBeGreaterThan(0);
+    return { pad: Math.floor(d / 50), extra: d % 50 };
+  }
+
+  /** The batch's body before any split: the client's JSON.stringify of the session and all events. */
+  const whole = (bodies: string[]) => {
+    const parsed = bodies.map((b) => JSON.parse(b) as { session: string; events: unknown[] });
+    return JSON.stringify({ session: parsed[0].session, events: parsed.flatMap((p) => p.events) });
+  };
+
+  it("70674-1: a 50-event batch of 16,385 bytes goes out in more than one body, each at most 16,384, and the route records all 50", async () => {
+    const { pad, extra } = await padFor(CAP + 1);
+    const bodies = await batch(pad, extra);
+    expect(bytes(whole(bodies))).toBe(CAP + 1);
+    expect(bodies.length).toBeGreaterThan(1);
+    expect(bodies.map(bytes).filter((n) => n > CAP)).toEqual([]);
+    const got = await postAll(bodies);
+    expect({ rows: got.rows, refused: got.statuses.filter((s) => s !== 204) }).toEqual({ rows: 50, refused: [] });
+  });
+
+  it("70674-1: a 50-event batch of exactly 16,384 bytes goes out as one body, recorded whole", async () => {
+    const { pad, extra } = await padFor(CAP);
+    const bodies = await batch(pad, extra);
+    expect(bodies.map(bytes)).toEqual([CAP]);
+    expect(await postAll(bodies)).toEqual({ statuses: [204], rows: 50, jsErrors: 0 });
+  });
+});
