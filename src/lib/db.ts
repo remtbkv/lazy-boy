@@ -264,7 +264,7 @@ function getTelemetryClient(): Promise<Client> {
 
 async function initTelemetry(): Promise<Client> {
   const client = separateTelemetry
-    ? makeStoreClient(telemetryUrl!, telemetryAuthToken, telemetryFetch)
+    ? makeStoreClient(telemetryUrl, telemetryAuthToken, telemetryFetch)
     : makeStoreClient(url, authToken, retryingFetch);
   // Sharing Rem's database, the log tables' DDL is a schema step on it, and only production code
   // or a local file may apply one (the versioned open's rule, mayApplySchema).
@@ -4306,7 +4306,7 @@ async function benchStore(u: UserDb, store: "core" | "telemetry"): Promise<Bench
   if (store === "telemetry") {
     return {
       store,
-      host: storeHost(separateTelemetry ? telemetryUrl! : url),
+      host: storeHost(separateTelemetry ? telemetryUrl : url),
       probes: {
         // Each under the telemetry fetch's own 4 s single attempt.
         select1: await benchProbe(10, async () => (await getTelemetryClient()).execute("SELECT 1")),
