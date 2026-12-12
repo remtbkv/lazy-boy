@@ -784,8 +784,8 @@ async function bumpWriteSeq(u: UserDb): Promise<void> {
 }
 
 // ── The library marker (`meta.library_seq`) ─────────────────────────────────────────────
-// A second counter, bumped by the LIBRARY WRITES — playlists, playlist_tracks (which tracks,
-// their order), saved_tracks, and a re-page's refresh of a track's fields — and by nothing else.
+// A second counter, bumped by the LIBRARY WRITES — playlists (not an artwork-only update), playlist_tracks
+// (which tracks, their order), saved_tracks, and a re-page's refresh of a track's fields — and by nothing else.
 // It versions the library search payload ("The client-side search payloads" below), the largest
 // body this app serves, which must therefore survive a listening session in the browser cache.
 // write_seq cannot do that job: it bumps on every play, so the payload would be re-downloaded

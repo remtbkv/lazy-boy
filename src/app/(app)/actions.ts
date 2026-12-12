@@ -788,7 +788,7 @@ export async function resumePlaylistAction(
     // The newest play's run wins — that's where you stopped — UNLESS it's a length-1 run:
     // an unconditional override let a single stray tap as the session's last event skip
     // you past everything you'd actually heard (wave-3 adversarial review, A4 — the exact
-    // case the length-tolerance exists for). A deliberate jump shows ≥2 plays and wins;
+    // case the length-tolerance exists for). A deliberate jump covers ≥2 songs and wins;
     // a lone tap falls back to the longest run, unless every run is a single song (the newest wins).
     if (lastPosRunEnd >= 0 && (lastPosRunLen >= 2 || bestLen <= 1)) bestEnd = lastPosRunEnd;
     // If your run already reached the last track, you've finished the playlist — start
