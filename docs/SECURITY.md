@@ -21,28 +21,36 @@ a rollback and for a suspected cross-user exposure are at the end.
   theft into Spotify account takeover. Nothing client-side ever used it (the app mounts no
   `SessionProvider`).
 
-  The token now travels server-side only, via `spotifyAccessTokenFor(uid)` in `src/lib/auth.ts`: it
-  reads the request-scoped token box that the jwt callback already populated — the same read
-  the session callback used to make — so there is no extra DB round trip. **Call it after
-  `auth()` in the same request**, never in parallel: the jwt callback is what refreshes an
-  expired token and publishes it. Refresh itself stays centralized (rule 3) — this is a bare
-  accessor, not a third token path.
+  The token now travels server-side only, via `spotifyAccessTokenFor(uid)` in `src/lib/auth.ts`,
+  or `readSpotifyAccessToken(uid)` beside it, which getSpotify uses (the same read without the
+  swallow: a failed store read rejects instead of answering undefined, so a store blip is never
+  a trip to /login): both read the request-scoped token box that the jwt callback already
+  populated — the same read the session callback used to make — so there is no extra DB round
+  trip. **Call either after `auth()` in the same request**, never in parallel: the jwt callback
+  is what refreshes an expired token and publishes it. Refresh itself stays centralized
+  (rule 3) — these are bare accessors, not a third token path.
 
   The invariant is enforced by the type, not by discipline: `accessToken` is gone from the
   `Session` interface in `src/types/next-auth.d.ts`, so `session.accessToken` is now
   `TS2339: Property 'accessToken' does not exist on type 'Session'` (verified). Adding any
   field to that interface publishes it to the browser — treat it as a public API.
 - **Every entry point takes its user from `requireUser()`** (`src/lib/require-user.ts`), the
-  only source of a uid for a request: pages redirect, routes answer 401 with the signed-out
-  marker (or 503 when the identity check cannot run), actions answer `{ ok: false }`. A
-  session whose Spotify grant is gone is refused everywhere. `/api/now-playing` answers
-  `{playing:null}`; `/api/build` is deliberately public and carries no personal data. The
+  only source of a uid for a request: pages redirect (to `/login`, or to `/reconnect` when the
+  session's Spotify grant is gone), routes answer 401 with the signed-out marker (or 503 when
+  the identity check cannot run), actions answer `{ ok: false }`. A session whose Spotify
+  grant is gone is refused everywhere. `/api/now-playing` answers `{playing:null}`;
+  `/api/build` is deliberately public and carries no personal data. Also public, reading no
+  user data: `/` (a redirect to /home), `/login`, `/reconnect`, `/signed-out`, `/privacy` and
+  `/terms` with the legal pages' layout, the root layout, the `login` action (it starts a
+  sign-in) and Auth.js's own `/api/auth/*` routes. The
   census (`tests/isolation/entry-points.test.ts`) and the authorization map
   (`docs/multi-user/AUTHZ.md`, every entry point against twelve principals through the real
   Auth.js) fail on an entry point nobody accounted for.
 - **The session names its user, checked on every request** (multi-user Phase 1): the cookie
   carries a uid, a session epoch and `auth_time`; the identity check refuses a cookie with no
-  uid, an unknown uid, a stale epoch, or a sign-in over 30 days old.
+  uid, an unknown uid, a user whose status is not signed-in, a stale epoch, a sign-in over
+  30 days old (or stamped more than 5 minutes ahead), and, while `SIGNUPS=owner` (the
+  default), anyone but the admin.
 - **A database names its owner.** The first open of a user's database in a process checks its
   `meta.owner_uid` against the uid asking, before any read result is used or any write is
   sent; a mismatch is refused and recorded as an isolation event, which turns the hourly
@@ -56,14 +64,17 @@ a rollback and for a suspected cross-user exposure are at the end.
   `curl https://lazy-spotify.vercel.app/playlists` returned 70KB carrying every playlist name
   and cover URL next to `location: /login`; `/home` carried track names, artists and per-day
   play counts; `/usage` carried the ledger. The gate must not sit in a `Promise.all` with the
-  reads either, or they run anyway.
+  reads either, or they run anyway. Two pages carry no gate by design: `/friends`, a
+  prerendered constant with no user data (gate it when it gains any; the census,
+  tests/isolation/entry-points.test.ts, says so), and `/kbtest`, a dev-only fixture that is
+  `notFound()` in production.
 - **Centralized token refresh** in `src/lib/auth.ts` (no scattered token handling).
 - **No SQL injection.** All libSQL (`@libsql/client`) queries bind their values (`:name`/`?`); the one exception, the
   browser's timezone offset in db.ts's `localDay`, is clamped to an integer in [-720, 840] before it is inlined.
 - **Cron auth (fail-closed).** Every `/api/cron/*` route (`sync`, `daily`, `usage-check`,
   `store-bench`, `health`) is session-less; each requires `Authorization: Bearer $CRON_SECRET`,
   checked in constant time (`src/lib/cron-auth.ts`: `cronAuthorized`; `cronCaller` for the
-  health check, which also accepts cron-job.org's `CRON_SECRET_EXT`). An unset `CRON_SECRET` rejects every
+  sync and health routes, which also accept cron-job.org's `CRON_SECRET_EXT`). An unset `CRON_SECRET` rejects every
   caller (it does not wave them through), so no cron route can be triggered anonymously in a
   misconfigured deploy. `store-bench` returns timings and the store's host, never a token.
   `/api/cron/sync` and `/api/cron/health` also take `CRON_SECRET_EXT` (cron-job.org's, `cronCaller()`); sync answers it
@@ -107,8 +118,10 @@ a rollback and for a suspected cross-user exposure are at the end.
       runtime (omitted now because a naive CSP breaks the app).
 - [ ] **Rate limiting** on route handlers / server actions (e.g. per-IP or per-user) to protect
       both this app and the Spotify quota.
-- [ ] **Input validation** on route params (`q`, `day`, track `uri`/`id`) — currently
-      lightly coerced; tighten before exposing publicly.
+- [ ] **Input validation** on what callers send: server-action arguments (the history search's
+      `query`, `day`, track `uri`/`id`, playlist ids) and route params (playlist and task
+      `[id]`) — currently lightly coerced (`day` and the Describe sheet's track uris alone are
+      shape-checked); tighten before exposing publicly.
 - [ ] **HTTPS enforced** end-to-end (HSTS is set, but confirm the host redirects HTTP→HTTPS).
 - [ ] **No token/secret logging.** Keep the temporary `console.log` debugging out of committed
       code. Two deliberate diagnostics remain, neither with a token: db.ts's one-line
