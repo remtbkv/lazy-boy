@@ -62,8 +62,8 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
 
 ## Phase 3 — user behavior (`future.txt`)
 
-- [~] **Premium gate at login**, not per-action. Login stores `product`; gate playback
-      features (save queue) on it. (The `user-read-private` scope is requested and `me()` in
+- [~] **Premium gate at login**, not per-action. Login is to store `product`, and playback
+      features (save queue) gate on it. (The `user-read-private` scope is requested and `me()` in
       resources.ts returns `product`, but sign-in neither reads nor stores it and nothing gates
       on it yet.)
 - [ ] **Tasks survive refresh** — clean-playlist progress persists across reloads. The task
