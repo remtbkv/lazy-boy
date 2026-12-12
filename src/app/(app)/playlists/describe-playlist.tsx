@@ -180,7 +180,7 @@ function DescribeSheet({ onClose }: { onClose: () => void }) {
             <p className="px-5 pt-2 text-[15px] text-muted-foreground sm:text-[13px]">
               {preview.count === 0
                 ? "No songs match."
-                : preview.count > preview.limit
+                : preview.count > preview.uris.length
                   ? `${preview.count.toLocaleString("en-US")} songs match; the first ${preview.uris.length} will be added.`
                   : `${preview.count.toLocaleString("en-US")} ${preview.count === 1 ? "song matches" : "songs match"}.`}
             </p>
