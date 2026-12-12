@@ -163,13 +163,14 @@ describe("cache keys and ETags across users", () => {
 });
 
 describe("cookie and token reuse", () => {
+  // 70573: seeding, the two store dumps and the sync POST took 1,534-7,297 ms alone at load 69-131 (finding 70581-1).
   it("pinned P4a: Rem's cookie copied before Log out works fully again once Rem signs in elsewhere (F3)", async () => {
     // seedRem() restores the token row: Rem signed in again on another device.
     // The copy is byte-identical to a live cookie today: Log out changed nothing it carries.
     // Target: Log out bumps session_epoch; the copy's `ep` (0) no longer matches and it is refused.
     const obs = await observe("rem", async () => (await import("@/app/api/sync/route")).POST());
     expectPinned("P4a", obs.observed, (o) => o === "allow", (o) => o === "deny", "a cookie copied before Log out, after Rem signs in elsewhere");
-  });
+  }, 60_000);
 
   it("a 31-day-old sign-in (auth_time) is refused (P1, F9)", async () => {
     await seedRem();
