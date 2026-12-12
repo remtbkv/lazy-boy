@@ -11,7 +11,7 @@
 // behind a stubbed fetch (the lane8358 harness, cut to the calls a clean makes); the store is the
 // throwaway SQLite file from tests/setup.ts. The background reconcile task is stubbed out so nothing runs
 // after the fetch stub is removed.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -100,6 +100,16 @@ async function twoCleans(firstId: string, secondId: string) {
   console.log(`[8382] outcomes=${JSON.stringify(out)} cleanedPlaylists=${s.created.length}`);
   return { out, s };
 }
+
+// 70475-20: load ./owner-store (and so db.ts), make the store's first open and load the actions module once under
+// this hook's own timeout, so the first case's 15 s is not spent on the cold start. Lane 70572 alone before this
+// hook (load 57-179): case 1 timed out 3 of 3 (15.0-15.7 s). Census 70475 alone: 7.6-8.5 s. With it (load
+// 126-136): the hook 6.9-9.3 s, case 1 1.0-1.3 s.
+beforeAll(async () => {
+  const { ownerStore } = await import("./owner-store");
+  await ownerStore().getLastSync();
+  await import("@/app/(app)/actions");
+}, 120_000);
 
 describe("8362-3: a second clean click a moment after the first", () => {
   beforeEach(() => vi.useFakeTimers());
