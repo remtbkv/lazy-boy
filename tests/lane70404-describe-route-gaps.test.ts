@@ -59,6 +59,8 @@ const { MAX_TEXT_CHARS } = await import("@/lib/ai/rule");
 const { systemPrompt } = await import("@/lib/ai/prompt");
 const { describePlaylistRows } = await import("@/lib/read-costs");
 const { ledgerAdd } = await import("@/lib/db");
+// The first open builds the schema, so setCount's raw INSERT finds meta whichever case runs first (70485-3).
+await ownerStore().getLastSync();
 
 let bodies: string[] = [];
 function model(input: unknown) {
