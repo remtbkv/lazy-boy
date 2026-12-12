@@ -45,8 +45,8 @@ instead of re-investigating. (Pairs with `CLAUDE.md`, `AGENTS.md`, and the other
   `/home` render), and every refresh/write republishes the box so the same request
   never serves a pre-refresh token. The refresh-coordination paths (`coordinatedRefresh`,
   `waitForFreshToken`, cron's `getValidAccessToken`) stay on direct reads — they need
-  real-time DB state. Refresh retries transient failures
-  (429/5xx/network) at 300 and 600 ms, except that a Retry-After longer than that backoff
+  real-time DB state. Refresh retries a 429 or 5xx at 300 and 600 ms and a network
+  error or its 3 s timeout once, at 300 ms, except that a Retry-After longer than that backoff
   ends the refresh at once and holds that user's refreshes on this instance until it passes
   (capped at 30 min; lane 8054, 8024-1), and only forces re-login on a genuinely dead refresh token
   (`invalid_grant`). Older cookie-stored tokens, and the tokens a sign-in keeps in the cookie
@@ -64,7 +64,7 @@ Every `"use client"` component is **also rendered on the server**, so its FIRST 
 twice — once in Vercel's Node (UTC, no `window`) and once in the browser — and any difference
 in the markup is a hydration error. React recovers by throwing away the server HTML and
 re-rendering the whole root on the client, which is why one stray timestamp can read as "the
-page flickered". Three sources, all of them live in this repo:
+page flickered". Four sources, all of them live in this repo:
 
 - **Clock reads.** `timeAgo()` / `dayLabel()` (`lib/format.ts`) compare against `Date.now()`,
   so a minute (or midnight) crossing between SSR and hydration flips the text. This is the
@@ -101,13 +101,15 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
 (v1.x), not Radix. Base UI differs in ways that broke things here:
 
 - **Controlled `Checkbox` / `Input` `onChange` does not propagate** in this
-  React 19 setup — the controlled value snaps back / never updates. Both were
-  rewritten to **native** `<input>` elements (`ui/checkbox.tsx`, `ui/input.tsx`).
+  React 19 setup — the controlled value snaps back / never updates. `ui/input.tsx`
+  was rewritten to a **native** `<input>`, and `ui/checkbox.tsx` to a visual-only
+  `<span aria-hidden>` driven by `checked`.
   Do **not** reintroduce Base UI controlled form inputs.
 - **A native `<input>` nested in a `<label>` double-fires `onChange`** here (one
   click → two toggles → net zero). For clickable rows, put a single `onClick` on
-  a `<div role="checkbox">` and keep the checkbox **visual-only** (see
-  `home/dock.tsx`, `track-list.tsx`, `ui/checkbox.tsx`).
+  the row and keep the checkbox **visual-only** (`ui/checkbox.tsx`). The rows that
+  did this left with the Clean, Find and Subtract panels in b96a2ffb; nothing
+  imports `ui/checkbox` today.
 - **`DropdownMenuLabel` must sit inside a `Menu.Group`** or Base UI throws
   `MenuGroupContext is missing` (crashed the profile menu → "page couldn't
   load"). It's a plain `<div>` now.
