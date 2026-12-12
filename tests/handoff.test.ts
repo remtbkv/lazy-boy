@@ -93,7 +93,7 @@ describe("one verdict: the store's rule on the instants", () => {
 });
 
 // The beacon's meta (client_metrics "handoff"): the track by its Spotify ID, never its name,
-// artist or playlist (multi-user PLAN §13.1, Phase 4a's rule), and for a private-session song
+// artist or playlist (multi-user PLAN §13.1, Phase 3's row; §6.2 layer 7), and for a private-session song
 // not even the ID (code review 0156 M2): the user asked Spotify not to record that listen.
 describe("handoffBeaconMeta", () => {
   const p = {
