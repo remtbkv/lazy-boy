@@ -60,7 +60,9 @@ the same in both.
   its sync are in `history-actions.ts`. A new action goes in one of these unless its feature
   grows its own file.
 - Names: `camelCase` functions/vars, `PascalCase` components/types; every file is `kebab-case`
-  (`playlist-thumb.tsx` exports `PlaylistThumb`).
+  (`playlist-thumb.tsx` exports `PlaylistThumb`), except Python test modules, which are
+  `test_*.py` so `python3 -m unittest discover` can import them (ops/zenbook-backup/,
+  ops/zenbook-meter/).
 - Keep domain logic in `domain.ts` pure — no `fetch`, no React, no `next/*` imports.
 - Follow the global CLAUDE.md: simplest thing that works, surgical changes, no speculative
   abstraction.
