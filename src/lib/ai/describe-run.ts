@@ -10,7 +10,8 @@
 //   the playlist grid (cached) to resolve a playlist name; a named playlist's cached tracks;
 //   Liked Songs; the two search payloads Home already loads (cached on their versions) for the
 //   whole library and for every play; and the identity probe for a uri or a length a payload
-//   does not carry. Skipped and catalog (backfill) plays never count, as in Home's lists.
+//   does not carry. When that probe misses a picked song, the rule runs once more over the
+//   payloads read fresh (runRule). Skipped and catalog (backfill) plays never count, as in Home's lists.
 import type { DescribeTrackRow, HistoryIndex, LibraryIndex, UserStore } from "@/lib/db";
 import { fuzzyFilter } from "@/lib/filter";
 import { matchForm, type DescribeRule, type Filter } from "./rule";
@@ -23,8 +24,9 @@ export type DescribeLoaders = {
   playlists(): Promise<{ id: string; name: string }[]>;
   playlistTracks(id: string): Promise<DescribeTrackRow[]>;
   liked(): Promise<DescribeTrackRow[]>;
-  library(): Promise<LibraryIndex>;
-  history(): Promise<HistoryIndex>;
+  /** `fresh`: read past the cache, for the rerun when the probe missed a payload song (runRule). */
+  library(fresh?: boolean): Promise<LibraryIndex>;
+  history(fresh?: boolean): Promise<HistoryIndex>;
   tracksByIdentity(keys: { artist: string; name: string }[]): Promise<DescribeTrackRow[]>;
   /** Rows the uncached reads returned, for the `describe_playlist` ledger line. */
   rowsRead(): number;
@@ -81,8 +83,10 @@ export function storeLoaders(store: UserStore): DescribeLoaders {
           durationMs: t.durationMs ?? null,
         })),
     liked: () => counted(store.getLikedForDescribe()),
-    library: async () => store.getLibraryIndex(await store.getLibraryIndexVersion()),
-    history: async () => store.getHistoryIndex(await store.getHistoryIndexVersion()),
+    // A null version reads the payload fresh and caches nothing (db.ts getLibraryIndex); that
+    // read charges its own ledger line (library_payload / history_payload), so it is not counted here.
+    library: async (fresh) => store.getLibraryIndex(fresh ? null : await store.getLibraryIndexVersion()),
+    history: async (fresh) => store.getHistoryIndex(fresh ? null : await store.getHistoryIndexVersion()),
     tracksByIdentity: (keys) => counted(store.getTracksByIdentity(keys)),
     rowsRead: () => rows,
   };
@@ -129,14 +133,27 @@ export async function runRule(
   ctx: { offsetMin: number; maxDurationProbe?: number },
 ): Promise<RunResult> {
   try {
-    return await run(rule, loaders, ctx.offsetMin, ctx.maxDurationProbe ?? MAX_DURATION_PROBE);
+    const cap = ctx.maxDurationProbe ?? MAX_DURATION_PROBE;
+    const first = await run(rule, loaders, ctx.offsetMin, cap, false);
+    if (!first.missed) return first.result;
+    // Every `tracks` row has a uri, so a picked payload song the probe cannot find was re-tagged
+    // in place after its cached payload was built (lane 70692, finding 70645-1): the library
+    // payload's version does not move for that (~24h bound) and the history payload's is up to
+    // 10 min late (db.ts). Run once more over payloads read fresh.
+    return (await run(rule, loaders, ctx.offsetMin, cap, true)).result;
   } catch (e) {
     if (e instanceof Refusal) return { ok: false, error: e.message };
     throw e;
   }
 }
 
-async function run(rule: DescribeRule, loaders: DescribeLoaders, offsetMin: number, probeCap: number): Promise<RunResult> {
+async function run(
+  rule: DescribeRule,
+  loaders: DescribeLoaders,
+  offsetMin: number,
+  probeCap: number,
+  fresh: boolean,
+): Promise<{ result: RunResult; missed: number }> {
   // Each read at most once per preview.
   const memo = new Map<string, Promise<unknown>>();
   const once = <T>(k: string, f: () => Promise<T>): Promise<T> => {
@@ -163,7 +180,7 @@ async function run(rule: DescribeRule, loaders: DescribeLoaders, offsetMin: numb
   }
 
   // 2. Every play, per song (only when the rule needs plays).
-  const history = usesHistory(rule) ? await loaders.history() : null;
+  const history = usesHistory(rule) ? await loaders.history(fresh) : null;
   const plays = new Map<string, Plays>();
   const historyLength = new Map<string, number>();
   const historySongs: Song[] = [];
@@ -205,7 +222,7 @@ async function run(rule: DescribeRule, loaders: DescribeLoaders, offsetMin: numb
       source = historySongs.filter((s) => plays.has(s.key));
       break;
     case "library": {
-      const lib = await loaders.library();
+      const lib = await loaders.library(fresh);
       source = lib.tracks.map(([title, artist, , album]) => ({
         key: keyOf(artist, title),
         title,
@@ -286,7 +303,7 @@ async function run(rule: DescribeRule, loaders: DescribeLoaders, offsetMin: numb
   if (lengthFilters.length || rule.sort?.by === "duration") {
     let unknown = songs.filter((s) => !s.durationMs);
     if (unknown.length && !history) {
-      const h = await loaders.history();
+      const h = await loaders.history(fresh);
       h.tracks.forEach(([title, artist, , , ms]) => {
         if (ms) historyLength.set(keyOf(artist, title), ms);
       });
@@ -341,25 +358,30 @@ async function run(rule: DescribeRule, loaders: DescribeLoaders, offsetMin: numb
       })
       .map((x) => x.s);
   }
-  const count = songs.length;
   const picked = songs.slice(0, rule.limit);
 
-  // 7. A uri for every picked song (payload songs carry none).
+  // 7. A uri for every picked song (payload songs carry none). A picked song left without one is
+  //    reported as `missed` (runRule reruns over fresh payloads) and is out of the count, so the
+  //    count never holds a picked song Create would not add.
   await fillFromProbe(loaders, picked.filter((s) => !s.uri));
   const out = picked.filter((s): s is Song & { uri: string } => !!s.uri);
+  const missed = picked.length - out.length;
   return {
-    ok: true,
-    count,
-    rows: out.map((s) => ({
-      title: s.title,
-      artist: s.artist,
-      album: s.album,
-      durationMs: s.durationMs,
-      plays: playCount(s),
-      uri: s.uri,
-    })),
-    uris: out.map((s) => s.uri),
-    playlistNames,
+    missed,
+    result: {
+      ok: true,
+      count: songs.length - missed,
+      rows: out.map((s) => ({
+        title: s.title,
+        artist: s.artist,
+        album: s.album,
+        durationMs: s.durationMs,
+        plays: playCount(s),
+        uri: s.uri,
+      })),
+      uris: out.map((s) => s.uri),
+      playlistNames,
+    },
   };
 }
 
