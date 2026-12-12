@@ -84,8 +84,8 @@ function readTokensShared(uid: Uid): Promise<UserTokens | null> {
   box.p ??= core.getStored(uid);
   return box.p;
 }
-/** Publish what the DB now holds (null after a clear) so later reads in this request don't
- *  serve a stale — or dead — token. */
+/** Publish what the DB now holds (null after a clear), or the cookie's grant when its migration
+ *  write failed, so later reads in this request don't serve a stale — or dead — token. */
 function publishTokens(uid: Uid, t: UserTokens | null): void {
   tokenBox(uid).p = Promise.resolve(t);
 }
@@ -292,7 +292,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           delete t.refreshToken;
           delete t.expiresAt;
         } catch {
-          /* keep cookie tokens; a later request migrates them */
+          // Keep the cookie tokens; a later request migrates them. This request runs on them: the
+          // gate below allows them, so publish them for getSpotify's read too (70646-1).
+          publishTokens(uid, stored);
         }
       }
       if (!stored) {
