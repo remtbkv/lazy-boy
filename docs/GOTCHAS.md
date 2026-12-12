@@ -692,7 +692,7 @@ blocks the whole page — keep that pattern.
 
 Module/`globalThis` memory is shared only *within one Node process*, not across a
 multi-instance deploy (e.g. Vercel). S4's reviewed list in `tests/isolation/static.test.ts`
-names every such binding and how it is keyed; three of them here:
+names every such binding and how it is keyed; two of them here, and one that was deleted:
 
 - **Task registry** (`lib/tasks/registry.ts`) — the instance that polls `/api/tasks/[id]`
   may not be the one that ran the task → progress can 404 in production. (It now sweeps
