@@ -175,10 +175,11 @@ export class Service {
   /** Save the current playback queue to a playlist (Premium + active device).
    *
    *  Spotify's GET /me/player/queue is forbidden for many apps (403), so we use the
-   *  original skip-through trick: queue a rare sentinel track followed by the current
-   *  track, mute, then skip forward collecting each song until the sentinel is
-   *  immediately followed by the re-queued current track, and restore the position +
-   *  volume. Paced with small sleeps so fast skipping isn't rate-limited. */
+   *  original skip-through trick: mute (when the device allows it), queue a rare
+   *  sentinel track followed by the current track, then skip forward collecting each
+   *  song until the sentinel is immediately followed by the re-queued current track,
+   *  and restore the position + volume. Paced with small sleeps so fast skipping isn't
+   *  rate-limited. */
   async saveQueue(): Promise<{ id: string; name: string; count: number }> {
     const SENTINEL_ID = "6sVK7RXMHRGxAefiqEGEbP"; // "bittersweet" by $up1 — Rem's own song too (2017+, bibimbap)
     const SENTINEL_URI = `spotify:track:${SENTINEL_ID}`;
