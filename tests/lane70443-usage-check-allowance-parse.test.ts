@@ -3,8 +3,9 @@
 // a missing value, 0 and a non-number all reach runUsageCheck as undefined and the check runs at
 // its own default pace multiplier (usage-check.ts DEFAULT_ALLOWANCE, 1.5). No test held the
 // missing case: `?? undefined` (mutant C3) hands the check 0 on every plain call, and
-// `|| 1` (mutant C7) a stricter pace, and either turns the daily guard's ordinary 200 into a
-// 500 and an e-mail. runUsageCheck is stubbed (it reaches Turso's API), as lane 70162 does.
+// `|| 1` (mutant C7) a stricter pace, and either turns this route's ordinary 200 into a 500 for
+// any caller, and an e-mail from the cron-job.org job if it still exists (docs/READ_QUOTA.md:
+// 148-152). /api/cron/daily calls runUsageCheck() directly and is unaffected. runUsageCheck is stubbed (it reaches Turso's API), as lane 70162 does.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const u = vi.hoisted(() => {
