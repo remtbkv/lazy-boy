@@ -76,9 +76,10 @@ a rollback and for a suspected cross-user exposure are at the end.
 - **Cron auth (fail-closed).** Every `/api/cron/*` route (`sync`, `daily`, `usage-check`,
   `store-bench`, `health`) is session-less; each requires `Authorization: Bearer $CRON_SECRET`,
   checked in constant time (`src/lib/cron-auth.ts`: `cronAuthorized`; `cronCaller` for the
-  sync and health routes, which also accept cron-job.org's `CRON_SECRET_EXT`). An unset `CRON_SECRET` rejects every
-  caller (it does not wave them through), so no cron route can be triggered anonymously in a
-  misconfigured deploy. `store-bench` returns timings and the store's host, never a token.
+  sync and health routes, which also accept cron-job.org's `CRON_SECRET_EXT`). An unset secret matches nobody
+  (it does not wave callers through): an unset `CRON_SECRET` refuses every caller of `daily`,
+  `usage-check` and `store-bench`, while `sync` and `health` still take a set `CRON_SECRET_EXT`,
+  so no cron route can be triggered anonymously in a misconfigured deploy. `store-bench` returns timings and the store's host, never a token.
   `/api/cron/sync` and `/api/cron/health` also take `CRON_SECRET_EXT` (cron-job.org's, `cronCaller()`); sync answers it
   a bare `{"ok":true}` before the tick runs (in `after()`), and does at most one tick per 90 s
   whoever calls (docs/ARCHITECTURE.md).
