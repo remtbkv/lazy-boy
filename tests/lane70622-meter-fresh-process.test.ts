@@ -59,7 +59,7 @@ describe("the request meter in a fresh process", () => {
     expect(shared().booted).toBe(false);
   });
 
-  it("Q7/Q16: one (boot) row, and sequential requests never hold more CPU than the process spent", async () => {
+  it("Q7/Q16: one (boot) row, and over four sequential requests the rows hold the process's CPU, never more and at most 100 ms less", async () => {
     // As if a trailing flush were already waiting: no finish below waits out its minute.
     shared().trailing = true;
     appMeter.reset(Date.now());
