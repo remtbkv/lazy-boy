@@ -70,7 +70,8 @@ beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   process.env.SPOTIFY_CLIENT_ID = "cid";
   process.env.SPOTIFY_CLIENT_SECRET = "cs";
-});
+  // 70577: resetStore() 0.01-1.9 s alone (3.3 s with the first case) at load 65-90, timed out at the 10 s hook default in full runs (70475-10).
+}, 60_000);
 afterEach(() => {
   vi.doUnmock("next/cache");
   vi.unstubAllGlobals();
@@ -142,5 +143,6 @@ describe("planted: a URL template that ignores the uid", () => {
   it("and passes over the real template", async () => {
     useUserFiles();
     await expectOwnDatabases("qa", "qb");
-  });
+    // 70577: two databases provisioned and seeded; 0.4-7.5 s alone at load 65-90, timed out at the 15 s test limit in full runs (70475-10).
+  }, 60_000);
 });
