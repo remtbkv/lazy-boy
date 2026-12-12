@@ -54,7 +54,10 @@ instead of re-investigating. (Pairs with `CLAUDE.md`, `AGENTS.md`, and the other
   there is no row or the cookie's grant is newer than the row (a larger `expiresAt`; 70119-2).
   Over a row the write is the refresh's compare-and-set on the refresh token of the row it compared
   against, and the request then goes on with what the store holds, so a grant another request
-  migrated and refreshed in between, or a logout's delete, is not overwritten (70165-1). The
+  migrated and refreshed in between, or a logout's delete, is not overwritten (70165-1). When
+  that write fails, the request goes on with the cookie's grant, published to the token box so
+  `getSpotify` reads the grant the gate allowed, and a later request retries the migration
+  (70646-1). The
   cookie is never rewritten after sign-in (no-argument `auth()` drops its Set-Cookie), so the
   newer-than check is what stops a stale cookie overwriting a rotated row. If you ever wipe `data/listens.db` you'll need to reconnect once.
 
@@ -459,7 +462,9 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   `/api/cron/usage-check` (run daily by `/api/cron/daily`), live again since the 2026-10-16 move
   to Turso `lazyboy` — the real counter, checked mechanically, not a convention about
   benchmarks. Its per-day reconciliation records `_platform_error` every day until its parser
-  matches the usage endpoint's shape (READ_QUOTA.md, "The reconciliation").
+  matches the usage endpoint's shape (READ_QUOTA.md, "The reconciliation"). [Dec 12, 2026: the
+  parser fix landed on local main as 2b65faef (lane 70563, Dec 11) and reads the captured body
+  (`tests/usage-check-parse.test.ts`); that landing did not deploy it.]
 - **If a query is slow, count the rows it SCANS, not the rows it returns.** Both bad ones
   returned little. `searchHistory` is `LIKE '%q%'`, unindexable by construction, so it scans
   `tracks` — ~6 ms against a local SQLite copy but 1,904 ms median (1,383–3,133, n=7,
@@ -512,7 +517,9 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   recompute degrades to "shows the playlist name" and self-heals on the next sync.
 - **Resume picks up where you left off in a playlist** (`resumePlaylistAction`): it scopes
   plays in that playlist to the most recent session (>3 h gap splits sessions), takes the end
-  of the longest in-order run within it (tolerating small skips), and resumes at the next
+  of the in-order run within it (tolerating small skips, a gap of up to 10 positions) that
+  holds the most recent play, or the longest run's end when that run is a single song (one
+  stray tap), the newest play winning when every run is a single song, and resumes at the next
   track. It matches plays to playlist positions by id **then by `(name, artist)`** so relinked
   ids still count (see the relinking note under Spotify Web API). Auth runs first; then its
   two store reads (`getPlaylistTrackOrder`, `playedTracksInContext`) run in parallel, never
@@ -732,7 +739,9 @@ that line first in any new action's catch.
 ARCHITECTURE.md "The budget" has the design. What bites:
 
 - **The health check turns red (500, e-mail through cron-job.org) for two budget reasons.**
-  `budget`: `meta.budget_mode` is economy or freeze, i.e. some dimension's projected month is
+  `budget`: `meta.budget_mode`, or any dimension in the latest daily record, is economy or
+  freeze (the chores write the record before the mode, so a failed mode write leaves only the
+  record saying it), i.e. some dimension's projected month is
   past 60% of its hard limit (or was, and has not fallen to 50%); `/usage`'s budget table says
   which. `meter`: `cpu_meter` has not been written for six hours, or ever. Every cron tick is
   metered, so a quiet meter means the meter is broken (or the telemetry store refuses it), not
