@@ -62,6 +62,9 @@ const keyOf = (artist: string, title: string) => `${artist.toLowerCase()}\n${tit
 
 class Refusal extends Error {}
 
+/** One preview's memo of a read by its key (runRule). */
+type Once = <T>(k: string, f: () => Promise<T>) => Promise<T>;
+
 /** The store's loaders for one request. Each read runs at most once; uncached rows are counted. */
 export function storeLoaders(store: UserStore): DescribeLoaders {
   let rows = 0;
@@ -134,13 +137,21 @@ export async function runRule(
 ): Promise<RunResult> {
   try {
     const cap = ctx.maxDurationProbe ?? MAX_DURATION_PROBE;
-    const first = await run(rule, loaders, ctx.offsetMin, cap, false);
+    // Liked Songs, each named playlist and the grid: each read at most once per preview. They are
+    // live store reads, so the rerun would get the same rows again; both runs share this memo.
+    // (lane 70758, finding 70702-1)
+    const memo = new Map<string, Promise<unknown>>();
+    const once: Once = <T>(k: string, f: () => Promise<T>): Promise<T> => {
+      if (!memo.has(k)) memo.set(k, f());
+      return memo.get(k) as Promise<T>;
+    };
+    const first = await run(rule, loaders, once, ctx.offsetMin, cap, false);
     if (!first.missed) return first.result;
     // Every `tracks` row has a uri, so a picked payload song the probe cannot find was re-tagged
     // in place after its cached payload was built (lane 70692, finding 70645-1): the library
     // payload's version does not move for that (~24h bound) and the history payload's is up to
     // 10 min late (db.ts). Run once more over payloads read fresh.
-    return (await run(rule, loaders, ctx.offsetMin, cap, true)).result;
+    return (await run(rule, loaders, once, ctx.offsetMin, cap, true)).result;
   } catch (e) {
     if (e instanceof Refusal) return { ok: false, error: e.message };
     throw e;
@@ -150,16 +161,11 @@ export async function runRule(
 async function run(
   rule: DescribeRule,
   loaders: DescribeLoaders,
+  once: Once,
   offsetMin: number,
   probeCap: number,
   fresh: boolean,
 ): Promise<{ result: RunResult; missed: number }> {
-  // Each read at most once per preview.
-  const memo = new Map<string, Promise<unknown>>();
-  const once = <T>(k: string, f: () => Promise<T>): Promise<T> => {
-    if (!memo.has(k)) memo.set(k, f());
-    return memo.get(k) as Promise<T>;
-  };
   const liked = () => once("liked", () => loaders.liked());
   const playlistTracks = (id: string) => once(`pl:${id}`, () => loaders.playlistTracks(id));
 
@@ -171,7 +177,7 @@ async function run(
     ...rule.filters.flatMap((f) => (f.type === "playlist" ? [f.name] : [])),
   ];
   if (words.length) {
-    const all = await loaders.playlists();
+    const all = await once("grid", () => loaders.playlists());
     for (const w of words) {
       const p = resolvePlaylist(all, w);
       resolved.set(w, p.id);
