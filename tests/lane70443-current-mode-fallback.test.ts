@@ -1,7 +1,7 @@
 // Lane 70443 (hand mutants over the budget mode and two small routes): currentMode() is the mode
-// as a hot path reads it, "normal when nothing is stored or the store cannot say (the path's own
-// reads fail on the same outage; the mode must not add a second failure)"
-// (src/lib/budget/mode.ts:1-3). budget-modes.test.ts holds the nothing-stored half against the
+// as a hot path reads it, "normal when nothing is stored, or when the store cannot say and this
+// process has no memo (the path's own reads fail on the same outage; the mode must not add a
+// second failure)" (src/lib/budget/mode.ts:1-5). budget-modes.test.ts holds the nothing-stored half against the
 // real store; this holds the thrown half, with db.ts's getBudgetMode stubbed, so a catch that
 // answers another mode (mutant B2) or rethrows (B3) fails here.
 import { beforeEach, describe, expect, it, vi } from "vitest";
