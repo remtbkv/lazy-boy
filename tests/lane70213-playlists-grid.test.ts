@@ -97,7 +97,7 @@ describe("70213: playlists grid order", () => {
 
   // 70420-1 (lane 70439): every Name case above capitalizes its names, so a code-point compare
   // passed them all. localeCompare puts "alpha" before "Bravo"; code points put capitals first.
-  it("Name ignores letter case", () => {
+  it("Name sorts a lowercase name by its letter, not after the capitals", () => {
     const L = [pl("z", "Bravo", 1), pl("y", "alpha", 2), pl("x", "Charlie", 3)];
     expect(order(render(L, ["", "name", "asc"]))).toEqual(["y", "z", "x"]);
   });
