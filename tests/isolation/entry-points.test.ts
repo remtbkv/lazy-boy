@@ -49,6 +49,7 @@ const REGISTRY: Record<string, Status> = {
   "src/app/layout.tsx": { exempt: "the root layout: no user data" },
   "src/app/page.tsx": { exempt: "/: redirects to /home, reads nothing" },
   "src/app/(auth)/login/page.tsx": { exempt: "/login" },
+  "src/app/(auth)/reconnect/page.tsx": { exempt: "/reconnect: static text and the sign-in button" },
   "src/app/(legal)/layout.tsx": { exempt: "the legal pages' layout: static text" },
   "src/app/(legal)/privacy/page.tsx": { exempt: "/privacy: static text" },
   "src/app/(legal)/terms/page.tsx": { exempt: "/terms: static text" },

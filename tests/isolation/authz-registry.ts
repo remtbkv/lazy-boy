@@ -773,6 +773,15 @@ export const ENTRIES: Entry[] = [
     invoke: async () => (await import("@/app/(auth)/login/page")).default({ searchParams: Promise.resolve({}) } as never),
   },
   {
+    id: "page /reconnect",
+    file: "src/app/(auth)/reconnect/page.tsx",
+    kind: "page",
+    gate: null,
+    does: "what a dead Spotify grant means and the sign-in button; no session, no data",
+    cells: publicCells("public: requirePageUser sends a dead grant here (decision 20 revised)"),
+    invoke: async () => (await import("@/app/(auth)/reconnect/page")).default(),
+  },
+  {
     id: "page /privacy",
     file: "src/app/(legal)/privacy/page.tsx",
     kind: "page",

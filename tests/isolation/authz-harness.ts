@@ -476,12 +476,13 @@ export type Observation = {
   calls: SpotifyCall[];
 };
 
-/** Did the outcome refuse the caller? A redirect to /login, a 404 page, a 401/403/404 status,
- *  an action's `{ ok: false }`, or a read action's empty answer. */
+/** Did the outcome refuse the caller? A redirect to /login (or /reconnect, where requirePageUser
+ *  sends a dead grant), a 404 page, a 401/403/404 status, an action's `{ ok: false }`, or a read
+ *  action's empty answer. */
 export function refusedByDefault(o: Outcome): boolean {
   switch (o.kind) {
     case "redirect":
-      return new URL(o.to, "http://127.0.0.1:3000").pathname === "/login";
+      return ["/login", "/reconnect"].includes(new URL(o.to, "http://127.0.0.1:3000").pathname);
     case "notFound":
       return true;
     case "response":
