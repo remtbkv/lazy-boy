@@ -722,10 +722,11 @@ token. Vercel KMS only signs; AWS KMS brings the AWS dependency Rem ruled out (0
 - A 401 on a token the store believes fresh zeroes that user's `expires_at`, so the next call
   refreshes and finds a revocation within seconds rather than within the hour (01e §5.7).
 - **A dead grant and the pages**: a `needs_reconnect` session keeps today's behaviour, the page gates
-  send it to `/login` (`auth.ts:406-409`), and the six history actions and two search routes that
+  send it to `/login`, and the six history actions and two search routes that
   check only for a session today move onto `requireUser()`, which applies the same rule (C §15
   decision 20). 01b §2.4 recommends a read-only mode instead; one sign-in restores both reading and
   capture, so the plan keeps the redirect. Rem's call (§18).
+  [Dec 12, 2026: Decision 20 was revised (RULINGS.md, Oct 15, 2026, 1:17 PM): a dead grant gets a short, helpful error saying what happened and what to do, then the sign-in page, never a silent redirect. The page gates now send it to `/reconnect`, not `/login`: `gateFromSession()` in `src/lib/session-gate.ts` refuses a session with `error` and marks it `deadGrant`, and `requirePageUser()` in `src/lib/require-user.ts` redirects that to `/reconnect` (commit 0fc236c1). Routes and actions refuse it as before. The pointer `auth.ts:406-409` is dropped: it named the Oct 14 JWT callback's `t.error` line, and `src/lib/auth.ts` has since shrunk to 350 lines, so those lines no longer exist; the gate is `gateFromSession()` above.]
 
 ### 5.5 Secrets, by environment
 
