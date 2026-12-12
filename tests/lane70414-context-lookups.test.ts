@@ -54,6 +54,7 @@ describe("playedTracksInContext: the context's plays, oldest first", () => {
     await playRow("b", "2026-12-01T10:05:00.000Z", CTX);
     await playRow("a", "2026-12-01T10:00:00.000Z", CTX);
     await playRow("a", "2026-12-01T10:10:00.000Z", "spotify:playlist:other");
+    await playRow("b", "2026-12-01T10:12:00.000Z", "spotify:playlist:CTX1"); // ids are case-sensitive base62
     // A play with no context (an album/search play) is not a play "from" this playlist.
     await playRow("b", "2026-12-01T10:15:00.000Z", null);
     expect(await ownerStore().playedTracksInContext(CTX)).toEqual([
