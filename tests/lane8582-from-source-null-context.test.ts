@@ -31,7 +31,8 @@ async function seed(firstContext: "none" | "album") {
 }
 
 describe("70114-1: the From of a song is its most recent play's, whatever older plays carried", () => {
-  beforeEach(resetStore);
+  // 70475-21: the file's first store open, 0.8-1.3 s alone at load 77-80 (lane 70571; census 13.3 s at load 46), past the 10 s hook default in full runs.
+  beforeEach(resetStore, 60_000);
 
   it("an older context-less play does not outrank yesterday's play from Road", async () => {
     await seed("none");

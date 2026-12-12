@@ -34,6 +34,7 @@ const rec = (id: string, playedAt: string): PlayRecord => ({
 const dayPlays = (rows: { plays: number }[]) => rows.reduce((n, r) => n + Number(r.plays), 0);
 
 describe("70115-1: the strip's oldest card counts its whole day", () => {
+  // 70475-22: the file's first store open and four plays, 0.8-1.0 s alone at load 45-49 (lane 70571; census 7.1 s), past the 10 s hook default in full runs.
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
@@ -46,7 +47,7 @@ describe("70115-1: the strip's oldest card counts its whole day", () => {
       rec("c", "2026-12-07T17:00:00.000Z"),
       rec("d", "2026-12-08T17:00:00.000Z"),
     ]);
-  });
+  }, 60_000);
   afterEach(() => vi.useRealTimers());
 
   it("control: the day's rows hold both Nov 23 plays", async () => {

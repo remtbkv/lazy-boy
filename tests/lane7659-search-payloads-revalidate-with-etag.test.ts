@@ -194,6 +194,7 @@ describe("F2 end to end: the real routes behind the scripted fetch", () => {
     return log;
   }
 
+  // 70475-2: a per-user file provisioned and seeded, 8.6-11.6 s alone at load 122-129 (lane 70571; census 11.9 s), past the 10 s hook default.
   beforeAll(async () => {
     useUserFiles();
     await seedUser(forUserAt(A, `s-${A}`), "A");
@@ -203,7 +204,7 @@ describe("F2 end to end: the real routes behind the scripted fetch", () => {
       UPDATE meta SET value = '20' WHERE key = 'library_seq';
       DELETE FROM meta WHERE key = 'slow_seq_pub';`);
     c.close();
-  });
+  }, 60_000);
 
   for (const kind of Object.keys(ROUTES) as (keyof typeof ROUTES)[]) {
     const ok = kind === "library" ? libraryOk : historyOk;

@@ -31,7 +31,8 @@ const expectDense = (rows: { position: number; trackId: string }[]) =>
   expect(rows.map((r) => r.position)).toEqual(rows.map((_, i) => i));
 
 describe("playlist_tracks positions stay dense (0..n-1) under stores and removals", () => {
-  beforeEach(resetStore);
+  // 70475-14: the file's first store open, 0.5-2.5 s alone at load 108-132 (lane 70571), past the 10 s hook default in full runs.
+  beforeEach(resetStore, 60_000);
 
   it("holds across a scripted sequence of stores and single-track removals", async () => {
     const T = (id: string) => track(id);

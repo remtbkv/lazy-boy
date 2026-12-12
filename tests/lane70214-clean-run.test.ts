@@ -116,7 +116,8 @@ async function scanned(f: ReturnType<typeof fakeSpotify>) {
   await syncLibrary(f.sp, store);
 }
 
-beforeEach(resetStore);
+// 70475-19: the file's first store open, 1.3-3.7 s alone at load 41-79 (lane 70571; census 8.2 s), past the 10 s hook default in full runs.
+beforeEach(resetStore, 60_000);
 
 describe("cleanPhase1: which copies count, the unique answer, the order and the names", () => {
   it("keeps the songs saved nowhere else, in target order, and backs up the rest", async () => {

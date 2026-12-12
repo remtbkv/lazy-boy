@@ -30,7 +30,8 @@ async function verdictOf(gapMs: number, durationMs: number | null): Promise<numb
 }
 
 describe("the 40% skip boundary", () => {
-  beforeEach(resetStore);
+  // 70475-15: the file's first store open, 1.7-3.8 s alone at load 76-138 (lane 70571), past the 10 s hook default in full runs.
+  beforeEach(resetStore, 60_000);
 
   it("listened exactly 40% of the song is NOT a skip (the rule is strictly <)", async () => {
     expect(await verdictOf(40_000, DUR)).toBe(0);
