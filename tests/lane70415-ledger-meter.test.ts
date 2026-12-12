@@ -4,6 +4,9 @@
 // rows stamped at known times, so a flipped boundary, a changed age or a dropped upsert term
 // in db.ts reads a different number. Real db.ts on the throwaway SQLite file from
 // tests/setup.ts (telemetry shares it); only Date is faked.
+// Lane 70625, finding 70608-2: this file holds the 9 isolation-count, client_metrics prune,
+// ledger, meter and budget-record cases. The request-log and quota-window cases are in
+// tests/lane70415-request-log-quota.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   isolationEventsAfter,
