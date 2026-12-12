@@ -6,6 +6,14 @@
 // area and is 48px tall below `sm` (h-10 from sm up), so a phone toast at 16px covers it, as AUDIT_v2.md's "Toasts on
 // the pill" capture saw and COMMON.md:233 ("Toasts never cover the search control") forbids.
 // Red at e8c51d7; green once the layout passes a phone offset that clears the pill.
+//
+// Lane 70593, findings 70549-1 and 70549-2. den.css sets `html { font-size: 85% }` under 640px on
+// every (app) page, so a rem offset shrinks with the root (6.5rem was 88.4px) while the pill's
+// h-[48px] does not: its top is the safe area + 0.75 x 13.6 + 48 = 58.2px. The bound reads the px
+// form `calc(env(safe-area-inset-bottom) + Npx)`. And a string mobileOffset sets all four of
+// sonner's mobile sides (assignOffset sends it to assignAll), which insets each phone toast on the
+// left and right too, so the Toaster passes an object with the bottom side only.
+// Red at da953a59; green once the layout passes the bottom-only px form above the pill.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
@@ -24,10 +32,19 @@ function walk(node: ReactNode, out: El[] = []): El[] {
   }
   return out;
 }
-const rem = (v: unknown) => {
-  const m = String(v).match(/^([\d.]+)rem$/);
-  return m ? Number(m[1]) : String(v).endsWith("px") ? parseFloat(String(v)) / 16 : NaN;
+// The px above the safe area in `calc(env(safe-area-inset-bottom) + Npx)`; NaN for any other form.
+const pxAboveInset = (v: unknown) => {
+  const m = String(v).match(/^calc\(env\(safe-area-inset-bottom\) \+ ([\d.]+)px\)$/);
+  return m ? Number(m[1]) : NaN;
 };
+// den.css's phone root, 85% of 16px.
+const PHONE_REM_PX = 16 * 0.85;
+async function toasterMobileOffset(): Promise<unknown> {
+  const { default: RootLayout } = await import("@/app/layout");
+  const { Toaster } = await import("@/components/ui/sonner");
+  const toaster = walk(RootLayout({ children: createElement("p") })).find((e) => e.type === Toaster);
+  return toaster?.props.mobileOffset;
+}
 
 describe("70459-4 the toast clears the search pill on a phone too", () => {
   it("premise: sonner places a bottom toaster at --mobile-offset-bottom under 600px, 16px by default", () => {
@@ -43,14 +60,31 @@ describe("70459-4 the toast clears the search pill on a phone too", () => {
     expect(island).toMatch(/\bh-\[48px\][^"]*\bsm:h-10\b/);
   });
 
-  it("the root layout gives the Toaster a phone offset above the pill", async () => {
-    const { default: RootLayout } = await import("@/app/layout");
-    const { Toaster } = await import("@/components/ui/sonner");
-    const toaster = walk(RootLayout({ children: createElement("p") })).find((e) => e.type === Toaster);
-    const mobile = toaster?.props.mobileOffset;
+  it("premise: den.css runs the (app) pages at an 85% root under 640px", () => {
+    const den = readFileSync(path.join(ROOT, "src/app/(app)/den.css"), "utf8");
+    expect(den).toMatch(/@media \(max-width: 639\.98px\) \{\s*html \{\s*font-size: 85%;/);
+  });
+
+  it("premise: a string offset sets every side, an object only the sides it names", () => {
+    const dist = readFileSync(path.join(ROOT, "node_modules/sonner/dist/index.mjs"), "utf8");
+    expect(dist).toMatch(/typeof offset === 'number' \|\| typeof offset === 'string'\) \{\s*assignAll\(offset\);/);
+    const phone = dist.slice(dist.indexOf("max-width:600px"));
+    expect(phone).toContain("width:calc(100% - var(--mobile-offset-left) * 2)");
+  });
+
+  it("the root layout gives the Toaster a phone offset above the pill, in px plus the safe area", async () => {
+    const mobile = await toasterMobileOffset();
     const bottom = typeof mobile === "object" && mobile !== null ? (mobile as { bottom?: unknown }).bottom : mobile;
     expect(bottom, "mobileOffset (sonner's default is 16px, under the pill)").toBeDefined();
-    // Above the pill's top (0.75rem + 3rem) with room for a notched phone's ~34px safe area.
-    expect(rem(bottom)).toBeGreaterThan(0.75 + 3 + 34 / 16);
+    // Above the pill's top at the 85% root: 0.75rem (10.2px) + 48px = 58.2px over the safe area.
+    expect(pxAboveInset(bottom), String(bottom)).toBeGreaterThan(0.75 * PHONE_REM_PX + 48);
+  });
+
+  it("the Toaster's mobileOffset sets no left or right, so phone toasts keep sonner's 16px sides", async () => {
+    const mobile = await toasterMobileOffset();
+    expect(typeof mobile, "a string mobileOffset sets all four sides").toBe("object");
+    expect(mobile).not.toBeNull();
+    expect(Object.keys(mobile as object)).not.toContain("left");
+    expect(Object.keys(mobile as object)).not.toContain("right");
   });
 });
