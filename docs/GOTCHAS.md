@@ -314,7 +314,7 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
 - **Two clients — a user's database and telemetry — and no replica. The user's database
   (`forUser(uid)`, multi-user Phase 1) is every read, every write and all of that user's
   `meta`; `getTelemetryClient()` is `api_log`, `client_metrics`, `usage_ledger`, `cpu_meter` and
-  `budget_days` and nothing else** (`docs/STORE_MIGRATION.md`). Never put a log-table statement on a user's database or
+  `budget_days` and nothing else** (the split: `docs/STORE_MIGRATION.md` §4-§6, which names the first three; `cpu_meter` and `budget_days` joined with the budget meter, `src/lib/budget/`). Never put a log-table statement on a user's database or
   in its batch, and never await a telemetry call on a user path (static check S7): the telemetry store is the Zenbook behind the Funnel, which stalls, and its fetch gives
   up after one 4 s attempt so a stall costs a log row. `tests/telemetry-down.test.ts` holds
   the sync and the Home payload read to their normal time with that store hanging or refusing.
@@ -888,9 +888,7 @@ or script on an old `.env.local`: worth a look, not a wait. The pinned-tab case 
 is the mechanism as it was measured on Aug 7-8, under a pinning setup production does not run.
 
 A deploy does not reach an open tab until that tab reloads, so a tab left open keeps
-executing the old bundle — and calling whatever the old code called — indefinitely. That is
-what the Aug 7→8 burn was: one always-on tab on a pre-fix build, refreshing ~2×/min at a flat
-~2.55M rows/h for 15+ hours (`docs/quota-forensic/OLD_BUILD_COST.md`). The guard closes the
+executing the old bundle — and calling whatever the old code called — indefinitely. The Aug 7→8 burn was first blamed on one always-on tab on a pre-fix build; the forensic withdrew that: the ~2.55M rows an hour came from one ~5-minute burst each hour, the hourly cron library sync's full rewrite (`docs/quota-forensic/PREREG.md`, "The burst decomposition"), and a bottom-up model of an idle old-build tab reaches about 65% of that rate (`docs/quota-forensic/OLD_BUILD_COST.md`). A stale tab is still a real cost class. The guard closes the
 window to minutes. `next.config.ts` mints a `NEXT_PUBLIC_BUILD_ID` (Vercel's commit sha; a
 timestamp locally) and inlines it into both bundles; the tab compares it against the server's
 and `src/lib/build-skew.ts` decides when to reload itself.
