@@ -1260,7 +1260,7 @@ function identityOrphanStmts(identities: { name: string; artist: string }[]): In
  *                      every writer that renames runs identityOrphanStmts inside its own batch
  *                      (findings 70114-2, 70116-2).
  *    `{}`              full pass: the one-time backfill and a manual repair. No write path
- *                      calls it (L10, STORE_MIGRATION §3).
+ *                      calls it (L10, STORE_MIGRATION §12, "1910b").
  *  An EMPTY id or identity list means nothing changed and runs nothing; it never widens to
  *  the full pass.
  *
