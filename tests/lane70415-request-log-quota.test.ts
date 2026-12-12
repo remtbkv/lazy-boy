@@ -4,6 +4,9 @@
 // rows stamped at known times, so a flipped boundary, a changed age or a dropped upsert term
 // in db.ts reads a different number. Real db.ts on the throwaway SQLite file from
 // tests/setup.ts (telemetry shares it); only Date is faked.
+// Lane 70605, finding 70505-2: this file holds only the 7 request-log and quota-window cases.
+// The rest are in tests/lane70415-ledger-meter.test.ts on lane 70502's branch
+// backfill/70502-ledger-meter-prune-pins-70415-6-8, not on main at b99297fa.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getApiLogSummary,
