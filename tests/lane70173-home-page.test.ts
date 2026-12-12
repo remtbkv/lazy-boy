@@ -150,4 +150,11 @@ describe("70173: Home's loader", () => {
     console.log(`[70173 home greeting] h1="${h1?.props.children}"`);
     expect(h1?.props.children).toBe(lines[i].replace("{name}", "Rem"));
   });
+
+  // Lane 70675 (finding 70669-1): lane70633-lock-viewport-mutant-gaps pins the component, and
+  // nothing pinned that Home mounts it. Red when page.tsx drops `<LockViewport />`, with or
+  // without its import.
+  it("Home mounts the viewport lock (70669-1)", async () => {
+    expect(named(await home(), "LockViewport")).toBeDefined();
+  });
 });
