@@ -362,7 +362,7 @@ describe("the cron and pinger secrets", () => {
 });
 
 describe("the search payloads and their bounds", () => {
-  it("searchPlaysAction takes LIKE wildcards and quotes as text, and refuses an anonymous caller", async () => {
+  it("searchPlaysAction binds the query as data (an injection string matches nothing), and refuses an anonymous caller", async () => {
     await seedRem();
     await become("rem");
     const { searchPlaysAction } = await import("@/app/(app)/history-actions");

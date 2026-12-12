@@ -810,7 +810,7 @@ Every friend cell in the matrix already passes Rem's own identifiers (his playli
 - [holds] CRON_SECRET_EXT opens none of the daily, bench and usage routes, nor the chores by header (tripwire for lane 07, F7)
 - [holds] cron-job.org's secret opens /api/cron/sync, and its reply is a bare {"ok":true} (F10, lane 07)
 - [holds] the Zenbook pinger still gets the 503 owner alarm when no token is stored
-- [holds] searchPlaysAction takes LIKE wildcards and quotes as text, and refuses an anonymous caller
+- [holds] searchPlaysAction binds the query as data (an injection string matches nothing), and refuses an anonymous caller
 - [P4a] dailyStatsAction accepts any width up to 100,000 days (PLAN §6.6)
 - [holds] an anonymous /home sends no store statement before its redirect (P1, F8)
 - [holds] every other gated page and route sends no statement for an anonymous caller
