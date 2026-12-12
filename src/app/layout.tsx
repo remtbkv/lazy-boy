@@ -48,9 +48,11 @@ export default function RootLayout({
         />
         {children}
         {/* Subtle, Spotify-style toasts: neutral, centered, low on the screen — sitting
-            just above the bottom search pill (spans ~24–62px from the bottom) with a
-            small gap, so it lands in the same spot on every page. */}
-        <Toaster position="bottom-center" offset="6rem" />
+            just above the bottom search pill (desktop ~24–62px from the bottom; phones
+            12–60px plus the safe area, hence the larger mobileOffset, which sonner uses
+            instead of offset at 600px and below) with a small gap, so it lands in the
+            same spot on every page. */}
+        <Toaster position="bottom-center" offset="6rem" mobileOffset="6.5rem" />
       </body>
     </html>
   );
