@@ -78,4 +78,22 @@ describe("control: a store never scanned keeps the calibration fallback", () => 
     const got = await chargedSince("library_tracks", from);
     expect(got).toEqual({ calls: 1, rows: libraryTracksRows(CALIBRATION.libraryMembers, SAVED) });
   });
+  it("a row from before lane 70200, with no members key, keeps the calibration (finding 70681-1)", async () => {
+    await q("INSERT OR REPLACE INTO meta (key, value) VALUES ('unique_song_count', ?)", [
+      JSON.stringify({ n: 0, seq: null }),
+    ]);
+    const from = await ledger("library_tracks");
+    await owner.getLibraryTracks("nothing", "nothing");
+    const got = await chargedSince("library_tracks", from);
+    expect(got).toEqual({ calls: 1, rows: libraryTracksRows(CALIBRATION.libraryMembers, SAVED) });
+  });
+  it("a non-numeric members (the string \"0\") keeps the calibration (finding 70681-1)", async () => {
+    await q("INSERT OR REPLACE INTO meta (key, value) VALUES ('unique_song_count', ?)", [
+      JSON.stringify({ n: 0, seq: null, members: "0" }),
+    ]);
+    const from = await ledger("library_tracks");
+    await owner.getLibraryTracks("nothing", "nothing");
+    const got = await chargedSince("library_tracks", from);
+    expect(got).toEqual({ calls: 1, rows: libraryTracksRows(CALIBRATION.libraryMembers, SAVED) });
+  });
 });
