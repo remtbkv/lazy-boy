@@ -184,7 +184,8 @@ const PRIMARY_DB = "lazyboy";
 const FILE_URL = `file:${path.join(process.cwd(), "data", "listens.db")}`;
 const url = process.env.TURSO_DATABASE_URL || FILE_URL;
 const authToken = process.env.TURSO_AUTH_TOKEN;
-// The telemetry store: api_log, client_metrics, usage_ledger (docs/STORE_MIGRATION.md §5).
+// The telemetry store: api_log, client_metrics, usage_ledger, cpu_meter, budget_days
+// (docs/STORE_MIGRATION.md §5).
 // Unset, or the same URL as Rem's database, means ONE store: the log tables sit beside Rem's
 // data, as they did before the split (tests, dev).
 const telemetryUrl = process.env.TELEMETRY_DATABASE_URL;
