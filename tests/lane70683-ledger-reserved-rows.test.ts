@@ -1,7 +1,7 @@
-// Lane 70683 (hand mutant RC4 over src/lib/read-costs.ts at b036c704). RESERVED_READERS (:356-360)
+// Lane 70683 (hand mutant RC4 over src/lib/read-costs.ts at b036c704). RESERVED_READERS (:357-361)
 // names what the reconciliation writes, "the meter for the day, the part of it the model does not
 // explain, and the marker for a day whose meter could not be read", and /usage draws those rows
-// below the rule from that list (src/app/(app)/usage/ledger-days.tsx:249). usage-check.ts:215-216:
+// below the rule from that list (src/app/(app)/usage/ledger-days.tsx:249). usage-check.ts:216-217:
 // "Both sides are written back into the ledger so /usage shows the model, the meter and the gap
 // together." lane70249 checks the residual LINE and the `_platform_error` row; with "_residual"
 // dropped from the list the gap's own row (its figure and its day-over-day delta) vanishes from
