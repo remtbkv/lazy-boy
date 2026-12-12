@@ -65,7 +65,8 @@ class Refusal extends Error {}
 /** One preview's memo of a read by its key (runRule). */
 type Once = <T>(k: string, f: () => Promise<T>) => Promise<T>;
 
-/** The store's loaders for one request. Each read runs at most once; uncached rows are counted. */
+/** The store's loaders for one request; uncached rows are counted. runRule reads Liked, each
+ *  playlist and the grid at most once a preview; a rerun reads the payloads (fresh) and probes again. */
 export function storeLoaders(store: UserStore): DescribeLoaders {
   let rows = 0;
   const counted = async <T>(p: Promise<T[]>): Promise<T[]> => {
@@ -138,7 +139,8 @@ export async function runRule(
   try {
     const cap = ctx.maxDurationProbe ?? MAX_DURATION_PROBE;
     // Liked Songs, each named playlist and the grid: each read at most once per preview. They are
-    // live store reads, so the rerun would get the same rows again; both runs share this memo.
+    // live store reads (the grid cached on the write marker, db.ts getStoredPlaylists), so the
+    // rerun would get the same rows again; both runs share this memo.
     // (lane 70758, finding 70702-1)
     const memo = new Map<string, Promise<unknown>>();
     const once: Once = <T>(k: string, f: () => Promise<T>): Promise<T> => {
