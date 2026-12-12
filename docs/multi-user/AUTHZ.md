@@ -2,7 +2,7 @@
 
 Generated from `tests/isolation/authz-registry.ts` and the code by `tests/isolation/authz-doc.ts`; do not edit by hand. `npm test` fails when this file is stale; `AUTHZ_WRITE=1 npx vitest run tests/isolation/authz-map.test.ts` rewrites it. Every cell below is a test (`tests/isolation/authz-{route,auth,action,page}.test.ts`) that runs the entry point through the real Auth.js (a real cookie, src/lib/auth.ts's own callbacks) against a throwaway store seeded with Rem's rows and the scripted Spotify.
 
-60 entry points × 12 principals = 720 cells: 220 allow, 422 deny, 78 isolated. 1 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 22 red-team checks (2 pinned).
+61 entry points × 12 principals = 732 cells: 232 allow, 422 deny, 78 isolated. 1 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 22 red-team checks (2 pinned).
 
 `AUTHZ_TARGET=1 npx vitest run tests/isolation/authz-` runs every pinned cell and check against its target instead: what fails is what the phases still owe.
 
@@ -84,6 +84,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 | page / | A | A | A | A | A | A | A | A | A | A | A | A |
 | page /login | A | A | A | A | A | A | A | A | A | A | A | A |
 | page /reconnect | A | A | A | A | A | A | A | A | A | A | A | A |
+| page /signed-out | A | A | A | A | A | A | A | A | A | A | A | A |
 | page /privacy | A | A | A | A | A | A | A | A | A | A | A | A |
 | page /terms | A | A | A | A | A | A | A | A | A | A | A | A |
 | layout (legal) | A | A | A | A | A | A | A | A | A | A | A | A |
@@ -736,6 +737,12 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 - File: `src/app/(auth)/reconnect/page.tsx`. Gate today: none (public).
 - Does, when allowed: what a dead Spotify grant means and the sign-in button; no session, no data.
 - `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: requirePageUser sends a dead grant here (decision 20 revised)
+
+### page /signed-out
+
+- File: `src/app/(auth)/signed-out/page.tsx`. Gate today: none (public).
+- Does, when allowed: the page after Log out: says recording stopped and how to sign in again; no session, no data.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: static text shown after Log out (RULINGS Oct 15 1:33 PM)
 
 ### page /privacy
 

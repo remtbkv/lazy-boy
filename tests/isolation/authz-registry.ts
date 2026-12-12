@@ -259,6 +259,9 @@ const nowPlayingRefused = (o: Outcome) =>
   o.kind === "response" && o.status === 200 && (JSON.parse(o.text) as { playing?: unknown }).playing === null;
 const callbackRefused = (o: Outcome) =>
   o.kind === "response" && /\/login\?error=|error=/.test(o.headers.get("location") ?? "");
+// Log out answers everyone with the /signed-out page (70461-1); a refused caller gets that redirect and nothing else.
+const logoutRefused = (o: Outcome) =>
+  o.kind === "redirect" && new URL(o.to, "http://127.0.0.1:3000").pathname === "/signed-out";
 
 // ── The entries ──────────────────────────────────────────────────────────────────────────
 export const ENTRIES: Entry[] = [
@@ -590,6 +593,7 @@ export const ENTRIES: Entry[] = [
         forged: refused,
       } satisfies Record<Principal, Cell>;
     })(),
+    refused: logoutRefused,
     invoke: async () => action("logout"),
   },
   ...(
@@ -780,6 +784,15 @@ export const ENTRIES: Entry[] = [
     does: "what a dead Spotify grant means and the sign-in button; no session, no data",
     cells: publicCells("public: requirePageUser sends a dead grant here (decision 20 revised)"),
     invoke: async () => (await import("@/app/(auth)/reconnect/page")).default(),
+  },
+  {
+    id: "page /signed-out",
+    file: "src/app/(auth)/signed-out/page.tsx",
+    kind: "page",
+    gate: null,
+    does: "the page after Log out: says recording stopped and how to sign in again; no session, no data",
+    cells: publicCells("public: static text shown after Log out (RULINGS Oct 15 1:33 PM)"),
+    invoke: async () => (await import("@/app/(auth)/signed-out/page")).default(),
   },
   {
     id: "page /privacy",

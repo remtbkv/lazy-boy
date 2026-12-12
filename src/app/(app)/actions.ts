@@ -71,7 +71,7 @@ export async function logout() {
   // (after the response is sent) so the background cron can't keep syncing post-logout — it
   // just no longer blocks the user on a remote DB write.
   if ("uid" in user) after(() => forUser(user.uid).clearSpotifyTokens().catch(() => {}));
-  await signOut({ redirectTo: "/login" });
+  await signOut({ redirectTo: "/signed-out" });
 }
 
 // ---- playlist tools ----
