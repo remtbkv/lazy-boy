@@ -2688,8 +2688,11 @@ async function recomputeUniqueSongCount(u: UserDb): Promise<number> {
 async function modeledLibraryMembers(u: UserDb): Promise<number> {
   try {
     const v = await getMeta(u, "unique_song_count");
-    const members = v ? Number((JSON.parse(v) as { members?: number }).members) : 0;
-    if (members > 0) return members;
+    const members = v ? (JSON.parse(v) as { members?: unknown }).members : undefined;
+    // A recorded count wins even at 0: a library with no playlist memberships walks none. Only
+    // a missing or non-numeric `members` (no scan yet, or a row from before lane 70200) falls
+    // back (finding 70643-1).
+    if (typeof members === "number" && Number.isFinite(members) && members >= 0) return members;
   } catch {
     /* keep the calibration default */
   }
