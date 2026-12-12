@@ -676,15 +676,15 @@ export async function playPlaylistTrackAction(
 // song *after* where you left off. Assumes in-order (non-shuffled) listening.
 //
 // The leave-off point is scoped to your MOST RECENT listening session, then within that
-// session it's the end of the run (gaps of up to 10 positions) holding the newest play, or
-// the longest run's end when that run is one stray tap. Two protections, two scales:
+// session it's the end of the run (gaps of up to 10 positions) holding the newest play, or the longest run's
+// end when that run is one stray tap, unless every run is a single song (the newest wins). Two protections, two scales:
 //   - Recency (session scope): if you got deep into the playlist days ago, then today
 //     restarted and only played a few songs, today's short session wins — we don't shove
 //     you back to the old deep spot. (This was the bug: the all-time longest run let an
 //     older, deeper session push the resume point far past where you actually stopped.)
 //   - In-session robustness (newest run, longest as fallback): a deliberate jump of two or more songs wins,
 //     while a one-off accidental tap deep in the list is its own length-1 run and won't win, so we never
-//     skip you past songs you haven't heard, unless every run in the session is one play (the newest wins).
+//     skip you past songs you haven't heard, unless every run in the session is a single song (the newest wins).
 // No history for that playlist → start from the top. Needs an active device + Premium.
 export async function resumePlaylistAction(
   playlistId: string,
@@ -789,7 +789,7 @@ export async function resumePlaylistAction(
     // an unconditional override let a single stray tap as the session's last event skip
     // you past everything you'd actually heard (wave-3 adversarial review, A4 — the exact
     // case the length-tolerance exists for). A deliberate jump shows ≥2 plays and wins;
-    // a lone tap falls back to the longest run.
+    // a lone tap falls back to the longest run, unless every run is a single song (the newest wins).
     if (lastPosRunEnd >= 0 && (lastPosRunLen >= 2 || bestLen <= 1)) bestEnd = lastPosRunEnd;
     // If your run already reached the last track, you've finished the playlist — start
     // over from the top rather than replaying the final song.
