@@ -105,4 +105,13 @@ describe("70405-1: Subtract's preview and save keep the picks the request was se
     expect(r.header).toContain('2 only in "Two" · 1 shared');
     expect(r.saved).toEqual(["saveDiff", "Two minus Three", ["spotify:track:a", "spotify:track:b"]]);
   });
+
+  it("the rows and Clear are live while no request runs (lane 70485, mutants H9 H10)", () => {
+    const h = home(ActionDock, { playlists: PLAYLISTS, backupPref: false, syncedAt: null });
+    h.pill("Subtract");
+    expect(live(h.row("Two"))).toBe(true);
+    h.press(h.row("Two"));
+    expect(live(h.row("Three"))).toBe(true);
+    expect(live(h.clear())).toBe(true);
+  });
 });
