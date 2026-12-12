@@ -592,6 +592,7 @@ Open items found on the way (both in `.claude/QUEUE.md`, self-startable):
   `database.usage` and an array of `{uuid, usage}`, so every day records `_platform_error`
   (READ_QUOTA.md, "The reconciliation").
   [Dec 11, 2026: still open on local main 058c10e; the parser fix 5d26dda is on the unmerged branch fix/2963_lb_usage_check_turso_shape.]
+  [Dec 11, 2026, later: the parser fix landed on local main as 2b65faef (lane 70563, 5d26dda's change); that landing did not deploy it.]
 - Cron-tick telemetry is lost on the separate client: `void logSpotifyRequest`/`ledgerAdd` are
   dropped when the function returns first (`api_log` cron rows 12-17 per 10 min before the flip, 0
   after). Wrap them in `after()` (GOTCHAS, "Two clients").

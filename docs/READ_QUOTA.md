@@ -9,6 +9,7 @@ UTC against `TURSO_DATABASE_NAME=lazyboy` (Production), and `turso plan show` /
 which is `lazyboy`'s (the old `lazy-boy` reads 0); its first call on 2026-10-16 09:08 UTC read
 5,209,457 rows read (1.0% of 500M), 24 written. Its per-day reconciliation does **not** work
 yet: see "The reconciliation" below. The August status that follows is history.
+[Dec 11, 2026: the parser fix landed on local main as 2b65faef (lane 70563, 5d26dda's change); that landing did not deploy it.]
 
 **Status, 2026-08-11.** Two halves, and they have different lifespans. **The ledger lives on**:
 `usage_ledger` + `src/lib/read-costs.ts` still charge every named read path its modeled cost on
