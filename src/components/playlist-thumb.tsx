@@ -12,7 +12,6 @@ import { useEffect, useRef, useState } from "react";
 // so what you actually see loads immediately instead of being deferred.
 export function PlaylistThumb({
   src,
-  name,
   priority = false,
   className = "",
 }: {
@@ -57,7 +56,7 @@ export function PlaylistThumb({
       <img
         ref={ref}
         src={src}
-        alt={name}
+        alt=""
         loading={priority ? "eager" : "lazy"}
         fetchPriority={priority ? "high" : "auto"}
         decoding="async"

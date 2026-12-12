@@ -1,4 +1,4 @@
-// Lane 70610 (finding 70529-10), copied unchanged from lane 70529's tests/a11y-query.ts: a small by-role / by-name query over react-dom/server static markup, standing in for
+// Lane 70610 (finding 70529-10), copied from lane 70529's tests/a11y-query.ts (all()'s comma expression made a block for lint): a small by-role / by-name query over react-dom/server static markup, standing in for
 // @testing-library's getByRole, which this repo does not have (no jsdom, no testing-library, and the
 // lane may not install packages). It parses the well-formed HTML React's renderToStaticMarkup emits,
 // maps elements to their implicit ARIA role (HTML-AAM), and computes the accessible name in accname
@@ -49,7 +49,11 @@ export function parse(html: string): Node {
 export function all(root: Node): Node[] {
   const out: Node[] = [];
   const go = (n: Node) => {
-    for (const c of n.children) if (typeof c !== "string") (out.push(c), go(c));
+    for (const c of n.children)
+      if (typeof c !== "string") {
+        out.push(c);
+        go(c);
+      }
   };
   go(root);
   return out;
