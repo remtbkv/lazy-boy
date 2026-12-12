@@ -68,7 +68,8 @@ beforeEach(async () => {
   // As if a trailing flush were already waiting, so drainAfter() does not wait out its minute
   // (tests/lane7647-meter-trailing-flush.test.ts holds the trailing flush on a fake clock).
   (globalThis as unknown as { __lbMeter: { trailing: boolean } }).__lbMeter.trailing = true;
-});
+  // 70475-5: the first case's run pays the file's first store open; 32-1,844 ms alone at load 64-136, past vitest's 10 s hook default in full runs (lane 70576).
+}, 60_000);
 
 describe("the request meter", () => {
   // First in the file on purpose: the cold-start row is recorded by the process's first metered
@@ -88,6 +89,8 @@ describe("the request meter", () => {
     expect(appMeter.rows()).toEqual([]);
   });
   it("a second copy of the module (Next bundles routes and pages apart) shares the process's meter", async () => {
+    // The process's (boot) row is the first case's: as if it ran, so this case holds when it did not (70475-5, lane 70576).
+    (globalThis as unknown as { __lbMeter: { booted: boolean } }).__lbMeter.booted = true;
     vi.resetModules();
     const copy = await import("@/lib/budget/request-meter");
     expect(copy.meterRequest).not.toBe(meterRequest);
