@@ -6,6 +6,8 @@
 // - a uid change stops the previous user's loop and starts one for the new user (:25-26), and a
 //   remount after it reuses the new loop (:46 `tab !== mine`);
 // - a signed-out 401 from /api/sync clears this browser's data for the page's user (:30).
+// Lane 70548 (review 70508's findings): the reply's intervalMs reaches SyncLoop (:31, 70508-1),
+// and the loop's request is a POST, the only method the route exports (:29, 70508-2).
 //
 // Same harness as tests/lane70205-sync-on-load-one-loop-and-tz-write.test.ts: the component
 // called as a function with useEffect stubbed (cleanups kept so a test can unmount), fetch, the
@@ -16,6 +18,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   uid: "aaaaaaaaaaaa",
   posts: 0,
+  postsAt: [] as number[],
+  methods: [] as (string | undefined)[],
+  intervalMs: 120_000,
+  t0: 0,
   reply: "ok" as "ok" | "signed-out",
   visibility: "visible",
   listeners: [] as { type: string; fn: () => void }[],
@@ -50,6 +56,10 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-12-11T15:00:00Z"));
   state.uid = A;
   state.posts = 0;
+  state.postsAt = [];
+  state.methods = [];
+  state.intervalMs = 120_000;
+  state.t0 = Date.now();
   state.reply = "ok";
   state.visibility = "visible";
   state.listeners = [];
@@ -75,13 +85,15 @@ beforeEach(() => {
   vi.stubGlobal("localStorage", storage(() => state.local));
   vi.stubGlobal("sessionStorage", storage(() => new Map()));
   vi.stubGlobal("indexedDB", { deleteDatabase: (n: string) => void state.deleted.push(n) });
-  vi.stubGlobal("fetch", async (url: string) => {
+  vi.stubGlobal("fetch", async (url: string, init?: { method?: string }) => {
     if (url !== "/api/sync") throw new Error(`unexpected fetch ${url}`);
     state.posts++;
+    state.postsAt.push(Date.now() - state.t0);
+    state.methods.push(init?.method);
     if (state.reply === "signed-out") {
       return new Response("{}", { status: 401, headers: { "x-lb-signed-out": "1" } });
     }
-    return Response.json({ ok: true, skipped: true, intervalMs: 120_000 });
+    return Response.json({ ok: true, skipped: true, intervalMs: state.intervalMs });
   });
   vi.resetModules();
 });
@@ -173,5 +185,31 @@ describe("70411: SyncOnLoad's visibility, tab-return, uid-change and sign-out pa
     expect(state.posts).toBe(1);
     expect([...state.local.keys()]).toEqual([`lb-nowplaying@${A}`]);
     expect(state.deleted).toEqual([]);
+  });
+});
+
+describe("70508: the request SyncOnLoad sends and the interval its reply sets", () => {
+  it("70508-2: the loop's request is a POST (the route exports only POST)", async () => {
+    const { SyncOnLoad } = await import("@/components/sync-on-load");
+    SyncOnLoad();
+    await vi.advanceTimersByTimeAsync(1000);
+    console.log(`70508-2 methods: ${state.methods} (want POST)`);
+    expect(state.methods).toEqual(["POST"]);
+  });
+
+  it("70508-1: a reply carrying economy's 5-minute interval moves the next POST to 5 minutes", async () => {
+    state.intervalMs = 300_000;
+    const { SyncOnLoad } = await import("@/components/sync-on-load");
+    SyncOnLoad();
+    await vi.advanceTimersByTimeAsync(11 * 60_000);
+    console.log(`70508-1 POSTs at ms: ${state.postsAt} (want 0,300000,600000)`);
+    expect(state.postsAt).toEqual([0, 300_000, 600_000]);
+  });
+
+  it("70508-1 control: the normal 2-minute reply keeps 2 minutes", async () => {
+    const { SyncOnLoad } = await import("@/components/sync-on-load");
+    SyncOnLoad();
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(state.postsAt).toEqual([0, 120_000, 240_000]);
   });
 });
