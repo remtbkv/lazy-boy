@@ -290,7 +290,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/sync/route.ts",
     kind: "route",
     gate: "const user = await requireRouteUser();",
-    does: "harvests recently-played with Rem's grant into plays/tracks; writes meta user_tz from the tzoffset cookie and the sync stamps",
+    does: "harvests recently-played with Rem's grant into plays/tracks; writes meta user_tz_offset from the tzoffset cookie (only when it changes) and the sync stamps",
     cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
     invoke: async () => (await route("@/app/api/sync/route", "POST")())(),
   },
@@ -418,7 +418,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/cron/daily/route.ts",
     kind: "route",
     gate: "if (!cronAuthorized(req)) {",
-    does: "the daily chores: recompute all-time totals, rebuild the Home payload, prune api_log and client_metrics, the played_at check, the usage check",
+    does: "the daily chores: recompute all-time totals, rebuild the Home payload, prune api_log and client_metrics, the played_at check, the usage check (with the quota_pace mark), the budget record and mode; then the daily_at stamp",
     cells: cronCells({
       vercelCron: { target: "allow", rule: "Bearer $CRON_SECRET → the chores (vercel.json, 09:00 UTC)" },
       cronjobOrg: EXT_TRIPWIRE,
@@ -441,12 +441,15 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/cron/health/route.ts",
     kind: "route",
     gate: "if (!cronCaller(req.headers.get(\"authorization\"))) {",
-    does: "the hourly health check: the owner's capture health, the daily stamp, the pace verdict, isolation events; replies ok/reasons/unchecked and nothing about anyone's listening",
-    cells: cronCells({
-      vercelCron: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET (src/lib/cron-auth.ts)" },
-      zenbookPinger: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET (src/lib/cron-auth.ts)" },
-      cronjobOrg: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET_EXT opens this route and /api/cron/sync only (PLAN §5.5)" },
-    }),
+    does: "the hourly health check: the owner's capture health, the daily stamp, the pace verdict, isolation events, the budget mode and the CPU meter's last write; replies ok/reasons/unchecked and nothing about anyone's listening",
+    cells: cronCells(
+      {
+        vercelCron: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET (src/lib/cron-auth.ts)" },
+        zenbookPinger: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET (src/lib/cron-auth.ts)" },
+        cronjobOrg: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET_EXT opens this route and /api/cron/sync only (PLAN §5.5)" },
+      },
+      R.cronCaller,
+    ),
     invoke: async () => (await route("@/app/api/cron/health/route", "GET")())(request("/api/cron/health")),
   },
   // Auth.js
@@ -630,7 +633,7 @@ export const ENTRIES: Entry[] = [
     kind: "action",
     gate: "const user = await requireActionUser();",
     reaches: true,
-    does: "creates a playlist on Rem's account from a Describe preview's uris; records it (off without ANTHROPIC_API_KEY)",
+    does: "creates a playlist on Rem's account from a Describe preview's uris; records it (off without ANTHROPIC_API_KEY or in freeze)",
     cells: userCells("requireActionUser: no session → { ok: false } before any read"),
     invoke: async () => {
       process.env.ANTHROPIC_API_KEY = "authz-not-a-key";
@@ -685,7 +688,7 @@ export const ENTRIES: Entry[] = [
       kind: "action",
       gate: "const user = await requireActionUser();",
       does,
-      cells: userCells("gated(): requireActionUser refused → an empty answer before any read"),
+      cells: userCells("gatedRead(): requireActionUser refused → an empty answer before any read"),
       invoke: async () => historyAction(name, ...(args as readonly unknown[])),
     }),
   ),
@@ -732,7 +735,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(app)/usage/page.tsx",
     kind: "page",
     gate: "if (!user.admin) notFound();",
-    does: "renders the admin's page: per-page timings, the rows-read ledger, the Spotify call breakdown, capture health",
+    does: "renders the admin's page: capture health, the budget, per-page timings, the Spotify call breakdown, the recently-played quota, the rows-read ledger",
     cells: userCells("requirePageUser: no session → redirect('/login') before any read", {
       friendA: { target: "deny", rule: "requirePageUser refuses a uid that is not OWNER_UID; past it, /usage is the admin's (notFound() otherwise)" },
       friendB: { target: "deny", rule: "requirePageUser refuses a uid that is not OWNER_UID; past it, /usage is the admin's (notFound() otherwise)" },

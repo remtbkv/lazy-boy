@@ -58,6 +58,63 @@ export function registryFor(code: { id: string; file: string }): Entry[] {
   return ENTRIES.filter((e) => e.id === code.id);
 }
 
+/** `src` with its `//` and `/* *\/` comments blanked (newlines kept), so a call a comment names is
+ *  not read as a call (70552-3: fail()'s comment named getSpotify). Strings, template literals and
+ *  regex literals are skipped whole. */
+function stripComments(src: string): string {
+  let out = "";
+  let i = 0;
+  const blank = (s: string) => s.replace(/[^\n]/g, " ");
+  const skipQuoted = (q: string) => {
+    let j = i + 1;
+    while (j < src.length && src[j] !== q && src[j] !== "\n") j += src[j] === "\\" ? 2 : 1;
+    return j + 1;
+  };
+  const skipTemplate = (from: number): number => {
+    let j = from + 1;
+    while (j < src.length && src[j] !== "`") {
+      if (src[j] === "\\") j += 2;
+      else if (src[j] === "$" && src[j + 1] === "{") {
+        let depth = 1;
+        j += 2;
+        while (j < src.length && depth) {
+          if (src[j] === "`") j = skipTemplate(j);
+          else {
+            if (src[j] === "{") depth++;
+            else if (src[j] === "}") depth--;
+            j++;
+          }
+        }
+      } else j++;
+    }
+    return j + 1;
+  };
+  while (i < src.length) {
+    const c = src[i];
+    const two = src.slice(i, i + 2);
+    let end = i + 1;
+    if (two === "//") end = src.indexOf("\n", i) === -1 ? src.length : src.indexOf("\n", i);
+    else if (two === "/*") end = src.indexOf("*/", i + 2) === -1 ? src.length : src.indexOf("*/", i + 2) + 2;
+    else if (c === '"' || c === "'") end = skipQuoted(c);
+    else if (c === "`") end = skipTemplate(i);
+    else if (c === "/" && /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\breturn)$/.test(src.slice(0, i).trimEnd())) {
+      let j = i + 1;
+      let cls = false;
+      while (j < src.length && src[j] !== "\n" && (cls || src[j] !== "/")) {
+        if (src[j] === "\\") j++;
+        else if (src[j] === "[") cls = true;
+        else if (src[j] === "]") cls = false;
+        j++;
+      }
+      end = j + 1;
+    }
+    end = Math.min(end, src.length);
+    out += two === "//" || two === "/*" ? blank(src.slice(i, end)) : src.slice(i, end);
+    i = end;
+  }
+  return out;
+}
+
 /** An action's own body, then the bodies of the local helpers it calls, each with its offset in
  *  `src` (-1 for a function not found). */
 function actionBodies(src: string, e: Entry): { at: number; text: string }[] {
@@ -70,7 +127,7 @@ function actionBodies(src: string, e: Entry): { at: number; text: string }[] {
     return { at: start, text: src.slice(start, end === -1 ? undefined : start + 1 + end) };
   };
   const own = body(name);
-  const helpers = [...own.text.matchAll(/\b([a-z]\w+)\(/g)]
+  const helpers = [...stripComments(own.text).matchAll(/\b([a-z]\w+)\(/g)]
     .map((m) => m[1])
     .filter((h) => h !== name && new RegExp(`^(?:async )?function ${h}\\b`, "m").test(src));
   return [own, ...[...new Set(helpers)].map(body)];
@@ -107,7 +164,7 @@ const WRITE = /^(set|record|store|upsert|delete|remove|clear|rebuild|recompute|p
 export function callsOf(e: Entry): { store: string[]; spotify: string[]; via: string[] } {
   if (e.kind === "auth") return { store: [], spotify: [], via: ["Auth.js"] };
   const file = read(e.file);
-  const src = sourceOf(e);
+  const src = stripComments(sourceOf(e));
   const imported = (mod: RegExp) =>
     [...file.matchAll(/import\s*\{([^}]*)\}\s*from\s*"([^"]+)"/g)]
       .filter((m) => mod.test(m[2]))
