@@ -148,7 +148,7 @@ becomes. Line numbers are `db.ts` unless a file is named.
 | `player_last_active`, `rp_last_harvest` | `setHarvestGate` 2368 ← cron `route.ts:138, 159, 163` | `getHarvestGate` 2364 ← `route.ts:129`, every tick | every tick while playing, every harvest | per user |
 | `spotify_cooldown_until` | `setSpotifyCooldownUntil` 2380 ← `spotify/client.ts:182` (a ban longer than `HARD_BAN_S`) | 2376 ← `home/page.tsx:81`, `playlists-sync.ts:35`, `sync/history.ts:34` | on a hard ban | global for app-level bans; see §7.4 |
 | `played_at_convention` | `checkPlayedAtConvention` 1063, only from the cron's daily block | nothing in the app (a "capture-health surface" is planned, 1043) | never in practice: the daily block has not run since Aug 10 (STORE_MIGRATION §3); absent from S-Oct14 | global (a fact about Spotify's API), computed from any user with enough plays |
-| `clean_backup_pref` | **no writer** (LOGIC_AUDIT_2026-08-19.md:230) | `getCleanBackupPref` 2397 ← `actions.ts:137`, `history-actions.ts:49` | never written; absent from S-Oct14 | per user if it ever gets a writer |
+| `clean_backup_pref` | **no writer** (LOGIC_AUDIT_2026-08-19.md:232) | `getCleanBackupPref` 2397 ← `actions.ts:137`, `history-actions.ts:49` | never written; absent from S-Oct14 | per user if it ever gets a writer |
 | `last_sync_added` | no code since `1d43bc7` (2026-06-03) | nothing | dead row, still in S-Oct14 | drop |
 
 So two key kinds stay global (`spotify_cooldown_until`, `played_at_convention`), two are dead

@@ -7,7 +7,7 @@
 //     not-skipped (be permissive). A play is ruled the moment it lands."
 //   db.ts recordPlays — an out-of-order insert "makes the row immediately AFTER it wrong …
 //     Re-open the successor of each such insert" (played_at is an END stamp, C1).
-//   docs/LOGIC_AUDIT_2026-08-19.md:55-61 (T1.6) — the bug this machinery fixes.
+//   docs/LOGIC_AUDIT_2026-08-19.md:57-63 (T1.6) — the bug this machinery fixes.
 // Together those say a verdict is a fact about the TIMELINE. So the same set of plays,
 // delivered in any arrival order, must converge to the same verdicts and the same reader
 // answers. That is the property below.

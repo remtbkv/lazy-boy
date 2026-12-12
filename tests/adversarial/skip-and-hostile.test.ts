@@ -10,7 +10,7 @@
 //   db.ts:768-774 — backfill rows "are EXCLUDED from every listening counter — all-time
 //     totals, the day strip, day rows — and INCLUDED wherever a song's history/existence is
 //     the point (the search payloads, per-play history, source labels, the all-time list)."
-//   docs/LOGIC_AUDIT_2026-08-19.md:49-53 (T1.5) — `since` must not read as the sentinel.
+//   docs/LOGIC_AUDIT_2026-08-19.md:51-55 (T1.5) — `since` must not read as the sentinel.
 import { beforeEach, describe, expect, it } from "vitest";
 import { ownerStore } from "../owner-store";
 import { DAY_MS, iso, play, resetStore, verdicts } from "./helpers";
