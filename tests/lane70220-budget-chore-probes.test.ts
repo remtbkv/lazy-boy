@@ -40,7 +40,8 @@ beforeEach(async () => {
   Object.assign(fail, { getMode: false, setMode: false, readDay: false, recordDay: false });
   await resetStore();
   tursoReplies({ rows_read: 230_000_000, rows_written: 0 }); // freeze on Oct 16
-});
+  // 70475-12, lane 70570: the first call pays the file's first store open (resetStore); 0.8-8.5 s alone at load 31-127, past the 10 s hook default in full runs.
+}, 60_000);
 afterEach(() => {
   globalThis.fetch = realFetch;
 });

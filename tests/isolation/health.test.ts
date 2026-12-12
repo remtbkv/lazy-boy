@@ -64,7 +64,8 @@ describe("/api/cron/health", () => {
     process.env.CRON_SECRET = "zen-secret";
     process.env.CRON_SECRET_EXT = "ext-secret";
     await resetStore();
-  });
+    // 70475-9, lane 70570: the first call pays the file's first store open (resetStore); 0.6-3.8 s alone at load 61-133, past the 10 s hook default in full runs.
+  }, 60_000);
 
   it("refuses no secret and a wrong one; accepts either pinger's", async () => {
     expect((await call()).status).toBe(401);

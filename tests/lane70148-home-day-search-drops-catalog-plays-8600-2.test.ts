@@ -51,7 +51,8 @@ describe("8600-2: Home's day-scoped search leaves out catalog plays, as the day 
       });
     }
     hist = (await store.getHistoryIndex(null)) as unknown as HistoryPayload;
-  });
+    // 70475-1, lane 70570: the file's first store open (resetStore) plus seeding; 0.6-6.5 s alone at load 50-140, past the 10 s hook default in full runs.
+  }, 60_000);
 
   it("control: the day list counts only the two real plays on that day", async () => {
     expect((await store.getPlaysByDay(DAY, NY)).map((r) => [r.name, r.plays])).toEqual(

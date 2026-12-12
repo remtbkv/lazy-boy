@@ -45,7 +45,8 @@ describe("70115-4: the history payload's day list leaves out catalog plays, as g
         args: [id, SENTINEL],
       });
     }
-  });
+    // 70475-3, lane 70570: the file's first store open (resetStore) plus seeding; 0.1-7.5 s alone at load 28-145, past the 10 s hook default in full runs.
+  }, 60_000);
 
   it("control: the strip and the day's rows count the two real plays", async () => {
     const card = (await store.getDailyStats(NY, 100000)).find((d) => d.day === DAY);

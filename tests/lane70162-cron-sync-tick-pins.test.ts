@@ -122,7 +122,8 @@ describe("/api/cron/sync tick, the promises no test held (lane 70162)", () => {
     t = Date.now() - 2 * 60_000;
     await ownerStore().setHarvestGate({ lastActive: t - 60_000, lastHarvest: t });
     await ownerStore().setLibrarySyncedAt();
-  });
+    // 70475-11, lane 70570: the first call pays the file's first store open (resetStore) plus three writes; 1.0-7.9 s alone at load 62-114, past the 10 s hook default in full runs.
+  }, 60_000);
 
   it("M15: a paused device is not playback: no harvest, the tick is idle", async () => {
     s.player = { isPlaying: false };
