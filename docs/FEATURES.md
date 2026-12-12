@@ -201,10 +201,14 @@ AI playlist (ROADMAP Phase 4), which would have sent track titles to a model.
   the rule: the playlist grid to resolve a playlist name (`fuzzyFilter`, han-folded; an
   ambiguous or unknown name is a plain error), the named playlist's cached tracks, Liked Songs,
   the two cached search payloads for the whole library and for every play, and an identity probe
-  for a uri or a length a payload lacks. Songs match across sources on `(artist, title)`.
+  for a uri or a length a payload lacks; when the probe finds no uri for a picked song (a track
+  re-tagged after its cached payload was built), the rule runs once more over the payloads it
+  reads, read fresh, and a picked song still without a uri leaves the count and the rows. Songs match across sources on `(artist, title)`.
   Skipped and catalog plays never count. A length filter over more than 2,000 songs of unknown
   length is refused (the probe would cost ~2 rows a song); narrow it to a playlist, Liked Songs
-  or the history first. Charged on /usage as `describe_playlist` (`describePlaylistRows`).
+  or the history first. Charged on /usage as `describe_playlist` (`describePlaylistRows`); a
+  payload it reads uncached (a cold cache, or the fresh rerun after a probe miss) is charged as
+  `library_payload` / `history_payload`, like any other rebuild of that payload.
 - **Nothing touches Spotify before Create.** Create is `createFromUris` (createPlaylist + adds in
   batches of 100) with the preview's uris (≤ 500, `spotify:track:` only), behind
   `requireActionUser` and a per-name action lock, like Subtract's save.
