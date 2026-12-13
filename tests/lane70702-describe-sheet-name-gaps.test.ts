@@ -4,8 +4,6 @@
 // no network), up to its first describe block.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement, Fragment, type ReactElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { MAX_TEXT_CHARS } from "@/lib/ai/rule";
 
 type Slot = { v?: unknown; set?: (u: unknown) => void; ref?: { current: unknown }; deps?: unknown[]; cleanup?: void | (() => void) };
 type Inst = { slots: Slot[]; i: number; seen: boolean };
@@ -151,7 +149,6 @@ function all(pred: (e: El) => boolean, node: ReactNode = tree, out: El[] = []): 
 }
 const textOf = (n: ReactNode): string =>
   Array.isArray(n) ? n.map(textOf).join("") : n && typeof n === "object" ? textOf((n as El).props.children) : n == null || typeof n === "boolean" ? "" : String(n);
-const html = () => renderToStaticMarkup(createElement(Fragment, null, tree));
 const buttons = (label: string) => all((e) => e.type === "button" && textOf(e.props.children).trim() === label);
 const button = (label: string) => {
   const b = buttons(label);
@@ -160,8 +157,6 @@ const button = (label: string) => {
 };
 const textarea = () => all((e) => e.type === "textarea")[0];
 const nameInput = () => all((e) => e.type === "input" && e.props["aria-label"] === "Playlist name")[0];
-const dialog = () => all((e) => e.props.role === "dialog")[0];
-const paragraphs = () => all((e) => e.type === "p");
 
 // ---- the fake route ----
 
@@ -175,12 +170,6 @@ const fetchStub = (url: string, init: RequestInit) => {
   if (!next) return new Promise<Res>(() => {});
   return next();
 };
-/** A fetch that stays open until `release` is called. */
-function held() {
-  let release!: (r: Res) => void;
-  answers.push(() => new Promise<Res>((r) => (release = r)));
-  return (r: Res) => release(r);
-}
 
 const TEXT = "liked songs over 6 minutes";
 const NAME = "Liked songs over 6 minutes";

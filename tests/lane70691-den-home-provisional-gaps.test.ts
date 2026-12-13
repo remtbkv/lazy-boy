@@ -192,22 +192,6 @@ const row = (id: string, name: string, plays = 1, at = "2026-12-10T15:00:00.000Z
 const day = (d: string, plays: number, durationMs = 1_800_000) => ({ day: d, plays, uniqueTracks: plays, durationMs });
 const STRIP = [day(T, 10), day(Y, 20), day(B, 30), day(Z, 40), day(C, 50)];
 const ALL = { plays: 150, durationMs: 9_000_000, since: "2026-01-01T00:00:00.000Z" };
-const minute = (isoStr: string) => Date.parse(isoStr) / 60000;
-
-/** A history payload (history-days.ts shape) whose newest play is on T. */
-const HIST = {
-  images: [],
-  albums: [],
-  sources: ["Mix"],
-  tracks: [
-    ["Song T", "Artist", -1, -1, 200_000],
-    ["Song Y", "Artist", -1, -1, 200_000],
-  ],
-  plays: [
-    [0, minute("2026-12-10T15:00:00Z"), 0],
-    [1, minute("2026-12-09T15:00:00Z"), 0],
-  ],
-};
 
 const answer = (id: string, title: string, progressMs: number, durationMs = 200 * S) => ({
   track: { id, title, artist: "Artist", album: null, albumImage: null },
@@ -269,12 +253,6 @@ const cards = () => named(tree, "DayCards")[0].props as {
   onExtend: (n: number) => Promise<boolean>;
 };
 const tracks = () => H.slots.find((s) => s.kind === "state" && s.init === props.initialTracks)!.v as Row[];
-const island = () => named(tree, "SearchIsland")[0].props as {
-  onQuery: (q: string) => void;
-  onFocusChange: (f: boolean) => void;
-  children: unknown;
-};
-const songs = () => named(tree, "SongResult").map((e) => (e.props.entry as { name: string }).name);
 async function click(d: string) {
   cards().onSelect(d);
   render();
@@ -283,12 +261,6 @@ async function click(d: string) {
 /** Answer the i-th refreshHistoryAction call. */
 async function answerRefresh(i: number, v: unknown) {
   H.refresh[i].resolve(v);
-  await flush();
-}
-/** Load the history payload as the pair would (its settle step). */
-async function landHistory() {
-  H.pair!.d.onSettle({ status: "memory", build: true, playsKnown: true, lib: null, hist: HIST }, HIST);
-  render();
   await flush();
 }
 const NOT_OK = { ok: false };
