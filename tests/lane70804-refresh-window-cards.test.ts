@@ -37,6 +37,7 @@ const noonDaysAgo = (k: number) => {
   return d.toISOString();
 };
 
+// The control case's 14 cards come from the 45 plays the first case stores, so the cases keep file order (70869-1).
 describe("70804: the refresh answers `days` cards on a history with a play every day", { shuffle: false }, () => {
   it("30 cards asked, 30 answered; 20 asked, 20 answered (a play on each of the last 45 days)", async () => {
     await setBudgetMode("freeze");

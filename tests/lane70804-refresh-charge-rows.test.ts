@@ -51,6 +51,7 @@ async function chargedSince(from: { calls: number; rows: number }) {
   return { calls: 0, rows: 0 };
 }
 
+// The second case counts the first case's 10 plays and runs in the freeze mode the first case sets, so the cases keep file order (70869-1).
 describe("70804: history_refresh charges the rows each of its reads returned", { shuffle: false }, () => {
   it("10 plays, held minute = the newest: 1 head row + the 10 the 50-row read returned", async () => {
     await setBudgetMode("freeze");

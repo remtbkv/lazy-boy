@@ -35,7 +35,7 @@ const noonDaysAgo = (k: number) => {
   return d.toISOString();
 };
 
-describe("70804: the history reads' caps", { shuffle: false }, () => {
+describe("70804: the history reads' caps", () => {
   it("searchPlaysAction answers 500 of 501 matching plays", async () => {
     const plays = Array.from({ length: 501 }, (_, i) =>
       rec(`s${i}`, new Date(Date.parse("2026-11-01T00:00:00.000Z") + i * 60_000).toISOString()),
