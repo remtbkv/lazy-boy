@@ -102,6 +102,7 @@ describe("/api/now-playing: a failed context-name lookup keeps the track", () =>
     const pending = trackNoContext(uri, async () => {
       throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
     });
+    pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(3_000);
     const store = await pending;
     expect(await store.getContextName(uri)).toBeUndefined();
