@@ -75,7 +75,7 @@ See `docs/FEATURES.md`.
 - `docs/SECURITY.md` — token handling + pre-production checklist.
 - `docs/ROADMAP.md` — prioritized backlog (from the prototype's `future.txt`).
 
-Each of the `docs/*.md` files listed above ends with a **Related** line linking the others, so you can follow the chain
+Each of the `docs/*.md` files listed above ends with a **Related** line linking some of the others (each links `docs/ARCHITECTURE.md`, which links them all), so you can follow the chain
 from whichever one you land in.
 
 ## Stack
