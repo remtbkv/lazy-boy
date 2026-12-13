@@ -19,7 +19,7 @@ const BINARY_EXT = new Set([
 ]);
 // Spotify's brand green, its hover shade, its dark shade, and the brand green as rgb() or rgba(),
 // comma or space syntax (finding 70845-1).
-const GREEN = /#1db954|#1ed760|#15833c|rgba?\(\s*29[\s,]+185[\s,]+84\b/i;
+const GREEN = /#1db954|#1ed760|#15833c|rgba?\(\s*29[\s,_]+185[\s,_]+84\b/i;
 
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
