@@ -29,7 +29,8 @@ if (!URL_PRIMARY) throw new Error("TURSO_DATABASE_URL missing (run with --env-fi
 
 const DEMO = process.argv.includes("--demo");
 // How long a mid-flight sync gets to finish before a mismatch is called a real failure.
-const RACE_RECHECK_MS = 2000;
+// The tests set VERIFY_RECHECK_MS=0 (tests/lane811{1,2}-helpers.ts); production runs leave it unset.
+const RACE_RECHECK_MS = Number(process.env.VERIFY_RECHECK_MS ?? 2000);
 
 // ── logic shared with / copied from src/lib/db.ts ──────────────────────────────────────
 // These must match the store, or the comparison is meaningless. The skip verdict and the

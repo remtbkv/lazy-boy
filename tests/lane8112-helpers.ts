@@ -16,7 +16,7 @@ export const scratch = mkdtempSync(path.join(tmpdir(), "lb8095-"));
 const root = path.resolve(__dirname, "..");
 
 export function childEnv(): Record<string, string> {
-  return { PATH: process.env.PATH!, HOME: scratch, OWNER_UID: ownerUid(), TURSO_DATABASE_URL: DB };
+  return { PATH: process.env.PATH!, HOME: scratch, OWNER_UID: ownerUid(), TURSO_DATABASE_URL: DB, VERIFY_RECHECK_MS: "0" };
 }
 
 /** Run a script; `--user` always, `--db` for the two importers. Returns status + output. */
