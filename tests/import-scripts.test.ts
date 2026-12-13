@@ -160,6 +160,7 @@ describe("backfill-from-backstop (D3)", () => {
   });
 });
 
+// The first case's exact 2026-07-05 list holds only before the track-row case inserts on that day, so the cases keep file order (70793-3).
 describe("import-extended-history (D2)", { shuffle: false }, () => {
   const D = "2026-07-05";
   const t = (hhmmss: string) => `${D}T${hhmmss}.000Z`;

@@ -55,6 +55,7 @@ const rec = (id: string, hhmm: string, ctx?: string): RecentItem => ({
   contextUri: ctx ?? null,
 });
 
+// The rerun case reads the first case's Home payload, and the cooldown case would starve the first case's harvest, so the cases keep file order (70793-2).
 describe("syncRecentPlays (fake Spotify, real store)", { shuffle: false }, () => {
   it("harvests, resolves context names, negative-caches dead ones, rebuilds the payload", async () => {
     const sp = fakeSp({

@@ -24,6 +24,7 @@ function expectOnly(v: ReturnType<typeof verify>, failing: string | null, alsoFa
   expect(v.status, v.out).toBe(failing ? 1 : 0);
 }
 
+// The --demo case runs on the store the first case builds, so the cases keep file order (70793-2).
 describe("verify-derived known answers", { shuffle: false }, () => {
   it("passes a clean store and fails exactly the planted kind, one at a time", async () => {
     await owner.upsertStoredPlaylist({ id: "pl1", name: "Mix", ownerId: "me", image: null, trackCount: 2 });

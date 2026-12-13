@@ -40,6 +40,7 @@ async function tablesIn(url: string): Promise<{ names: Set<string>; count: (t: s
   };
 }
 
+// The api_log.source case reads the telemetry schema the first case's writes create, so the cases keep file order (70793-2).
 describe("two stores: core and telemetry", { shuffle: false }, () => {
   it("telemetry rows land in the telemetry file and core rows in the core file", async () => {
     const coreUrl = process.env.TURSO_DATABASE_URL!;

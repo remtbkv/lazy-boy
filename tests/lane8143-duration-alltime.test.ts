@@ -15,6 +15,7 @@ const D = "2026-07-08";
 const metaValue = async (key: string) =>
   (await q("SELECT value FROM meta WHERE key = ?", [key]))[0]?.value as string | undefined;
 
+// The first case's 3 plays hold only before the later cases add plays, so the cases keep file order (70793-3).
 describe("8133: a duration landing outside the library sync", { shuffle: false }, () => {
   it("leaves no stale all-time totals once the verdict flips", async () => {
     await owner.recordPlays([play("p0", `${D}T10:00:00.000Z`, 200_000)]);

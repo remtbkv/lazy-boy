@@ -11,6 +11,7 @@ import { captured, exportRow, play, runScript, verifyLine, writeDump, writeExpor
 
 const owner = ownerStore();
 
+// The extended-history case's plays=4 holds only before the backstop case adds plays, so the cases keep file order (70793-3).
 describe("8095-2: the all-time totals after an import", { shuffle: false }, () => {
   it("count the imported plays (extended history)", async () => {
     const D = "2026-07-09";

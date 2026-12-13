@@ -64,6 +64,7 @@ async function expectFreshTotals() {
   return left;
 }
 
+// The first case's 10 plays hold only before the later cases add plays, so the cases keep file order (70793-3).
 describe("8150-2: one library sync refreshes the totals at most once", { shuffle: false }, () => {
   it(`K=${K} changed playlists, each landing one imported song's duration`, async () => {
     for (let i = 0; i < K; i++) await importSong(`imp${i}`, `2026-06-${String(10 + i).padStart(2, "0")}`);

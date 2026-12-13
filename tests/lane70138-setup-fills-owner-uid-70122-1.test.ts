@@ -35,6 +35,7 @@ function setup(dir: string) {
 const value = (text: string, key: string) => text.match(new RegExp(`^${key}=(.*)$`, "m"))?.[1];
 const envLocal = (dir: string) => readFileSync(path.join(dir, ".env.local"), "utf8");
 
+// The second-run control reads the .env.local the first case writes, so the cases keep file order (70793-2).
 describe("lane 70138: npm run setup fills OWNER_UID with AUTH_SECRET (70122-1)", { shuffle: false }, () => {
   const dir = scratch();
 
