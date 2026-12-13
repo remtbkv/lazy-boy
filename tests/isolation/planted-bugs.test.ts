@@ -66,6 +66,7 @@ async function userCacheOver(impl: unknown) {
 
 beforeEach(async () => {
   faithful.__cache.clear();
+  pending.tasks.length = 0;
   await resetStore();
   vi.spyOn(console, "error").mockImplementation(() => {});
   process.env.SPOTIFY_CLIENT_ID = "cid";
