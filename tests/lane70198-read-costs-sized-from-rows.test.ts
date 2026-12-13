@@ -85,6 +85,14 @@ beforeAll(async () => {
   // sized every linear reader off this number.
   const stats = await owner.recomputeAllTimeStats();
   expect(stats.plays).toBe(PLAYS - SKIPPED - BACKFILL);
+  // Every case below is sized off meta plays_rows, which only the daily context pass writes
+  // (countPlaysRows); without it the size falls back to the 650 above. Run the pass here and
+  // wait for its charge, which lands after the meta write, so no case depends on the
+  // contexts case running first and that case's window sees only its own charge (70793-5).
+  const pass = await ledger("contexts_full_pass");
+  await owner.unresolvedContextUris();
+  expect((await chargedSince("contexts_full_pass", pass)).calls).toBe(1);
+  expect((await q("SELECT value FROM meta WHERE key = 'plays_rows'"))[0]?.value).toBe(String(PLAYS));
 });
 
 describe("70146-1: the linear readers are sized off the plays table's rows, skipped and backfill included", () => {
