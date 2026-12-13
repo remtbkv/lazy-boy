@@ -2,7 +2,7 @@
 // contract, the unique-song count, the cross-instance lock, and the cooldown's MAX rule.
 //
 // Documented contract, quoted:
-//   db.ts:2976-2980 (removeCachedPlaylistTrack) — "COMPACT the positions after the delete.
+//   db.ts:2905-2909 (removeCachedPlaylistTrack) — "COMPACT the positions after the delete.
 //     diffPositions treats the cached array's INDEX as the position value, so a gap left by
 //     this delete made the next store overwrite the wrong slot (a track silently vanished
 //     from the cache) or trim a live row … One correlated-subquery renumber keeps
@@ -12,11 +12,11 @@
 //     (`Dupes removed from: …`) never count. names.ts:12-16 clamps the derived name to 100.
 //   db.ts:2612-2619 (getUniqueSongCount) — "Count of DISTINCT songs (by case-insensitive
 //     artist+title) … 0 until first cached."
-//   db.ts:3439-3441 (acquireLock) — "Returns an owner token … null if the lock is held. The
+//   db.ts:3368-3370 (acquireLock) — "Returns an owner token … null if the lock is held. The
 //     owner check stops a holder that overran its TTL from releasing the lock someone else
-//     has since acquired." db.ts:3446-3449 — same-millisecond acquisitions must not mint the
+//     has since acquired." db.ts:3375-3378 — same-millisecond acquisitions must not mint the
 //     same token.
-//   db.ts:3234 (setSpotifyCooldownUntil) — "MAX, not overwrite: a later, shorter ban
+//   db.ts:3163 (setSpotifyCooldownUntil) — "MAX, not overwrite: a later, shorter ban
 //     must never SHORTEN a persisted longer one."
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSpotifyCooldownUntil, setSpotifyCooldownUntil } from "@/lib/db";
