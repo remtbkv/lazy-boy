@@ -7,7 +7,7 @@
 //     this delete made the next store overwrite the wrong slot (a track silently vanished
 //     from the cache) or trim a live row … One correlated-subquery renumber keeps
 //     index === position, which is the invariant every diff consumer assumes."
-//   db.ts:3101-3109 (getLibraryTracks) — Liked Songs + every OWNED playlist; other
+//   db.ts:3030-3041 (getLibraryTracks) — Liked Songs + every OWNED playlist; other
 //     `Cleaned: …` playlists DO count; the target's own `Cleaned: <name>` does not; backups
 //     (`Dupes removed from: …`) never count. names.ts:12-16 clamps the derived name to 100.
 //   db.ts:2612-2619 (getUniqueSongCount) — "Count of DISTINCT songs (by case-insensitive
