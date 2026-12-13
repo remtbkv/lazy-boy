@@ -51,7 +51,6 @@ describe("70706: the Playlists page hands the grid the whole library", () => {
   beforeEach(resetStore);
 
   it("the grid gets every stored playlist in order, followed ones too, and the unique-song count (G4, G5)", async () => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "");
     await store.storePlaylists(
       [
         { id: "a", name: "A", ownerId: "me", image: null, trackCount: 2 },

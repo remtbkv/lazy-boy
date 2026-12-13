@@ -231,9 +231,8 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   store epoch and a content version: `meta.library_seq` for the library payload, the slow
   marker (`write_seq` published at most every 10 min, `slowSeq`) for the history payload and
   the all-time list. A payload read with no version runs fresh and caches nothing
-  (`getLibraryIndex`, `getHistoryIndex`): a search route's or a Describe a playlist preview's
-  read when its version read fails, and the preview's rerun when its identity probe misses a
-  picked song (`describe-run.ts`, `runRule`), each time it happens.
+  (`getLibraryIndex`, `getHistoryIndex`): a search route's read when its version read fails,
+  each time it happens.
 - **The store lived on the Zenbook from 2026-08-08 to 2026-10-16.** Turso's free org
   hard-blocked reads on 2026-08-08 at 102.8% of the month's rows_read; production could render
   nothing, and the emergency bridge became the architecture when Rem chose to keep it: a
@@ -289,8 +288,6 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
 - `search/library`, `search/history` (GET) — Home's two search payloads; `private, no-store`, the
   uid in the ETag and body.
 - `playlists/[id]/tracks` (POST) — one playlist's snapshot check and re-page.
-- `playlists/describe` (POST) — Describe a playlist's preview; 503 without the key or in freeze,
-  429 past 20 a day.
 - `build` (GET) — this deployment's build id; unauthenticated, no DB, fetched with credentials
   omitted.
 - `cron/health` (GET) — the hourly health check (cron-job.org); 500 with reasons.

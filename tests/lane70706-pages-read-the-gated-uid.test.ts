@@ -44,7 +44,6 @@ describe("70706: the Playlists pages read the store of the uid their gate return
   afterEach(() => vi.unstubAllEnvs());
 
   it("the grid, gated as a friend: forUser refuses, the owner's playlists are never handed out (G2)", async () => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "");
     gate.uid = FRIEND;
     const r = await GridPage().then(
       () => "rendered",
@@ -65,7 +64,6 @@ describe("70706: the Playlists pages read the store of the uid their gate return
   });
 
   it("control: gated as the owner, both pages render", async () => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "");
     gate.uid = ownerUid() as string;
     await expect(GridPage()).resolves.toBeTruthy();
     await expect(DetailPage({ params: Promise.resolve({ id: "rem-pl" }) })).resolves.toBeTruthy();

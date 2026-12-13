@@ -98,13 +98,9 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
 - [ ] **AI playlist** — send playlist track titles to an LLM with formatting rules, get an
       organized playlist back, preview + confirm/retry-with-instructions, then create.
       (Natural fit for the Claude API; see `claude-api` skill.)
-      **Not built, by policy:** sending track titles to a model is ingesting Spotify Content
-      into an AI model, which Spotify's Developer Policy bans (RULINGS.md, Oct 15, 6:21 PM).
-      Replaced by the item below.
-- [x] **Describe a playlist** — the user's typed words (and nothing from Spotify or the store)
-      go to the model, which answers a structured rule; code validates it, runs it over the
-      user's own store, restates it, previews the matches, and creates the playlist only on
-      Create. Off without `ANTHROPIC_API_KEY`, 20 calls a user a day (FEATURES.md, lane 70290).
+      **Dropped:** no AI features in Lazy Boy (Rem, Dec 13, 2026). Sending track titles to a
+      model would also ingest Spotify Content into an AI model, which Spotify's Developer
+      Policy bans. The Describe a playlist feature built Dec 10-12 was removed on Dec 13.
 - [x] **Playlist subtracter "visualizer"** — done for your *own* playlists as the Subtract
       quick action (FEATURES §10): base − others, unique/shared split, save the unique set as
       a new playlist (stripping the shared songs in place went with the old panel in

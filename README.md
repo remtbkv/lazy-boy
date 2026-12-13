@@ -59,7 +59,6 @@ For full `AUTH_URL` / redirect-URI details, see `.env.example` and the comment o
 - Save your current queue 
 - Compare another user's playlists (savable song diff; in the service layer, not yet in the app)
 - Listening history (per-day + all-time, searchable)
-- Describe a playlist in your own words, preview the matching songs, then create it (optional; needs `ANTHROPIC_API_KEY`)
 - Flag repeat copies of a song inside a playlist
 
 See `docs/FEATURES.md`.

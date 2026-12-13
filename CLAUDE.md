@@ -11,7 +11,7 @@ the app only at `http://127.0.0.1:3000`.
 ## What this is
 
 A Next.js web app to manage a user's Spotify library: merge/clean/compare playlists,
-save the live queue, mirror liked songs, and (roadmap) friends + AI playlists. It is a
+save the live queue, mirror liked songs, and (roadmap) friends. No AI features (Rem, Dec 13, 2026). It is a
 clean rewrite of a half-finished Flask/Django prototype (`~/projects/old/og spot manager/`, outside the repo). The
 original Python core logic in its `PlaylistManager.py` is the reference for
 the dedupe/clean/queue-save algorithms — they are re-specified in `docs/FEATURES.md`.
@@ -51,9 +51,6 @@ src/app/api/playlists/sync  one full library scan → DB, as a background task (
                          server skips a store synced within 2 h, lib/playlists-sync.ts; only a
                          cold start is watched to completion)
 src/app/api/playlists/[id]/tracks/  one playlist's freshness check: re-pages its tracks into the DB unless the client's snapshot_id and Spotify's match (no snapshot from either side re-pages)
-src/app/api/playlists/describe/  "Describe a playlist" preview (POST, gated): the typed text → the model → a
-                         validated rule → run over the store; 503 without ANTHROPIC_API_KEY or in freeze,
-                         429 past 20 a day; no Spotify call (Create is createDescribedPlaylistAction)
 src/app/api/search/       the two payloads Home filters in the browser (gated; private,
                          no-store; the uid in the ETag and as `u` in the body): library/ = every track in a playlist or Liked Songs,
                          history/ = every played track + every play. Both load on idle after
@@ -131,12 +128,6 @@ src/lib/build-skew.ts    when a tab running an old bundle reloads itself (deboun
 src/lib/np-change.ts     the np-change beacon (change → render bound per song change, docs/NOW_PLAYING_2S.md on branch plan/0136_nowplay_2s, not on main,
                          §4.1) and playThenShow for in-app plays; handoff.ts is Home's verdict on a
                          finished song (how long it was current, the store's rule)
-src/lib/ai/              "Describe a playlist" (FEATURES.md): anthropic.ts is the ONLY file that names
-                         Anthropic's API (plain fetch, forced tool call, 15 s timeout, one retry, off
-                         without ANTHROPIC_API_KEY); prompt.ts the static system prompt (never any
-                         store or Spotify value: Spotify's policy bans Spotify Content in a model);
-                         rule.ts the closed rule, its validator, the code-written restatement and the
-                         daily cap; describe-run.ts runs a validated rule over the user's store
 src/lib/format.ts        duration/time/day formatting (shared)
 src/lib/filter.ts        fuzzyFilter — substring+prefix name search (shared)
 src/components/ui/       UI primitives — Base UI under the hood, NOT Radix (see GOTCHAS.md)

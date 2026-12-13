@@ -2884,77 +2884,6 @@ async function getPlaylistTrackOrder(u: UserDb, playlistId: string): Promise<Pla
   return plainRows(res.rows) as unknown as PlaylistTrackRef[];
 }
 
-// ── Describe a playlist (lane 70290, src/lib/ai/) ───────────────────────────────────────
-// The feature's own reads. Its executor (ai/describe-run.ts) also reads the playlist grid, a
-// playlist's cached tracks and the two cached search payloads through the functions above. The
-// caller counts the rows these return and ledgers them as `describe_playlist` (read-costs.ts).
-
-/** A song as Describe a playlist filters and adds it. */
-export type DescribeTrackRow = {
-  uri: string;
-  title: string;
-  artist: string;
-  album: string | null;
-  durationMs: number | null;
-};
-
-/** Liked Songs in Liked order (newest first), with the fields a rule filters on. One walk of
- *  saved_tracks with a `tracks` probe per row. */
-async function getLikedForDescribe(u: UserDb): Promise<DescribeTrackRow[]> {
-  const client = await u.client();
-  const res = await client.execute(
-    `SELECT t.uri, t.name AS title, t.artist, t.album, t.duration_ms AS durationMs
-     FROM saved_tracks s JOIN tracks t ON t.id = s.track_id
-     ORDER BY s.position`,
-  );
-  return plainRows(res.rows) as unknown as DescribeTrackRow[];
-}
-
-/** Ids per identity statement: bounds one statement's bound arguments (2 per identity). */
-const IDENTITY_CHUNK = 50;
-
-/** The `tracks` rows of each (artist, name) identity, case-insensitive: the uri and length of a
- *  song known only by name (the search payloads carry no uri). Served by idx_tracks_artist_name,
- *  one OR term per identity; an identity can return several rows (Spotify's re-issues). */
-async function getTracksByIdentity(
-  u: UserDb,
-  keys: { artist: string; name: string }[],
-): Promise<DescribeTrackRow[]> {
-  if (keys.length === 0) return [];
-  const client = await u.client();
-  const stmts: InStatement[] = [];
-  for (let i = 0; i < keys.length; i += IDENTITY_CHUNK) {
-    const part = keys.slice(i, i + IDENTITY_CHUNK);
-    stmts.push({
-      sql: `SELECT uri, name AS title, artist, album, duration_ms AS durationMs FROM tracks
-            WHERE ${part.map(() => "(lower(artist) = lower(?) AND lower(name) = lower(?))").join(" OR ")}`,
-      args: part.flatMap((k) => [k.artist, k.name]),
-    });
-  }
-  const results = await client.batch(stmts, "read");
-  return results.flatMap((r) => plainRows(r.rows) as unknown as DescribeTrackRow[]);
-}
-
-/** Count one model call against the user's day (UTC) and return the day's count so far,
- *  this one included. One atomic upsert, so two tabs racing cannot both slip under the cap.
- *  Meta only: no marker bump. A stored value that is not this day's (or not JSON) starts the
- *  day at 1. */
-async function bumpDescribeCalls(u: UserDb, day: string): Promise<number> {
-  const client = await u.client();
-  const res = await client.execute({
-    sql: `INSERT INTO meta (key, value) VALUES ('ai_describe_calls', json_object('day', :day, 'n', 1))
-          ON CONFLICT(key) DO UPDATE SET value = CASE
-            WHEN json_valid(value) THEN (CASE WHEN json_extract(value, '$.day') = :day
-              THEN json_object('day', :day, 'n', coalesce(json_extract(value, '$.n'), 0) + 1)
-              ELSE json_object('day', :day, 'n', 1) END)
-            ELSE json_object('day', :day, 'n', 1) END
-          RETURNING value`,
-    args: { day },
-  });
-  const n = Number((JSON.parse(String(res.rows[0]?.value ?? "{}")) as { n?: unknown }).n);
-  return Number.isFinite(n) ? n : 1;
-}
-
 /** Drop one track from a playlist's cache (after a remove) so it doesn't reappear on
  *  the next render before the background refresh. With `position`, only that row goes
  *  (one copy of a repeated track); without it, every row of the uri. */
@@ -4342,7 +4271,6 @@ async function benchStore(u: UserDb, store: "core" | "telemetry"): Promise<Bench
 const USER_FNS = {
   acquireLock,
   benchStore,
-  bumpDescribeCalls,
   checkPlayedAtConvention,
   clearSpotifyTokens,
   deletePlaylistFromDb,
@@ -4365,7 +4293,6 @@ const USER_FNS = {
   getLibraryScanAttemptAt,
   getLibrarySyncedAt,
   getLibraryTracks,
-  getLikedForDescribe,
   getLikedSignals,
   getMeId,
   getPlaylistSnapshot,
@@ -4377,7 +4304,6 @@ const USER_FNS = {
   getSpotifyTokens,
   getStoredPlaylist,
   getStoredPlaylists,
-  getTracksByIdentity,
   getUniqueSongCount,
   getUserTzOffset,
   hasPlaysBeforeDay,

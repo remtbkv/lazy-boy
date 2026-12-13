@@ -92,7 +92,7 @@ a rollback and for a suspected cross-user exposure are at the end.
 - **`CRON_SECRET_EXT` holders:** Vercel production env (`CRON_SECRET_EXT`, Sensitive) and the
   cron-job.org job's `Authorization` header. Nowhere else: it opens `/api/cron/sync` and `/api/cron/health` (`cronCaller`), no other route.
 - **CSRF.** Auth.js protects its routes; Next.js server actions are POST-only with origin checks. The
-  POST route handlers (`/api/sync`, `/api/playlists/sync`, `/api/playlists/[id]/tracks`, `/api/playlists/describe`,
+  POST route handlers (`/api/sync`, `/api/playlists/sync`, `/api/playlists/[id]/tracks`,
   `/api/metrics`) check no origin: they rely on the session cookie's `SameSite=Lax` (Auth.js's default, not overridden in
   `src/lib/auth.ts`), which a cross-site POST does not carry.
 - **Baseline security headers** in `next.config.ts` (`X-Content-Type-Options`,
@@ -123,7 +123,7 @@ a rollback and for a suspected cross-user exposure are at the end.
       both this app and the Spotify quota.
 - [ ] **Input validation** on what callers send: server-action arguments (the history search's
       `query`, `day`, track `uri`/`id`, playlist ids) and route params (playlist and task
-      `[id]`) — currently lightly coerced (`day` and the Describe sheet's track uris alone are
+      `[id]`) — currently lightly coerced (`day` alone is
       shape-checked); tighten before exposing publicly.
 - [ ] **HTTPS enforced** end-to-end (HSTS is set, but confirm the host redirects HTTP→HTTPS).
 - [ ] **No token/secret logging.** Keep the temporary `console.log` debugging out of committed

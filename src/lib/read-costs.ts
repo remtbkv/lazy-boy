@@ -269,41 +269,6 @@ export function searchHistoryLikeRows(plays: number = CALIBRATION.plays, matched
   return SCAN_PLUS_PROBE * plays + matched;
 }
 
-/** "Describe a playlist"'s own reads, per preview (lane 70290, src/lib/ai/describe-run.ts): each
- *  named playlist's cached tracks (`getPlaylistTracks`, ≤ 4 a rule), Liked Songs
- *  (`getLikedForDescribe`) and the identity probe for uris and lengths (`getTracksByIdentity`,
- *  capped at 2,000 identities for a length filter plus ≤ 500 for uris). Each is a seek or walk
- *  with a `tracks` probe per row, so the caller passes the rows they returned. No read caps a
- *  playlist or Liked Songs (both are read whole), so no fixed bound holds: the worst preview grows
- *  with the user's sizes, `describePlaylistWorstRows` below (lane 70322, finding 70291-8). Four
- *  500-song playlists and 2,000 Liked Songs model 13K; four 5,000-song playlists and 2,000 Liked
- *  Songs model 49K. ≤ 20 previews a user a day (rule.ts DESCRIBE_DAILY_CAP). The two search
- *  payloads it also reads are cached (read fresh and uncached on a rerun, describe-run.ts
- *  `runRule`) and charge their own rebuilds (`history_payload`,
- *  `library_payload`); the grid is not instrumented (`playlistGridRows`). A model from the plans,
- *  not a measurement. */
-export function describePlaylistRows(rowsRead: number): number {
-  return SCAN_PLUS_PROBE * rowsRead;
-}
-
-/** The identity probe's most identities a pass (one `run`): describe-run.ts MAX_DURATION_PROBE
- *  (2,000, a length filter) plus rule.ts MAX_LIMIT (500, uris for the picked songs). A preview that
- *  reruns (describe-run.ts `runRule`) probes again, so up to twice this a preview. Repeated here because
- *  this file imports nothing; tests/lane70322-describe-read-bound.test.ts pins it to both. */
-export const DESCRIBE_PROBE_MAX_IDENTITIES = 2_500;
-
-/** "Describe a playlist"'s worst preview for a user's sizes: every named playlist (≤ 4 a rule,
- *  their songs summed), Liked Songs, and the full probe, charged as `describePlaylistRows`
- *  charges them. One rule reaches all of it (the library as source, four playlist filters, a
- *  Liked filter and a length filter). The probe is counted at one row per identity; each extra
- *  row Spotify's re-issues return adds 2 more. Named for the bound, NOT instrumented: the ledger
- *  charges the rows a preview really returned. This is the worst single pass; a rerun
- *  (describe-run.ts `runRule`) shares the playlists and Liked Songs read but probes again in the
- *  same charge, so up to one more DESCRIBE_PROBE_MAX_IDENTITIES. */
-export function describePlaylistWorstRows(namedPlaylistSongs: number, likedSongs: number): number {
-  return describePlaylistRows(namedPlaylistSongs + likedSongs + DESCRIBE_PROBE_MAX_IDENTITIES);
-}
-
 /** `readStoredPlaylists` — the playlist grid, one row per playlist: ~180. Named for
  *  completeness and NOT instrumented: at 180 rows a handful of times a day it is below the
  *  noise floor of the residual it would feed. */
@@ -354,7 +319,6 @@ export const LEDGER_READERS = [
   "day_strip",
   "day_plays",
   "search_fallback",
-  "describe_playlist",
   "usage_check",
 ] as const;
 
