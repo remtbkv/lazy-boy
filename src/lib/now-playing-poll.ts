@@ -236,7 +236,7 @@ export class PollLoop {
   start(seed?: { playing: PolledPlaying; at: number }): void {
     if (!this.stopped) return;
     this.stopped = false;
-    this.state = INITIAL_POLL_STATE;
+    this.state = { ...INITIAL_POLL_STATE, floorMs: this.state.floorMs };
     if (!seed) {
       this.kick();
       return;
