@@ -1,7 +1,7 @@
 // Lane 70162 (hand mutants over src/app/api/): the bounds /api/metrics promises and no test held.
 // CLAUDE.md: "413 over 16 KiB or 50 events"; src/app/api/metrics/route.ts:36-56 truncates the
 // session to 64, the page to 200 and keeps only finite numbers for `value`. recordClientMetrics
-// (src/lib/db.ts:4023) stores session, page and value as given, so the route is the only bound.
+// (in src/lib/db.ts) stores session, page and value as given, so the route is the only bound.
 // Red on mutants M42 (the size check doubled), M44 (no session cut), M45 (`value` not checked
 // finite: JSON's 1e999 parses to Infinity) and M48 (no page cut). Stubs as in
 // tests/metrics-route.test.ts.
