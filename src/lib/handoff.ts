@@ -143,7 +143,7 @@ export function foldHandoff(
   const stop = (p: HandoffTrack, changeAt: number) => Math.min(receivedAt, Math.max(changeAt, p.startAt ?? changeAt));
   if (!playing?.track) {
     if (!prev) return { current: null, finished: null, lastChangeAt };
-    const endedAt = stop(prev, receivedAt);
+    const endedAt = stop(prev, sampled);
     return { current: null, finished: { p: prev, endedAt }, lastChangeAt: endedAt };
   }
   // Repeat-one: the same song, back under 3 s once it was due to end, is a new play (a
