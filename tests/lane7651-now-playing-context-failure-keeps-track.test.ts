@@ -51,7 +51,10 @@ async function load() {
 }
 
 describe("/api/now-playing: a failed context-name lookup keeps the track", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it("context lookup 500: 200 with the track and a null context, nothing cached", async () => {
     const paths = scriptFetch({ status: 500 });
@@ -91,11 +94,16 @@ describe("/api/now-playing: a failed context-name lookup keeps the track", () =>
     expect(await store.getContextName(uri)).toBeUndefined();
   });
 
+  // 70789-2 (lane 70830): fake setTimeout carries the client's three transient retries
+  // (500 + 1000 + 1500 ms, client.ts:155-156) without waiting them out.
   it("context lookup times out on every attempt: the track, nothing cached", async () => {
     const uri = "spotify:playlist:p7679timeout";
-    const store = await trackNoContext(uri, async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const pending = trackNoContext(uri, async () => {
       throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
     });
+    await vi.advanceTimersByTimeAsync(3_000);
+    const store = await pending;
     expect(await store.getContextName(uri)).toBeUndefined();
   }, 15_000);
 

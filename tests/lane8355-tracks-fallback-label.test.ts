@@ -91,15 +91,23 @@ beforeAll(async () => {
 }, 120_000);
 
 describe("8313-1: <Tracks>' fallback names the cause like the cold header read", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   it("a 500 on the track read shows the neutral line, not a rate limit", async () => {
     const text = await render("pl500", 500);
     expect(text).toBe(NEUTRAL);
   });
 
+  // 70789-2 (lane 70830): fake setTimeout carries the client's three transient retries
+  // (500 + 1000 + 1500 ms, client.ts:155-156) without waiting them out.
   it("a network error on the track read shows the neutral line, not a rate limit", async () => {
-    const text = await render("plnet", 0);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const pending = render("plnet", 0);
+    await vi.advanceTimersByTimeAsync(3_000);
+    const text = await pending;
     expect(text).toBe(NEUTRAL);
   });
 
