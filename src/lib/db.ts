@@ -10,7 +10,8 @@
 // a process checks the database's `owner_uid` and schema version ("Clients" below). Rem's
 // database, `lazyboy`, is TURSO_DATABASE_URL. The telemetry client (TELEMETRY_DATABASE_URL)
 // carries the five telemetry tables — api_log, client_metrics, usage_ledger, cpu_meter,
-// budget_days — for everyone, rows tagged with their user; a user path never awaits it. With TELEMETRY_DATABASE_URL unset, or
+// budget_days — for everyone, the api_log, client_metrics and cpu_meter rows tagged with their
+// user (usage_ledger and budget_days rows carry none); a user path never awaits it. With TELEMETRY_DATABASE_URL unset, or
 // equal to Rem's URL, the log tables sit in Rem's database (docs/STORE_MIGRATION.md).
 import "server-only";
 import { afterResponse } from "@/lib/after-response";

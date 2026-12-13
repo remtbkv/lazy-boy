@@ -229,7 +229,8 @@ What landed, by PLAN section:
   to `lazyboy` and throws for anything else. `forUserAt(uid, db_name)` is what Phase 2's identity read
   calls; nothing in `src` imports it (S2). The app-wide cooldown stays module-level, in the admin's
   database until Phase 2's `app_meta`. The telemetry functions stay module-level; their rows carry
-  `user_id`.
+  `user_id`. (At main, the `api_log`, `client_metrics` and `cpu_meter` rows do; `usage_ledger` rows
+  (`ledgerAdd`, `ledgerSet`) and `budget_days` rows (`recordBudgetDay`) carry no user.)
 - **The versioned open** (§4.5). The first use of (uid, db_name) in a process reads the four keys in
   one statement: batched with a first plain read (whose result is used only once the owner matches),
   or on its own round trip before a first write. Refusals: another owner (an `owner-mismatch` event),
