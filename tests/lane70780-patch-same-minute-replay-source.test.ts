@@ -82,3 +82,63 @@ describe("70823-1: the payload holds the NEWER play of the minute and the delta 
     expect(patchHistoryPayload(got, sharedDelta).plays).toBe(got.plays);
   });
 });
+
+// Lane 70834, findings 70826-1 and 70826-2: source matching misses a held play whose derived source
+// changed (db.ts's staleness bound), and placing a landed row after its matched held play misorders
+// the minute. A minute something lands in is rebuilt from the delta. Cases K2, K2b, K3, K3b are
+// lane 70826's hand runs; the truth is the same store rows patched into an empty payload.
+describe("70826-1/-2: a minute something lands in is rebuilt from the delta", () => {
+  type Payload = ReturnType<typeof patchHistoryPayload>;
+  const DAY = "2026-12-03";
+  const r = (name: string, sec: number, source: string | null): NewPlayRow => ({
+    name, artist: "Artist", album: null, albumImage: null, durationMs: 90_000,
+    lastPlayed: `${DAY}T12:00:${String(sec).padStart(2, "0")}Z`, source,
+  });
+  const build = (rows: NewPlayRow[]) =>
+    patchHistoryPayload({ images: [], albums: [], sources: [], tracks: [], plays: [] }, rows);
+  const perPlay = (p: Payload) => (buildDays(p, 0).playRows.get(DAY) ?? []).map((x) => `${x.name}<${x.source}>`);
+  const matchesStore = (store: NewPlayRow[], heldRows: NewPlayRow[]) => {
+    const out = patchHistoryPayload(build(heldRows), store);
+    expect(perPlay(out)).toEqual(perPlay(build(store)));
+    expect(patchHistoryPayload(out, store).plays).toBe(out.plays);
+    return out;
+  };
+
+  it("K2: the held newer play's source drifted (\"playlist\", now \"Mix A\"): the older play keeps its own source", () => {
+    const out = matchesStore([r("Song", 50, "Mix A"), r("Song", 10, "Album X")], [r("Song", 50, "playlist")]);
+    expect(perPlay(out)).toEqual(["Song<Mix A>", "Song<Album X>"]);
+  });
+  it("K2b: the held play is the older one and its source drifted", () => {
+    const out = matchesStore([r("Song", 50, "Playlist Y"), r("Song", 10, "Album X")], [r("Song", 10, "album")]);
+    expect(perPlay(out)).toEqual(["Song<Playlist Y>", "Song<Album X>"]);
+  });
+  it("K3: two songs share a minute and a source, the newer play of each held: played_at order across songs", () => {
+    const store = [r("S1", 50, "P"), r("S2", 40, "P"), r("S2", 20, "Q"), r("S1", 10, "Q")];
+    const out = matchesStore(store, [store[0], store[1]]);
+    expect(perPlay(out)).toEqual(["S1<P>", "S2<P>", "S2<Q>", "S1<Q>"]);
+  });
+  it("K3b: S1's newest play of the minute is listed first, not after S2's held play (70826-2)", () => {
+    const store = [r("S1", 55, "P"), r("S2", 40, "P"), r("S1", 10, "P")];
+    const out = matchesStore(store, [store[1], store[2]]);
+    expect(perPlay(out)).toEqual(["S1<P>", "S2<P>", "S1<P>"]);
+  });
+  it("a key the delta carries fewer plays of keeps the payload's plays (a cut oldest minute)", () => {
+    // history-actions.ts's null-sinceMinute read takes the newest `added` rows: Song B's new play
+    // and only the newer of Song A's two held plays.
+    const held = build([r("A", 50, "P"), r("A", 10, "Q")]);
+    const out = patchHistoryPayload(held, [r("B", 55, "Z"), r("A", 50, "P")]);
+    expect(perPlay(out)).toEqual(["B<Z>", "A<P>", "A<Q>"]);
+  });
+  it("a rebuilt held play keeps its sibling track index and catalog slot", () => {
+    const m = MIN(`${DAY}T12:00:10Z`);
+    const hist = {
+      images: [], albums: [], sources: ["Album X"],
+      tracks: [["Song", "Artist", -1, -1, 90_000], ["Song", "Artist", -1, -1, 90_000]] as [string, string, number, number, number][],
+      plays: [[1, m, 0, 1]] as [number, number, number, 1?][],
+    };
+    const delta = [r("Song", 50, "Mix"), r("Song", 10, "Album X")];
+    const out = patchHistoryPayload(hist, delta);
+    expect(out.plays).toEqual([[0, m, 1], [1, m, 0, 1]]);
+    expect(patchHistoryPayload(out, delta).plays).toBe(out.plays);
+  });
+});

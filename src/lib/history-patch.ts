@@ -29,9 +29,11 @@ export type NewPlayRow = {
 };
 
 /** Returns a NEW payload with `newPlays` (newest-first, as searchHistory returns them)
- *  merged in front; plays already present — matched on (track identity, epoch minute),
- *  counted per key so a second play of a song in the same minute still lands — are
- *  skipped, so re-applying an overlapping delta is idempotent. */
+ *  merged in, newest first; plays already present — matched on (track identity, epoch minute),
+ *  counted per key so a second play of a song in the same minute still lands — are not
+ *  added again: a minute something lands in is rebuilt from the delta's rows of the keys it
+ *  re-delivers (finding 70826-1), and a delta that lands nothing returns the same `plays`, so
+ *  re-applying an overlapping delta is idempotent. */
 export function patchHistoryPayload(
   hist: HistoryPayloadShape,
   newPlays: NewPlayRow[],
@@ -63,59 +65,113 @@ export function patchHistoryPayload(
   );
   // COUNTS per IDENTITY:minute, not a set: the payload carries only the minute, so a replay of
   // one song ending in the same minute as a play it holds shares that key, and a set dropped it
-  // (finding 8026-3, lane 8057). Only the delta's distinct plays under a key beyond the payload's
-  // count land, so each key ends at max(payload, delta) plays: the re-delivered boundary minute
-  // adds nothing, a same-minute replay adds one, and neither side holds a play the store lacks.
-  // The ones that land are the NEWEST `delta - payload` of the key: the payload was built before
-  // them, so it holds the older plays of the minute, and pushing the oldest instead gave a replay
-  // from another context the older play's source (finding 70780-5). Distinct = the exact
-  // lastPlayed (the store keeps one play per played_at), so a row repeated inside one delta still
-  // counts once.
-  // A sync can still add an older play of a minute after the payload holds a newer one (a play
-  // the sync, which takes any of the last 50 the store lacks, missed earlier, or the backstop
-  // replay), and then the newest rows are the ones the payload holds: the newer play landed twice
-  // and the older play's source was lost (finding 70823-1). So held plays are matched by source
-  // first: a delta row whose source a held play of its key carries is that play and is skipped,
-  // and the rank rule above decides among the rest. A row landing older than a matched one goes
-  // right after that held play, not in front of the minute, so the key's newest play stays first.
-  const held = new Map<string, number>();
-  // id -> source index -> the plays positions holding it, newest first, and how many are matched.
-  const heldAt = new Map<string, Map<number, { pos: number[]; used: number }>>();
-  out.plays.forEach(([t, m, s], i) => {
-    const id = `${idxKey[t] ?? t}:${m}`;
-    held.set(id, (held.get(id) ?? 0) + 1);
-    let bySource = heldAt.get(id);
-    if (!bySource) heldAt.set(id, (bySource = new Map()));
-    const at = bySource.get(s);
-    if (at) at.pos.push(i);
-    else bySource.set(s, { pos: [i], used: 0 });
-  });
-  // The source's index without adding it: -1 for none, as intern; -2 (no held play carries it)
-  // when the payload has no such source.
+  // (finding 8026-3, lane 8057). Each key ends at max(payload, delta) plays: the re-delivered
+  // boundary minute adds nothing, a same-minute replay adds one, and neither side holds a play
+  // the store lacks. Distinct = the exact lastPlayed (the store keeps one play per played_at), so
+  // a row repeated inside one delta still counts once.
+  // WHICH plays a grown key holds took three rules. Landing the NEWEST `delta - payload` rows
+  // assumed the payload holds the older plays of the minute (finding 70780-5); a sync can add an
+  // older play after the payload holds a newer one (a play the sync, which takes any of the last
+  // 50 the store lacks, missed earlier, or the backstop replay), and then the newer play landed
+  // twice and the older play's source was lost (finding 70823-1). Matching held plays by source
+  // first missed a held play whose derived source changed since the payload was built (db.ts, the
+  // staleness bound: `source` and `ctx_orphan` can sit stale), which lost the older play's source
+  // again (finding 70826-1), and putting a landed row right after its matched held play listed a
+  // song's newest play of the minute below another song's older one (finding 70826-2). The payload
+  // carries only the minute, so no match can tell which held play a row is. So the delta is the
+  // truth for the minutes it re-delivers: refreshHistoryAction returns every stored play of each
+  // minute at or after the client's newest (history-actions.ts, the `>=` filter and the
+  // historyBehind cut-off), in played_at order. A minute something lands in (a key the delta
+  // carries more distinct plays of than the payload holds) is rebuilt: each key of it the delta
+  // carries at least as many plays of is replaced by the delta's rows, in delta order. A key the
+  // delta carries fewer plays of keeps the payload's plays (the null-`sinceMinute` read takes the
+  // newest `added` rows and can cut its oldest minute, and a held play can since have been ruled
+  // skipped), so a rebuild never shrinks a key. A rebuilt row keeps a held play's track index (a
+  // dual-id sibling) and catalog slot (NewPlayRow has none): the held play with its source first,
+  // then the rest by rank. A minute nothing lands in is left as held, stale sources included.
+  // The delta comes first, so the held pass reads only the keys it carries (finding 70826-4).
   const sourceAt = (v: string | null): number => {
+    // The source's index without adding it: -1 for none, as intern; -2 (no held play carries
+    // it) when the payload has no such source.
     if (v == null || v === "") return -1;
     const at = out.sources.indexOf(v);
     return at >= 0 ? at : -2;
   };
+  const rows: { p: NewPlayRow; key: string; minute: number; id: string }[] = [];
   const deltaCount = new Map<string, number>();
-  const countedExact = new Set<string>();
+  const seenExact = new Set<string>();
+  let oldest = Infinity;
   for (const p of newPlays) {
     const key = `${p.artist.toLowerCase()}\n${p.name.toLowerCase()}`;
     const at = Date.parse(p.lastPlayed);
-    if (countedExact.has(`${key}:${at}`)) continue;
-    countedExact.add(`${key}:${at}`);
-    const id = `${key}:${Math.floor(at / 60000)}`;
+    if (seenExact.has(`${key}:${at}`)) continue;
+    seenExact.add(`${key}:${at}`);
+    const minute = Math.floor(at / 60000);
+    const id = `${key}:${minute}`;
     deltaCount.set(id, (deltaCount.get(id) ?? 0) + 1);
+    rows.push({ p, key, minute, id });
+    if (minute < oldest) oldest = minute;
   }
-  const landed = new Map<string, number>();
-  const anchor = new Map<string, number>(); // id -> plays position of its latest matched held play
-  const after = new Map<number, [number, number, number][]>(); // plays position -> rows landing after it
-  const seenExact = new Set<string>();
+  // id -> the plays positions holding it, in payload order; only ids the delta carries.
+  const heldAt = new Map<string, number[]>();
+  hist.plays.forEach(([t, m], i) => {
+    if (m < oldest) return;
+    const id = `${idxKey[t] ?? t}:${m}`;
+    if (!deltaCount.has(id)) return;
+    const at = heldAt.get(id);
+    if (at) at.push(i);
+    else heldAt.set(id, [i]);
+  });
+  const landing = new Set<number>();
+  for (const [id, n] of deltaCount) {
+    if (n > (heldAt.get(id)?.length ?? 0)) landing.add(Number(id.slice(id.lastIndexOf(":") + 1)));
+  }
+  if (landing.size === 0) return out;
+  const rebuilt = (id: string, minute: number) =>
+    landing.has(minute) && (deltaCount.get(id) ?? 0) >= (heldAt.get(id)?.length ?? 0);
+  // Each rebuilt row's held play (a plays position), keyed by its index in `rows`.
+  const heldFor = new Map<number, number>();
+  const dropped = new Set<number>();
+  // id -> source index -> its held plays' positions in payload order, and how many are taken.
+  const bySource = new Map<string, Map<number, { pos: number[]; used: number }>>();
+  for (const [id, pos] of heldAt) {
+    if (!rebuilt(id, Number(id.slice(id.lastIndexOf(":") + 1)))) continue;
+    const by = new Map<number, { pos: number[]; used: number }>();
+    for (const i of pos) {
+      dropped.add(i);
+      const s = hist.plays[i][2];
+      const q = by.get(s);
+      if (q) q.pos.push(i);
+      else by.set(s, { pos: [i], used: 0 });
+    }
+    bySource.set(id, by);
+  }
+  const taken = new Set<number>();
+  rows.forEach((r, k) => {
+    const q = bySource.get(r.id)?.get(sourceAt(r.p.source));
+    if (!q || q.used >= q.pos.length) return;
+    const i = q.pos[q.used++];
+    taken.add(i);
+    heldFor.set(k, i);
+  });
+  const cursor = new Map<string, number>();
+  rows.forEach((r, k) => {
+    const pos = bySource.has(r.id) ? heldAt.get(r.id) : undefined;
+    if (!pos || heldFor.has(k)) return;
+    let c = cursor.get(r.id) ?? 0;
+    while (c < pos.length && taken.has(pos[c])) c++;
+    if (c < pos.length) {
+      taken.add(pos[c]);
+      heldFor.set(k, pos[c]);
+    }
+    cursor.set(r.id, c);
+  });
 
-  const fresh: [number, number, number][] = [];
-  for (const p of newPlays) {
-    const key = `${p.artist.toLowerCase()}\n${p.name.toLowerCase()}`;
-    let t = trackAt.get(key);
+  const fresh: HistoryPayloadShape["plays"] = [];
+  rows.forEach(({ p, key, minute, id }, k) => {
+    if (!rebuilt(id, minute)) return;
+    const h = heldFor.get(k);
+    let t = h === undefined ? trackAt.get(key) : hist.plays[h][0];
     if (t === undefined) {
       t = out.tracks.length;
       out.tracks.push([
@@ -128,39 +184,20 @@ export function patchHistoryPayload(
       ]);
       trackAt.set(key, t);
     }
-    const at = Date.parse(p.lastPlayed);
-    const minute = Math.floor(at / 60000);
-    const id = `${key}:${minute}`;
-    if (seenExact.has(`${key}:${at}`)) continue;
-    seenExact.add(`${key}:${at}`);
-    const match = heldAt.get(id)?.get(sourceAt(p.source));
-    if (match && match.used < match.pos.length) {
-      anchor.set(id, match.pos[match.used++]);
-      continue;
-    }
-    const n = landed.get(id) ?? 0; // the key's unmatched rows land newest first, up to the quota
-    if (n >= (deltaCount.get(id) ?? 0) - (held.get(id) ?? 0)) continue;
-    landed.set(id, n + 1);
-    const play: [number, number, number] = [t, minute, intern(out.sources, p.source)];
-    const pos = anchor.get(id);
-    if (pos === undefined) fresh.push(play);
-    else {
-      const rows = after.get(pos);
-      if (rows) rows.push(play);
-      else after.set(pos, [play]);
-    }
-  }
-  if (fresh.length === 0 && after.size === 0) return out;
+    const play: HistoryPayloadShape["plays"][number] = [t, minute, intern(out.sources, p.source)];
+    if (h !== undefined && hist.plays[h][3] === 1) play.push(1);
+    fresh.push(play);
+  });
   // Newest-first is a CONTRACT every consumer leans on (buildDays derives latestSource,
   // per-day fold order and `newest` from it) — so it is ENFORCED here, not assumed: the
   // delta is usually newer than the payload head, but a gap-filling sync or the backstop
   // replay can deliver older plays, and a blind prepend silently broke all three
-  // derivations (wave-3 independent suite, E). Fast path when the assumption holds.
+  // derivations (wave-3 independent suite, E). Fast path when the assumption holds. The sort
+  // is stable, so within a minute the delta's rows keep their played_at order and stay ahead
+  // of the held plays a rebuild kept.
   const merged: HistoryPayloadShape["plays"] = [...fresh];
   hist.plays.forEach((play, i) => {
-    merged.push(play);
-    const rows = after.get(i);
-    if (rows) merged.push(...rows);
+    if (!dropped.has(i)) merged.push(play);
   });
   for (let i = 1; i < merged.length; i++) {
     if (merged[i][1] > merged[i - 1][1]) {
