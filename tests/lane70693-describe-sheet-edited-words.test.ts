@@ -1,7 +1,7 @@
 // Lane 70693 (copied unchanged from lane 70645's red test, cases and controls kept), finding
 // 70645-2: the Describe sheet keeps a preview, its default name and its
 // Create button after the words it was made for are edited, so the primary button saves the old
-// words' songs under the old words' name (describe-playlist.tsx:150 `onChange={(e) =>
+// words' songs under the old words' name (at 40a9b195, describe-playlist.tsx:150 `onChange={(e) =>
 // setText(e.target.value)}` touches only the text; :202 shows Create whenever `preview` is set).
 // Known answer: once the box holds other words than the preview was asked for, the sheet does not
 // save the preview's songs (Create is gone or disabled, or pressing it asks again).

@@ -93,7 +93,7 @@ describe("70702 the rerun's length step reads the history fresh", () => {
   });
 });
 
-// describe-run.ts:9 "Reads, and only those the rule needs" and :363 "A uri for every picked song":
+// describe-run.ts:9 "Reads, and only those the rule needs" and :371 "A uri for every picked song":
 // the uri probe asks for the picked songs only, never the matches past the limit (each probed
 // identity is a counted `tracks` read, the describe_playlist ledger line).
 describe("70702 the uri probe reads only the picked songs", () => {
@@ -120,7 +120,7 @@ describe("70702 the uri probe reads only the picked songs", () => {
   });
 });
 
-// fillFromProbe (describe-run.ts:388-402) "Fill a uri and a length onto each song": the length
+// fillFromProbe (describe-run.ts:396-410) "Fill a uri and a length onto each song": the length
 // step probes Liked or playlist songs of unknown length, and db.ts getTracksByIdentity says "an
 // identity can return several rows (Spotify's re-issues)". A song that came with its own uri
 // keeps it; the probe only fills what is missing.

@@ -1,5 +1,5 @@
 // Lane 70702, a defect found during the hand-mutant pass over src/lib/ai/describe-run.ts.
-// describe-run.ts:157 (inside `run`) says "Each read at most once per preview." Since 89cb7ab1,
+// describe-run.ts:157 at 89cb7ab1 (inside `run`) said "Each read at most once per preview." Since 89cb7ab1,
 // runRule calls `run` a second time when the probe misses a picked song, and each `run` builds
 // its own memo, so one preview reads Liked Songs (and each named playlist, and the playlist grid)
 // twice. Neither is a cached payload: both are live store reads (db.ts getLikedForDescribe,

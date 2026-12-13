@@ -1,5 +1,5 @@
 // Lane 8095, finding 8095-2: an import batch closes with import-tail.mjs, which re-opens
-// verdicts, bumps write_seq and drops home_payload (scripts/import-tail.mjs:53-70) but leaves
+// verdicts, bumps write_seq and drops home_payload (scripts/import-tail.mjs:58-72) but leaves
 // meta.alltime_stats as it was. getAllTimeStats (src/lib/db.ts) serves that meta row whenever it
 // exists, and recordPlays refreshes it only when a later tick lands a play at least 10 minutes
 // after the last recompute (maybeRecomputeAllTimeStats), else the 09:00 UTC daily heal. So the

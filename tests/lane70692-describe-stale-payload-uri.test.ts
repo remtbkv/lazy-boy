@@ -4,7 +4,7 @@
 // on the slow marker (up to 10 min late). describe-run.ts fills each payload song's uri by an
 // identity probe on the payload's (artist, title); after a re-tag the probe looks up the old
 // title, finds no `tracks` row, and the song stays in `count` but leaves `uris`
-// (describe-run.ts:344-349). Known answer: one matching song in the user's library, so the
+// (describe-run.ts:369-375). Known answer: one matching song in the user's library, so the
 // preview's uris hold its one uri (the route's own contract, route.ts:24 "the uris cover every
 // picked song, up to the rule's limit").
 //
