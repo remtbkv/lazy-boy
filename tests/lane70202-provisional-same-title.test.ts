@@ -1,5 +1,5 @@
 // Lane 70202, mutant P12: the provisional's song identity is artist + name
-// (optimistic-play.ts:46-47). Two songs with one title by different artists ("Intro") are two
+// (optimistic-play.ts:51-52). Two songs with one title by different artists ("Intro") are two
 // songs: a just-finished play of one must not land on the other's row, and the other's play
 // must not confirm it. Pure; no React, no network.
 import { describe, expect, it } from "vitest";

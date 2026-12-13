@@ -130,7 +130,7 @@ describe("recordPlays — idempotency", () => {
 describe("cross-reader invariants", () => {
   beforeEach(resetStore);
 
-  it("every day card's play count equals its day view's rows (db.ts:768-784)", async () => {
+  it("every day card's play count equals its day view's rows (db.ts:1309-1324)", async () => {
     // Plays scattered over four local days, with null durations so nothing is ruled a skip
     // (the skip filter is exercised elsewhere; here the subject is bucketing).
     const rows = [];

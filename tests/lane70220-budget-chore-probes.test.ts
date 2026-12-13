@@ -1,5 +1,5 @@
 // Lane 70220, finding 70177-7 (test from lane 70177's hand mutants): what tests/budget-daily.test.ts leaves open in runBudgetChore
-// (src/lib/budget/daily.ts). daily.ts:6-9: "A source that does not answer leaves its dimensions
+// (src/lib/budget/daily.ts). daily.ts:6-12: "A source that does not answer leaves its dimensions
 // unmeasured ... The record going to the telemetry store fails soft; the mode is the one write
 // that has to land, and its failure fails the chore where /api/cron/daily shows it."
 //

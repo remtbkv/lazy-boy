@@ -7,7 +7,7 @@
 //     this play's end, capped at song length" (played_at is an END stamp, C1).
 //   db.ts recomputeSkipFlags — "No predecessor, unknown duration or a clock-weird negative
 //     gap counts as not-skipped (be permissive). A play is ruled the moment it lands."
-//   db.ts:768-774 — backfill rows "are EXCLUDED from every listening counter — all-time
+//   db.ts:1312-1315 — backfill rows "are EXCLUDED from every listening counter — all-time
 //     totals, the day strip, day rows — and INCLUDED wherever a song's history/existence is
 //     the point (the search payloads, per-play history, source labels, the all-time list)."
 //   docs/LOGIC_AUDIT_2026-08-19.md:51-55 (T1.5) — `since` must not read as the sentinel.

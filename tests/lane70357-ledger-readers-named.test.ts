@@ -1,6 +1,6 @@
 // Lane 70357 (hand mutant R31 over src/lib/read-costs.ts at 523a6e6). /usage draws every name in
 // LEDGER_READERS on every day, in that order; a reader the ledger records that is missing from the
-// list "still renders; it just sorts after these, alphabetically" (read-costs.ts:332-334). So a name
+// list "still renders; it just sorts after these, alphabetically" (read-costs.ts:336-338). So a name
 // dropped from the list moves its line to the bottom of /usage, out of the place two days are
 // compared by, and no test failed: `"history_refresh"` removed passed every ledger, usage and
 // /usage test and the full suite. Lane 70146 checked the 16 names by hand ("16 of 16"); this row
