@@ -86,4 +86,13 @@ describe("70178: the day, window and cap of Home's history reads", () => {
     expect(await ownerStore().recordPlays(many)).toBe(301);
     expect((await allTimePlaysAction()).length).toBe(300);
   });
+
+  // Lane 70842, finding 70791-3: the refresh's own all-time read (history-actions.ts:226) holds
+  // the same 300-song cap as allTimePlaysAction; at 299 every other case here still passed.
+  it("refreshHistoryAction('all') carries 300 songs", async () => {
+    const start = Date.now() - 500 * DAY;
+    const many = Array.from({ length: 301 }, (_, i) => rec(`r${i}`, new Date(start + i * 3_600_000).toISOString()));
+    expect(await ownerStore().recordPlays(many)).toBe(301);
+    expect((await refreshHistoryAction("all", 14, null)).tracks?.length).toBe(300);
+  });
 });
