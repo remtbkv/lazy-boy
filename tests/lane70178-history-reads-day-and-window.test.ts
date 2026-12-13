@@ -43,7 +43,7 @@ const localDay = (k: number) => new Date(Date.now() + TZ * 60_000 - k * DAY).toI
 const lateEvening = (k: number) => new Date(Date.parse(`${localDay(k)}T23:30:00.000Z`) - TZ * 60_000).toISOString();
 const noon = (k: number) => new Date(Date.parse(`${localDay(k)}T12:00:00.000Z`) - TZ * 60_000).toISOString();
 
-describe("70178: the day, window and cap of Home's history reads", () => {
+describe("70178: the day, window and cap of Home's history reads", { shuffle: false }, () => {
   it("'latest' answers the newest day's rows, bucketed in the browser's offset", async () => {
     await setBudgetMode("freeze");
     const store = ownerStore();

@@ -24,7 +24,7 @@ function expectOnly(v: ReturnType<typeof verify>, failing: string | null, alsoFa
   expect(v.status, v.out).toBe(failing ? 1 : 0);
 }
 
-describe("verify-derived known answers", () => {
+describe("verify-derived known answers", { shuffle: false }, () => {
   it("passes a clean store and fails exactly the planted kind, one at a time", async () => {
     await owner.upsertStoredPlaylist({ id: "pl1", name: "Mix", ownerId: "me", image: null, trackCount: 2 });
     await owner.storePlaylistTracks("pl1", [

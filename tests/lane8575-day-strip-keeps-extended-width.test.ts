@@ -52,7 +52,7 @@ async function refreshStrip(shown: Awaited<ReturnType<typeof dailyStatsAction>>)
   return keepOlderCards(r.daily, shown);
 }
 
-describe("7919-1: a refresh keeps the day strip at the width it was extended to", () => {
+describe("7919-1: a refresh keeps the day strip at the width it was extended to", { shuffle: false }, () => {
   it("setup: a play every second day, 2..60 days ago (30 days with plays, 29 without)", async () => {
     await setBudgetMode("freeze");
     const plays = Array.from({ length: 30 }, (_, j) => rec(j, noonDaysAgo(2 + 2 * j)));

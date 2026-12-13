@@ -42,9 +42,10 @@ import { forUserAt, mayApplySchema, openVerdict, StoreRefusedError, USER_SCHEMA_
 import { A, B, dumpDb, seedUser, useUserFiles } from "./user-dbs";
 
 let dir = "";
-beforeAll(() => {
+beforeAll(async () => {
   dir = useUserFiles();
-});
+  await seedUser(forUserAt(A, "rt-src"), "A");
+}, 60_000);
 
 const fileOf = (db: string) => path.join(dir, `${db}.db`);
 const sentTo = (db: string) => sent.calls.filter((c) => c.url === `file:${fileOf(db)}`);
@@ -109,7 +110,6 @@ describe("T8: a users row pointing B at A's database", () => {
 
 describe("the open's round trips", () => {
   it("a first read carries the open in the same batch; the verdict is cached per (uid, db_name)", async () => {
-    await seedUser(forUserAt(A, "rt-src"), "A");
     copyAs("rt-src", "rt");
     sent.calls.length = 0;
     const s = forUserAt(A, "rt");

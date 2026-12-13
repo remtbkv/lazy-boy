@@ -55,7 +55,7 @@ const rec = (id: string, hhmm: string, ctx?: string): RecentItem => ({
   contextUri: ctx ?? null,
 });
 
-describe("syncRecentPlays (fake Spotify, real store)", () => {
+describe("syncRecentPlays (fake Spotify, real store)", { shuffle: false }, () => {
   it("harvests, resolves context names, negative-caches dead ones, rebuilds the payload", async () => {
     const sp = fakeSp({
       recent: [rec("s2", "10:10", "spotify:playlist:good"), rec("s1", "10:00", "spotify:playlist:dead")],

@@ -35,7 +35,7 @@ function setup(dir: string) {
 const value = (text: string, key: string) => text.match(new RegExp(`^${key}=(.*)$`, "m"))?.[1];
 const envLocal = (dir: string) => readFileSync(path.join(dir, ".env.local"), "utf8");
 
-describe("lane 70138: npm run setup fills OWNER_UID with AUTH_SECRET (70122-1)", () => {
+describe("lane 70138: npm run setup fills OWNER_UID with AUTH_SECRET (70122-1)", { shuffle: false }, () => {
   const dir = scratch();
 
   it("the .env.local it writes lets the owner sign in: OWNER_UID is uid-shaped, AUTH_SECRET is 32 bytes", () => {

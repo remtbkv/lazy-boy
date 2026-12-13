@@ -51,7 +51,7 @@ function counted(blip?: "recordContexts" | "rebuildHomePayload") {
 const payloadIds = async () => (await owner.getHomePayload())!.initialTracks.map((r) => r.id).sort();
 const storeIds = async () => (await owner.getPlaysByDay(DAY, 0)).map((r) => r.id).sort();
 
-describe("7994-2: a rerun after a cut-off history sync rebuilds the stale Home payload", () => {
+describe("7994-2: a rerun after a cut-off history sync rebuilds the stale Home payload", { shuffle: false }, () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);

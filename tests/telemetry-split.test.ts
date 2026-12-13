@@ -40,7 +40,7 @@ async function tablesIn(url: string): Promise<{ names: Set<string>; count: (t: s
   };
 }
 
-describe("two stores: core and telemetry", () => {
+describe("two stores: core and telemetry", { shuffle: false }, () => {
   it("telemetry rows land in the telemetry file and core rows in the core file", async () => {
     const coreUrl = process.env.TURSO_DATABASE_URL!;
     expect(coreUrl).not.toBe(telemetryUrl);
