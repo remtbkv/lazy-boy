@@ -64,7 +64,7 @@ async function expectFreshTotals() {
   return left;
 }
 
-describe("8150-2: one library sync refreshes the totals at most once", () => {
+describe("8150-2: one library sync refreshes the totals at most once", { shuffle: false }, () => {
   it(`K=${K} changed playlists, each landing one imported song's duration`, async () => {
     for (let i = 0; i < K; i++) await importSong(`imp${i}`, `2026-06-${String(10 + i).padStart(2, "0")}`);
     const before = await owner.recomputeAllTimeStats();

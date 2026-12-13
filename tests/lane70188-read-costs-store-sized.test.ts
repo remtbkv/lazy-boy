@@ -72,45 +72,48 @@ beforeAll(async () => {
   expect(await n("SELECT sum(track_count) AS n FROM playlists")).toBe(MEMBERS);
 });
 
-describe("70146-2: library_payload counts the saved-tracks walk and the playlists list", () => {
-  it("charges 2 x 100 memberships + 2 x 30 saved + 4 playlists = 264 (main charged 200)", async () => {
-    const from = await ledger("library_payload");
-    const index = await owner.getLibraryIndex(null);
-    const got = await chargedSince("library_payload", from);
-    expect(index.playlists).toHaveLength(PLAYLISTS);
-    expect(got).toEqual({ calls: 1, rows: 2 * MEMBERS + 2 * SAVED + PLAYLISTS });
-  });
-});
-
-describe("70146-3: unique_song_count and playlist_rewrite are priced at this store", () => {
-  it("unique_song_count charges 2 x 100 memberships = 200 (main charged the calibration's 30,654)", async () => {
-    const from = await ledger("unique_song_count");
-    await owner.recomputeUniqueSongCount();
-    const got = await chargedSince("unique_song_count", from);
-    expect(got).toEqual({ calls: 1, rows: 2 * MEMBERS });
+// The playlist_rewrite case unfollows P3, so the two suites keep file order (70793-3).
+describe("70188 in file order", { shuffle: false }, () => {
+  describe("70146-2: library_payload counts the saved-tracks walk and the playlists list", () => {
+    it("charges 2 x 100 memberships + 2 x 30 saved + 4 playlists = 264 (main charged 200)", async () => {
+      const from = await ledger("library_payload");
+      const index = await owner.getLibraryIndex(null);
+      const got = await chargedSince("library_payload", from);
+      expect(index.playlists).toHaveLength(PLAYLISTS);
+      expect(got).toEqual({ calls: 1, rows: 2 * MEMBERS + 2 * SAVED + PLAYLISTS });
+    });
   });
 
-  it("control: the stored count is the distinct songs, 40, with d0 and d1 folded into t00 and t01", async () => {
-    const n = await owner.recomputeUniqueSongCount();
-    const stored = JSON.parse(String((await q("SELECT value FROM meta WHERE key = 'unique_song_count'"))[0].value));
-    expect(n).toBe(SONGS);
-    expect(stored.n).toBe(SONGS);
-  });
+  describe("70146-3: unique_song_count and playlist_rewrite are priced at this store", () => {
+    it("unique_song_count charges 2 x 100 memberships = 200 (main charged the calibration's 30,654)", async () => {
+      const from = await ledger("unique_song_count");
+      await owner.recomputeUniqueSongCount();
+      const got = await chargedSince("unique_song_count", from);
+      expect(got).toEqual({ calls: 1, rows: 2 * MEMBERS });
+    });
 
-  it("control: an artwork-only change takes the image tier and charges no playlist_rewrite", async () => {
-    const list = await owner.getStoredPlaylists();
-    const from = await ledger("playlist_rewrite");
-    await owner.storePlaylists(list.map((p, i) => (i === 0 ? { ...p, image: "img-0-rotated" } : p)), "me");
-    expect((await chargedSince("playlist_rewrite", from)).calls).toBe(0);
-    expect((await owner.getStoredPlaylists())[0].image).toBe("img-0-rotated");
-  });
+    it("control: the stored count is the distinct songs, 40, with d0 and d1 folded into t00 and t01", async () => {
+      const n = await owner.recomputeUniqueSongCount();
+      const stored = JSON.parse(String((await q("SELECT value FROM meta WHERE key = 'unique_song_count'"))[0].value));
+      expect(n).toBe(SONGS);
+      expect(stored.n).toBe(SONGS);
+    });
 
-  it("playlist_rewrite charges 4 probed + 2 x 100 purged memberships = 204 (main charged the calibration's 30,834)", async () => {
-    const list = (await owner.getStoredPlaylists()).slice(0, 3); // P3 unfollowed: the rewrite branch
-    const from = await ledger("playlist_rewrite");
-    await owner.storePlaylists(list, "me");
-    const got = await chargedSince("playlist_rewrite", from);
-    expect(got).toEqual({ calls: 1, rows: PLAYLISTS + 2 * MEMBERS });
-    expect(Number((await q("SELECT COUNT(*) AS n FROM playlist_tracks"))[0].n)).toBe(MEMBERS - 25);
+    it("control: an artwork-only change takes the image tier and charges no playlist_rewrite", async () => {
+      const list = await owner.getStoredPlaylists();
+      const from = await ledger("playlist_rewrite");
+      await owner.storePlaylists(list.map((p, i) => (i === 0 ? { ...p, image: "img-0-rotated" } : p)), "me");
+      expect((await chargedSince("playlist_rewrite", from)).calls).toBe(0);
+      expect((await owner.getStoredPlaylists())[0].image).toBe("img-0-rotated");
+    });
+
+    it("playlist_rewrite charges 4 probed + 2 x 100 purged memberships = 204 (main charged the calibration's 30,834)", async () => {
+      const list = (await owner.getStoredPlaylists()).slice(0, 3); // P3 unfollowed: the rewrite branch
+      const from = await ledger("playlist_rewrite");
+      await owner.storePlaylists(list, "me");
+      const got = await chargedSince("playlist_rewrite", from);
+      expect(got).toEqual({ calls: 1, rows: PLAYLISTS + 2 * MEMBERS });
+      expect(Number((await q("SELECT COUNT(*) AS n FROM playlist_tracks"))[0].n)).toBe(MEMBERS - 25);
+    });
   });
 });

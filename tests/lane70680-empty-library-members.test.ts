@@ -58,6 +58,7 @@ describe("70643-1: a counted empty library is charged at 0 memberships", () => {
     expect(JSON.parse(String(v[0].value)).members).toBe(0);
   });
   it("getLibraryTracks is charged 2 x the saved rows, no membership half", async () => {
+    await owner.recomputeUniqueSongCount();
     const from = await ledger("library_tracks");
     const rows = await owner.getLibraryTracks("nothing", "nothing");
     const got = await chargedSince("library_tracks", from);

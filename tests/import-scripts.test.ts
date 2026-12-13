@@ -160,7 +160,7 @@ describe("backfill-from-backstop (D3)", () => {
   });
 });
 
-describe("import-extended-history (D2)", () => {
+describe("import-extended-history (D2)", { shuffle: false }, () => {
   const D = "2026-07-05";
   const t = (hhmmss: string) => `${D}T${hhmmss}.000Z`;
   // Extended Streaming History rows: `ts` is the stream's END, second resolution.

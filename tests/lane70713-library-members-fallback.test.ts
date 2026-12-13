@@ -85,6 +85,7 @@ beforeAll(async () => {
 
 describe("70713: modeledLibraryMembers keeps the calibration default", () => {
   it("control: the recorded members 0 is charged at 0 memberships", async () => {
+    expect(await owner.recomputeUniqueSongCount()).toBe(0);
     expect(await charge()).toEqual({ calls: 1, rows: libraryTracksRows(0, SAVED) });
   });
   it("a failed meta read charges the calibration's memberships, not 0", async () => {

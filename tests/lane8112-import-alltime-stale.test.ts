@@ -11,7 +11,7 @@ import { captured, exportRow, play, runScript, verifyLine, writeDump, writeExpor
 
 const owner = ownerStore();
 
-describe("8095-2: the all-time totals after an import", () => {
+describe("8095-2: the all-time totals after an import", { shuffle: false }, () => {
   it("count the imported plays (extended history)", async () => {
     const D = "2026-07-09";
     await owner.recordPlays([play("a", `${D}T09:00:00.000Z`)]);
