@@ -267,9 +267,12 @@ the open tab's sync and refresh interval, on-load sync, library rescans and the 
 economy trigger (1.5× a fair share) and §3.2's per-database read and heaviest-user step, both lane 03's; economy's
 hour-old search payloads; freeze's hourly payload rebuild; and the whole Spotify column (probe intervals, the
 30-second memo). Until they exist, the guard is app-wide (budget.ts `budgetReport`): one mode from the worst
-dimension's projection.]
+dimension's projection, or, for a dimension the chore could not measure, the mode it kept (budget.ts:153); the daily
+chore (budget/daily.ts) writes it, and when the stored mode also cannot be read it leaves out an unmeasured dimension
+with no record and, with none measured or recorded, writes no mode and fails (finding 70533-1, 74bd296f).]
 
-Reporting: a daily `budget` record per dimension on `/usage`, and the hourly health check (PLAN §7.10, lane 12)
+Reporting: a daily `budget` record per dimension on `/usage` (less any unmeasured dimension with no earlier record on
+a day the stored mode cannot be read, daily.ts:38), and the hourly health check (PLAN §7.10, lane 12)
 answering 500, which e-mails Rem through cron-job.org, whenever a dimension is in economy or freeze or the meter
 itself has gone quiet for six hours. The meter records each invocation's process CPU (`process.cpuUsage()`), wall
 time and response bytes by route and user; under Fluid compute two requests on one instance both count the CPU they
