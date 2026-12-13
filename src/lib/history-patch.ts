@@ -63,15 +63,28 @@ export function patchHistoryPayload(
   );
   // COUNTS per IDENTITY:minute, not a set: the payload carries only the minute, so a replay of
   // one song ending in the same minute as a play it holds shares that key, and a set dropped it
-  // (finding 8026-3, lane 8057). A delta play lands only once the delta's distinct plays under
-  // its key outnumber the payload's, so each key ends at max(payload, delta) plays: the
-  // re-delivered boundary minute adds nothing, a same-minute replay adds one, and neither side
-  // holds a play the store lacks. Distinct = the exact lastPlayed (the store keeps one play per
-  // played_at), so a row repeated inside one delta still counts once.
+  // (finding 8026-3, lane 8057). Only the delta's distinct plays under a key beyond the payload's
+  // count land, so each key ends at max(payload, delta) plays: the re-delivered boundary minute
+  // adds nothing, a same-minute replay adds one, and neither side holds a play the store lacks.
+  // The ones that land are the NEWEST `delta - payload` of the key: the payload was built before
+  // them, so it holds the older plays of the minute, and pushing the oldest instead gave a replay
+  // from another context the older play's source (finding 70780-5). Distinct = the exact
+  // lastPlayed (the store keeps one play per played_at), so a row repeated inside one delta still
+  // counts once.
   const held = new Map<string, number>();
   for (const [t, m] of out.plays) {
     const id = `${idxKey[t] ?? t}:${m}`;
     held.set(id, (held.get(id) ?? 0) + 1);
+  }
+  const deltaCount = new Map<string, number>();
+  const countedExact = new Set<string>();
+  for (const p of newPlays) {
+    const key = `${p.artist.toLowerCase()}\n${p.name.toLowerCase()}`;
+    const at = Date.parse(p.lastPlayed);
+    if (countedExact.has(`${key}:${at}`)) continue;
+    countedExact.add(`${key}:${at}`);
+    const id = `${key}:${Math.floor(at / 60000)}`;
+    deltaCount.set(id, (deltaCount.get(id) ?? 0) + 1);
   }
   const inDelta = new Map<string, number>();
   const seenExact = new Set<string>();
@@ -97,9 +110,9 @@ export function patchHistoryPayload(
     const id = `${key}:${minute}`;
     if (seenExact.has(`${key}:${at}`)) continue;
     seenExact.add(`${key}:${at}`);
-    const n = (inDelta.get(id) ?? 0) + 1;
-    inDelta.set(id, n);
-    if (n <= (held.get(id) ?? 0)) continue;
+    const rank = inDelta.get(id) ?? 0; // newest-first rank among the key's distinct delta rows
+    inDelta.set(id, rank + 1);
+    if (rank >= (deltaCount.get(id) ?? 0) - (held.get(id) ?? 0)) continue;
     fresh.push([t, minute, intern(out.sources, p.source)]);
   }
   if (fresh.length === 0) return out;
