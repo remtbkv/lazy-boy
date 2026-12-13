@@ -69,7 +69,7 @@ async function userPath(): Promise<number> {
   return took;
 }
 
-describe("telemetry store unreachable", () => {
+describe("telemetry store unreachable", { shuffle: false }, () => {
   // Order matters: a hung telemetry init is ONE shared promise until its 4 s deadline, so a
   // test that runs while one is pending joins it instead of fetching. The hang cases go last.
   beforeAll(async () => {

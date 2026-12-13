@@ -58,7 +58,7 @@ async function refreshCharge(sinceMinute: number) {
   return { r, got };
 }
 
-describe("70146-7: history_refresh charges the rows its own reads returned", () => {
+describe("70146-7: history_refresh charges the rows its own reads returned", { shuffle: false }, () => {
   it("held minute = the store's newest: the 50-row read runs and is charged (1 head row + 50)", async () => {
     await setBudgetMode("freeze");
     await ledgerAdd("lane70199_open", 0); // the ledger table exists before the first read of it

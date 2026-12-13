@@ -50,7 +50,7 @@ async function clientJsError() {
   for (const task of state.afterQueue.splice(0)) await task();
 }
 
-describe("/usage errors list: each row says whether the server or a client wrote it", () => {
+describe("/usage errors list: each row says whether the server or a client wrote it", { shuffle: false }, () => {
   it("the server's own error lands through onRequestError and carries the server kind", async () => {
     await serverError();
     const { getClientLoadSpeed } = await import("@/lib/db");

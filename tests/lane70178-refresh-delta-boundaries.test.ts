@@ -37,7 +37,7 @@ const rec = (id: string, playedAt: string, durationMs = 60_000) => ({
 const minutes = (tag: string, n: number, startIso: string) =>
   Array.from({ length: n }, (_, k) => rec(`${tag}${k}`, new Date(Date.parse(startIso) + k * 60_000).toISOString()));
 
-describe("70178: the refresh delta at its boundaries", () => {
+describe("70178: the refresh delta at its boundaries", { shuffle: false }, () => {
   it("a 51st play in the held minute is read on and returned (51 plays, not 50)", async () => {
     await setBudgetMode("freeze");
     const store = ownerStore();

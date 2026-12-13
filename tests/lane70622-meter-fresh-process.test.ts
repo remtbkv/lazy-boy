@@ -49,7 +49,7 @@ afterEach(() => {
   delete process.env.TZ;
 });
 
-describe("the request meter in a fresh process", () => {
+describe("the request meter in a fresh process", { shuffle: false }, () => {
   // First in the file on purpose: the process has not booted the meter yet.
   it("Q3: outside a request it records nothing, not even the cold start's row", () => {
     expect(shared().booted).toBe(false);

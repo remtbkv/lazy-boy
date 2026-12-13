@@ -71,7 +71,7 @@ beforeEach(async () => {
   // 70475-5: the first case's run pays the file's first store open; 32-1,844 ms alone at load 64-136, past vitest's 10 s hook default in full runs (lane 70576).
 }, 60_000);
 
-describe("the request meter", () => {
+describe("the request meter", { shuffle: false }, () => {
   // First in the file on purpose: the cold-start row is recorded by the process's first metered
   // request.
   it("the first flush lands in the telemetry store, with the process's cold start as its own row", async () => {
