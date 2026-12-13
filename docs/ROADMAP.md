@@ -33,8 +33,8 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       active device at the song after where you left off. The leave-off point is scoped to
       your most recent listening session (via `playedTracksInContext` timestamps), then the
       end of the in-order run within it holding the most recent play (a gap of up to 10
-      positions stays one run), or the end of the longest run when that run is a single
-      song — so an older/deeper session can't push you past where you actually stopped,
+      positions stays one run), or, when that run is a single song, the end of the longest
+      run — so an older/deeper session can't push you past where you actually stopped,
       while a stray tap is still ignored unless every run in the session is a single song
       (then the newest play wins). Plays map to
       playlist positions by id, then by `(name, artist)`, so Spotify's relinked/duplicate ids
