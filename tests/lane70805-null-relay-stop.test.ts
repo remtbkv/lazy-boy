@@ -1,7 +1,8 @@
-// Lane 70805, finding 70805-6 (LIKELY, red at HEAD da80f19b): an answer of "nothing playing"
-// sampled before its receipt (a relayed state, handoff.ts:94-97, :126-127 "`sampledAt` is when
-// the provider took the state") ends the song on the bar at the receipt (:146
-// `stop(prev, receivedAt)`), though the song had already stopped by the sample.
+// Lane 70805, finding 70805-6 (red at da80f19b, fixed by 3e5c3db5, lane 70862): an answer of
+// "nothing playing" sampled before its receipt (a relayed state, handoff.ts:94-97, :126-127
+// "`sampledAt` is when the provider took the state") ended the song on the bar at the receipt
+// (:146 was `stop(prev, receivedAt)`, now `stop(prev, sampled)`), though the song had already
+// stopped by the sample.
 import { describe, expect, it } from "vitest";
 import { foldHandoff, judgeFinished, type HandoffAnswer, type HandoffTrack } from "@/lib/handoff";
 
