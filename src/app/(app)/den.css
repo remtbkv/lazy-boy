@@ -1,6 +1,7 @@
 /* App skin — scoped entirely under #den-root so the main app's tokens/styles are
    untouched. Cool-neutral "ink" palette (Rem's pick). The amber accent stays semantic: accent =
-   alive/now (played today, syncing, live). */
+   playing now (the phone's now-playing ring, the current song's row in a track list), plus the
+   active sort's mark in sort-menu's legacy (non-split) mode and, through --ring, focus outlines. */
 
 /* ---- Phone density -----------------------------------------------------------------
    On a phone the whole skin runs at 85% scale (Rem, 2026-08-12: 75% read as too small on
