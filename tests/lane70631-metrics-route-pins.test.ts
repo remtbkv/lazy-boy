@@ -1,7 +1,7 @@
 // Lane 70631 (hand mutants over the request routes): /api/metrics' boundaries. CLAUDE.md: "413
 // over 16 KiB or 50 events", so exactly 50 events and exactly 16 KiB are accepted.
 // - 70631-5 (mutants MT1, MT2): src/lib/metrics-client.ts:59 `const MAX_BATCH = 50; // the route
-//   rejects more than this in one body` and :125/:131 flush full batches of exactly 50, so a
+//   rejects more than this in one body` and :126/:134 flush full batches of exactly 50, so a
 //   route that refused 50 (`events.length >= MAX_EVENTS` at route.ts:38) would drop every full
 //   batch with a 413 nobody reads (a beacon); lane 70162's M43 test held only the 51 side. The body
 //   cap's boundary (:30 `raw.length >= MAX_BODY_BYTES`) had no test either. ASCII bodies, so the

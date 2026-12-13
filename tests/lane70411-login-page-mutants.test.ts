@@ -1,7 +1,7 @@
 // Lane 70411: /login (src/app/(auth)/login/page.tsx) behaviors no test pinned, each found by a
 // hand mutant that passed every test that names the page:
 // - :14 `if (session && !session.error) redirect("/home");` a live session goes on to /home, and
-//   a session whose refresh failed stays here (session-gate.ts:46 refuses it, so requirePageUser
+//   a session whose refresh failed stays here (session-gate.ts:48 refuses it, so requirePageUser
 //   sends /home back to /login: sending it on would loop);
 // - :16 and :35-38 the `error` query parameter's message (src/lib/login-error.ts) is shown, in a
 //   role="alert" box, only when there is one; a repeated parameter uses the first.

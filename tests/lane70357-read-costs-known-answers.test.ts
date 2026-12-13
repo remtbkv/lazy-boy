@@ -59,12 +59,12 @@ describe("70357: the derived list and the render reads", () => {
     expect(dailyStatsRows()).toBe(2_880);
     expect(dailyStatsRows(229)).toBe(458);
   });
-  it("the usage check's own reads: 30, the constant itself (read-costs.ts:321); its comment gives ~15 range rows plus two upserts and no total", () => {
+  it("the usage check's own reads: 30, the constant itself (read-costs.ts:325); its comment gives ~15 range rows plus two upserts and no total", () => {
     expect(USAGE_CHECK_ROWS).toBe(30);
   });
 });
 
-describe("70357: the alarm's traffic bar is strict (read-costs.ts:384-386, :407; READ_QUOTA `platform_day_total > 200,000`)", () => {
+describe("70357: the alarm's traffic bar is strict (read-costs.ts:388-390, :411; READ_QUOTA `platform_day_total > 200,000`)", () => {
   it("a day of exactly 200,000 platform rows never alarms, even 1.1M over-charged", () => {
     expect(residualVerdict(200_000, 1_300_000)).toEqual({ residual: -1_100_000, threshold: 1_000_000, alarm: false });
   });

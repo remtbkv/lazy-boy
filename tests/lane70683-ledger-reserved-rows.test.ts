@@ -1,4 +1,4 @@
-// Lane 70683 (hand mutant RC4 over src/lib/read-costs.ts at b036c704). RESERVED_READERS (:357-361)
+// Lane 70683 (hand mutant RC4 over src/lib/read-costs.ts at b036c704). RESERVED_READERS (:361-365)
 // names what the reconciliation writes, "the meter for the day, the part of it the model does not
 // explain, and the marker for a day whose meter could not be read", and /usage draws those rows
 // below the rule from that list (src/app/(app)/usage/ledger-days.tsx:249). usage-check.ts:216-217:

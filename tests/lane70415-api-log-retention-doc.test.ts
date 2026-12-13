@@ -1,6 +1,6 @@
 // Lane 70415, finding 70415-1 (doc drift): /usage's comment above "Spotify traffic, by source"
 // says "A week of raw rows sits in api_log for deeper digging", while db.ts keeps 30 days
-// (API_LOG_TTL_MS, :3502, and its comment: "a 7-day TTL was quietly deleting that history").
+// (API_LOG_TTL_MS, :3507, and its comment: "a 7-day TTL was quietly deleting that history").
 // The control pins the code fact; the docs case holds the page comment to it.
 import { readFileSync } from "node:fs";
 import path from "node:path";
