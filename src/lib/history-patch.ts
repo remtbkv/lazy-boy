@@ -71,11 +71,32 @@ export function patchHistoryPayload(
   // from another context the older play's source (finding 70780-5). Distinct = the exact
   // lastPlayed (the store keeps one play per played_at), so a row repeated inside one delta still
   // counts once.
+  // A sync can still add an older play of a minute after the payload holds a newer one (a play
+  // the sync, which takes any of the last 50 the store lacks, missed earlier, or the backstop
+  // replay), and then the newest rows are the ones the payload holds: the newer play landed twice
+  // and the older play's source was lost (finding 70823-1). So held plays are matched by source
+  // first: a delta row whose source a held play of its key carries is that play and is skipped,
+  // and the rank rule above decides among the rest. A row landing older than a matched one goes
+  // right after that held play, not in front of the minute, so the key's newest play stays first.
   const held = new Map<string, number>();
-  for (const [t, m] of out.plays) {
+  // id -> source index -> the plays positions holding it, newest first, and how many are matched.
+  const heldAt = new Map<string, Map<number, { pos: number[]; used: number }>>();
+  out.plays.forEach(([t, m, s], i) => {
     const id = `${idxKey[t] ?? t}:${m}`;
     held.set(id, (held.get(id) ?? 0) + 1);
-  }
+    let bySource = heldAt.get(id);
+    if (!bySource) heldAt.set(id, (bySource = new Map()));
+    const at = bySource.get(s);
+    if (at) at.pos.push(i);
+    else bySource.set(s, { pos: [i], used: 0 });
+  });
+  // The source's index without adding it: -1 for none, as intern; -2 (no held play carries it)
+  // when the payload has no such source.
+  const sourceAt = (v: string | null): number => {
+    if (v == null || v === "") return -1;
+    const at = out.sources.indexOf(v);
+    return at >= 0 ? at : -2;
+  };
   const deltaCount = new Map<string, number>();
   const countedExact = new Set<string>();
   for (const p of newPlays) {
@@ -86,7 +107,9 @@ export function patchHistoryPayload(
     const id = `${key}:${Math.floor(at / 60000)}`;
     deltaCount.set(id, (deltaCount.get(id) ?? 0) + 1);
   }
-  const inDelta = new Map<string, number>();
+  const landed = new Map<string, number>();
+  const anchor = new Map<string, number>(); // id -> plays position of its latest matched held play
+  const after = new Map<number, [number, number, number][]>(); // plays position -> rows landing after it
   const seenExact = new Set<string>();
 
   const fresh: [number, number, number][] = [];
@@ -110,18 +133,35 @@ export function patchHistoryPayload(
     const id = `${key}:${minute}`;
     if (seenExact.has(`${key}:${at}`)) continue;
     seenExact.add(`${key}:${at}`);
-    const rank = inDelta.get(id) ?? 0; // newest-first rank among the key's distinct delta rows
-    inDelta.set(id, rank + 1);
-    if (rank >= (deltaCount.get(id) ?? 0) - (held.get(id) ?? 0)) continue;
-    fresh.push([t, minute, intern(out.sources, p.source)]);
+    const match = heldAt.get(id)?.get(sourceAt(p.source));
+    if (match && match.used < match.pos.length) {
+      anchor.set(id, match.pos[match.used++]);
+      continue;
+    }
+    const n = landed.get(id) ?? 0; // the key's unmatched rows land newest first, up to the quota
+    if (n >= (deltaCount.get(id) ?? 0) - (held.get(id) ?? 0)) continue;
+    landed.set(id, n + 1);
+    const play: [number, number, number] = [t, minute, intern(out.sources, p.source)];
+    const pos = anchor.get(id);
+    if (pos === undefined) fresh.push(play);
+    else {
+      const rows = after.get(pos);
+      if (rows) rows.push(play);
+      else after.set(pos, [play]);
+    }
   }
-  if (fresh.length === 0) return out;
+  if (fresh.length === 0 && after.size === 0) return out;
   // Newest-first is a CONTRACT every consumer leans on (buildDays derives latestSource,
   // per-day fold order and `newest` from it) — so it is ENFORCED here, not assumed: the
   // delta is usually newer than the payload head, but a gap-filling sync or the backstop
   // replay can deliver older plays, and a blind prepend silently broke all three
   // derivations (wave-3 independent suite, E). Fast path when the assumption holds.
-  const merged = [...fresh, ...hist.plays];
+  const merged: HistoryPayloadShape["plays"] = [...fresh];
+  hist.plays.forEach((play, i) => {
+    merged.push(play);
+    const rows = after.get(i);
+    if (rows) merged.push(...rows);
+  });
   for (let i = 1; i < merged.length; i++) {
     if (merged[i][1] > merged[i - 1][1]) {
       merged.sort((a, b) => b[1] - a[1]);
