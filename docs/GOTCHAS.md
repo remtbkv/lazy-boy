@@ -518,8 +518,8 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
 - **Resume picks up where you left off in a playlist** (`resumePlaylistAction`): it scopes
   plays in that playlist to the most recent session (>3 h gap splits sessions), takes the end
   of the in-order run within it (tolerating small skips, a gap of up to 10 positions) that
-  holds the most recent play, or the longest run's end when that run is a single song (one
-  stray tap), the newest play winning when every run is a single song, and resumes at the next
+  holds the most recent play, or, when that run is a single song (one stray tap), the longest
+  run's end, the newest play winning when every run is a single song, and resumes at the next
   track. It matches plays to playlist positions by id **then by `(name, artist)`** so relinked
   ids still count (see the relinking note under Spotify Web API). Auth runs first; then its
   two store reads (`getPlaylistTrackOrder`, `playedTracksInContext`) run in parallel, never

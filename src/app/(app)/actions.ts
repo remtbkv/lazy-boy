@@ -676,8 +676,8 @@ export async function playPlaylistTrackAction(
 // song *after* where you left off. Assumes in-order (non-shuffled) listening.
 //
 // The leave-off point is scoped to your MOST RECENT listening session, then within that
-// session it's the end of the run (gaps of up to 10 positions) holding the newest play, or the longest run's
-// end when that run is one stray tap, unless every run is a single song (the newest wins). Two protections, two scales:
+// session it's the end of the run (gaps of up to 10 positions) holding the newest play, or, when that run is one stray tap, the longest run's
+// end, unless every run is a single song (the newest wins). Two protections, two scales:
 //   - Recency (session scope): if you got deep into the playlist days ago, then today
 //     restarted and only played a few songs, today's short session wins — we don't shove
 //     you back to the old deep spot. (This was the bug: the all-time longest run let an
