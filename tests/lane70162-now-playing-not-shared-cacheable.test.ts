@@ -2,7 +2,7 @@
 // names its user as `u` and carries the user's current track), like the search payloads, which are
 // served `private, no-store` because "a body in the browser's HTTP cache outlives a sign-out on a
 // shared computer" (src/app/api/search/library/route.ts:10-12). The route sets no Cache-Control of
-// its own (route.ts:25-29, Content-Type only). No test held that: mutant M56, adding
+// its own (route.ts:26-30, Content-Type only). No test held that: mutant M56, adding
 // `Cache-Control: public, max-age=5` to every reply, passed every test that imports the route.
 // This pins what HEAD answers: no header that lets any cache keep the body.
 // Stubs as in tests/now-playing-route.test.ts.

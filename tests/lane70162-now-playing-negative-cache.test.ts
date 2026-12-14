@@ -1,7 +1,7 @@
 // Lane 70162 (hand mutants over src/app/api/): /api/now-playing resolves a playback context's
 // name once and caches it; a context cached as dead (`null`: a known 403/404, a friend's playlist
 // in dev mode) "deliberately falls through with no name and no Spotify call: re-hitting it every
-// 6s poll is what the negative cache exists to prevent" (src/app/api/now-playing/route.ts:64-66;
+// 6s poll is what the negative cache exists to prevent" (src/app/api/now-playing/route.ts:65-67;
 // audit 2026-08-19 T2.14, ~1,200 forbidden calls an hour). Red on mutant M52 (`else if (cached ===
 // undefined)` widened to `else`): every poll asks Spotify again. Stubs as in
 // tests/now-playing-route.test.ts.
