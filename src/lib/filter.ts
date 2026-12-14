@@ -1,6 +1,6 @@
 import { hanFold } from "@/lib/han-fold";
 
-// Forgiving name search shared by the playlist grid and merge panel. Each
+// Forgiving name search; its one caller is the playlists grid. Each
 // whitespace-separated token must appear somewhere in the name (order-independent),
 // so "old chinese" still matches "older chinese parse" even though the words aren't
 // contiguous. Ranking: a contiguous match of the whole query first, then names that
