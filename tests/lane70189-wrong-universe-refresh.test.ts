@@ -6,7 +6,8 @@
 // mints Song A on today's view, moves to yesterday, and lets a refresh that does not carry
 // today's rows (want null) land with a strip whose today card already counts the play. Green at
 // main; red on the mutant (today's card 12 plays and the run twice).
-// The harness below is lane 70174's (tests/lane70174-den-home-gaps.test.ts), copied unchanged except the helpers this file never calls, deleted for eslint (5468fabd).
+// The harness below is lane 70174's (tests/lane70174-den-home-gaps.test.ts), copied unchanged except the helpers this file never calls, deleted for eslint (5468fabd),
+// and :24 narrowed to the DayCards' props it still reads (e3e9c5d7).
 // Lane 70174 (hand mutants over Home, den-home.tsx at 10067ca): the cases below each hold one
 // behavior of DenHome that no test held, each one a mutant the full suite let through. Only
 // buildEntries and scopeToDay were reached by a test before (lane 70148); everything inside the
