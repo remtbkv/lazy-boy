@@ -4,7 +4,7 @@
 // when it was CURRENT for at least 40% of its length; a run within 1.5 s of that bar mints a
 // PENDING row), Provisional.runMs ("how long the song was current (handoff.ts handoffRun), the
 // listened time the mint added to the day's card"), and handoff.ts judgeHandoff's "no-today".
-// The harness below is lane 70174's (tests/lane70174-den-home-gaps.test.ts), copied unchanged.
+// The harness below is lane 70174's (tests/lane70174-den-home-gaps.test.ts), copied unchanged except the helpers this file never calls, deleted for eslint (fc8f46b1).
 // Lane 70174 (hand mutants over Home, den-home.tsx at 10067ca): the cases below each hold one
 // behavior of DenHome that no test held, each one a mutant the full suite let through. Only
 // buildEntries and scopeToDay were reached by a test before (lane 70148); everything inside the

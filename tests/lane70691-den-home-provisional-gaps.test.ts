@@ -3,7 +3,7 @@
 // whole suite green. Expectations come from den-home's own comments (doRefresh: the wrong-universe
 // rule leaves the provisionals alone and the next latest-mode refresh reconciles; a provisional
 // minted before local midnight is never bumped onto the new day's card) and optimistic-play.ts.
-// The harness below is lane 70174's (tests/lane70174-den-home-gaps.test.ts), copied unchanged.
+// The harness below is lane 70174's (tests/lane70174-den-home-gaps.test.ts), copied unchanged except the helpers this file never calls, deleted for eslint (a18b732c).
 // Lane 70174 (hand mutants over Home, den-home.tsx at 10067ca): the cases below each hold one
 // behavior of DenHome that no test held, each one a mutant the full suite let through. Only
 // buildEntries and scopeToDay were reached by a test before (lane 70148); everything inside the
