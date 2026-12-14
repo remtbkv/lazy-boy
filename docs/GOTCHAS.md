@@ -911,7 +911,7 @@ timestamp locally) and inlines it into both bundles; the tab compares it against
 and `src/lib/build-skew.ts` decides when to reload itself.
 
 **It reads two sources, and the difference between them is the point.** `/api/now-playing`
-returns the id on every reply, so that beacon is free — it rides the 6s poll the app already
+returns the id on every 200 reply (its 503 and 429 carry none, and the poll reads no body from a non-OK reply), so that beacon is free — it rides the 6s poll the app already
 makes. But **Vercel skew protection pins a client's requests to the deployment that served
 it**, which is what kept the burner tab on pre-fix server actions for a day: a pinned tab's
 poll answers with the pinned tab's *own* id, so its "match" means nothing and that beacon
