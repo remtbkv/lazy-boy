@@ -18,5 +18,6 @@ describe("70807: fuzzyFilter's header comment names its callers", () => {
     expect(callers).toEqual([join("src", "app", "(app)", "playlists", "playlists-grid.tsx")]);
     const header = readFileSync("src/lib/filter.ts", "utf8").split("export function")[0];
     expect(header).not.toMatch(/merge panel/);
+    expect(header).toMatch(/its one caller is the playlists grid/);
   });
 });
