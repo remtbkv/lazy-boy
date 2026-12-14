@@ -12,7 +12,8 @@ import { meteredBody } from "@/lib/budget/request-meter";
 // Resolves the playback context (playlist/album name) once and caches it, so the
 // poll doesn't re-hit Spotify for a name it already knows.
 
-// Every reply also carries this deployment's build id. It rides the 6s poll the app
+// Every 200 reply also carries this deployment's build id (the 503s and the 429 carry none,
+// and the poll reads no body from a non-OK reply). It rides the 6s poll the app
 // already makes — no extra endpoint, no extra request — and lets a tab left open across a
 // deploy notice its bundle is stale and reload itself (src/lib/build-skew.ts,
 // docs/GOTCHAS.md "Deployment skew + stale tabs").
