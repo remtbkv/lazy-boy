@@ -154,12 +154,14 @@ export async function writeStored(
   if (ended) return;
   try {
     const key = encode(slot, version);
-    await kv.put(key, { u: slot.userKey, text, ...(etag ? { etag } : {}) } satisfies Stored);
+    // Delete before the put, so a failure at any call leaves the previous copy or a miss, never
+    // two versions in the slot (a read answers the first one keys() lists; finding 70954-1).
     const others = (await kv.keys()).filter((k) => {
       const t = decode(k);
       return k !== key && t?.[0] === slot.userKey && t[1] === slot.epoch && t[2] === slot.kind && t[3] === slot.segment;
     });
     if (others.length) await kv.del(others);
+    await kv.put(key, { u: slot.userKey, text, ...(etag ? { etag } : {}) } satisfies Stored);
   } catch {
     /* quota / private mode: the next visit downloads, as before phase E */
   }

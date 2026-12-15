@@ -1,0 +1,128 @@
+// Lane 70989, finding 70954-1 (found by lane 70954's seeded simulation): a writeStored whose put
+// landed but whose next KV call failed (keys() or del()) left the slot holding two versions, and the
+// next read could answer the version the write replaced. src/lib/search-cache.ts:22 "One record per
+// (userKey, epoch, kind, segment): a write deletes that slot's other versions."; :145 "Store a
+// validated body as the slot's last good copy, replacing any other version of it."; :34-35 "Every
+// storage failure (private mode, quota, no IndexedDB) reads as a miss and is otherwise silent".
+// writeStored put first and deleted the others after, inside one catch, and readStoredCopy answers the
+// first current record keys() lists, so the leftover older version was a hit. Lane 70989 makes the
+// write list and delete the slot's other versions before it puts, so a failure at any call leaves the
+// previous copy or a miss. Row names and fault indexes count calls in the old order (put 0, keys 1,
+// del 2); in the new order (keys 0, del 1, put 2) the same rows fail the put or the del. The three
+// replay rows are the shrunk cases of lane 70954's seeded property P4 (its lane folder's
+// tests/lane70954-sim.test.ts): seeds 70954 (case 3), 1215 (case 2), 8675309 (case 8).
+import { describe, expect, it } from "vitest";
+import { libraryOk, historyOk, readStoredCopy, slotFor, writeStored, type SearchKV } from "@/lib/search-cache";
+
+/** A Map store whose n-th call (0-based, counted from `arm()`) rejects. */
+function plannedKV() {
+  const map = new Map<string, unknown>();
+  let call = 0;
+  let fail: number[] = [];
+  const gate = () => fail.includes(call++);
+  const kv: SearchKV & { map: Map<string, unknown>; arm: (f: number[]) => void } = {
+    map,
+    arm: (f) => {
+      call = 0;
+      fail = f;
+    },
+    keys: () => (gate() ? Promise.reject(new Error("private mode")) : Promise.resolve([...map.keys()])),
+    get: (k) => (gate() ? Promise.reject(new Error("private mode")) : Promise.resolve(map.get(k))),
+    put: (k, v) => (gate() ? Promise.reject(new Error("QuotaExceededError")) : Promise.resolve(void map.set(k, v))),
+    del: (ks) => (gate() ? Promise.reject(new Error("private mode")) : Promise.resolve(ks.forEach((k) => map.delete(k)))),
+    clear: () => (gate() ? Promise.reject(new Error("private mode")) : Promise.resolve(map.clear())),
+  };
+  return kv;
+}
+const slotRecords = (kv: { map: Map<string, unknown> }, uid: string, kind: string) =>
+  [...kv.map.keys()].filter((k) => {
+    const t = JSON.parse(k);
+    return t[0] === uid && t[1] === "0" && t[2] === kind && t[3] === "all";
+  });
+
+const A = "aaaaaaaaaaaa";
+const lib = (v: string, name: string) => ({ u: A, v, images: ["i"], albums: ["a"], playlists: ["p"], tracks: [[name, "ar", 0, 0, [0]]] });
+
+describe("70954-1: a write that fails after its put leaves two versions in one slot", () => {
+  it("control: with every call answering, the write leaves one record and the read answers it", async () => {
+    const kv = plannedKV();
+    await writeStored(kv, slotFor(A, "library"), "41", JSON.stringify(lib("41", "old")), '"E41"');
+    await writeStored(kv, slotFor(A, "library"), "42", JSON.stringify(lib("42", "new")), '"E42"');
+    expect(slotRecords(kv, A, "library")).toHaveLength(1);
+    expect(await readStoredCopy(kv, slotFor(A, "library"), libraryOk)).toEqual({ body: lib("42", "new"), etag: '"E42"' });
+  });
+
+  it("del() failing after the put: the next read answers the replaced version, not the written one or a miss", async () => {
+    const kv = plannedKV();
+    await writeStored(kv, slotFor(A, "library"), "41", JSON.stringify(lib("41", "old")), '"E41"');
+    kv.arm([2]); // put (0), keys (1), del (2)
+    await writeStored(kv, slotFor(A, "library"), "42", JSON.stringify(lib("42", "new")), '"E42"');
+    kv.arm([]);
+    expect(slotRecords(kv, A, "library").length).toBeLessThanOrEqual(1); // :22
+    const got = await readStoredCopy(kv, slotFor(A, "library"), libraryOk);
+    expect([null, { body: lib("42", "new"), etag: '"E42"' }]).toContainEqual(got); // :145, :34-35
+  });
+
+  it("seed 70954 case 3 (shrunk): an older record, then a write whose keys() fails after the put", async () => {
+    const B = "bbbbbbbbbbbb";
+    const kv = plannedKV();
+    kv.map.set(JSON.stringify([B, "0", "library", "all", "670", "v1"]), {
+      u: B,
+      text: '{"u":"bbbbbbbbbbbb","v":"670","images":["i"],"albums":["a"],"playlists":["p"],"tracks":[["t31323","ar",0,0,[0]]]}',
+      etag: '"P3"',
+    });
+    kv.arm([1]);
+    await writeStored(kv, slotFor(B, "library"), "907", '{"u":7,"v":"907","images":["i"],"albums":["a"],"playlists":["p"],"tracks":[["t31325","ar",0,0,[0]]]}', '"E16"');
+    kv.arm([]);
+    expect(slotRecords(kv, B, "library").length).toBeLessThanOrEqual(1);
+  });
+
+  it("seed 1215 case 2 (shrunk): two writes, the second's del() fails", async () => {
+    const C = "cccccccccccc";
+    const kv = plannedKV();
+    await writeStored(kv, slotFor(C, "history"), "99", '{"u":"cccccccccccc","v":"99","images":[],"albums":[],"sources":["s"],"tracks":[],"plays":[]}');
+    kv.arm([2]);
+    await writeStored(
+      kv,
+      slotFor(C, "history"),
+      "",
+      '{"u":"cccccccccccc","v":"","images":[],"albums":[],"sources":["s"],"tracks":[["n","ar",0,0]],"plays":[[0,29000520,0]]}',
+      '"E11"',
+    );
+    kv.arm([]);
+    expect(slotRecords(kv, C, "history").length).toBeLessThanOrEqual(1);
+  });
+
+  it("seed 8675309 case 8 (shrunk): an older record, then a write whose del() fails", async () => {
+    const C = "cccccccccccc";
+    const kv = plannedKV();
+    kv.map.set(JSON.stringify([C, "0", "history", "all", "41", "v3"]), {
+      u: C,
+      text: '{"u":"cccccccccccc","v":"41","images":["i"],"albums":["a"],"playlists":["p"],"tracks":[["t62240","ar",0,0,[0]]]}',
+      etag: '"bad"',
+    });
+    kv.arm([2]);
+    await writeStored(
+      kv,
+      slotFor(C, "history"),
+      "100",
+      '{"u":"cccccccccccc","v":"100","images":[],"albums":[],"sources":["s"],"tracks":[["t62243","ar",-1,-1,200000]],"plays":[[0,29000560,0]]}',
+      null,
+    );
+    kv.arm([]);
+    expect(slotRecords(kv, C, "history").length).toBeLessThanOrEqual(1);
+  });
+
+  it("history twin of the del() row: the read answers the replaced history body", async () => {
+    const C = "cccccccccccc";
+    const kv = plannedKV();
+    const older = '{"u":"cccccccccccc","v":"41","images":[],"albums":[],"sources":["s"],"tracks":[["t1","ar",-1,-1,200000]],"plays":[[0,1,0]]}';
+    const written = '{"u":"cccccccccccc","v":"100","images":[],"albums":[],"sources":["s"],"tracks":[["t62243","ar",-1,-1,200000]],"plays":[[0,29000560,0]]}';
+    await writeStored(kv, slotFor(C, "history"), "41", older, '"E41"');
+    kv.arm([2]);
+    await writeStored(kv, slotFor(C, "history"), "100", written, null);
+    kv.arm([]);
+    const got = await readStoredCopy(kv, slotFor(C, "history"), historyOk);
+    expect([null, { body: JSON.parse(written), etag: null }]).toContainEqual(got);
+  });
+});
