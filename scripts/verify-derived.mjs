@@ -49,11 +49,14 @@ const PLAYS_ORDERED_SQL = `
   WHERE (p.context_type IS NULL OR p.context_type <> 'backfill')
   ORDER BY p.played_at ASC, p.track_id ASC`;
 
-// db.ts recomputeUniqueSongCount() — the DISTINCT (artist, title) scan.
+// db.ts recomputeUniqueSongCount() — the GROUP BY (artist, title) scan with its per-song count,
+// whose sum is `members` (7842e30c). checkUniqueSongCount compares `n` only.
+// tests/lane70948-verify-derived-unique-copy.test.ts pins this text to db.ts's.
 const UNIQUE_SONG_SQL = `
-  SELECT COUNT(*) AS n FROM (
-    SELECT DISTINCT lower(t.artist) AS a, lower(t.name) AS m
+  SELECT COUNT(*) AS n, coalesce(sum(k), 0) AS members FROM (
+    SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(*) AS k
     FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+    GROUP BY a, m
   )`;
 
 // MUST MATCH src/lib/db.ts ORPHAN_PREDICATE — a mismatch here is exactly what this script
