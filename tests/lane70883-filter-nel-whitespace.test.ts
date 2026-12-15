@@ -27,4 +27,11 @@ describe("fuzzyFilter treats U+0085 as whitespace (70883-1)", () => {
   it("the header's own example: 'old<NEL>chinese' ranks above 'older chinese parse' for 'old chinese'", () => {
     expect(ids(["older chinese parse", `old${NEL}chinese`], "old chinese")).toEqual([1, 0]);
   });
+
+  // Lane 70956: pins the trim. The split alone already drops a NEL-only query to no tokens, which
+  // keeps every item in a new array; only the trim reaches :13's early return of the input itself.
+  it("a query of NEL alone takes the empty-query return: the input array itself", () => {
+    const items = [{ name: "a" }];
+    expect(fuzzyFilter(items, ` ${NEL}`, (t) => t.name)).toBe(items);
+  });
 });
