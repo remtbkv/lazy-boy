@@ -41,7 +41,7 @@ export function timeAgo(iso: string): string {
   return `${Math.floor(d / 30)}mo ago`;
 }
 
-/** Exact local timestamp for hover titles, e.g. "06/01/26, 4:30 PM". */
+/** Exact local timestamp for hover titles, e.g. "Jun 1, 2026, 4:30 PM". */
 export function exactTime(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
     month: "short",
@@ -80,7 +80,9 @@ export function dayLabel(day: string): string {
   if (day === local(yest)) return "Yesterday";
   const parsed = new Date(`${day}T00:00:00`);
   // Junk in → the raw string out, matching this file's other guards ("—", never "NaN…").
-  if (Number.isNaN(parsed.getTime())) return day;
+  // A key that names no calendar date ("2018-02-29") parses, rolled into the next month, so
+  // it must also round-trip through `local` (finding 70922-1).
+  if (Number.isNaN(parsed.getTime()) || local(parsed) !== day) return day;
   return parsed.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
