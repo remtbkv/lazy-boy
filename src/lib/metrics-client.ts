@@ -244,6 +244,12 @@ export function setPage(path: string): void {
     // Close out the view being left: its visible time is final now.
     stopVisible();
     record("visit-ms", visibleMs, undefined, from, fromPv);
+  }
+  if (loadPage) {
+    // A view after the first: a soft navigation, or the first view after discardMetrics, which
+    // clears `page` but not `loadPage`. Keyed on `from`, that view took over the loaded view's
+    // vitals, error budget, mark origin and visible time (findings 70952-1 to 70952-4).
+    stopVisible();
     visibleMs = 0;
     startVisible();
     // Marks from here on are measured against the arrival, not the document.
