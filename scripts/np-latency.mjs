@@ -127,11 +127,13 @@ export function joinVerdicts(handoffs, plays) {
 async function main() {
   const user = scriptUserOrExit(process.argv.slice(2));
   const at = process.argv.indexOf("--since");
-  const since = at >= 0 ? process.argv[at + 1] : new Date(Date.now() - 7 * 86_400_000).toISOString();
+  let since = at >= 0 ? process.argv[at + 1] : new Date(Date.now() - 7 * 86_400_000).toISOString();
   if (since === undefined || Number.isNaN(Date.parse(since))) {
     console.error("--since <ISO date> needs a date Date.parse can read, such as 2026-12-01T00:00:00Z");
     process.exit(2);
   }
+  // ts is stored as toISOString() and compared as text, so compare it to the same form (70920-1).
+  since = new Date(Date.parse(since)).toISOString();
   const core = createClient({ url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN });
   // Blank, unset or the core URL: the log tables sit in Rem's database (db.ts's separateTelemetry).
   const telemetryUrl = process.env.TELEMETRY_DATABASE_URL;
