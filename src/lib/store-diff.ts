@@ -233,14 +233,19 @@ export function diffPlaylistList(
 export type KeyedRow = { trackId: string; addedAt: string | null; position: number };
 
 /** Diff for an id-keyed list (saved_tracks, PK track_id): rows whose added_at/position
- *  changed or that are new → upserts; cached ids no longer present → deletes. */
+ *  changed or that are new → upserts; cached ids no longer present → deletes. Dedupes by id,
+ *  first copy wins, like tracksNeedingWrite: a paged /me/tracks answer can repeat an entry,
+ *  and upserting each copy writes one row twice and flips it on every later sync (70881-1). */
 export function diffKeyed(
   incoming: KeyedRow[],
   cached: KeyedRow[],
 ): { upserts: KeyedRow[]; deletes: string[] } {
   const cachedById = new Map(cached.map((r) => [r.trackId, r]));
   const incomingIds = new Set(incoming.map((r) => r.trackId));
+  const seen = new Set<string>();
   const upserts = incoming.filter((r) => {
+    if (seen.has(r.trackId)) return false;
+    seen.add(r.trackId);
     const c = cachedById.get(r.trackId);
     return !c || (c.addedAt ?? null) !== (r.addedAt ?? null) || c.position !== r.position;
   });
