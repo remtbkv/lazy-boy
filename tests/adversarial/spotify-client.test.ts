@@ -354,6 +354,7 @@ describe("network errors and non-idempotent methods", () => {
     const t = track(new HttpClient("tok").delete("/me/player/queue"));
     await vi.advanceTimersByTimeAsync(10_000);
     await t.done;
+    expect(t.state.error).toBeInstanceOf(TypeError);
     expect(fetchCalls).toHaveLength(1);
   });
 
