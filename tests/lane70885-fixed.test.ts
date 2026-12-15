@@ -326,6 +326,38 @@ describe("70885-2 through the provider: the re-claim on a visible stand-down", (
     expect(b.leads).toBe(true);
   });
 
+  // Lane 70962's mutant run: these two pin the re-claim's visibility check and its microtask.
+  it("A shown as leader, then hidden within RECLAIM_MS as B steals: A does not take the lead back while hidden", async () => {
+    const { showA, hideA, locks } = await mountA();
+    await vi.advanceTimersByTimeAsync(1_000);
+    showA();
+    await vi.advanceTimersByTimeAsync(200);
+    hideA(); // the user switches to B, which claims
+    const b = tabB(locks);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(b.leads).toBe(true);
+  });
+
+  it("after the re-claim a later steal still makes A stand down, so showing A again claims", async () => {
+    const { showA, hideA, locks } = await mountA();
+    await vi.advanceTimersByTimeAsync(1_000);
+    hideA();
+    const b = tabB(locks);
+    await vi.advanceTimersByTimeAsync(3);
+    showA(); // the race of the first case: A takes the lead back
+    await vi.advanceTimersByTimeAsync(100);
+    expect(b.leads).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    hideA();
+    const c = tabB(locks); // a third tab steals in front
+    await vi.advanceTimersByTimeAsync(100);
+    expect(c.leads).toBe(true);
+    await vi.advanceTimersByTimeAsync(2_000);
+    showA(); // A, a follower now, claims; C stands down
+    await vi.advanceTimersByTimeAsync(100);
+    expect(c.leads).toBe(false);
+  });
+
   // The doc fix of 70885-3: across two windows the visible tab follows a hidden leader until it
   // goes 24 s without a fresh state and the rescue (checked every 12 s) claims.
   it("70885-3 pin: two windows, A visible follows hidden B until the staleness rescue, then leads", async () => {
