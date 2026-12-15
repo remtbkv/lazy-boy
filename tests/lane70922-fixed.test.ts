@@ -26,6 +26,14 @@ describe(`lane 70922 fixed cases, TZ=${ZONE}`, () => {
     expect(dayLabel("2026-04-31")).toBe("2026-04-31");
   });
 
+  // Lane 70996, finding 70991-1: the row above pins only keys that name no date, so a guard at
+  // format.ts:85 that rejects every valid key stays green. Lane 70991's mutant 2 (the round trip
+  // compared in UTC) returns these keys raw in a zone east of UTC, e.g. TZ=Asia/Tokyo.
+  it("70991-1 dayLabel renders a valid key that is neither today nor yesterday as a date label", () => {
+    expect(dayLabel("2026-06-01")).not.toBe("2026-06-01");
+    expect(dayLabel("2024-02-29")).not.toBe("2024-02-29");
+  });
+
   // 70922-2. format.ts:44 "Exact local timestamp for hover titles, e.g. \"06/01/26, 4:30 PM\"".
   // The example is read from the source, so the test goes green whether the doc or the options change.
   it("70922-2 exactTime renders in the form its JSDoc example shows", () => {
