@@ -26,7 +26,7 @@ describe("70881-1: diffKeyed with a repeated incoming id", () => {
 
   it("upserts the one row once", () => {
     const d = diffKeyed(incoming, []);
-    expect(d.upserts.map((r) => r.trackId)).toEqual(["a"]);
+    expect(d.upserts).toEqual([{ trackId: "a", addedAt: null, position: 0 }]);
   });
 
   it("the next sync of the same list writes nothing", () => {
@@ -43,6 +43,7 @@ describe("70881-1: diffKeyed with a repeated incoming id", () => {
     for (const inc of cases) {
       const d = diffKeyed(inc, []);
       expect(new Set(d.upserts.map((r) => r.trackId)).size).toBe(d.upserts.length);
+      expect(d.upserts).toEqual([inc[0]]);
     }
   });
 });
