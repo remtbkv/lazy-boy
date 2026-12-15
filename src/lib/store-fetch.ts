@@ -54,14 +54,16 @@ export function makeStoreFetch(
     // and attempts 2-3 rejected instantly, making the gateway-retry ladder unreachable
     // (wave-3 adversarial review, M1). Every other outbound fetch in the repo carries a
     // timeout; this one carries EVERY store query — a funnel that accepts and stalls used to
-    // hang the render to the platform timeout. Caller-supplied signals win.
+    // hang the render to the platform timeout. Caller-supplied signals win. A signal carried
+    // by a Request input (req.signal follows it) aborts the attempt alongside the timeout
+    // (finding 70929-1); a Request built without one has a signal that never aborts.
     const send = () =>
       doFetch(req.url, {
         method: req.method,
         headers,
         body,
         redirect: req.redirect,
-        signal: init?.signal ?? AbortSignal.timeout(attemptTimeoutMs),
+        signal: init?.signal ?? AbortSignal.any([req.signal, AbortSignal.timeout(attemptTimeoutMs)]),
       });
 
     // Some Vercel invocations intermittently fail to RESOLVE the funnel hostname
