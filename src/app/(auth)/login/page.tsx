@@ -38,7 +38,7 @@ export default async function LoginPage({
           </p>
         )}
         <form action={login}>
-          <Button type="submit" size="lg" className="w-full font-medium">
+          <Button type="submit" size="lg" className="h-[44px] w-full font-medium">
             Connect Spotify
           </Button>
           <p className="mt-3 text-xs text-muted-foreground [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4">
