@@ -9,8 +9,10 @@
 //     the session's tail once, and its own fresher lastHarvest closes the branch;
 //   - a cooldown-skipped harvest withholds the lastHarvest stamp (no Spotify call was
 //     made), so the branch stays open and retries next tick;
-//   - a THROWING harvest still stamps (route-side), or the open branch would re-poke the
-//     quota'd endpoint every tick for the length of the failure;
+//   - a harvest THROWING at or after the recently-played call still stamps (route-side), or
+//     the open branch would re-poke the quota'd endpoint every tick for the length of the
+//     failure; a store error before the call (the cooldown read) stamps nothing, so the
+//     branch retries next tick like a cooldown skip (route.ts's harvest catch block, lane 8124);
 //   - the hourly backstop covers devices the probe can't see.
 
 export type HarvestGate = { lastActive: number; lastHarvest: number };
