@@ -16,23 +16,29 @@
 import { describe, expect, it } from "vitest";
 import { libraryOk, historyOk, readStoredCopy, slotFor, writeStored, type SearchKV } from "@/lib/search-cache";
 
-/** A Map store whose n-th call (0-based, counted from `arm()`) rejects. */
+/** A Map store whose n-th call (0-based, counted from `arm()`) rejects; `log` names each call since `arm()`. */
 function plannedKV() {
   const map = new Map<string, unknown>();
+  const log: string[] = [];
   let call = 0;
   let fail: number[] = [];
-  const gate = () => fail.includes(call++);
-  const kv: SearchKV & { map: Map<string, unknown>; arm: (f: number[]) => void } = {
+  const gate = (op: string) => {
+    log.push(op);
+    return fail.includes(call++);
+  };
+  const kv: SearchKV & { map: Map<string, unknown>; log: string[]; arm: (f: number[]) => void } = {
     map,
+    log,
     arm: (f) => {
       call = 0;
       fail = f;
+      log.length = 0;
     },
-    keys: () => (gate() ? Promise.reject(new Error("private mode")) : Promise.resolve([...map.keys()])),
-    get: (k) => (gate() ? Promise.reject(new Error("private mode")) : Promise.resolve(map.get(k))),
-    put: (k, v) => (gate() ? Promise.reject(new Error("QuotaExceededError")) : Promise.resolve(void map.set(k, v))),
-    del: (ks) => (gate() ? Promise.reject(new Error("private mode")) : Promise.resolve(ks.forEach((k) => map.delete(k)))),
-    clear: () => (gate() ? Promise.reject(new Error("private mode")) : Promise.resolve(map.clear())),
+    keys: () => (gate("keys") ? Promise.reject(new Error("private mode")) : Promise.resolve([...map.keys()])),
+    get: (k) => (gate("get") ? Promise.reject(new Error("private mode")) : Promise.resolve(map.get(k))),
+    put: (k, v) => (gate("put") ? Promise.reject(new Error("QuotaExceededError")) : Promise.resolve(void map.set(k, v))),
+    del: (ks) => (gate("del") ? Promise.reject(new Error("private mode")) : Promise.resolve(ks.forEach((k) => map.delete(k)))),
+    clear: () => (gate("clear") ? Promise.reject(new Error("private mode")) : Promise.resolve(map.clear())),
   };
   return kv;
 }
@@ -52,6 +58,20 @@ describe("70954-1: a write that fails after its put leaves two versions in one s
     await writeStored(kv, slotFor(A, "library"), "42", JSON.stringify(lib("42", "new")), '"E42"');
     expect(slotRecords(kv, A, "library")).toHaveLength(1);
     expect(await readStoredCopy(kv, slotFor(A, "library"), libraryOk)).toEqual({ body: lib("42", "new"), etag: '"E42"' });
+  });
+
+  // Lane 71000, finding 70990-2 (lane 70990's probe P-b): writeStored's filter skips the key it is about
+  // to write (src/lib/search-cache.ts:161 `k !== key`). Without that test a same-version rewrite lists and
+  // deletes its own record before the put, so a failed put turns the copy into a miss and every
+  // same-version write costs an extra del; no other row rewrites a version the slot already holds.
+  it("the slot holds only the written version: the rewrite lists, puts, deletes nothing, and leaves one record", async () => {
+    const kv = plannedKV();
+    await writeStored(kv, slotFor(A, "library"), "41", JSON.stringify(lib("41", "old")), '"E41a"');
+    kv.arm([]);
+    await writeStored(kv, slotFor(A, "library"), "41", JSON.stringify(lib("41", "new")), '"E41b"');
+    expect(kv.log).toEqual(["keys", "put"]);
+    expect(slotRecords(kv, A, "library")).toHaveLength(1); // :22
+    expect(await readStoredCopy(kv, slotFor(A, "library"), libraryOk)).toEqual({ body: lib("41", "new"), etag: '"E41b"' });
   });
 
   it("two other versions in the slot (an older shape and an older version): a write deletes both", async () => {
