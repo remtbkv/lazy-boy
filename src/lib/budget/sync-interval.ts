@@ -37,6 +37,7 @@ export function trackChangeRefresh(
   visible: () => boolean,
 ): () => void {
   let t: ReturnType<typeof setTimeout> | undefined;
+  let cancelled = false;
   const at = (deferred: boolean, then?: () => void) => {
     const wait = current > DEFAULT_SYNC_INTERVAL_MS ? lastAt() + current - Date.now() : 0;
     if (wait > 0) {
@@ -45,12 +46,15 @@ export function trackChangeRefresh(
     }
     if (deferred && !visible()) return;
     run();
-    then?.();
+    if (!cancelled) then?.();
   };
   at(false, () => {
     t = setTimeout(() => at(false), 4000);
   });
-  return () => clearTimeout(t);
+  return () => {
+    cancelled = true;
+    clearTimeout(t);
+  };
 }
 
 /** SyncOnLoad's loop: sync on start, then one interval after each sync, and on a return to
