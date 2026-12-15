@@ -20,8 +20,9 @@ export type NpChange = {
   pNew: number;
   rtt: number;
   render: number;
-  /** How long after the change the last answer still showing the old song landed (0 = none):
-   *  Spotify's lag, not ours. */
+  /** How long after the change estimate (receivedAt − p_new) the last answer still showing the
+   *  old song landed: Spotify's lag, not ours. The estimate runs late by the new reply's leg, so
+   *  this is a lower bound on that lag (0 = none seen beyond the reply's leg; finding 70923-2). */
   lagHint: number;
   tsDelta?: number;
 };
@@ -67,7 +68,8 @@ export function npChange(i: {
   // wrong is excluded from the bound and counted, so it is filed apart as kind=paused.
   else if (next.isPlaying === false) kind = "paused";
   else if (!shown || !shown.isPlaying) kind = "start";
-  else if (i.inAppAt !== null && i.receivedAt - i.inAppAt < IN_APP_MS) kind = "in-app";
+  // A click after the change estimate cannot be what caused it (finding 70923-1).
+  else if (i.inAppAt !== null && i.inAppAt <= changeAt && i.receivedAt - i.inAppAt < IN_APP_MS) kind = "in-app";
   else {
     const leftAtChange = shown.durationMs - (shown.progressMs + (changeAt - i.shownAt));
     kind = shown.durationMs > 0 && leftAtChange <= NATURAL_SLACK_MS ? "natural" : "skip";
