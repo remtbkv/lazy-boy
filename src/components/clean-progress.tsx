@@ -79,7 +79,8 @@ export function CleanProgressWatcher() {
       }
       if (!res.ok) return;
 
-      const task = (await res.json()) as Task<ReconcileResult>;
+      const task = (await res.json().catch(() => null)) as Task<ReconcileResult> | null;
+      if (!task) return;
       if (task.status === "done") {
         const r = task.result;
         if (r?.changed) {
