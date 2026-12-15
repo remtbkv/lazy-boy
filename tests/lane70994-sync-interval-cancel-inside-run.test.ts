@@ -1,10 +1,10 @@
 // Lane 70994, finding 70965-1 (found by lane 70965's seeded simulation, seeds 70965001-70965003,
 // shrunk to 3 events; seed 70965003's shrunk case is this one): trackChangeRefresh "Returns the
 // cancel" (sync-interval.ts:33), but a cancel called from inside `run` on a waited refresh did not
-// stop the echo, because `then?.()` (sync-interval.ts:48) armed the 4 s echo after `run` returned
-// and the cancel cleared only the timer that had just fired. The echo then waited out the
-// interval and ran one interval after the cancel. The fix: the cancel sets a flag that `run`'s
-// caller reads before arming the echo. Fake timers; `run` is a stub.
+// stop the echo, because `then?.()` (sync-interval.ts:48 at 85b2eda0) armed the 4 s echo after
+// `run` returned and the cancel cleared only the timer that had just fired. The echo then waited
+// out the interval and ran one interval after the cancel. The fix: the cancel sets a flag that
+// `run`'s caller reads before arming the echo. Fake timers; `run` is a stub.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SYNC_INTERVAL_MS } from "@/lib/budget/modes";
 import { noteSyncReply, trackChangeRefresh } from "@/lib/budget/sync-interval";
