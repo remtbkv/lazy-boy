@@ -62,6 +62,14 @@ describe("70965-1: trackChangeRefresh's cancel", () => {
     expect(at).toEqual([0, 5 * MIN]);
   });
 
+  it("a cancel called from inside run leaves no timer armed", () => {
+    // Lane 70994's mutant that checks the flag before run() instead of after it arms the echo's
+    // timer anyway; that timer later skips its run, so only the timer count tells it apart.
+    scenario("inside-run");
+    vi.advanceTimersByTime(5 * MIN);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("control: a cancel called after the waited refresh stops the echo", () => {
     const { at, cancel } = scenario("after-run");
     vi.advanceTimersByTime(5 * MIN + 1);
