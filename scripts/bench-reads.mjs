@@ -274,6 +274,7 @@ async function modeMain() {
                          FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
                          GROUP BY pt.track_id ORDER BY n DESC, pt.track_id LIMIT 1`)
   ).rows[0];
+  if (!fx) throw new Error("the replica copy has no playlist_tracks rows joined to tracks; the identity benchmarks need one");
   out.fixture = {
     trackId: String(fx.trackId),
     playlistTracksRowsForTrackId: Number(fx.n),
