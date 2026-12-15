@@ -66,7 +66,10 @@ describe("70912-2: a pending play the store never lists blocks the next play's c
     const server = [row(1, T0 + 40_000)];
     const mid = reconcilePlays(server, provs, T0 + 120_000);
     expect(songPlays(mid.rows, "Song", "Artist")).toBe(2); // the pending row is still inside its TTL
-    const out = reconcilePlays(server, mid.remaining, T0 + PROVISIONAL_TTL_MS + 1_000);
+    // The kept pending row took the real row's baseline: the same count confirms nothing again.
+    const again = reconcilePlays(server, mid.remaining, T0 + 200_000);
+    expect(songPlays(again.rows, "Song", "Artist")).toBe(2);
+    const out = reconcilePlays(server, again.remaining, T0 + PROVISIONAL_TTL_MS + 1_000);
     expect(songPlays(out.rows, "Song", "Artist")).toBe(1);
     expect(out.remaining).toHaveLength(0);
   });
@@ -104,5 +107,30 @@ describe("70912-2: a pending play the store never lists blocks the next play's c
     const out = reconcilePlays([row(1, T0 + 5_000)], provs, T0 + PROVISIONAL_TTL_MS + 1_000); // the first is listed
     expect(songPlays(out.rows, "Song", "Artist")).toBe(2);
     expect(out.remaining).toHaveLength(1);
+  });
+  // Lane 70961: after the real play's listing hands the first pending row the real row's
+  // baseline, that row sits above the second pending row; its expiry lowers only baselines
+  // above its own, so the second pending row keeps its place until its own TTL.
+  it("an expired pending row lowers only the baselines minted on top of it", () => {
+    let view: PlayRow[] = [];
+    let provs: Provisional[] = [];
+    ({ view, provs } = mint(view, provs, T0, true)); // pending, basePlays 0
+    ({ view, provs } = mint(view, provs, T0 + 40_000, true)); // pending, basePlays 1
+    ({ view, provs } = mint(view, provs, T0 + 80_000)); // real, basePlays 2
+    const server = [row(1, T0 + 80_000)]; // the store lists the real play only
+    const mid = reconcilePlays(server, provs, T0 + 120_000);
+    expect(songPlays(mid.rows, "Song", "Artist")).toBe(3);
+    const out = reconcilePlays(server, mid.remaining, T0 + PROVISIONAL_TTL_MS + 1_000); // the first expired
+    expect(songPlays(out.rows, "Song", "Artist")).toBe(2); // the second pending row is inside its TTL
+  });
+  // Lane 70961: a count rise hands confirmation only to a real row of the same song.
+  it("another song's real row is not confirmed by this song's count", () => {
+    let view: PlayRow[] = [];
+    let provs: Provisional[] = [];
+    ({ view, provs } = mint(view, provs, T0, true, other)); // pending run of Other, basePlays 0
+    ({ view, provs } = mint(view, provs, T0 + 40_000)); // real play of Song, basePlays 0
+    const out = reconcilePlays([row(1, T0, other)], provs, T0 + 60_000); // the store lists Other's run
+    expect(songPlays(out.rows, "Other", "Band")).toBe(1);
+    expect(songPlays(out.rows, "Song", "Artist")).toBe(1);
   });
 });
