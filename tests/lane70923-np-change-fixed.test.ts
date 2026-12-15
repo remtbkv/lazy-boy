@@ -79,6 +79,21 @@ describe("70923-1: an in-app click after the change does not make it kind=in-app
     });
     expect(c?.kind).toBe("in-app");
   });
+
+  // Lane 70997, finding 70991-2: lane 70960's commit promises in-app when the click went out "at or
+  // before the change estimate"; this pins the "at" (np-change.ts:72's `<=`, which `<` would break).
+  it("a click exactly at the change estimate is still that play landing (in-app)", () => {
+    const c = npChange({
+      shown: song("A", 100_000),
+      shownAt: 1_000_000,
+      next: song("B", 3_000),
+      sentAt: 1_012_900,
+      receivedAt: 1_013_000,
+      renderedAt: 1_013_000,
+      inAppAt: 1_010_000, // change estimate 1,013,000 − 3,000 = 1,010,000
+    });
+    expect(c?.kind).toBe("in-app");
+  });
 });
 
 // np-change.ts:23-24 (before lane 70960 reworded it) "How long after the change the last answer still showing the old song
