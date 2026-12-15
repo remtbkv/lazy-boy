@@ -80,6 +80,32 @@ describe("70885-1: a reply landing after stop() loses its floor (now-playing-pol
     expect(sent).toEqual([0, 30_300]);
   });
 
+  // Lane 70999, finding 70991-4 (lane 70991's probe): the stopped branch's 0 floor at
+  // now-playing-poll.ts:299-300. A reply after stop() with the route's normal-mode 0 clears
+  // economy's floor, so a truthy check there (lane 70991's mut_6) goes red.
+  it("economy's 30 s floor, then a reply after the stop with minPollMs 0: the restart polls under 30 s", async () => {
+    vi.useFakeTimers({ now: 0 });
+    const sent: number[] = [];
+    const floors = [30_000, 0];
+    const loop = new PollLoop(
+      () => {
+        sent.push(Date.now());
+        const minPollMs = floors[Math.min(sent.length - 1, floors.length - 1)];
+        return new Promise<PollOutcome>((r) => setTimeout(() => r({ kind: "ok", playing: song(10_000 + Date.now()), minPollMs }), 300));
+      },
+      () => true,
+    );
+    loop.start(); // polls at 0, reply at 300 sets the 30 s floor, next poll at 30,300
+    await vi.advanceTimersByTimeAsync(30_400);
+    loop.stop(); // the second request is out
+    await vi.advanceTimersByTimeAsync(200); // its reply lands at 30,600 with minPollMs 0
+    loop.start({ playing: song(40_600), at: 30_600 });
+    await vi.advanceTimersByTimeAsync(40_000);
+    loop.stop();
+    expect(sent.slice(0, 2)).toEqual([0, 30_300]);
+    expect(sent[2]).toBeLessThan(30_600 + 30_000);
+  });
+
   // Shrunk by the simulator: seed 1213 (case 123), lock latency 0; a 60 s floor, a 503 next.
   it("simulator case, seed 1213: no scheduled poll under the tab's floor", async () => {
     const spec: CaseSpec = {"worldSeed":1570523606,"multi":false,"horizon":178212,"events":[{"at":0,"kind":"open","visible":true},{"at":30582,"kind":"open","visible":false},{"at":69992,"kind":"action"},{"at":69996,"kind":"open","visible":true},{"at":81390,"kind":"show","which":7},{"at":82841,"kind":"show","which":6},{"at":96074,"kind":"show","which":1}],"lockMax":0};
