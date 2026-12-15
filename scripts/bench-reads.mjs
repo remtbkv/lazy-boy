@@ -71,9 +71,13 @@ const PLAYS_LEAD = `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.dur
 const ALLTIME = `${SELECT_TRACK("LEFT")} GROUP BY t.id
           ORDER BY plays DESC, lastPlayed DESC, t.name ASC LIMIT ?`;
 
-const UNIQUE_DISTINCT = `SELECT COUNT(*) AS n FROM (
-       SELECT DISTINCT lower(t.artist) AS a, lower(t.name) AS m
+// db.ts recomputeUniqueSongCount(): the GROUP BY (artist, title) scan with its per-song count,
+// whose sum is `members` (7842e30c). tests/lane70949-bench-reads-unique-copy.test.ts pins this
+// text to db.ts's.
+const UNIQUE_SONG = `SELECT COUNT(*) AS n, coalesce(sum(k), 0) AS members FROM (
+       SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(*) AS k
        FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+       GROUP BY a, m
      )`;
 
 const META_ONE = "SELECT value FROM meta WHERE key = ?";
@@ -304,8 +308,9 @@ async function modeMain() {
     ],
     // 5. all-time list (reference point)
     allTimeList: [SELECT1, { key: "current", keepRows: true, run: q(ALLTIME, [300]) }],
-    // 6. unique_song_count DISTINCT scan
-    uniqueSongScan: [SELECT1, { key: "distinctScan", run: q(UNIQUE_DISTINCT) }],
+    // 6. unique_song_count GROUP BY scan (db.ts recomputeUniqueSongCount; the key keeps its
+    // pre-7842e30c name so runs compare by key)
+    uniqueSongScan: [SELECT1, { key: "distinctScan", run: q(UNIQUE_SONG) }],
     // 7. single meta read
     metaSingle: [SELECT1, { key: "alltimeStats", run: q(META_ONE, ["alltime_stats"]) }],
     // 8. song-identity lookup
