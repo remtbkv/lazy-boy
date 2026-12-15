@@ -293,7 +293,14 @@ export class PollLoop {
       outcome = { kind: "error" };
     }
     this.inFlight = false;
-    if (this.stopped) return;
+    if (this.stopped) {
+      // A reply to the request out at a stop still sets the server's floor, which the next
+      // start keeps (finding 70885-1: dropping it let a seeded restart poll under the floor).
+      if (outcome.kind === "ok" && outcome.minPollMs !== undefined) {
+        this.state = { ...this.state, floorMs: outcome.minPollMs || undefined };
+      }
+      return;
+    }
     const next = planNextPoll(this.state, outcome, this.visible());
     this.state = next.state;
     if (this.again) {
