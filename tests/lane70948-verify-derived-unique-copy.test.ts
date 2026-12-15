@@ -8,6 +8,10 @@
 // F2 and F5 are lane 70832's pair: the same `n` (2) and different `members` (3 and 4), so the copy
 // must return `members` too, not only the same `n`. verify-derived still compares `n` alone; whether it
 // should check `members` is Rem's call (70832 For Rem 1).
+//
+// HURT (lane 70955, finding 70950-1) is two artists sharing a title, the store lane 70949's test plants:
+// only grouping by artist as well as title counts it as two songs, so a copy that groups by title alone
+// returns n 1 here, and F2, F5 and the empty store (one artist per title) cannot tell it apart.
 import fs from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -101,6 +105,22 @@ describe("70832-1: verify-derived's UNIQUE_SONG_SQL is db.ts recomputeUniqueSong
     ]);
     const { db, cp } = await both();
     expect(db).toEqual({ n: 2, members: 4 });
+    expect(cp).toEqual(db);
+  });
+
+  it("HURT two artists share a title: two songs, n 2, members 2, as db.ts", async () => {
+    await plant(
+      [
+        ["h1", "Nine Inch Nails", "Hurt"],
+        ["h2", "Johnny Cash", "Hurt"],
+      ],
+      [
+        ["p1", 0, "h1"],
+        ["p1", 1, "h2"],
+      ],
+    );
+    const { db, cp } = await both();
+    expect(db).toEqual({ n: 2, members: 2 });
     expect(cp).toEqual(db);
   });
 
