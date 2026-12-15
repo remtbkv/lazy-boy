@@ -1,6 +1,6 @@
 // Lane 8124 (finding 8101-1, test from lane 8101): a harvest that throws AFTER its
 // recently-played call left lastHarvest unstamped, so the open tail branch re-called the quota'd
-// endpoint on every idle tick. src/lib/harvest-gate.ts says a THROWING harvest still stamps; the
+// endpoint on every idle tick. src/lib/harvest-gate.ts said a THROWING harvest still stamps; the
 // cron route stamped only a SpotifyError, on the reasoning that any other error came "before the
 // call (the cooldown read)". Here the REAL syncRecentPlays runs against the real store; the one
 // scripted failure is either the store write that follows Spotify's answer (recordPlays), the

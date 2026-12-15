@@ -144,11 +144,13 @@ async function tick(caller: CronCaller): Promise<Response> {
     if (!shouldHarvest(gate, playingNow, now)) {
       return Response.json({ ok: true, added: 0, idle: true });
     }
-    // A THROWING harvest still stamps lastHarvest: with `>=` above, an unstamped failure
-    // would hold the tail branch open and re-poke the quota'd endpoint every 2 minutes for
-    // as long as the failure lasted (wave-2 adversarial review, finding H). Stamping on
-    // failure degrades to the hourly backstop — the pre-fix cadence. The cooldown-skip
-    // case still deliberately withholds the stamp (it made no Spotify call).
+    // A harvest THROWING at or after the recently-played call still stamps lastHarvest: with
+    // `>=` above, an unstamped failure would hold the tail branch open and re-poke the quota'd
+    // endpoint every 2 minutes for as long as the failure lasted (wave-2 adversarial review,
+    // finding H). Stamping on failure degrades to the hourly backstop — the pre-fix cadence.
+    // A store error thrown before the call (the cooldown read) stamps nothing, so the branch
+    // retries next tick (the catch block below, lane 8124). The cooldown-skip case still
+    // deliberately withholds the stamp (it made no Spotify call).
     let harvest: { added: number; skipped?: string };
     const sp = spotifyClient(uid, token, false, "cron-sync");
     const recentlyPlayed = sp.recentlyPlayed;
