@@ -79,9 +79,9 @@ export function settlePayloads(l: Payload, h: Payload): PayloadSettle {
   const armRetry = clearLib || clearHist;
   // Nothing to match against — both failed, or a cold store answered `{tracks: []}` for both
   // (an empty set is truthy and rendered "No songs match" for the visit; audit 2026-08-19,
-  // T2.6). Queries go to the server.
+  // T2.6). Queries go to the server. playsKnown follows the history half here too (70924-1).
   if (!l?.tracks.length && !h?.tracks.length) {
-    return { status: "fallback", clearLib, clearHist, armRetry, build: false, playsKnown: true };
+    return { status: "fallback", clearLib, clearHist, armRetry, build: false, playsKnown: h !== null };
   }
   return { status: "memory", clearLib, clearHist, armRetry, build: true, playsKnown: h !== null };
 }
