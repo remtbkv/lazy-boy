@@ -81,7 +81,7 @@ export async function checkIdentity(
   if (!isUidShape(claims.uid)) return { kind: "refused", reason: "no-uid" };
   const nowS = Math.floor(opts.now / 1000);
   const at = claims.auth_time;
-  if (typeof at !== "number" || nowS - at > SESSION_MAX_AGE_S || at - nowS > FUTURE_SKEW_S) {
+  if (typeof at !== "number" || !Number.isFinite(at) || nowS - at > SESSION_MAX_AGE_S || at - nowS > FUTURE_SKEW_S) {
     return { kind: "refused", reason: "expired" };
   }
   let row: IdentityRow | null;
