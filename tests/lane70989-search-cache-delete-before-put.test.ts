@@ -10,7 +10,9 @@
 // previous copy or a miss. Row names and fault indexes count calls in the old order (put 0, keys 1,
 // del 2); in the new order (keys 0, del 1, put 2) the same rows fail the put or the del. The three
 // replay rows are the shrunk cases of lane 70954's seeded property P4 (its lane folder's
-// tests/lane70954-sim.test.ts): seeds 70954 (case 3), 1215 (case 2), 8675309 (case 8).
+// tests/lane70954-sim.test.ts): seeds 70954 (case 3), 1215 (case 2), 8675309 (case 8). The
+// two-other-versions row is lane 70989's: no other row had a slot holding more than one other version,
+// so a write that deleted only a lone other version passed them all.
 import { describe, expect, it } from "vitest";
 import { libraryOk, historyOk, readStoredCopy, slotFor, writeStored, type SearchKV } from "@/lib/search-cache";
 
@@ -49,6 +51,15 @@ describe("70954-1: a write that fails after its put leaves two versions in one s
     await writeStored(kv, slotFor(A, "library"), "41", JSON.stringify(lib("41", "old")), '"E41"');
     await writeStored(kv, slotFor(A, "library"), "42", JSON.stringify(lib("42", "new")), '"E42"');
     expect(slotRecords(kv, A, "library")).toHaveLength(1);
+    expect(await readStoredCopy(kv, slotFor(A, "library"), libraryOk)).toEqual({ body: lib("42", "new"), etag: '"E42"' });
+  });
+
+  it("two other versions in the slot (an older shape and an older version): a write deletes both", async () => {
+    const kv = plannedKV();
+    kv.map.set(JSON.stringify([A, "0", "library", "all", "40", "v0"]), { u: A, text: JSON.stringify(lib("40", "oldest")) });
+    kv.map.set(JSON.stringify([A, "0", "library", "all", "41", "v1"]), { u: A, text: JSON.stringify(lib("41", "old")), etag: '"E41"' });
+    await writeStored(kv, slotFor(A, "library"), "42", JSON.stringify(lib("42", "new")), '"E42"');
+    expect(slotRecords(kv, A, "library")).toHaveLength(1); // :22
     expect(await readStoredCopy(kv, slotFor(A, "library"), libraryOk)).toEqual({ body: lib("42", "new"), etag: '"E42"' });
   });
 
