@@ -507,6 +507,7 @@ describe("request shape", () => {
     const t = track(c.get("/x"));
     await vi.advanceTimersByTimeAsync(5_000);
     await t.done;
+    expect(t.state.value).toEqual({ v: 1 });
     expect(headers.slice(0, 2)).toEqual(["Bearer t1", "Bearer t2"]);
   });
 
