@@ -326,6 +326,12 @@ export class PollLoop {
   }
 }
 
+/** A leader shown again stands down within this long when the steal that took its lead was
+ *  still on its way (its rejection lands after the tab came back): the provider claims again,
+ *  or the hidden stealer would lead while this tab is visible (finding 70885-2). Any later
+ *  stand-down while visible is a real steal (the two-window rescue) and is left alone. */
+export const RECLAIM_MS = 1_000;
+
 /** The subset of the Web Locks API the election uses (a fake in tests). */
 export type LockManagerLike = {
   request(

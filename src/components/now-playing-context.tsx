@@ -27,6 +27,7 @@ import {
   leaderElection,
   NO_SCREEN_MEMORY,
   PollLoop,
+  RECLAIM_MS,
   screenAnswer,
   STEADY_MS,
   suppress,
@@ -419,14 +420,18 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
     const loop = new PollLoop(() => pollOnceRef.current(), isVisible);
     loopRef.current = loop;
     let election: ReturnType<typeof leaderElection> | null = null;
+    // When this tab last came into view while leading (the onChange(false) re-claim below).
+    let shownAsLeaderAt = -Infinity;
 
     // Coming back to the tab is exactly when a stale display is most visible to the user, so
     // re-poll immediately on return instead of waiting out the rest of the cadence. A follower
     // coming into view takes the lead first (a hidden leader only polls track boundaries).
     const onVisible = () => {
       if (!isVisible()) return;
-      if (isLeaderRef.current) loop.wake();
-      else election?.claim();
+      if (isLeaderRef.current) {
+        shownAsLeaderAt = Date.now();
+        loop.wake();
+      } else election?.claim();
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
@@ -550,6 +555,10 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       isLeaderRef.current = lead;
       if (!lead) {
         loop.stop();
+        // Shown while still leading, then the rejection of the steal that took the lead landed:
+        // take it back from the hidden stealer (finding 70885-2, RECLAIM_MS). A microtask, so
+        // the claim runs after the election queues this tab again and replaces that request.
+        if (isVisible() && Date.now() - shownAsLeaderAt < RECLAIM_MS) queueMicrotask(() => election?.claim());
         return;
       }
       const at = lastAppliedAt.current;
