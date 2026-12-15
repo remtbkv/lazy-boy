@@ -37,21 +37,21 @@ function scenario(cancelAt: "inside-run" | "after-run") {
     () => true,
   );
   c1();
-  let c2: (() => void) | undefined;
   let cancelled = false;
-  c2 = trackChangeRefresh(
+  // Song 2's refresh waits the interval, so `run` (and its call of c2) comes after c2 is set.
+  const c2: () => void = trackChangeRefresh(
     () => {
       lastAt = Date.now();
       at.push(Date.now() - t0);
       if (cancelAt === "inside-run" && !cancelled) {
         cancelled = true;
-        c2?.();
+        c2();
       }
     },
     () => lastAt,
     () => true,
   );
-  return { at, cancel: () => c2?.() };
+  return { at, cancel: () => c2() };
 }
 
 describe("70965-1: trackChangeRefresh's cancel", () => {
