@@ -226,3 +226,30 @@ describe("lane 70985 known answers: a setPage after discardMetrics opens a new v
     expect(ev.find((e) => e.event === "visit-ms" && e.page === "/usage")?.value).toBe(2000);
   });
 });
+
+// Lane 70993, finding 70986-1: the first-ever setPage of a document only sets loadPage and loadPv
+// and skips the new-view resets, so the loaded view keeps viewStart 0 (:74 "0 for the loaded view",
+// :24-25 "On a hard load the two are the same number"). Lane 70986's first-call row; running the
+// resets on the first call too reads data-rendered 500 here, not 1500.
+describe("lane 70993 (finding 70986-1): the first-ever setPage of a document", () => {
+  it("fixes loadPage and loadPv, opens one view, keeps the document origin and the first view's budget", async () => {
+    await startClient("/home");
+    expect(S.rand).toBe(1); // one view id drawn: no extra view opened
+    vital("lcp", 1234);
+    mark("lb:data-rendered", 1500); // viewStart is 0 for the loaded view: ms since the document
+    for (let i = 0; i < 7; i++) fire("error", { message: `e${i}` }); // cap 5
+    S.now = 3000; // visible since startMetrics at 1000
+    fire("pagehide");
+    expect(rows()).toEqual([
+      "/home pageview v0",
+      "/home lcp 1234 v0",
+      "/home data-rendered 1500 v0",
+      "/home js-error v0",
+      "/home js-error v0",
+      "/home js-error v0",
+      "/home js-error v0",
+      "/home js-error v0",
+      "/home visit-ms 2000 v0",
+    ]);
+  });
+});
