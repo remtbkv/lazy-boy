@@ -133,4 +133,20 @@ describe("70912-2: a pending play the store never lists blocks the next play's c
     expect(songPlays(out.rows, "Other", "Band")).toBe(1);
     expect(songPlays(out.rows, "Song", "Artist")).toBe(1);
   });
+  // Lane 70998, finding 70991-3: rule 2 swaps the LOWEST-base unconfirmed real row
+  // (optimistic-play.ts:139). A pending play, then two real plays of the song; the store lists one
+  // play, which rule 2 presumes is the earliest real play, so that row leaves and the later one
+  // stays with its time on screen. Swapping the highest-base row kept the earlier play instead.
+  it("a listing confirms the earliest real row: the later play and its time stay", () => {
+    let view: PlayRow[] = [];
+    let provs: Provisional[] = [];
+    ({ view, provs } = mint(view, provs, T0, true)); // pending, basePlays 0
+    ({ view, provs } = mint(view, provs, T0 + 40_000)); // real, basePlays 1
+    ({ view, provs } = mint(view, provs, T0 + 80_000)); // real, basePlays 2
+    const out = reconcilePlays([row(1, T0 + 40_000)], provs, T0 + 100_000);
+    expect(songPlays(out.rows, "Song", "Artist")).toBe(3);
+    const real = out.remaining.filter((p) => !p.row.pending);
+    expect(real.map((p) => p.at)).toEqual([T0 + 80_000]);
+    expect(out.rows[0].lastPlayed).toBe(new Date(T0 + 80_000).toISOString());
+  });
 });
