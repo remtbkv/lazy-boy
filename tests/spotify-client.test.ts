@@ -45,6 +45,7 @@ describe("spotify client (scripted fetch)", () => {
     ]);
     const { sp } = await fresh();
     const req = sp.resources.me();
+    req.catch(() => {});
     await vi.advanceTimersByTimeAsync(5_000);
     await req;
     expect(calls.length).toBe(2);
@@ -85,6 +86,7 @@ describe("spotify client (scripted fetch)", () => {
     });
     const { sp } = await fresh();
     const req = sp.resources.replaceItems("x", []);
+    req.catch(() => {});
     await vi.advanceTimersByTimeAsync(10_000);
     await req;
     expect(attempts).toBe(2);
