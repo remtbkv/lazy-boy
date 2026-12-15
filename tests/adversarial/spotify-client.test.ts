@@ -95,6 +95,7 @@ describe("429 Retry-After parsing", () => {
     script(rl("0"), ok({ v: 1 }));
     const c = new HttpClient("tok");
     const p = c.get<{ v: number }>("/x");
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(200);
     expect(fetchCalls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(100);
@@ -111,6 +112,7 @@ describe("429 Retry-After parsing", () => {
     script(rl("  "), ok({ v: 2 }));
     const c = new HttpClient("tok");
     const p = c.get<{ v: number }>("/x");
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(500);
     expect(fetchCalls).toHaveLength(1); // the 1s default, not an immediate retry
     await vi.advanceTimersByTimeAsync(1_000);
@@ -126,6 +128,7 @@ describe("429 Retry-After parsing", () => {
     script(rl("Wed, 21 Oct 2015 07:28:00 GMT"), ok({ v: 3 }));
     const c = new HttpClient("tok");
     const p = c.get<{ v: number }>("/x");
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(500);
     expect(fetchCalls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -140,6 +143,7 @@ describe("429 Retry-After parsing", () => {
     script(rl(null), ok({ v: 4 }));
     const c = new HttpClient("tok");
     const p = c.get<{ v: number }>("/x");
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(500);
     expect(fetchCalls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -154,6 +158,7 @@ describe("429 Retry-After parsing", () => {
     script(rl("-5"), ok({ v: 5 }));
     const c = new HttpClient("tok");
     const p = c.get<{ v: number }>("/x");
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(200);
     expect(fetchCalls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(2_000);

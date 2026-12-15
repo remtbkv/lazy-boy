@@ -75,6 +75,7 @@ describe("lane 70189: Save queue walk pace and the paused device", () => {
   it("M9: a paused device is resumed before the walk, and the queue is saved", async () => {
     const { svc, p } = scriptedPlayer(uri("cur"), [uri("x"), uri("y")], { paused: true });
     const done = svc.saveQueue();
+    done.catch(() => {});
     await vi.advanceTimersByTimeAsync(10_000);
     await done;
     expect(p.resumes).toBe(1);
@@ -84,6 +85,7 @@ describe("lane 70189: Save queue walk pace and the paused device", () => {
   it("control: a playing device is not resumed", async () => {
     const { svc, p } = scriptedPlayer(uri("cur"), [uri("x")]);
     const done = svc.saveQueue();
+    done.catch(() => {});
     await vi.advanceTimersByTimeAsync(10_000);
     await done;
     expect(p.resumes).toBe(0);

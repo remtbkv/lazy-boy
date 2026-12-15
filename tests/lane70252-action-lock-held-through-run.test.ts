@@ -58,6 +58,7 @@ describe("70252: the compare-save lock is held for the whole run", () => {
     const s = scriptedSpotify();
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
     const first = saveCompareDiffAction("l70252 A minus B", ["spotify:track:k1"]);
+    first.catch(() => {});
     await new Promise((r) => setTimeout(r, 200));
     const second = await saveCompareDiffAction("l70252 A minus B", ["spotify:track:k1"]);
     s.open();

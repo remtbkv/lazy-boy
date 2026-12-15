@@ -59,6 +59,7 @@ describe("makeStoreFetch, lane 70192", () => {
       return ok();
     });
     const pending = f(hranaRequest());
+    pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(0);
     expect(calls).toBe(1);
     await vi.advanceTimersByTimeAsync(249);

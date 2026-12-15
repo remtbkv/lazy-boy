@@ -59,6 +59,7 @@ describe("lane 7643 F3: a refresh patching the history half mid-pair keeps the p
     histFetches[0].resolve(netHist);
     // The mount refresh's reply lands while the library half is still downloading.
     const patching = pair.patchHistory(addPlay);
+    patching.catch(() => {});
     await flush();
     libFetches[0].resolve(null); // the library half fails
     const p = await patching;
@@ -92,6 +93,7 @@ describe("lane 7643 F3: a refresh patching the history half mid-pair keeps the p
     pair.load();
     histFetches[0].resolve({ tracks: ["a"], plays: [5] });
     const patching = pair.patchHistory(addPlay);
+    patching.catch(() => {});
     await flush();
     const netLib: L = { tracks: ["lib-song"] };
     libFetches[0].resolve(netLib);

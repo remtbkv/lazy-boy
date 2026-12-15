@@ -101,6 +101,7 @@ describe("8313-5: a second merge click a moment after the first", () => {
     const { mergeAction } = await import("@/app/(app)/actions");
     const s = scriptedSpotify({ aaa: [uri("a1"), uri("a2")], bbb: [uri("b1")] });
     const first = mergeAction(["aaa", "bbb"]);
+    first.catch(() => {});
     for (let i = 0; i < 1000 && s.calls === 0; i++) await vi.advanceTimersByTimeAsync(1);
     expect(s.calls).toBeGreaterThan(0);
     await vi.advanceTimersByTimeAsync(50);

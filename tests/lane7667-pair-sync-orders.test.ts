@@ -67,6 +67,7 @@ describe("lane 7667: a listen sync against the search payload pair, every order"
     pair.load();
     histFetches[0].resolve({ tracks: ["net-hist-song"], plays: [5] });
     const patching = pair.patchHistory(addPlay);
+    patching.catch(() => {});
     await flush();
     libFetches[0].resolve(null);
     const p = await patching;

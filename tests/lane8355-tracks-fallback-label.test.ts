@@ -106,6 +106,7 @@ describe("8313-1: <Tracks>' fallback names the cause like the cold header read",
   it("a network error on the track read shows the neutral line, not a rate limit", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     const pending = render("plnet", 0);
+    pending.catch(() => {});
     await vi.advanceTimersByTimeAsync(3_000);
     const text = await pending;
     expect(text).toBe(NEUTRAL);

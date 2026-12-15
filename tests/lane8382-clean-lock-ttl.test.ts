@@ -90,6 +90,7 @@ async function twoCleans(firstId: string, secondId: string) {
   const { startCleanAction } = await import("@/app/(app)/actions");
   const s = scriptedSpotify();
   const first = startCleanAction(firstId, false);
+  first.catch(() => {});
   for (let i = 0; i < 1000 && s.calls === 0; i++) await vi.advanceTimersByTimeAsync(1);
   expect(s.calls).toBeGreaterThan(0);
   await vi.advanceTimersByTimeAsync(50);

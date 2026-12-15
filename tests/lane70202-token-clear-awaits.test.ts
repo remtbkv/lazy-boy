@@ -30,6 +30,7 @@ describe("ownerTokenStore.clear waits for the store", () => {
     const p = store.clear(A).then(() => {
       done = true;
     });
+    p.catch(() => {});
     await new Promise((r) => setTimeout(r, 20));
     expect(done).toBe(false);
     finish!();

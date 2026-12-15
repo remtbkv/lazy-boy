@@ -244,6 +244,7 @@ describe("70157-3: refreshShared and the lock", () => {
     mem.locks.set(A, { owner: "stalled", until: Date.now() + 30_000 });
     const core = createTokenCore(mem.store);
     const p = core.refreshShared(A, "rt-caller");
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(20_000);
     const at20 = calls.length;
     await vi.advanceTimersByTimeAsync(20_000);
@@ -261,6 +262,7 @@ describe("70157-3: refreshShared and the lock", () => {
     const core = createTokenCore(mem.store);
     let got: { accessToken: string } | null = null;
     const p = core.refreshShared(A, "rt").then((t) => (got = t));
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(1_000);
     console.log(`[70267 T25] after 1 s: got=${JSON.stringify(got)}`);
     expect(got).toBeNull(); // still waiting for a fresh token
