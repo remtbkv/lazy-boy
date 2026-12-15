@@ -167,7 +167,10 @@ route keeps answering a Spotify 429 as 429 with `Retry-After` and any other fail
 
 - Spotify's own lag (step 1) is not measured; the production beacon above will show it.
 - A browser that throttles a hidden leader's timers (Chrome aligns them to 1 s, and after 5 min
-  hidden can delay chained ones to once a minute) delays the hidden-only case. A visible tab never
-  depends on a hidden one now.
+  hidden can delay chained ones to once a minute) delays the hidden-only case. A visible tab now
+  depends on a hidden one only across two windows: a tab already visible when the leading window
+  is hidden gets no visibilitychange, so it follows the hidden leader's track-boundary polls until
+  it goes 24 s (4 poll periods) without a fresh state and the provider's staleness rescue, checked
+  every 12 s, takes the lead (now-playing-context.tsx; finding 70885-3).
 - With two visible tabs during a 429 back-off, the second tab's rescue can take the lead and ask
   once per ~36 s; the server's cooldown answers it without calling Spotify on the same instance.
