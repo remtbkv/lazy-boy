@@ -96,6 +96,7 @@ async function run(refuse: Refuse) {
   const p = scriptedPlayer(uri("cur"), queue, refuse);
   const { saveQueueAction } = await import("@/app/(app)/actions");
   const pending = saveQueueAction();
+  pending.catch(() => {});
   await vi.runAllTimersAsync();
   const out = await pending;
   console.log(`[8380 ${refuse.on} ${refuse.status}] outcome=${JSON.stringify(out)} walkedNexts=${p.walked} queueLeft=${p.queue.length}`);

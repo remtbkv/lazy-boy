@@ -124,6 +124,7 @@ describe("7898-1: Save queue when the playlist write is rate-limited after the w
     const p = scriptedPlayer(uri("cur"), queue, 0);
     const { saveQueueAction } = await import("@/app/(app)/actions");
     const run = saveQueueAction();
+    run.catch(() => {});
     await vi.runAllTimersAsync();
     const out = await run;
     expect(out).toMatchObject({ ok: true, count: 30 });
@@ -135,6 +136,7 @@ describe("7898-1: Save queue when the playlist write is rate-limited after the w
     const p = scriptedPlayer(uri("cur"), queue, 10_000);
     const { saveQueueAction } = await import("@/app/(app)/actions");
     const run = saveQueueAction();
+    run.catch(() => {});
     await vi.runAllTimersAsync();
     const out = await run;
     expect(p.createdAt429).toBeGreaterThan(0);
@@ -147,6 +149,7 @@ describe("7898-1: Save queue when the playlist write is rate-limited after the w
     const p = scriptedPlayer(uri("cur"), queue, 30_000);
     const { saveQueueAction } = await import("@/app/(app)/actions");
     const run = saveQueueAction();
+    run.catch(() => {});
     await vi.runAllTimersAsync();
     const out = await run;
     const leftInQueue = p.queue.filter((u) => queue.includes(u)).length;
@@ -168,6 +171,7 @@ describe("7898-1: Save queue when the playlist write is rate-limited after the w
     const p = scriptedPlayer(uri("cur"), queue, 0, 6);
     const { saveQueueAction } = await import("@/app/(app)/actions");
     const run = saveQueueAction();
+    run.catch(() => {});
     await vi.runAllTimersAsync();
     const out = await run;
     console.log(
