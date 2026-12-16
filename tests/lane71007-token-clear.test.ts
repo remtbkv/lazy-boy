@@ -15,6 +15,51 @@ import { A, EXPIRED, FAR, memoryTokenStore } from "./isolation/harness";
 import { check, runCase, type Case } from "./lane71007-token-clear-sim";
 import { ownerStore, ownerUid } from "./owner-store";
 
+// For the jwt-callback case at the end: auth.ts's module-level core is built on ownerTokenStore
+// while `stub.on` is set (only during that test's import of auth.ts), so it gets an in-memory row
+// that makes the store's compare-and-set and conditional clear. Every other call gets the real
+// store. next-auth's default export is stubbed to record the config, as lane70268's test does.
+type Row = { accessToken: string; refreshToken: string; expiresAt: number };
+const stub = vi.hoisted(() => {
+  const s = {
+    on: false,
+    row: null as Row | null,
+    cfg: null as null | { callbacks: Record<string, (...a: unknown[]) => Promise<unknown>> },
+    store: {
+      async get() {
+        return s.row ? { ...s.row } : null;
+      },
+      async set(_uid: string, t: Row, fromRefreshToken?: string | null) {
+        if (fromRefreshToken === null && s.row) return;
+        if (typeof fromRefreshToken === "string" && s.row?.refreshToken !== fromRefreshToken) return;
+        s.row = { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt };
+      },
+      async clear(_uid: string, ifRefreshToken?: string, freshAfterS?: number) {
+        if (ifRefreshToken !== undefined && (!s.row || s.row.refreshToken !== ifRefreshToken || s.row.expiresAt > (freshAfterS ?? 0))) return;
+        s.row = null;
+      },
+      async lock() {
+        return "l";
+      },
+      async unlock() {},
+    },
+  };
+  return s;
+});
+vi.mock("next-auth", () => ({
+  default: (cfg: typeof stub.cfg) => {
+    stub.cfg = cfg;
+    return { handlers: {}, signIn: async () => {}, signOut: async () => {}, auth: async () => null };
+  },
+  customFetch: Symbol("customFetch"),
+}));
+vi.mock("@/lib/token-store-owner", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/token-store-owner")>();
+  return {
+    ownerTokenStore: (owner: () => string | null) => (stub.on ? stub.store : real.ownerTokenStore(owner)),
+  };
+});
+
 beforeEach(() => {
   process.env.SPOTIFY_CLIENT_ID = "cid";
   process.env.SPOTIFY_CLIENT_SECRET = "csecret";
@@ -168,5 +213,39 @@ describe("70967-1 on the real store: clearSpotifyTokens' compare", () => {
     expect(left?.accessToken).toBe("at-signin");
     expect(got?.accessToken).toBe("at-signin");
     await db.clearSpotifyTokens();
+  });
+});
+
+describe("70967-2 through auth.ts's jwt callback", () => {
+  it("a request that migrates its cookie grant and joins rt0's refresh keeps that grant when rt0 is refused", async () => {
+    stub.on = true;
+    try {
+      await import("@/lib/auth");
+    } finally {
+      stub.on = false;
+    }
+    type Jwt = (p: { token: Record<string, unknown> }) => Promise<Record<string, unknown> | null>;
+    const jwt = stub.cfg!.callbacks.jwt as Jwt;
+    const nowS = Math.floor(Date.now() / 1000);
+    const cookie = { uid: process.env.OWNER_UID!, ep: 0, auth_time: nowS - 60 };
+    let release!: () => void;
+    const answered = new Promise<void>((r) => (release = r));
+    const calls = tokenEndpoint(async () => {
+      await answered;
+      return invalidGrant();
+    });
+    stub.row = { accessToken: "at0", refreshToken: "rt0", expiresAt: nowS - 100 };
+    // The first request refreshes the row's rt0; the endpoint holds its answer.
+    const first = jwt({ token: { ...cookie } });
+    for (let i = 0; i < 50 && calls.length === 0; i++) await tick();
+    // The second carries a cookie grant newer than the row (auth.ts's migration): it moves in by
+    // compare-and-set on rt0, is itself past expiry, and its refresh joins rt0's in flight.
+    const second = jwt({ token: { ...cookie, accessToken: "ck-at", refreshToken: "rt-cookie", expiresAt: nowS - 50 } });
+    for (let i = 0; i < 20; i++) await tick();
+    release();
+    const [t1, t2] = await Promise.all([first, second]);
+    console.log(`[70967-2 jwt] calls=${JSON.stringify(calls)} row=${JSON.stringify(stub.row)} e1=${String(t1?.error)} e2=${String(t2?.error)}`);
+    expect(calls).toEqual(["rt0"]); // rt-cookie never reached the endpoint
+    expect(stub.row?.refreshToken).toBe("rt-cookie");
   });
 });
