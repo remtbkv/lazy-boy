@@ -1,11 +1,15 @@
 // Lane 71012, finding 71012-1: syncLibrary's Liked probe compares Spotify's raw `total` and item 0's
-// added_at (resources.ts savedTracksHead) against the signals storeSavedTracks stamped from the
-// NORMALIZED list (db.ts: liked_total = tracks.length, liked_top_added_at = tracks[0].addedAt). An item
-// normTrack drops (a local file here) makes the two disagree forever, so every sync pages all of Liked
-// Songs again, against library.ts:14-16 "Liked Songs (only re-fetched when the cheap count/newest-added
-// probe shifts) ... a steady-state run usually costs that sweep + a one-item Liked probe and nothing else".
-// Shrunk from the seeded simulation (lane71012-sync-library-sim.test.ts, P8; seed 20261215 case 0 is
-// row "below the top"). Real syncLibrary, Resources and store; scripted fetch; Date injected.
+// added_at (resources.ts savedTracksHead) against the signals storeSavedTracks stamped, at 90fdc039
+// (before 1d00d664), from the NORMALIZED list (db.ts: liked_total = tracks.length, liked_top_added_at =
+// tracks[0].addedAt). An item normTrack drops (a local file here) made the two disagree forever, so
+// every sync paged all of Liked Songs again, against library.ts:14-16 "Liked Songs (only re-fetched when
+// the cheap count/newest-added probe shifts) ... a steady-state run usually costs that sweep + a
+// one-item Liked probe and nothing else". 1d00d664 stamped the probe's raw reading instead; lane 71052
+// stamps the page-through's own first raw page (finding 71051-1). Shrunk from the seeded simulation
+// (lane71012-sync-library-sim.test.ts, P8, in lane 71012's folder
+// /Users/remtbkv/.claude/broke/scratch/backfill/71012_lazyboy_sync_library_snapshot_gate_seeded_simulation/tests/,
+// not in the repo; seed 20261215 case 0 is row "below the top"). Real syncLibrary, Resources and store;
+// scripted fetch; Date injected.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { syncLibrary } from "@/lib/sync/library";
 import { Resources } from "@/lib/spotify/resources";
