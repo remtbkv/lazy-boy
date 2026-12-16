@@ -107,7 +107,7 @@ export function ActionDock({
               key={a.key}
               type="button"
               onClick={(e) => activate(a.key, e)}
-              className="flex h-11 shrink-0 snap-start items-center gap-1.5 rounded-full border border-border bg-card px-4 text-[13px] font-medium text-foreground/90 transition-colors active:bg-accent"
+              className="flex h-[44px] shrink-0 snap-start items-center gap-1.5 rounded-full border border-border bg-card px-4 text-[13px] font-medium text-foreground/90 transition-colors active:bg-accent"
             >
               <a.icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.9} />
               {a.label}

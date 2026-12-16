@@ -234,7 +234,7 @@ export function SearchIsland({
               onQuery("");
               inputRef.current?.focus();
             }}
-            className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex size-6 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:min-h-0 sm:min-w-0"
           >
             <X className="size-3.5" />
           </button>
@@ -249,7 +249,7 @@ export function SearchIsland({
             type="button"
             aria-label="Leave search"
             onClick={cancel}
-            className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors active:text-foreground"
+            className="flex size-8 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors active:text-foreground sm:min-h-0 sm:min-w-0"
           >
             <Undo2 className="size-4" />
           </button>

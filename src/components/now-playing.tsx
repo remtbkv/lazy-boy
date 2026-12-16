@@ -141,7 +141,7 @@ export function NowPlaying() {
         onClick={() => {
           if (!canHover) toggle();
         }}
-        className="flex cursor-default items-center gap-2.5 rounded-xl px-1 py-1 text-left sm:gap-3 sm:px-2.5 sm:py-2"
+        className="-m-[2.5px] flex min-h-[44px] min-w-[44px] cursor-default items-center justify-center gap-2.5 rounded-xl px-1 py-1 text-left sm:m-0 sm:min-h-0 sm:min-w-0 sm:gap-3 sm:px-2.5 sm:py-2"
       >
         {/* Phone playing state: a thin accent ring on the WRAPPER, held off the art by the
             wrapper's own padding (the old 2px shadow sat directly on the img and read as

@@ -133,7 +133,7 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
             a slow breathe while nothing plays, the slight sway while something does. */}
         <Link
           href="/home"
-          className="flex items-center"
+          className="-m-[7px] flex items-center p-[7px] sm:m-0 sm:p-0"
           aria-label="Lazy Boy"
           // The mark is a Home link too, so it clears Home's search for the same reason the
           // Home tab does — leaving one of the two inert would just be the same complaint
@@ -175,7 +175,7 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
                 // Full 15px on the phone too (Rem, 2026-08-13): the single bar has the
                 // room, and 13px read as desktop-shrunk. Home is a real tab everywhere —
                 // panda-as-home was too implicit.
-                "rounded-md px-2.5 py-1.5 text-[15px] font-medium transition-colors outline-none focus-visible:outline-none sm:px-3",
+                "flex min-h-[44px] items-center rounded-md px-2.5 py-1.5 text-[15px] font-medium transition-colors outline-none focus-visible:outline-none sm:min-h-0 sm:px-3",
                 t.key === active
                   ? "text-foreground"
                   : "text-muted-foreground/70 hover:text-foreground",
