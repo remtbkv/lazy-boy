@@ -319,7 +319,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           // process already rotated to a fresh one (then this failure is a stale race).
           // Guarded so a DB error while checking doesn't itself crash the callback.
           try {
-            await core.clearTokensIfStale(uid, stored.refreshToken);
+            // Against the token the failed call sent, which a joined refresh may not have
+            // read from this request's row (70967-2).
+            await core.clearTokensIfStale(uid, e.attemptedRefreshToken ?? stored.refreshToken);
             // DIRECT read: it has to see the post-clear state, which the request box can't
             // (it still holds the token we just failed with). Publishing the result is what
             // keeps the session callback from handing out that dead token.

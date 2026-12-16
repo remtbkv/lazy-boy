@@ -43,6 +43,9 @@ export class RefreshError extends Error {
   terminal: boolean;
   /** Set when the token endpoint's Retry-After asked for longer than our backoff. */
   retryAfterMs?: number;
+  /** On a terminal error, the refresh token the call sent. A caller that joined another
+   *  request's refresh read a different one, and clears against this one (70967-2). */
+  attemptedRefreshToken?: string;
   constructor(terminal: boolean, message: string, retryAfterMs?: number) {
     super(message);
     this.name = "RefreshError";
@@ -112,7 +115,9 @@ export async function refreshAccessToken(refreshToken: string): Promise<SpotifyT
     const data = await res.json().catch(() => ({}) as { error?: string });
     // A revoked/invalid refresh token is the one case that truly needs re-login.
     if (res.status === 400 && data?.error === "invalid_grant") {
-      throw new RefreshError(true, "invalid_grant");
+      const dead = new RefreshError(true, "invalid_grant");
+      dead.attemptedRefreshToken = refreshToken;
+      throw dead;
     }
     // Rate-limited or server error: retry, then give up transiently (no logout). A Retry-After
     // (seconds) longer than the next backoff step ends the refresh at once and rides out on the
@@ -295,7 +300,8 @@ export function createTokenCore(store: TokenStore) {
       return fresh;
     } catch (e) {
       if (!(e instanceof RefreshError && e.terminal)) throw e;
-      await clearTokensIfStale(uid, stored.refreshToken);
+      // Against the token the failed call sent: a joined refresh may have sent another (70967-2).
+      await clearTokensIfStale(uid, e.attemptedRefreshToken ?? stored.refreshToken);
       // The clear keeps a fresh row (a sign-in or another refresh landed meanwhile): answer
       // it, as the jwt callback does after its own clear. Null only when the grant is gone (70157-1).
       const after = await getStored(uid);
