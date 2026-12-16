@@ -39,7 +39,7 @@ describe("70981-1: diffPlaylistList imageChanges lists only rows whose image mov
 });
 
 // from runs/props_main.txt (P17, one per seed: 70981, 1215, 20261215); cached trackCount "3" is
-// the digit string the generator sometimes reads from SQLite (store-diff.ts:215 normalizes it)
+// the digit string the generator sometimes reads from SQLite (store-diff.ts:222 normalizes it)
 const SHRUNK: [PlaylistListRow[], PlaylistListRow[], unknown][] = [
   [
     [{ id: "p2", name: "runs", ownerId: "friend", image: "https://mosaic.scdn.co/b", trackCount: 12 }],
