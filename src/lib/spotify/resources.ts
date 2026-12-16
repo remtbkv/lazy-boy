@@ -33,15 +33,20 @@ function normTrack(raw: RawTrack | null): Track | null {
 }
 
 // Spotify HTML-escapes playlist descriptions (&amp;, &#x27;, …); decode the common
-// entities so they read as plain text.
+// entities so they read as plain text. One pass, so the `&` that `&amp;` yields never
+// starts a second entity (`&amp;lt;` is the user's `&lt;`, not `<`).
+const ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&#039;": "'",
+  "&#x27;": "'",
+  "&#x2f;": "/",
+};
 function decodeEntities(s: string): string {
-  return s
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;|&#x27;/gi, "'")
-    .replace(/&#x2F;/gi, "/");
+  return s.replace(/&amp;|&lt;|&gt;|&quot;|&#0?39;|&#[xX]27;|&#[xX]2[fF];/g, (m) => ENTITIES[m.toLowerCase()]);
 }
 
 function normPlaylist(raw: RawPlaylist): Playlist {
