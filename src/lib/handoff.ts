@@ -22,7 +22,10 @@ export type HandoffObservation = {
    *  progress it earned before we were watching. */
   sawPlaying: boolean;
   /** When the song became current, on this tab's clock: the first playing observation's
-   *  receipt minus its progress, never before the previous song's end. */
+   *  receipt minus its progress, never before the previous song's end. A song first seen paused
+   *  right after the song before it starts at that song's end instead (pause time counts); after an
+   *  empty answer or at mount, where this tab did not see it become current, at its first playing
+   *  observation as above (finding 70966-1). */
   startAt: number;
   durationMs: number;
   /** Seen in a private session: Spotify lists none of those plays, so neither does Home. */
@@ -88,6 +91,9 @@ export type HandoffTrack = Omit<HandoffObservation, "startAt" | "privateSession"
   endAt: number | null;
   /** When the song became current; null until it is seen playing. */
   startAt: number | null;
+  /** When this tab watched the song replace the one before it (that song's end, the fold's
+   *  lastChangeAt); null when nothing was on the bar before it (an empty answer, or the mount). */
+  changedAt: number | null;
   privateSession: boolean;
   /** The receipt of the last answer that showed this song, paused included. */
   lastObservedAt: number;
@@ -178,7 +184,10 @@ export function foldHandoff(
       next.seenAt = receivedAt;
       next.sawPlaying = true;
       next.endAt = playing.durationMs > 0 ? receivedAt + playing.durationMs - playing.progressMs : null;
-      next.startAt ??= Math.max(receivedAt - playing.progressMs, lastChangeAt ?? -Infinity);
+      // A song first seen paused became current when it replaced the song before it, and its
+      // paused lead-in counts (finding 70966-1). After an empty answer this tab did not see when
+      // it became current, so its first playing look dates it (finding 70966-3 is Rem's call).
+      next.startAt ??= prev.changedAt ?? Math.max(receivedAt - playing.progressMs, lastChangeAt ?? -Infinity);
     }
     return { current: next, finished: null, lastChangeAt };
   }
@@ -212,6 +221,7 @@ export function foldHandoff(
     // Never before the previous song stopped: a seek before our first look would otherwise
     // date the start earlier.
     startAt: playing.isPlaying ? Math.max(receivedAt - playing.progressMs, lastChangeAt ?? -Infinity) : null,
+    changedAt: prev ? lastChangeAt : null,
     privateSession: !!playing.privateSession,
   };
   return { current, finished, lastChangeAt };
