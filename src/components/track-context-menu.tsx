@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { CircleMinus, CirclePlus, ListPlus, ListMusic, Play } from "lucide-react";
+import { CircleMinus, CirclePlus, ExternalLink, ListPlus, ListMusic, Play } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
   addToQueueAction,
@@ -69,7 +69,7 @@ export function TrackContextMenu({
   onRemoved?: () => void;
   // "Play now" (bare track, no context) — the search rows opt in.
   withPlay?: boolean;
-  // Play-focused menu only (no Save to Liked / Share) — the search/day rows use this.
+  // Play-focused menu (no Save to Liked / Share; Listen on Spotify stays) — the search/day rows use this.
   playOnly?: boolean;
   // Playlists to offer "Play from <name>" for: starts that playlist AT this track, so
   // what follows is the playlist rather than silence. Capped to PLAY_FROM_MAX.
@@ -195,6 +195,20 @@ export function TrackContextMenu({
         />
       ) : null}
       {playOnly ? null : <Item icon={<ShareIcon />} label="Share" onClick={share} />}
+      {/* On every menu, playOnly included: each song reaches Spotify from its menu (COMMON.md §3,
+          finding 70992-1). Every Track has a Spotify id (normTrack drops local files and episodes). */}
+      <a
+        href={`https://open.spotify.com/track/${track.id}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={onClose}
+        className={ITEM_CLASS}
+      >
+        <span className="text-muted-foreground">
+          <ExternalLink className="size-4" />
+        </span>
+        Listen on Spotify
+      </a>
     </div>
   );
 }
@@ -222,6 +236,9 @@ function ShareIcon() {
   );
 }
 
+const ITEM_CLASS =
+  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-2 text-left text-foreground transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-50";
+
 function Item({
   icon,
   label,
@@ -238,7 +255,7 @@ function Item({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-2 text-left text-foreground transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-50"
+      className={ITEM_CLASS}
     >
       <span className="text-muted-foreground">{icon}</span>
       {label}

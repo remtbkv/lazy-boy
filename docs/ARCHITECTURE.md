@@ -385,7 +385,8 @@ hour-old cache and the probe cadences in §6's table are not built here (Phase 3
 - **Track right-click menu** (`components/track-context-menu.tsx`): on a track list's rows
   (`track-list.tsx`), Add to queue / Save to Liked Songs / Remove from playlist (the user's own
   playlists) / Share (copies the track's open.spotify.com link); on search and day-list rows
-  (`identity-track-menu.tsx`), Play now / Play from <playlist> / Add to queue. Via
+  (`identity-track-menu.tsx`), Play now / Play from <playlist> / Add to queue. Every menu ends with
+  Listen on Spotify, a link to `https://open.spotify.com/track/<id>` in a new tab (70992-1). Via
   `playTrackAction` / `playFromPlaylistAction` / `addToQueueAction` / `saveToLikedAction` /
   `removeFromPlaylistAction`.
 
