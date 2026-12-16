@@ -14,10 +14,12 @@ const hooks = vi.hoisted(() => ({
   afters: [] as (() => unknown)[],
   cpu: 0,
   written: [] as { route: string; cpuUs: number }[],
+  auth: undefined as undefined | (() => Promise<unknown>), // a case's own auth(); unset, auth() throws
 }));
 
 vi.mock("@/lib/auth", () => ({
   auth: async () => {
+    if (hooks.auth) return hooks.auth();
     throw new Error("auth() threw");
   },
 }));
@@ -42,6 +44,7 @@ beforeEach(async () => {
   hooks.store = undefined;
   hooks.afters.length = 0;
   hooks.written.length = 0;
+  hooks.auth = undefined;
   running.length = 0;
   vi.spyOn(process, "cpuUsage").mockImplementation((() => ({ user: hooks.cpu, system: 0 })) as typeof process.cpuUsage);
   delete (globalThis as unknown as { __lbMeter?: unknown }).__lbMeter; // a fresh process
@@ -77,6 +80,16 @@ async function rows(): Promise<{ route: string; cpuUs: number }[]> {
 }
 const sum = (rs: { cpuUs: number }[]) => rs.reduce((s, r) => s + r.cpuUs, 0);
 const of = (rs: { route: string; cpuUs: number }[], route: string) => sum(rs.filter((r) => r.route === route));
+/** A promise the case settles: what `hooks.auth` hands requireUser's `await auth()`. */
+function deferred() {
+  let resolve!: (v: unknown) => void;
+  let reject!: (e: unknown) => void;
+  const p = new Promise<unknown>((a, b) => {
+    resolve = a;
+    reject = b;
+  });
+  return { p, resolve, reject };
+}
 
 describe("request-meter's CPU booking (lane 70987)", () => {
   it("70987-1: the top-up never counts a microsecond a request's own record also counts (request-meter.ts:46-47)", async () => {
@@ -145,5 +158,50 @@ describe("request-meter's CPU booking (lane 70987)", () => {
     other.close(); // tops the rows up to the process's 105
     const rs = await rows();
     expect({ unattributed: of(rs, "(unattributed)"), total: sum(rs) }).toEqual({ unattributed: 5, total: 105 });
+  });
+
+  it("71035-2 (lane 71045, P1 of lane 71035's probe): requireUser's reading holds the top-up back while auth() is pending", async () => {
+    const { requireUser } = await import("@/lib/require-user");
+    hooks.cpu = 100;
+    const cron = request("/api/cron/health");
+    cron.gate(m.meterStart(), null); // (boot) = 100
+    cron.close();
+    const d = deferred();
+    hooks.auth = () => d.p;
+    const npScope = { route: "/api/now-playing", isStaticGeneration: false };
+    const pending = requireUser(); // its reading at 100, then `await auth()`
+    hooks.cpu += 3; // 100 -> 103, inside /api/now-playing's window
+    const other = request("/api/search/library");
+    other.gate(m.meterStart(), "u1");
+    other.close(); // its finish must not top the rows up past 100
+    hooks.store = npScope;
+    d.resolve(null); // no session: requireUser meters the request under "-"
+    await pending;
+    hooks.store = undefined;
+    for (const t of hooks.afters.splice(0)) running.push(t()); // /api/now-playing's finish: 103 - 100 = 3
+    const rs = await rows();
+    expect(of(rs, "/api/now-playing")).toBe(3);
+    expect({ unattributed: of(rs, "(unattributed)"), total: sum(rs) }).toEqual({ unattributed: 0, total: 103 });
+  });
+
+  it("71035-2 (lane 71045, P2 of lane 71035's probe): a first request whose auth() throws later: one (boot) row, ending at its reading", async () => {
+    const { requireUser } = await import("@/lib/require-user");
+    hooks.cpu = 50;
+    const d = deferred();
+    hooks.auth = () => d.p;
+    const first = requireUser(); // its reading at 50, then `await auth()`
+    hooks.cpu = 60;
+    const cron = request("/api/cron/health");
+    cron.gate(m.meterStart(), null); // the first metered request: (boot) = min(60, 50)
+    cron.close();
+    d.reject(new Error("auth() threw"));
+    await expect(first).rejects.toThrow("auth() threw");
+    hooks.cpu = 70;
+    const sync = request("/api/cron/sync");
+    sync.gate(m.meterStart(), null);
+    sync.close();
+    const rs = await rows();
+    expect(rs.filter((r) => r.route === "(boot)").length).toBe(1);
+    expect({ boot: of(rs, "(boot)"), unattributed: of(rs, "(unattributed)"), total: sum(rs) }).toEqual({ boot: 50, unattributed: 20, total: 70 });
   });
 });
