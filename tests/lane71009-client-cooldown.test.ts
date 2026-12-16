@@ -131,4 +131,23 @@ describe("lane 71009: client.ts cooldown findings 70972-1 and 70972-2 (fixed cas
     expect(a.state.value).toEqual({ v: "a" });
     expect(sends.find((s) => s.path === "/a")!.t).toBeGreaterThanOrEqual(120_000);
   });
+
+  it("70972-1, the wait half: a patient request whose token getter spans another request's short 429 waits the window out and is sent after it", async () => {
+    // Lane 71036, finding 71010-4. client.ts:116-117 "Patient callers ride out short throttles (≤2 min)"; the
+    // re-check after `await this.bearer()` (client.ts:133) goes back to the window loop, which sleeps a patient
+    // caller through a 2 s window. A throw there instead (71010's mutant M18) passed every test: the case above
+    // uses a 3600 s window, where every caller bails.
+    scriptByPath({ "/b": [rl("2"), ok({ v: "b" })], "/a": [ok({ v: "a" })] });
+    const a = track(new HttpClient(slowToken(20), true).get<{ v: string }>("/a"));
+    const b = track(new HttpClient("tok", true).get<{ v: string }>("/b"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await a.done;
+    await b.done;
+    expect(sends[0]).toEqual({ path: "/b", t: 0 }); // /b's 429 opens the window (2 s + 250 ms) during /a's 20 ms await
+    expect(a.state.error).toBeUndefined(); // with a throw at client.ts:133: SpotifyError 429
+    expect(a.state.value).toEqual({ v: "a" });
+    expect(sends.filter((s) => s.path === "/a")).toHaveLength(1);
+    expect(sends.find((s) => s.path === "/a")!.t).toBeGreaterThanOrEqual(2_250);
+    expect(b.state.value).toEqual({ v: "b" });
+  });
 });
