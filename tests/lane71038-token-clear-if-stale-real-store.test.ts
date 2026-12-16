@@ -2,7 +2,8 @@
 // store, deletes a dead grant. Two mutants passed every file: token-store-owner.ts:31 dropping
 // `freshAfterS` (db.ts's clearSpotifyTokens then binds `freshAfterS ?? 0` and never deletes), and
 // token-core.ts:195 clearing with `Date.now() / 1000` in place of isFresh's `+ 60` bound (a
-// revoked grant in its last 60 s is then kept). Under either, a revoked grant stays in the store.
+// revoked grant in its last 60 s is then kept). Under either, a revoked grant in its last 60 s
+// stays in the store (under the first, any revoked grant).
 // Real token core over ownerTokenStore on tests/setup.ts's throwaway SQLite file; the token
 // endpoint is a scripted fetch. No store, no Spotify.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

@@ -135,8 +135,8 @@ describe("lane 71009: client.ts cooldown findings 70972-1 and 70972-2 (fixed cas
   it("70972-1, the wait half: a patient request whose token getter spans another request's short 429 waits the window out and is sent after it", async () => {
     // Lane 71036, finding 71010-4. client.ts:116-117 "Patient callers ride out short throttles (≤2 min)"; the
     // re-check after `await this.bearer()` (client.ts:133) goes back to the window loop, which sleeps a patient
-    // caller through a 2 s window. A throw there instead (71010's mutant M18) passed every test: the case above
-    // uses a 3600 s window, where every caller bails.
+    // caller through a 2 s window. A throw there instead (71010's mutant M18) passed every test: :104's 70972-1
+    // case uses a 3600 s window, where every caller bails.
     scriptByPath({ "/b": [rl("2"), ok({ v: "b" })], "/a": [ok({ v: "a" })] });
     const a = track(new HttpClient(slowToken(20), true).get<{ v: string }>("/a"));
     const b = track(new HttpClient("tok", true).get<{ v: string }>("/b"));
