@@ -80,7 +80,8 @@ export async function syncLibrary(
     const savedAt = await store.getSavedSyncedAt();
     const stale = !savedAt || Date.now() - Date.parse(savedAt) > LIKED_FULL_MAX_AGE_MS;
     if (stale || sig.total !== head.total || sig.topAddedAt !== head.topAddedAt) {
-      if (await store.storeSavedTracks(await sp.savedTracks(), { deferRefresh: true })) arrived = true;
+      // Stamp the probe's own reading, not counts off the normalized list (finding 71012-1).
+      if (await store.storeSavedTracks(await sp.savedTracks(), { deferRefresh: true, signals: head })) arrived = true;
       changed = true;
     }
     processed += head.total;

@@ -2949,8 +2949,17 @@ async function deletePlaylistFromDb(u: UserDb, playlistId: string): Promise<void
 // ---- saved tracks (Liked Songs index; the other half of "the library") ----
 /** Replace the stored Liked Songs with a fresh full list, in liked order, and stamp
  *  the cheap change-signals (count + newest added_at) used to skip future re-fetches.
- *  Returns whether a song's duration arrived; `deferRefresh` as in storePlaylistTracks. */
-async function storeSavedTracks(u: UserDb, tracks: Track[], opts: { deferRefresh?: boolean } = {}): Promise<boolean> {
+ *  Returns whether a song's duration arrived; `deferRefresh` as in storePlaylistTracks.
+ *  `signals`: the probe's own reading (savedTracksHead: Spotify's raw total and item 0's added_at),
+ *  stamped as-is so the next probe compares like with like. Stamped from `tracks` instead, an item
+ *  normTrack drops (a local file, an episode) made the two differ forever and every sync paged all
+ *  of Liked Songs (finding 71012-1). A like landing between the probe and the page-through can only
+ *  cost one extra page-through on the next sync. */
+async function storeSavedTracks(
+  u: UserDb,
+  tracks: Track[],
+  opts: { deferRefresh?: boolean; signals?: { total: number; topAddedAt: string | null } } = {},
+): Promise<boolean> {
   const client = await u.client();
   // Diff against the cache instead of delete-all + reinsert (same row-write-quota reasoning
   // as storePlaylistTracks — this one re-ran in full at least daily via LIKED_FULL_MAX_AGE_MS).
@@ -3002,8 +3011,9 @@ async function storeSavedTracks(u: UserDb, tracks: Track[], opts: { deferRefresh
   // saved_tracks is not read by the orphan verdict, but a renamed song is. In the batch, as in
   // storePlaylistTracks, so the rename never commits without its re-judgment (70116-2).
   stmts.push(...identityOrphanStmts(renamed));
-  stmts.push(metaStmt("liked_total", String(tracks.length)));
-  stmts.push(metaStmt("liked_top_added_at", tracks[0]?.addedAt ?? ""));
+  const sig = opts.signals ?? { total: tracks.length, topAddedAt: tracks[0]?.addedAt ?? null };
+  stmts.push(metaStmt("liked_total", String(sig.total)));
+  stmts.push(metaStmt("liked_top_added_at", sig.topAddedAt ?? ""));
   stmts.push(metaStmt("saved_synced_at", new Date().toISOString()));
   await client.batch(stmts, "write");
   // A song's duration landed: re-rule the verdicts the batch re-opened.
