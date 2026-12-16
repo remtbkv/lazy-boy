@@ -187,7 +187,14 @@ export function diffPlaylistList(
   incoming: PlaylistListRow[],
   cached: PlaylistListRow[],
 ): PlaylistListDiff {
+  // Keyed by id, not slot: a reorder or a replaced row is structural, not an image move (70981-1).
   const imageChanges: { id: string; image: string | null }[] = [];
+  const cachedImage = new Map(cached.map((c) => [c.id, c.image ?? null]));
+  for (const r of incoming) {
+    if (cachedImage.has(r.id) && cachedImage.get(r.id) !== (r.image ?? null)) {
+      imageChanges.push({ id: r.id, image: r.image ?? null });
+    }
+  }
   let firstDiff: PlaylistFieldDiff | null = null;
   let structural = false;
 
@@ -217,8 +224,7 @@ export function diffPlaylistList(
     for (const [field, a, b] of fields) {
       if (a === b) continue;
       firstDiff ??= { playlistId: r.id, field, cached: diffValue(a), incoming: diffValue(b) };
-      if (field === "image") imageChanges.push({ id: r.id, image: r.image ?? null });
-      else structural = true;
+      if (field !== "image") structural = true;
     }
   }
 
