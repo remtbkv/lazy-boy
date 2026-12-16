@@ -2958,8 +2958,11 @@ async function deletePlaylistFromDb(u: UserDb, playlistId: string): Promise<void
  *  and undone before the next sync left the unliked song stored until the daily re-read (finding
  *  71051-1); from the first page, the stamp and the stored list describe the same moment when
  *  Liked fits one page (50 or fewer). For a longer list, pages 2..N are later reads than the
- *  stamped first page: a change there in between is stored as read, and the next probe catches
- *  it only when it moves the total or the top (finding 71053-2). */
+ *  stamped first page, each read by offset: a like or unlike made after page k is read, anywhere
+ *  above a page not yet read, shifts the pages after k, so a song can be skipped or read twice
+ *  (stored once), an unchanged one included, and the list is stored as read. The next probe
+ *  catches it only when the total or the top moves (finding 71053-2); otherwise the daily
+ *  re-read does (finding 71058-1). */
 async function storeSavedTracks(
   u: UserDb,
   tracks: Track[],
