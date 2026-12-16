@@ -44,6 +44,7 @@ import {
   searchPlaysAction,
 } from "../history-actions";
 import { DayCards } from "./day-cards";
+import { buildAllTime, rowsFromMemory } from "./memory-rows";
 
 import { SearchIsland } from "../search-island";
 
@@ -322,14 +323,12 @@ export function DenHome({
   // waiting on the store.
   const [history, setHistory] = useState<HistoryPayload | null>(null);
   const memoryDays = useMemo(() => (history ? buildDays(history) : null), [history]);
-  /** A day's rows out of memory, or null when the payload cannot answer for that day — it
-   *  hasn't loaded, it's the all-time view, or it's the payload's own newest day (which can be
-   *  short the last few minutes; that day is the one `cache` always holds anyway, because the
-   *  server rendered it and the refresh keeps it current). */
-  const fromMemory = (day: string): TrackStats[] | null => {
-    if (!memoryDays?.newest || day === "all" || day >= memoryDays.newest) return null;
-    return memoryDays.rows.get(day) ?? [];
-  };
+  // All time out of the same payload, so its first click is no fetch either (70992-5).
+  const memoryAllTime = useMemo(() => (history ? buildAllTime(history) : null), [history]);
+  /** A day's rows (or All time's) out of memory, or null when the payload cannot answer for
+   *  that day (memory-rows.ts rowsFromMemory). */
+  const fromMemory = (day: string): TrackStats[] | null =>
+    rowsFromMemory(memoryDays, memoryAllTime, day);
 
   // Two performance marks, and nothing else: when this component is on screen with the server's
   // data, and when day slides + search stopped needing the server at all. They are read by a
