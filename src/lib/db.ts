@@ -3063,16 +3063,17 @@ async function getLibraryTracks(u: UserDb,
         JOIN tracks t ON t.id = pt.track_id
         JOIN playlists p ON p.id = pt.playlist_id
       WHERE p.owner_id = :meId AND pt.playlist_id NOT IN (${ex.map((_, i) => `:ex${i}`).join(", ")})
-        AND p.name <> :ownCleaned
+        AND (:ownCleaned IS NULL OR p.name <> :ownCleaned)
         AND p.name NOT LIKE :backupLike`,
     args: {
       meId,
       ...Object.fromEntries(ex.map((id, i) => [`ex${i}`, id])),
       // The target's own cleaned output, excluded by exact name — the Phase-1 fallback for
       // the run where the cleaned playlist doesn't exist yet. With no target name there's
-      // nothing to exclude → a sentinel no real playlist matches.
+      // nothing to exclude → NULL, which turns the test off (a "" sentinel matched a playlist
+      // named "", and a target named "" lost its own `Cleaned: ` exclusion; finding 70974-1).
       // Derived through cleanedName so the clamp matches what Spotify stores (wave-3, P1).
-      ownCleaned: exceptName ? cleanedName(exceptName) : "",
+      ownCleaned: exceptName !== undefined ? cleanedName(exceptName) : null,
       backupLike: BACKUP_PREFIX + "%",
     },
   });
