@@ -2,9 +2,12 @@
 // open.spotify.com page in a new tab (COMMON.md:66-67), the playOnly menu of Home's day and search
 // rows included. The real TrackContextMenu rendered with react-dom/server; the server actions are
 // stubbed. No store, fetch or Spotify.
+// Lane 71044, finding 71035-1: the link also carries the menu's item classes (the phone hit area) and
+// its onClick is the menu's onClose; the close test calls the component as a function with React's
+// hooks stubbed, the harness of tests/lane70228-track-menu-action-targets.test.ts (no test DOM).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/(app)/actions", () => ({
   addToQueueAction: async () => ({ ok: true }),
@@ -46,6 +49,8 @@ function expectOneLink(html: string) {
   expect(links[0].href).toBe(`https://open.spotify.com/track/${track.id}`);
   expect(links[0].target).toBe("_blank");
   expect(links[0].rel?.split(" ").sort()).toEqual(["noopener", "noreferrer"]);
+  // A full-width padded row like the other items, not an inline text-height link (71035-1).
+  expect(links[0].class?.split(" ")).toEqual(expect.arrayContaining(["w-full", "px-2.5", "py-2"]));
 }
 
 describe("70992-1: Listen on Spotify on every song menu", () => {
@@ -61,5 +66,60 @@ describe("70992-1: Listen on Spotify on every song menu", () => {
     const html = await render({ withPlay: true, playOnly: true, playFrom: [{ id: "p1", name: "Mix" }] });
     expect(html).not.toContain("Save to Liked Songs");
     expectOneLink(html);
+  });
+});
+
+type El = { type?: unknown; props?: Record<string, unknown> & { children?: unknown } };
+function findAnchor(node: unknown): El | null {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const hit = findAnchor(n);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  const el = node as El;
+  if (el.type === "a") return el;
+  return findAnchor(el.props?.children);
+}
+
+describe("71035-1: tapping Listen on Spotify closes the menu", () => {
+  // The hook stubs are scoped to this test, so the markup tests above render with real React.
+  afterEach(() => {
+    vi.doUnmock("react");
+    vi.doUnmock("@/components/now-playing-context");
+    vi.resetModules();
+  });
+
+  it("the link's onClick calls the menu's onClose once", async () => {
+    vi.resetModules();
+    vi.doMock("react", async (orig) => {
+      const real = await orig<typeof import("react")>();
+      return {
+        ...real,
+        useTransition: () => [false, () => {}],
+        useEffect: () => {},
+        useLayoutEffect: () => {},
+        useRef: (v: unknown) => ({ current: v }),
+        useState: (v: unknown) => [v, () => {}],
+      };
+    });
+    vi.doMock("@/components/now-playing-context", () => ({
+      useNowPlaying: () => ({ playing: null, playOptimistic: () => {}, refresh: () => {} }),
+    }));
+    const { TrackContextMenu } = await import("@/components/track-context-menu");
+    let closed = 0;
+    const el = TrackContextMenu({
+      track,
+      x: 10,
+      y: 10,
+      onClose: () => void closed++,
+    } as unknown as Parameters<typeof TrackContextMenu>[0]);
+    const link = findAnchor(el);
+    expect(link?.props?.href).toBe(`https://open.spotify.com/track/${track.id}`);
+    expect(link?.props?.onClick).toBeTypeOf("function");
+    (link!.props!.onClick as () => void)();
+    expect(closed).toBe(1);
   });
 });
