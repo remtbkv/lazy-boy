@@ -21,7 +21,7 @@ vi.mock("@/lib/db", () => db);
 
 import * as client from "@/lib/spotify/client";
 import { HttpClient, SpotifyError } from "@/lib/spotify/client";
-import { check, genScenario, runCase } from "./lane71009-client-cooldown-sim";
+import { check, genScenario, nextCaseClock, runCase } from "./lane71009-client-cooldown-sim";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -29,8 +29,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// Runs first: the harness's own clock starts at Dec 15, 2026 and moves 6 h per case, so the fixed cases below
-// start at a later base (June 2027) and never meet a window a regenerated case left.
+// Any order: every case in both describes takes its clock from the harness's nextCaseClock() (Dec 15, 2026, then
+// 6 h per case), so none starts inside a window an earlier case left in client.ts's module-scoped cooldown. Lane
+// 71036 (71010-1) replaced the "Runs first" note: the fixed cases had their own June 2027 base, and under
+// --sequence.shuffle.tests (seed 3) they ran first and left a window over the regenerated cases' Dec 2026 clock.
 describe("lane 71009: the sweep's first failing cases, regenerated", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -89,15 +91,12 @@ const slowToken = (ms: number) => async () => {
   return "tok";
 };
 
-let clock = Date.UTC(2027, 5, 1, 0, 0, 0);
-let t0 = clock;
+let t0 = 0;
 
 describe("lane 71009: client.ts cooldown findings 70972-1 and 70972-2 (fixed cases)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    clock += 6 * 60 * 60 * 1000;
-    vi.setSystemTime(clock);
-    t0 = clock;
+    t0 = nextCaseClock();
     sends.length = 0;
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });

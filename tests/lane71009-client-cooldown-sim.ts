@@ -247,10 +247,17 @@ function stubWait(ms: number): Promise<void> {
 
 let clock = Date.UTC(2026, 11, 15, 0, 0, 0);
 
-export async function runCase(sc: Scenario, mod: ClientMod): Promise<CaseRun> {
-  clock += 6 * 60 * 60 * 1000; // past any cooldown (max 30 min + pad) an earlier case left
+/** Moves the one fake clock 6 h on and sets it: past any cooldown (max 30 min + pad) an earlier case left. Every
+ *  case that shares client.ts's module-scoped cooldown calls it (runCase and the test file's fixed cases), so the
+ *  cases pass in any order (lane 71036, finding 71010-1). */
+export function nextCaseClock(): number {
+  clock += 6 * 60 * 60 * 1000;
   vi.setSystemTime(clock);
-  const t0 = clock;
+  return clock;
+}
+
+export async function runCase(sc: Scenario, mod: ClientMod): Promise<CaseRun> {
+  const t0 = nextCaseClock();
   const run: CaseRun = { t0, sends: [], sleeps: [], persists: [], res: new Map(), fetchCalls: 0, badUrls: [] };
   const byId = new Map(sc.reqs.map((q) => [q.id, q]));
   const attempts = new Map<string, number>();
