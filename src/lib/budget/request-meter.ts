@@ -45,6 +45,12 @@ type Open = { route: string; uid: string; start: MeterStart; bytes: number };
 // requests. The top-up stops where the oldest in-flight request began, whose own record will
 // hold what follows; so the rows never hold less than the process spent, and the top-up never
 // counts a microsecond a request's record also counts.
+// `starting` holds the readings hooks took whose request is not metered yet: requireUser takes
+// its reading before `await auth()`, so a request's window opens before it joins `inflight`.
+// The top-up also stops at the oldest of these, and `(boot)` ends at it, so neither counts CPU
+// after a hook's reading (lane 71034, findings 70987-1 and -2). A reading leaves the set when
+// its request is metered, when its gate releases it (auth() threw: no record will hold it), or
+// once older than a function may run.
 //
 // `trailing` is set while one finish holds the trailing flush (below) for counts not yet due.
 type MeterGlobals = {
@@ -54,6 +60,7 @@ type MeterGlobals = {
     booted: boolean;
     bookedUs: number;
     inflight: Set<Open>;
+    starting: Set<MeterStart>;
     trailing: boolean;
   };
 };
@@ -64,8 +71,11 @@ const shared = (g.__lbMeter ??= {
   booted: false,
   bookedUs: 0,
   inflight: new Set(),
+  starting: new Set(),
   trailing: false,
 });
+// A dev server's hot reload keeps the object an older copy of this module made, before `starting`.
+shared.starting ??= new Set();
 /** This process's counts since its last flush. */
 export const appMeter = shared.meter;
 // Per in-flight request, keyed by Next's request scope object (gone with the request).
@@ -78,7 +88,14 @@ const MAX_FUNCTION_MS = 300_000;
 
 /** The clock reading a hook takes first, before the gate's own work. */
 export function meterStart(): MeterStart {
-  return { cpu: process.cpuUsage(), at: performance.now() };
+  const start = { cpu: process.cpuUsage(), at: performance.now() };
+  shared.starting.add(start);
+  return start;
+}
+
+/** A reading whose request will not be metered (its gate threw): stop holding the top-up back. */
+export function meterRelease(start: MeterStart): void {
+  shared.starting.delete(start);
 }
 
 function requestScope(): { route: string; isStaticGeneration: boolean } | undefined {
@@ -93,6 +110,7 @@ function requestScope(): { route: string; isStaticGeneration: boolean } | undefi
  *  the user an earlier one did not know. Never throws. */
 export function meterRequest(start: MeterStart, uid: string | null): void {
   try {
+    shared.starting.delete(start);
     const scope = requestScope();
     // A build-time prerender is not an invocation.
     if (!scope || scope.isStaticGeneration) return;
@@ -103,16 +121,19 @@ export function meterRequest(start: MeterStart, uid: string | null): void {
     }
     if (!shared.booted) {
       shared.booted = true;
+      // Up to the earliest hook's reading, which may belong to a request still awaiting auth().
+      let bootUs = cpuTotal(start.cpu);
+      for (const s of shared.starting) bootUs = Math.min(bootUs, cpuTotal(s.cpu));
       appMeter.record({
         day: utcDay(Date.now()),
         route: "(boot)",
         uid: "-",
         invocations: 0,
-        cpuUs: cpuTotal(start.cpu),
+        cpuUs: bootUs,
         wallMs: 0,
         bytes: 0,
       });
-      shared.bookedUs = Math.max(shared.bookedUs, cpuTotal(start.cpu));
+      shared.bookedUs = Math.max(shared.bookedUs, bootUs);
     }
     const action = actionAsyncStorage.getStore()?.isAction === true;
     const rec: Open = { route: action ? `${scope.route} (action)` : scope.route, uid: uid ?? "-", start, bytes: 0 };
@@ -193,6 +214,10 @@ function topUp(day: string, total: number): void {
   for (const r of shared.inflight) {
     if (at - r.start.at > MAX_FUNCTION_MS) shared.inflight.delete(r);
     else upTo = Math.min(upTo, cpuTotal(r.start.cpu));
+  }
+  for (const s of shared.starting) {
+    if (at - s.at > MAX_FUNCTION_MS) shared.starting.delete(s);
+    else upTo = Math.min(upTo, cpuTotal(s.cpu));
   }
   if (upTo <= shared.bookedUs) return;
   appMeter.record({ day, route: "(unattributed)", uid: "-", invocations: 0, cpuUs: upTo - shared.bookedUs, wallMs: 0, bytes: 0 });
