@@ -56,7 +56,7 @@ function literal(rows: [number, string | null][]): Poll[] {
 }
 const iso = (t: number) => new Date(t).toISOString();
 
-describe("70966-1: a song first seen paused after a change this tab watched loses its paused lead-in (handoff.ts:12-13, :181)", () => {
+describe("70966-1: a song first seen paused after a change this tab watched loses its paused lead-in (handoff.ts:12-13, :181 at df23fced)", () => {
   it("hand case: B sits paused 60 s at 0 after A ends, plays 40 s, gives way to C; current 100 s of 200, a play on both sides", () => {
     // Header handoff.ts:12-13: "Pause time counts as listening on both sides." The store: B ran from
     // A's end (T + 200 s) to its own (T + 300 s), 100 s of 200, isSkip 0. Home started B at its

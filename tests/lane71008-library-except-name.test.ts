@@ -29,7 +29,7 @@ beforeEach(resetStore, 60_000);
 
 describe("70974-1: an empty target name turns off the own-output exclusion, and the sentinel matches an empty-named playlist", () => {
   // names.ts:2 "A clean's library must NOT include the target's OWN output (`Cleaned: <target>`)"
-  // db.ts:3072-3073 "With no target name there's nothing to exclude → a sentinel no real
+  // db.ts:3072-3073 at 386228de "With no target name there's nothing to exclude → a sentinel no real
   // playlist matches."
   it.each(empty)("seed $seed case $case: target named \"\" — its own `Cleaned: ` output is not library", async ({ t }) => {
     const ids = await library([
