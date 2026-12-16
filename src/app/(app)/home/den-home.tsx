@@ -1799,13 +1799,13 @@ function ArtistResult({
         type="button"
         onClick={onToggle}
         aria-expanded={expanded}
-        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left sm:gap-4"
+        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left [-webkit-touch-callout:none] sm:gap-4"
       >
         <Art image={group.image} />
         <div className="min-w-0">
           {/* Same 15px as the day table's titles — the results rows read as one system with
               the browsing view (Rem). */}
-          <p className="truncate text-[15px] font-medium select-text">{group.artist}</p>
+          <p className="truncate text-[15px] font-medium select-none sm:select-text">{group.artist}</p>
           {/* Library first, listening second: how much of them you HAVE is the fact that
               survives an artist you've never got to. */}
           <p className="text-[13px] text-muted-foreground">
@@ -1899,14 +1899,14 @@ function SongResult({
         onClick={onToggle}
         onContextMenu={onMenu}
         aria-expanded={expanded}
-        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left sm:gap-4 md:grid-cols-[auto_minmax(0,5fr)_minmax(0,4fr)_auto_auto]"
+        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left [-webkit-touch-callout:none] sm:gap-4 md:grid-cols-[auto_minmax(0,5fr)_minmax(0,4fr)_auto_auto]"
       >
         <Art image={image} />
         <div className="min-w-0">
           {/* 15px, matching the day table's titles — results were a step smaller than the
               browsing view and read as a different, cramped surface (Rem, 2026-08-13). */}
-          <p className="truncate text-[15px] font-medium select-text">{name}</p>
-          <p className="truncate text-[13px] text-muted-foreground select-text">{artist}</p>
+          <p className="truncate text-[15px] font-medium select-none sm:select-text">{name}</p>
+          <p className="truncate text-[13px] text-muted-foreground select-none sm:select-text">{artist}</p>
         </div>
         <p className="hidden truncate text-[13px] text-muted-foreground md:block">{album}</p>
         <div className="text-right">

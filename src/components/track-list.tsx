@@ -184,7 +184,7 @@ export function TrackList({
             <li key={`${t.id}-${i}`} id={`t-${t.id}`} className="scroll-mt-24">
               <div
                 className={
-                  "den-rowstate relative grid cursor-default grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 transition-colors md:grid-cols-[1.5rem_2fr_1.4fr_auto]" +
+                  "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 transition-colors md:grid-cols-[1.5rem_2fr_1.4fr_auto]" +
                   (selRow === `${t.id}-${i}` ? " den-rowsel" : "") +
                   (isCurrent ? " bg-white/5" : "")
                 }
@@ -231,7 +231,7 @@ export function TrackList({
                     <div className="flex items-center gap-2">
                       <span
                         className={
-                          "truncate text-sm select-text" +
+                          "truncate text-sm select-none sm:select-text" +
                           (isCurrent ? " text-primary" : "")
                         }
                       >
@@ -243,12 +243,12 @@ export function TrackList({
                         </Badge>
                       ) : null}
                     </div>
-                    <span className="block truncate text-xs text-muted-foreground select-text">
+                    <span className="block truncate text-xs text-muted-foreground select-none sm:select-text">
                       {t.artist}
                     </span>
                   </div>
                 </div>
-                <span className="hidden truncate text-sm text-muted-foreground select-text md:block">
+                <span className="hidden truncate text-sm text-muted-foreground select-none sm:select-text md:block">
                   {t.album ?? "—"}
                 </span>
                 <span className="pr-1 text-right text-sm tabular-nums text-muted-foreground">
