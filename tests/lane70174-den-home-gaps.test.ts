@@ -280,8 +280,8 @@ async function answerRefresh(i: number, v: unknown) {
   await flush();
 }
 /** Load the history payload as the pair would (its settle step). */
-async function landHistory() {
-  H.pair!.d.onSettle({ status: "memory", build: true, playsKnown: true, lib: null, hist: HIST }, HIST);
+async function landHistory(hist: unknown = HIST) {
+  H.pair!.d.onSettle({ status: "memory", build: true, playsKnown: true, lib: null, hist }, hist);
   render();
   await flush();
 }
@@ -345,14 +345,37 @@ describe("70174: the day click (den-home.tsx select)", () => {
   });
 
   it("D11: a failed click after a day from memory puts the highlight back on that day", async () => {
-    H.days.set(Y, [row("y1", "Song Y")]);
+    // All time answers from the payload since lane 71031 (70992-5), so the failing click is a
+    // day at or past the payload's newest that no cache holds: Y, under a payload whose newest
+    // play is on B (Y's warm on mount fails too, so Y is not cached).
+    const histB = {
+      ...HIST,
+      tracks: [["Song B", "Artist", -1, -1, 200_000], ["Song Z", "Artist", -1, -1, 200_000]],
+      plays: [
+        [0, minute("2026-12-08T15:00:00Z"), 0],
+        [1, minute("2026-12-07T15:00:00Z"), 0],
+      ],
+    };
     await mount();
+    await landHistory(histB);
+    await click(Z); // from the payload, no request
+    await click(Y); // past the payload's newest: the day read fails
+    console.log(`D11: after Z from memory, ${Y} failed: selected=${cards().selected} rows=${tracks().map((r) => r.name)}`);
+    expect(H.dayCalls).toContain(Y);
+    expect(H.dayCalls).not.toContain(Z);
+    expect(tracks().map((r) => r.name)).toEqual(["Song Z"]);
+    expect(cards().selected).toBe(Z);
+    expect(H.toasts).toEqual(["Couldn't load that day"]);
+  });
+
+  it("D11b: All time after the payload is grouped out of it, with no store read (lane 71031, 70992-5)", async () => {
+    await mount(); // H.allTimeRows is "fail": a click that reached the store would restore T
     await landHistory();
-    await click(Y); // from the payload, no request
-    await click("all"); // the all-time read fails
-    console.log(`D11: after Y from memory, all-time failed: selected=${cards().selected} rows=${tracks().map((r) => r.name)}`);
-    expect(tracks().map((r) => r.name)).toEqual(["Song Y"]);
-    expect(cards().selected).toBe(Y);
+    await click("all");
+    console.log(`D11b: all after the payload: selected=${cards().selected} rows=${tracks().map((r) => r.name)}`);
+    expect(cards().selected).toBe("all");
+    expect(tracks().map((r) => r.name)).toEqual(["Song T", "Song Y"]);
+    expect(H.toasts).toEqual([]);
   });
 
   it("D08: the payload's newest day comes from the server's rows, never the payload", async () => {
