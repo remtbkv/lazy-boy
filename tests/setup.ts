@@ -1,11 +1,19 @@
 // Runs before each test file's imports. Point the store at a throwaway local SQLite file —
 // NEVER the funnel/Zenbook — unique per process so parallel files can't collide.
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { afterAll, expect, onTestFinished } from "vitest";
 
 const dir = mkdtempSync(path.join(tmpdir(), "lazyboy-sim-"));
 process.env.TURSO_DATABASE_URL = `file:${path.join(dir, "sim.db")}`;
+// Remove this file's dir once its tests are done (finding 71000-1: one dir per file piled up
+// in TMPDIR). Registered first, so it runs after the file's own afterAll hooks. A test that
+// re-imports this file (setup-isolation.test.ts) is inside a running test, where an afterAll
+// never runs, so that copy removes its dir when the test finishes.
+const removeDir = () => rmSync(dir, { recursive: true, force: true });
+if (expect.getState().currentTestName === undefined) afterAll(removeDir);
+else onTestFinished(removeDir);
 delete process.env.TURSO_AUTH_TOKEN;
 // The telemetry store (docs/STORE_MIGRATION.md §5) shares that file unless a test file sets
 // its own; an inherited TELEMETRY_* would point the log rows at the real Zenbook.
