@@ -41,7 +41,7 @@ const LIMITS: Record<string, number> = {
   bytes_synced: 3 * 1024 ** 3,
   storage_bytes: 5 * 1024 ** 3,
 };
-// A dimension breaches when its used fraction exceeds the elapsed fraction of the month
+// A dimension breaches when its used fraction reaches or exceeds the elapsed fraction of the month
 // (storage_bytes: the share of the month's days begun, see runUsageCheck)
 // times this allowance (burning faster than 1.5× the even pace), or 90% absolute. The
 // trip test overrides allowance via ?allowance= so the breach path is provable on demand.
