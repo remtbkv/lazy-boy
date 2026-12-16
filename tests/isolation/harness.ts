@@ -27,8 +27,11 @@ export function memoryTokenStore(initial: Record<string, SpotifyTokens>) {
       writes.push({ op: "set", uid });
       rows.set(uid, { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt });
     },
-    async clear(uid) {
+    async clear(uid, ifRefreshToken, freshAfterS) {
       writes.push({ op: "clear", uid });
+      // The conditional delete db.ts's clearSpotifyTokens makes (70967-1).
+      const row = rows.get(uid);
+      if (ifRefreshToken !== undefined && (!row || row.refreshToken !== ifRefreshToken || row.expiresAt > (freshAfterS ?? 0))) return;
       rows.delete(uid);
     },
     async lock(uid, ttlMs) {

@@ -24,7 +24,10 @@ export interface TokenStore {
    *  refresh's write: a logout's delete or a new sign-in in between wins, 70117-2). With `null`,
    *  writes only while there is no row (the cookie-token migration after it read none, 70190-1). */
   set(uid: Uid, t: SpotifyTokens, fromRefreshToken?: string | null): Promise<void>;
-  clear(uid: Uid): Promise<void>;
+  /** With `ifRefreshToken`, deletes only while the row still holds that refresh token and its
+   *  `expiresAt` is at or before `freshAfterS` (epoch seconds), so a grant written after the
+   *  caller's read is kept (clearTokensIfStale, 70967-1). Without it, a bare delete (logout). */
+  clear(uid: Uid, ifRefreshToken?: string, freshAfterS?: number): Promise<void>;
   /** A cross-instance lease on this user's refresh; the owner string, or null if held. */
   lock(uid: Uid, ttlMs: number): Promise<string | null>;
   unlock(uid: Uid, owner: string): Promise<void>;
@@ -181,7 +184,10 @@ export function createTokenCore(store: TokenStore) {
     // out of a live session (wave-2 audit, B4).
     if (current && isFresh(current)) return;
     if (!current || current.refreshToken === attemptedRefreshToken) {
-      await store.clear(uid);
+      // The store repeats both checks inside the delete: a sign-in or another refresh that
+      // writes between the read above and the delete keeps its row (70967-1). The bound is
+      // isFresh's: a row is fresh while expiresAt > now + 60.
+      await store.clear(uid, attemptedRefreshToken, Date.now() / 1000 + 60);
     }
   }
 

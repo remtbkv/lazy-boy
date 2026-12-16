@@ -3357,9 +3357,19 @@ async function getSpotifyTokens(u: UserDb): Promise<SpotifyTokens | null> {
   }
 }
 
-async function clearSpotifyTokens(u: UserDb): Promise<void> {
+/** Without `ifRefreshToken`, a bare delete (logout). With it, clearTokensIfStale's delete: it
+ *  lands only while the row still holds that refresh token and is not fresh (`expiresAt` at or
+ *  before `freshAfterS`), so a sign-in or refresh written after its read is kept (70967-1). */
+async function clearSpotifyTokens(u: UserDb, ifRefreshToken?: string, freshAfterS?: number): Promise<void> {
   const client = await u.client();
-  await client.execute({ sql: "DELETE FROM meta WHERE key = ?", args: [SPOTIFY_TOKENS_KEY] });
+  if (ifRefreshToken === undefined) {
+    await client.execute({ sql: "DELETE FROM meta WHERE key = ?", args: [SPOTIFY_TOKENS_KEY] });
+    return;
+  }
+  await client.execute({
+    sql: "DELETE FROM meta WHERE key = ? AND json_extract(value, '$.refreshToken') = ? AND json_extract(value, '$.expiresAt') <= ?",
+    args: [SPOTIFY_TOKENS_KEY, ifRefreshToken, freshAfterS ?? 0],
+  });
 }
 
 // ---- cross-instance lock (meta-table mutex with TTL) ----

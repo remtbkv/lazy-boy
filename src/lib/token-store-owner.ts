@@ -26,9 +26,9 @@ export function ownerTokenStore(owner: () => string | null): TokenStore {
       if (!isOwner(uid)) refuse(uid);
       await forUser(uid).setSpotifyTokens({ accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt }, fromRefreshToken);
     },
-    async clear(uid) {
+    async clear(uid, ifRefreshToken, freshAfterS) {
       if (!isOwner(uid)) refuse(uid);
-      await forUser(uid).clearSpotifyTokens();
+      await forUser(uid).clearSpotifyTokens(ifRefreshToken, freshAfterS);
     },
     async lock(uid, ttlMs) {
       if (!isOwner(uid)) refuse(uid);
