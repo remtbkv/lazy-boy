@@ -3211,9 +3211,10 @@ export async function getBudgetMode(maxAgeMs = BUDGET_MODE_MEMO_MS): Promise<Mod
     g.__lbBudgetMode = { at: Date.now(), mode };
     return mode;
   } catch (e) {
-    if (!memo || maxAgeMs === 0) throw e;
-    g.__lbBudgetMode = { at: Date.now(), mode: memo.mode };
-    return memo.mode;
+    const cur = g.__lbBudgetMode;
+    if (!cur || maxAgeMs === 0) throw e;
+    g.__lbBudgetMode = { at: Date.now(), mode: cur.mode };
+    return cur.mode;
   }
 }
 export async function setBudgetMode(mode: Mode): Promise<void> {
