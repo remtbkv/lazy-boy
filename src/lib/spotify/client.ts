@@ -122,13 +122,15 @@ export class HttpClient {
         if (!this.patient && cooldown > capMs) {
           throw new SpotifyError(429, "Spotify is rate-limiting — try again shortly.");
         }
-        if (this.patient && cooldown > PATIENT_MAX_COOLDOWN_WAIT_MS) {
+        if (this.patient && cooldown > PATIENT_MAX_COOLDOWN_WAIT_MS + 250) { // + the window's 250 ms pad (a 429's ask + 250)
           throw new SpotifyError(429, "Spotify is rate-limiting — long cooldown in effect.");
         }
         await sleep(Math.min(cooldown, capMs) + 250);
       }
       // Outside the try: a token that names someone else is not a network error to retry.
       const bearer = await this.bearer();
+      // A token getter takes real time: another request's 429 may have opened a window meanwhile.
+      if (cooldownUntil > Date.now()) continue;
       let res: Response;
       try {
         res = await fetch(url, {
