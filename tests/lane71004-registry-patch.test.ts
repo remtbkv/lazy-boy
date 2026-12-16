@@ -15,7 +15,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mintUid, type Uid } from "@/lib/identity";
 
-const { runTask, getTaskFor, updateTask, createTask } = await import("@/lib/tasks/registry");
+const { runTask, getTaskFor, updateTask, createTask, taskDone } = await import("@/lib/tasks/registry");
 
 const A: Uid = mintUid("aaaaaaaaaaaa");
 const C: Uid = mintUid("cccccccccccc");
@@ -67,5 +67,26 @@ describe("70969-2: status stays one of queued | running | done | error", () => {
     createTask("next", C); // createTask sweeps
     // A done task 60 min old is gone; the same task with status undefined used to be kept.
     expect(getTaskFor(t.id, C)).toBeUndefined();
+  });
+});
+
+// Lane 71039, finding 71010-6: registry.ts:72 drops only undefined-valued keys,
+// `.filter(([, v]) => v !== undefined)`, and runTask stores the work's return as it is,
+// registry.ts:103 `updateTask(task.id, { status: "done", result });`. A truthiness filter would also
+// drop processed 0 and a falsy result; these rows go red under it.
+describe("71010-6: a falsy patch value other than undefined is stored", () => {
+  it("processed 5 then 0 stores 0", () => {
+    const t = createTask("L0", C);
+    updateTask(t.id, { processed: 5 });
+    updateTask(t.id, { processed: 0 });
+    expect(getTaskFor(t.id, C)?.processed).toBe(0);
+  });
+
+  it.each([0, "", false, null])("a done task whose work returns %j keeps that result", async (value) => {
+    const t = runTask("L0", async () => value, C);
+    await taskDone(t.id);
+    const got = getTaskFor(t.id, C);
+    expect(got?.status).toBe("done");
+    expect(got).toHaveProperty("result", value);
   });
 });
