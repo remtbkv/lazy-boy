@@ -80,8 +80,13 @@ export async function syncLibrary(
     const savedAt = await store.getSavedSyncedAt();
     const stale = !savedAt || Date.now() - Date.parse(savedAt) > LIKED_FULL_MAX_AGE_MS;
     if (stale || sig.total !== head.total || sig.topAddedAt !== head.topAddedAt) {
-      // Stamp the probe's own reading, not counts off the normalized list (finding 71012-1).
-      if (await store.storeSavedTracks(await sp.savedTracks(), { deferRefresh: true, signals: head })) arrived = true;
+      // Stamp the page-through's own first raw page, in the probe's terms, not counts off the
+      // normalized list (finding 71012-1) and not the probe, read before the playlist loop: a
+      // like landing in between and undone before the next sync went unseen (finding 71051-1).
+      // `head` only when the client did not report that page.
+      let pageHead: typeof head | null = null;
+      const liked = await sp.savedTracks(undefined, (h) => { pageHead = h; });
+      if (await store.storeSavedTracks(liked, { deferRefresh: true, signals: pageHead ?? head })) arrived = true;
       changed = true;
     }
     processed += head.total;

@@ -106,8 +106,8 @@ export class Service {
   replaceItems(playlistId: string, uris: string[]) {
     return this.resources.replaceItems(playlistId, uris);
   }
-  savedTracks() {
-    return this.resources.savedTracks();
+  savedTracks(...args: Parameters<Resources["savedTracks"]>) {
+    return this.resources.savedTracks(...args);
   }
   savedTracksHead() {
     return this.resources.savedTracksHead();

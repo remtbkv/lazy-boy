@@ -205,13 +205,23 @@ export class Resources {
   }
 
   // ---- library ----
+  /** `onHead`: this page-through's own first raw page in savedTracksHead's terms (Spotify's raw
+   *  total and raw item 0's added_at, before normTrack drops anything), so a caller can stamp the
+   *  change-signals from the same moment as the list it stores (finding 71051-1). */
   async savedTracks(
     onProgress?: (collected: number, total: number) => void,
+    onHead?: (head: { total: number; topAddedAt: string | null }) => void,
   ): Promise<Track[]> {
+    let firstTotal: number | null = null;
     const items = await this.http.getAll<RawSavedTrackItem>(
       "/me/tracks?limit=50",
-      onProgress,
+      (collected, total) => {
+        // getAll's first call carries the first page's total (0 when the page has none).
+        if (firstTotal === null) firstTotal = total;
+        onProgress?.(collected, total);
+      },
     );
+    onHead?.({ total: firstTotal ?? 0, topAddedAt: items[0]?.added_at ?? null });
     const out: Track[] = [];
     for (const i of items) {
       const t = normTrack(i.track);

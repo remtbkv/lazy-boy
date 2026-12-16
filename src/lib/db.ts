@@ -2950,11 +2950,13 @@ async function deletePlaylistFromDb(u: UserDb, playlistId: string): Promise<void
 /** Replace the stored Liked Songs with a fresh full list, in liked order, and stamp
  *  the cheap change-signals (count + newest added_at) used to skip future re-fetches.
  *  Returns whether a song's duration arrived; `deferRefresh` as in storePlaylistTracks.
- *  `signals`: the probe's own reading (savedTracksHead: Spotify's raw total and item 0's added_at),
- *  stamped as-is so the next probe compares like with like. Stamped from `tracks` instead, an item
- *  normTrack drops (a local file, an episode) made the two differ forever and every sync paged all
- *  of Liked Songs (finding 71012-1). A like landing between the probe and the page-through can only
- *  cost one extra page-through on the next sync. */
+ *  `signals`: Spotify's raw total and item 0's added_at in the probe's terms (savedTracksHead), taken
+ *  by syncLibrary from the page-through's own first raw page, stamped as-is so the next probe
+ *  compares like with like. Stamped from `tracks` instead, an item normTrack drops (a local file, an
+ *  episode) made the two differ forever and every sync paged all of Liked Songs (finding 71012-1).
+ *  Stamped from the earlier probe instead, a like landing between the probe and the page-through
+ *  and undone before the next sync left the unliked song stored until the daily re-read (finding
+ *  71051-1); from the first page, the stamp and the stored list describe the same moment. */
 async function storeSavedTracks(
   u: UserDb,
   tracks: Track[],
