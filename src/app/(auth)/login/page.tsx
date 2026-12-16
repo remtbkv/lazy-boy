@@ -46,9 +46,6 @@ export default async function LoginPage({
             and the <Link href="/privacy">Privacy Policy</Link>.
           </p>
         </form>
-        <p className="text-xs text-muted-foreground">
-          We only access your library to manage playlists. Nothing is shared.
-        </p>
       </div>
     </main>
   );
