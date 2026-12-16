@@ -17,8 +17,10 @@ export function cronAuthorized(req: Request): boolean {
 export type CronCaller = "zenbook" | "ext";
 
 function safeEqual(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
+  // UTF-16LE: one byte pair per code unit, so distinct strings never share bytes. UTF-8 writes
+  // a lone surrogate and U+FFFD as the same EF BF BD (finding 71017-2).
+  const ab = Buffer.from(a, "utf16le");
+  const bb = Buffer.from(b, "utf16le");
   return ab.length === bb.length && timingSafeEqual(ab, bb);
 }
 

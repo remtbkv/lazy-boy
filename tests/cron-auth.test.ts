@@ -96,7 +96,7 @@ describe("cronCaller", () => {
     for (const h of ["Bearer s3cret", "Bearer s3creX", "Bearer ext-s3cret", "Bearer ext-s3creX"]) {
       spy.mockClear();
       cronCaller(h);
-      const compared = spy.mock.calls.map(([a]) => Buffer.from(a as Uint8Array).toString());
+      const compared = spy.mock.calls.map(([a]) => Buffer.from(a as Uint8Array).toString("utf16le"));
       expect(compared, h).toContain(h);
     }
     // The verdict is timingSafeEqual's: told the bytes differ, the right header is refused.
