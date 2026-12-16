@@ -58,9 +58,9 @@ describe("format.ts", () => {
   });
 
   it("formatListenTime clamps sub-minute and negative totals", () => {
-    expect(formatListenTime(0)).toBe("<1m");
+    expect(formatListenTime(0)).toBe("0m");
     expect(formatListenTime(29_000)).toBe("<1m");
-    expect(formatListenTime(-60_000)).toBe("<1m");
+    expect(formatListenTime(-60_000)).toBe("0m");
     expect(formatListenTime(45 * 60_000)).toBe("45m");
     expect(formatListenTime((2 * 60 + 14) * 60_000)).toBe("2h 14m");
     expect(formatListenTime(60 * 60_000)).toBe("1h 0m");

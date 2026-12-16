@@ -19,6 +19,7 @@ export function formatDuration(ms?: number | null): string {
 
 /** Total listening time, e.g. "2h 14m" or "45m". */
 export function formatListenTime(ms: number): string {
+  if (ms <= 0) return "0m"; // nothing reads "0m", never "<1m" (COMMON.md:163)
   const min = Math.round(ms / 60000);
   if (min < 1) return "<1m";
   const h = Math.floor(min / 60);
