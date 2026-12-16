@@ -4,11 +4,11 @@
 // dump instead of one per inserted run) and the D2 importer's contract (lazyboy-review,
 // 2026-10-03).
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type PlayRecord } from "@/lib/db";
 import { ownerStore, ownerUid } from "./owner-store";
 import { insertedRuns } from "../scripts/import-tail.mjs";
@@ -17,6 +17,8 @@ const owner = ownerStore();
 
 const DB = process.env.TURSO_DATABASE_URL!;
 const scratch = mkdtempSync(path.join(tmpdir(), "lazyboy-import-"));
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const root = path.resolve(__dirname, "..");
 
 function run(script: string, ...args: string[]) {

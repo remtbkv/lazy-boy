@@ -3,11 +3,11 @@
 // replay runs for the admin alone. The scripts run as real child processes against throwaway
 // files; a refusal must leave no file behind (it never opened one).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { scriptUser, ScriptUserError, withoutUser } from "../scripts/script-user.mjs";
 
 const root = path.resolve(__dirname, "..");
@@ -32,8 +32,16 @@ function run(script: string, args: string[], dbUrl: string) {
   });
 }
 
+// Remove this file's temp dirs after its tests (finding 71003-1).
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) rmSync(d, { recursive: true, force: true });
+});
+
 function freshPath(): string {
-  return path.join(mkdtempSync(path.join(tmpdir(), "lazyboy-t10-")), "never.db");
+  const dir = mkdtempSync(path.join(tmpdir(), "lazyboy-t10-"));
+  made.push(dir);
+  return path.join(dir, "never.db");
 }
 
 describe("T10: the scripts' --user", () => {

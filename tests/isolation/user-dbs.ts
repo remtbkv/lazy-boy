@@ -5,11 +5,11 @@
 // same playlist id with different members, the same context URI named for one and
 // negative-cached for the other) carry a marker (`A-only-…`, `B-only-…`) in every text column.
 // dumpDb is an ordered logical dump of every table, in place of a file hash, which WAL would fool.
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { expect } from "vitest";
+import { afterAll, expect } from "vitest";
 import { forUserAt, type PlayRecord, type StoredPlaylist, type UserStore } from "@/lib/db";
 import { mintUid, type Uid } from "@/lib/identity";
 import type { Track } from "@/lib/spotify/types";
@@ -20,9 +20,18 @@ export type Tag = "A" | "B";
 export const tagOf = (uid: Uid): Tag => (uid === A ? "A" : "B");
 export const FAR = 4_000_000_000;
 
+// Every directory useUserFiles made in this test file, removed after its tests (finding 71003-1).
+// Registered when the file imports this helper, so it runs after the file's own afterAll hooks;
+// each test keeps its own directory until then.
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) rmSync(d, { recursive: true, force: true });
+});
+
 /** A fresh directory for this test file's user databases; STORE_URL_TEMPLATE names it. */
 export function useUserFiles(): string {
   const dir = mkdtempSync(path.join(tmpdir(), "lazyboy-users-"));
+  made.push(dir);
   process.env.STORE_URL_TEMPLATE = `file:${dir}/{db}.db`;
   return dir;
 }

@@ -4,14 +4,16 @@
 // query. Either must stop with a usage line on stderr and exit 2, as scriptUserOrExit does for a
 // bad --user. Runs over a throwaway local SQLite file holding the two tables the script reads.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const root = path.resolve(__dirname, "..");
 const scratch = mkdtempSync(path.join(tmpdir(), "lb70913-np-"));
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const DB = `file:${path.join(scratch, "store.db")}`;
 const NP = path.join(root, "scripts", "np-latency.mjs");
 const UID = "aaaaaaaaaaaa";

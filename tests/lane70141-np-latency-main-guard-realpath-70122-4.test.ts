@@ -4,14 +4,16 @@
 // the guard compares it to pathToFileURL of argv[1]'s realpath. Controls: run by its real path it
 // still checks --user, and imported (as its tests import seqGaps) it runs nothing.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 const root = path.resolve(__dirname, "..");
 const scratch = mkdtempSync(path.join(tmpdir(), "lb70141-np-"));
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const NP = path.join(root, "scripts", "np-latency.mjs");
 
 function run(args: string[]) {

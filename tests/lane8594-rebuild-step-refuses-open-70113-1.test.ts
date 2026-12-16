@@ -5,17 +5,18 @@
 // way the note says: it copies db.ts with USER_SCHEMA_VERSION 2, MIN_READER_WRITTEN 2 and a
 // version-2 step of kind "rebuild" (it creates a marker table) into a temp dir and imports that
 // copy. A local file keeps applying a rebuild itself (whether it should is Rem's call).
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as main from "@/lib/db";
 import { A, useUserFiles } from "./isolation/user-dbs";
 
 type Db = typeof main;
 let recipe: Db;
 let dir = "";
+let recipeDir = "";
 
 beforeAll(async () => {
   dir = useUserFiles();
@@ -34,12 +35,17 @@ beforeAll(async () => {
     expect(src.split(from).length - 1, from).toBe(1); // db.ts still has the recipe's anchors
     src = src.replace(from, to);
   }
-  const file = path.join(mkdtempSync(path.join(tmpdir(), "lazyboy-recipe-")), "db-recipe.ts");
+  recipeDir = mkdtempSync(path.join(tmpdir(), "lazyboy-recipe-"));
+  const file = path.join(recipeDir, "db-recipe.ts");
   writeFileSync(file, src);
   // A fresh module graph for the copy: user-cache.ts refuses a cache name registered twice.
   vi.resetModules();
   recipe = (await import(file)) as Db;
   expect(recipe.USER_SCHEMA_VERSION).toBe(2);
+});
+// Remove the recipe's dir after this file's tests (finding 71003-1); useUserFiles removes its own.
+afterAll(() => {
+  if (recipeDir) rmSync(recipeDir, { recursive: true, force: true });
 });
 
 async function q(db: string, sql: string): Promise<Record<string, unknown>[]> {

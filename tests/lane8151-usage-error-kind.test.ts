@@ -8,15 +8,20 @@
 // also holds that the server's own row lands at all (lane 8136's mutant 5, a server-error filter
 // inside recordClientMetrics, survived the full suite before this file).
 // The two tests share the file's telemetry store and run in order.
-import { describe, expect, it, vi } from "vitest";
+import { rmSync } from "node:fs";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ afterQueue: [] as (() => unknown)[] }));
-await vi.hoisted(async () => {
+const telDir = await vi.hoisted(async () => {
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const path = await import("node:path");
-  process.env.TELEMETRY_DATABASE_URL = `file:${path.join(mkdtempSync(path.join(tmpdir(), "lb8151-")), "telemetry.db")}`;
+  const dir = mkdtempSync(path.join(tmpdir(), "lb8151-"));
+  process.env.TELEMETRY_DATABASE_URL = `file:${path.join(dir, "telemetry.db")}`;
+  return dir;
 });
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => rmSync(telDir, { recursive: true, force: true }));
 vi.mock("@/lib/auth", () => ({ auth: async () => ({ user: {}, uid: "aaaaaaaaaaaa", admin: true }) }));
 vi.mock("next/server", () => ({ after: (task: () => unknown) => void state.afterQueue.push(task) }));
 

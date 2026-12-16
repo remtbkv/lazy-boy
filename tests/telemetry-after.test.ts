@@ -7,7 +7,9 @@
 // tick runs through the real /api/cron/sync route, the real db.ts on throwaway files, and a
 // scripted fetch standing in for Spotify.
 import { createClient } from "@libsql/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rmSync } from "node:fs";
+import path from "node:path";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const telemetryUrl = await vi.hoisted(async () => {
   const { mkdtempSync } = await import("node:fs");
@@ -18,6 +20,8 @@ const telemetryUrl = await vi.hoisted(async () => {
   process.env.CRON_SECRET = "zen-s3cret";
   return u;
 });
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => rmSync(path.dirname(telemetryUrl.slice("file:".length)), { recursive: true, force: true }));
 
 const pending = vi.hoisted(() => ({ tasks: [] as (() => unknown)[], outsideRequest: false }));
 vi.mock("next/server", () => ({

@@ -16,7 +16,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Client } from "@libsql/client";
 import { ownerStore } from "./owner-store";
 import { rawClient, resetStore } from "./adversarial/helpers";
@@ -27,12 +27,20 @@ const repo = path.resolve(__dirname, "..");
 // ── scripts/test-playlist-sync.mjs ──────────────────────────────────────────────────────────
 
 type CopyFn = (client: Client, rows: unknown[], meId: string) => Promise<unknown>;
+// Remove this file's temp dirs after its tests (finding 71003-1).
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) fs.rmSync(d, { recursive: true, force: true });
+});
+
 async function loadPlaylistCopy(): Promise<CopyFn> {
   const src = fs.readFileSync(path.join(repo, "scripts/test-playlist-sync.mjs"), "utf8");
   const start = src.indexOf("// ── MUST MATCH src/lib/db.ts");
   const end = src.indexOf("// ── harness");
   if (start < 0 || end < 0) throw new Error("test-playlist-sync.mjs: copy section markers not found");
-  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "l70191-")), "copy.mjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "l70191-"));
+  made.push(dir);
+  const file = path.join(dir, "copy.mjs");
   fs.writeFileSync(
     file,
     `import { diffPlaylistList } from ${JSON.stringify(path.join(repo, "src/lib/store-diff.ts"))};\n` +

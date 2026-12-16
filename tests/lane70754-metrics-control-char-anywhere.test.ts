@@ -4,15 +4,20 @@
 // (route.ts:22 `/\p{Cc}$/u`, mutant U8) passes every test. With it, `server-error` + NUL + one more
 // character is stored. Runs the real route into a throwaway local telemetry file, as lane 8180's
 // test does, and reports what /usage and the health check would read back.
-import { describe, expect, it, vi } from "vitest";
+import { rmSync } from "node:fs";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ afterQueue: [] as (() => unknown)[] }));
-await vi.hoisted(async () => {
+const telDir = await vi.hoisted(async () => {
   const { mkdtempSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const path = await import("node:path");
-  process.env.TELEMETRY_DATABASE_URL = `file:${path.join(mkdtempSync(path.join(tmpdir(), "lb70754-")), "telemetry.db")}`;
+  const dir = mkdtempSync(path.join(tmpdir(), "lb70754-"));
+  process.env.TELEMETRY_DATABASE_URL = `file:${path.join(dir, "telemetry.db")}`;
+  return dir;
 });
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => rmSync(telDir, { recursive: true, force: true }));
 const USER = { uid: "aaaaaaaaaaaa", admin: true };
 vi.mock("@/lib/require-user", () => ({
   requirePageUser: async () => USER,

@@ -3,16 +3,19 @@
 // scratch HOME, OWNER_UID and (for the scripts without --db) the scratch file's URL. No
 // inherited variable reaches the child, so no store URL or token can.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
+import { afterAll } from "vitest";
 import { type PlayRecord } from "@/lib/db";
 import { ownerUid } from "./owner-store";
 
 export const DB = process.env.TURSO_DATABASE_URL!;
 if (!DB.startsWith("file:")) throw new Error(`lane 8095 tests run on a file store only, got ${DB}`);
 export const scratch = mkdtempSync(path.join(tmpdir(), "lb8095-"));
+// Removed after the importing file's tests (finding 71003-1).
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const root = path.resolve(__dirname, "..");
 
 export function childEnv(): Record<string, string> {

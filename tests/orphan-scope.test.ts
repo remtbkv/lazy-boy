@@ -15,10 +15,10 @@
 // Every suite but the last runs as the owner (ownerStore(): OWNER_UID's database, the file
 // TURSO_DATABASE_URL names); the last runs two users over their own files.
 import { createClient, type Client } from "@libsql/client";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // Every SQL text the app's client sends, so a test can say which orphan pass ran (or that none
 // did). The raw helper client is created through the same factory; it only reads.
@@ -130,6 +130,7 @@ async function ruleAll() {
 describe("RETURNING through client.batch on the file client", () => {
   it("returns each statement's rows in its own result set (and reports rowsAffected 0 for it)", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "lazyboy-returning-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true })); // finding 71003-1
     const c = createClient({ url: `file:${path.join(dir, "r.db")}`, intMode: "number" });
     await c.executeMultiple(`
       CREATE TABLE playlists (id TEXT PRIMARY KEY);

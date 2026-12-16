@@ -8,16 +8,23 @@
 // setup.mjs runs as a child process with its cwd in a scratch directory under TMPDIR holding a
 // copy of .env.example. No env file is loaded, no store and no network.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 const root = path.resolve(__dirname, "..");
 const example = readFileSync(path.join(root, ".env.example"), "utf8");
 
+// Remove this file's temp dirs after its tests (finding 71003-1).
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) rmSync(d, { recursive: true, force: true });
+});
+
 function scratch(exampleText?: string) {
   const dir = mkdtempSync(path.join(tmpdir(), "lb70138-setup-"));
+  made.push(dir);
   if (exampleText === undefined) copyFileSync(path.join(root, ".env.example"), path.join(dir, ".env.example"));
   else writeFileSync(path.join(dir, ".env.example"), exampleText);
   return dir;

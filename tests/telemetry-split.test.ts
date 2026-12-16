@@ -2,7 +2,9 @@
 // tables (api_log, client_metrics, usage_ledger) on the telemetry client. Here both are local
 // files, so every row can be looked up where it should — and should not — have landed.
 import { createClient } from "@libsql/client";
-import { describe, expect, it, vi } from "vitest";
+import { rmSync } from "node:fs";
+import path from "node:path";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 const telemetryUrl = await vi.hoisted(async () => {
   // setup.ts already pointed TURSO_DATABASE_URL at this process's core file; the telemetry
@@ -14,6 +16,8 @@ const telemetryUrl = await vi.hoisted(async () => {
   process.env.TELEMETRY_DATABASE_URL = u;
   return u;
 });
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => rmSync(path.dirname(telemetryUrl.slice("file:".length)), { recursive: true, force: true }));
 
 import {
   getApiLogSummary,

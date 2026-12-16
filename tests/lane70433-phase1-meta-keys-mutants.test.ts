@@ -3,11 +3,11 @@
 // child process against throwaway copies of a store the app itself made (forUserAt), with
 // --db naming the copy; nothing else is opened.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { forUserAt } from "@/lib/db";
 import { ownerUid } from "./owner-store";
 
@@ -58,6 +58,10 @@ const copyOf = (db: string) => copyFileSync(file("src"), file(db));
 beforeAll(async () => {
   dir = mkdtempSync(path.join(tmpdir(), "lazyboy-70433-"));
   await makeSource();
+});
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
 describe("phase1-meta-keys.mjs: the schema-1 check covers every column and index the app makes", () => {

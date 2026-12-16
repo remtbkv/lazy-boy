@@ -3,17 +3,19 @@
 // telemetry client (`separateTelemetry = !!telemetryUrl && telemetryUrl !== url`), instead of dying
 // with libSQL's URL_INVALID. A telemetry URL set to another store is still read there (control).
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ownerStore, ownerUid } from "./owner-store";
 
 const DB = process.env.TURSO_DATABASE_URL!;
 if (!DB.startsWith("file:")) throw new Error(`lane 70140 tests run on a file store only, got ${DB}`);
 const root = path.resolve(__dirname, "..");
 const scratch = mkdtempSync(path.join(tmpdir(), "lb70140-np-"));
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const TELEMETRY = `file:${path.join(scratch, "telemetry.db")}`;
 const NP = path.join(root, "scripts", "np-latency.mjs");
 const since = "2026-11-01T00:00:00.000Z";
