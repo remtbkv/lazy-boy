@@ -123,15 +123,15 @@ export class Service {
     const playlists = (await this.resources.myPlaylists()).filter(
       (p) => p.ownerId === me.id && p.id !== exceptPlaylistId,
     );
+    const liked = await this.resources.savedTracks();
     // Rough total for the progress bar: liked + sum of playlist counts.
-    const grandTotal = 1 + playlists.reduce((n, p) => n + p.trackCount, 0);
+    const grandTotal = liked.length + playlists.reduce((n, p) => n + p.trackCount, 0);
     let collected = 0;
     const bump = (n: number) => {
       collected += n;
       onProgress?.(collected, grandTotal);
     };
 
-    const liked = await this.resources.savedTracks();
     bump(liked.length);
     const all: Track[] = [...liked];
     for (const p of playlists) {
