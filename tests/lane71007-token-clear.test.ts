@@ -100,7 +100,6 @@ describe("70967-1: a write that lands between clearTokensIfStale's read and its 
   it("hand case: a sign-in committed before the clear's DELETE survives the clear", async () => {
     tokenEndpoint(() => invalidGrant());
     const mem = memoryTokenStore({ [A]: { accessToken: "old", refreshToken: "rt-dead", expiresAt: EXPIRED } });
-    let core!: ReturnType<typeof createTokenCore>;
     const store: TokenStore = {
       ...mem.store,
       // clearTokensIfStale has read the dead row and decided to clear; the user's new sign-in
@@ -115,7 +114,7 @@ describe("70967-1: a write that lands between clearTokensIfStale's read and its 
         return mem.store.clear(uid);
       },
     };
-    core = createTokenCore(store);
+    const core = createTokenCore(store);
     const got = await core.getValidAccessToken(A);
     console.log(`[70967-1 hand] got=${JSON.stringify(got)} row=${JSON.stringify(mem.rows.get(A) ?? null)}`);
     expect(mem.rows.get(A)?.accessToken).toBe("at-signin");
