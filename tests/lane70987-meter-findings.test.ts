@@ -93,7 +93,8 @@ function deferred() {
 
 describe("request-meter's CPU booking (lane 70987)", () => {
   it("70987-1: the top-up never counts a microsecond a request's own record also counts (request-meter.ts:46-47)", async () => {
-    // Shrunk from seed 70987, case 2 (tests/lane70987-props.test.ts).
+    // Shrunk from seed 70987, case 2 (lane70987-props.test.ts, not in the repo: it is in lane 70987's folder,
+    // /Users/remtbkv/.claude/broke/scratch/backfill/70987_lazyboy_request_meter_cpu_booking_seeded_simulation/tests/).
     hooks.cpu = 746; // the cold start
     const cron = request("/api/cron/health");
     cron.gate(m.meterStart(), null); // (boot) = 746
@@ -104,7 +105,7 @@ describe("request-meter's CPU booking (lane 70987)", () => {
     const other = request("/api/search/library");
     other.gate(m.meterStart(), "u1");
     other.close(); // its finish tops the rows up to 747: /api/now-playing is not in flight yet
-    np.gate(npStart, null); // require-user.ts:24, after auth()
+    np.gate(npStart, null); // require-user.ts:30's meterRequest, after auth()
     np.close(); // its record: 747 - 746 = 1
     const rs = await rows();
     expect(of(rs, "/api/now-playing")).toBe(1);
@@ -113,7 +114,8 @@ describe("request-meter's CPU booking (lane 70987)", () => {
   });
 
   it("70987-2: (boot) holds the CPU before the first metered request's hook (request-meter.ts:11, :16-17)", async () => {
-    // Shrunk from seed 70987, case 17 (tests/lane70987-props.test.ts).
+    // Shrunk from seed 70987, case 17 (lane70987-props.test.ts, not in the repo: it is in lane 70987's folder,
+    // /Users/remtbkv/.claude/broke/scratch/backfill/70987_lazyboy_request_meter_cpu_booking_seeded_simulation/tests/).
     hooks.cpu = 93;
     const home = request("/home");
     const homeStart = m.meterStart(); // the process's first hook, then `await auth()`
