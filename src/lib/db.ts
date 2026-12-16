@@ -2956,7 +2956,10 @@ async function deletePlaylistFromDb(u: UserDb, playlistId: string): Promise<void
  *  episode) made the two differ forever and every sync paged all of Liked Songs (finding 71012-1).
  *  Stamped from the earlier probe instead, a like landing between the probe and the page-through
  *  and undone before the next sync left the unliked song stored until the daily re-read (finding
- *  71051-1); from the first page, the stamp and the stored list describe the same moment. */
+ *  71051-1); from the first page, the stamp and the stored list describe the same moment when
+ *  Liked fits one page (50 or fewer). For a longer list, pages 2..N are later reads than the
+ *  stamped first page: a change there in between is stored as read, and the next probe catches
+ *  it only when it moves the total or the top (finding 71053-2). */
 async function storeSavedTracks(
   u: UserDb,
   tracks: Track[],
