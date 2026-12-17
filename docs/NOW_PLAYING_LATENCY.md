@@ -96,7 +96,7 @@ Budget per browser (one leader tab), by state:
 | paused, visible | 10/min | 4/min |
 | idle (no device), visible | 10/min, 2 Spotify calls each (both endpoints 204) | 4/min |
 | all tabs hidden | end-of-track only (~1 per track) | the same, plus the burst at a boundary |
-| two or more tabs | one leader, but a hidden leader kept the lock: a visible tab saw changes only through a ~24–36 s rescue poll | a visible tab takes the lock (Web Locks `steal`), so the visible tab is always the one on the fast schedule; a starved visible follower takes the lead instead of polling beside it |
+| two or more tabs | one leader, but a hidden leader kept the lock: a visible tab saw changes only through a ~24–36 s rescue poll | a visible tab takes the lock (Web Locks `steal`), so the visible tab is the one on the fast schedule, except across two windows: a tab already visible when the leading window is hidden follows the hidden leader's track-boundary polls until the staleness rescue (24 s without a fresh state, checked every 12 s) takes the lead (§7); a starved visible follower takes the lead instead of polling beside it |
 | requests in flight | interval, end timer, focus and refresh could overlap | one per leader; a refresh during a request asks once more right after it |
 
 These rates are normal mode's. In the budget's economy and freeze modes the route's `minPollMs`
