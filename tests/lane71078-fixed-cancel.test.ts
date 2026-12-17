@@ -3,11 +3,15 @@
 // the config src/lib/auth.ts hands NextAuth (captured as lane70268's test does) through
 // csrf -> signin/spotify -> callback with Spotify's `error=access_denied` (the person pressed Cancel
 // on the consent screen). No network: fetch is stubbed to throw. Landed by lane 71116 with the fix.
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 const st = vi.hoisted(() => ({ cfg: null as null | Record<string, unknown>, fetches: 0 }));
 
 vi.mock("next-auth", async () => {
+  // @auth/core comes in through next-auth's exact pin; do not add it to package.json, or the test
+  // could drive a core next-auth does not run (finding 71315-1, lane 71337; the last case checks the pin).
   const core = await vi.importActual<typeof import("@auth/core")>("@auth/core");
   return {
     default: (cfg: Record<string, unknown>) => {
@@ -91,5 +95,12 @@ describe("71078-3: where a cancelled Spotify consent lands", () => {
     const loc = await landing("error=access_denied&error_description=user_denied");
     expect(st.fetches).toBe(0);
     expect(loc.startsWith(`${ORIGIN}/login?error=`), loc).toBe(true);
+  });
+
+  it("71315-1: the hoisted @auth/core is the version next-auth pins, so this file drives the core next-auth runs", () => {
+    const pkg = (p: string) => JSON.parse(fs.readFileSync(path.join(process.cwd(), p), "utf8"));
+    const nextAuthPkg = pkg("node_modules/next-auth/package.json") as { dependencies: Record<string, string> };
+    const corePkg = pkg("node_modules/@auth/core/package.json") as { version: string };
+    expect(nextAuthPkg.dependencies["@auth/core"]).toBe(corePkg.version);
   });
 });
