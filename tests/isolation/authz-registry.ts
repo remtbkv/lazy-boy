@@ -349,7 +349,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/playlists/[id]/tracks/route.ts",
     kind: "route",
     gate: "const user = await requireRouteUser();",
-    does: "reads one playlist's snapshot from Spotify with Rem's grant; re-fetches and rewrites its cached tracks when changed",
+    does: "reads one playlist's snapshot from Spotify with Rem's grant; re-fetches and rewrites its cached tracks when changed, or when the client sends no snapshot or Spotify reports none",
     cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
     invoke: async () =>
       (await route("@/app/api/playlists/[id]/tracks/route", "POST")())(
