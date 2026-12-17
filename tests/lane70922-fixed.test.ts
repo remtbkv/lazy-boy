@@ -8,7 +8,7 @@ import { dayLabel, exactTime } from "@/lib/format";
 const ZONE = process.env.TZ ?? "";
 
 describe(`lane 70922 fixed cases, TZ=${ZONE}`, () => {
-  // 70922-1. format.ts:82 "Junk in → the raw string out". Seed 70922's first P11 mismatch is
+  // 70922-1. format.ts:83 at f18355b5 "Junk in → the raw string out". Seed 70922's first P11 mismatch is
   // "2018-02-31" (-> "Mar 3"). The loop below shrinks it: lower the day while the key still names
   // no date and dayLabel still returns something other than the key. At HEAD ad948dbe it stops at
   // "2018-02-29" (-> "Mar 1"); with a fix nothing fails and the loop is a no-op.
