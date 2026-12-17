@@ -588,11 +588,13 @@ turns it off) and every query logs one console line:
 All times are from the **last keystroke** (each keystroke supersedes the previous probe, so a
 burst of typing reports the wait after you stopped). `paint` = rows on screen, `art1` / `artAll`
 = first and last album image of the VISIBLE rows (off-screen rows are `loading="lazy"` and never
-fetch at all), `stats` = play counts and times filled in, `index` = where the query was answered
+fetch at all), `stats` = the frame the rows are complete (at once on the payload path, when the
+server fallback answers otherwise), `index` = where the query was answered
 (`memory` / `idb` / `fetching` / `fallback`; `idb` = the set built from the browser's stored
 copy, before the fresh pair landed). A dash means it never arrived — `stats=—` is a failed
-hydration, which is reported rather than waited out. Everything is behind one boolean read, so
-with the flag off the readout costs nothing. Implementation: `src/lib/search-perf.ts`, which is
+fallback search, which is reported rather than waited out. Everything is behind one boolean
+read, so with the flag off the probe costs one boolean read per query; the four data
+attributes den-home.tsx renders stay. Implementation: `src/lib/search-perf.ts`, which is
 the ablation harness that measured the album-art variants, so its numbers are comparable with
 the ones quoted in the commit history.
 

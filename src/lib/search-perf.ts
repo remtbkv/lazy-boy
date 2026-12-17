@@ -1,7 +1,7 @@
 // Opt-in, console-only timing for the Home search box. Server logs cannot answer "how long did
 // my search take": the request durations they hold are not the wait, because matching happens
 // in this browser against the client-side index and the rows are painted here (db.ts, "The
-// client-side search index"). So the measurement has to live where the pixels do.
+// client-side search payloads"). So the measurement has to live where the pixels do.
 //
 // Enable:  visit /home?perf=1 once (it sticks), or localStorage.setItem("lb-perf", "1")
 // Disable: /home?perf=0, or localStorage.removeItem("lb-perf")
@@ -15,7 +15,7 @@ const FLAG = "lb-perf";
 let enabled: boolean | null = null;
 
 /** Read once per page. Everything else in this file is behind this, so with the flag off the
- *  cost of the whole readout is one boolean. */
+ *  probe costs one boolean read per query; the four data attributes den-home.tsx renders stay. */
 export function searchPerfEnabled(): boolean {
   if (enabled !== null) return enabled;
   if (typeof window === "undefined") return false;
@@ -34,8 +34,9 @@ export function searchPerfEnabled(): boolean {
  *  set built from the browser's stored copy, before the fresh pair landed (search-cache.ts). */
 export type IndexStatus = "memory" | "idb" | "fetching" | "fallback";
 
-/** Time one query, from the keystroke that produced it to the moment its rows, art and stats
- *  are on screen, then log a single line.
+/** Time one query, from the keystroke that produced it to the moment its rows and art are on
+ *  screen and its stats mark lands (stats = the frame the rows are complete: at once on the
+ *  payload path, when the server fallback answers otherwise), then log a single line.
  *
  *  Returns a cancel function. Each keystroke supersedes the previous probe, so only the LAST
  *  one in a burst survives to log — which is what makes the numbers read as "after I stopped
@@ -120,7 +121,7 @@ export function startSearchProbe(query: string, index: IndexStatus): () => void 
       if (stats == null && hydrated === "1") {
         afterPaint(() => (stats ??= performance.now()));
       }
-      // "x" = the stats request failed, so there is no stats mark to wait for. The line still
+      // "x" = the fallback search failed, so there is no stats mark to wait for. The line still
       // gets logged, with a dash where the number would be.
       const answered = stats != null || hydrated === "x";
       // Art that is off-screen is never fetched at all (the rows use loading="lazy"), so
@@ -142,7 +143,7 @@ export function startSearchProbe(query: string, index: IndexStatus): () => void 
         lastTracked = shown.length;
       }
       const artDone = shown.length === 0 ? answered : artAll != null;
-      // Our rows are on screen, so wait for their paint mark too: a failed stats request with
+      // Our rows are on screen, so wait for their paint mark too: a failed fallback search with
       // no art visible is otherwise done in the first frame and would log `paint=—`.
       if (answered && artDone && painted != null) return finish();
     }
