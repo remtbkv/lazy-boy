@@ -32,3 +32,13 @@ describe("71078-1: a non-OK /v1/me answer whose body cannot be read", () => {
     });
   }
 });
+
+// Lane 71218, finding 71153-3: mutant 6a (userinfo.ts:35 `.catch(() => "")` to `.catch(() => "{}")`)
+// passed the whole suite. A 200 whose body read fails must reject at :40 (`JSON.parse("")` throws),
+// never resolve a profile with no id.
+describe("71153-3: a 200 /v1/me answer whose body cannot be read", () => {
+  it("status 200: rejects, no profile", async () => {
+    vi.stubGlobal("fetch", async () => new Response(brokenBody(), { status: 200 }));
+    await expect(spotifyUserinfo({ tokens: { access_token: "at" } })).rejects.toThrow(SyntaxError);
+  });
+});
