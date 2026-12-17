@@ -47,7 +47,8 @@ describe("buildDays — degenerate payloads", () => {
 
   it("newest never names a day the client holds no rows for", () => {
     // `newest` is the frontier: "Days strictly older than this are fully covered"
-    // (history-days.ts:26-29) and memory-rows.ts:80 routes `day >= newest` to the server.
+    // (history-days.ts:27-30) and memory-rows.ts:80 routes `day >= newest` to the server.
+    // (Cites here and at :159 and :245 restated at aafa7258, finding 71304-1, lane 71332.)
     // A frontier pointing at a day with nothing in it is not a day the payload covers.
     const d = buildDays(
       payload({
@@ -155,7 +156,7 @@ describe("buildDays — conservation", () => {
 
 describe("buildDays — local-day bucketing", () => {
   it("a minute at exact local midnight belongs to the NEW day", () => {
-    // localDay(minute) shifts by offsetMin then slices the ISO date (history-days.ts:44).
+    // localDay(minute) shifts by offsetMin then slices the ISO date (history-days.ts:44-45).
     const midnightIST = MIN("2026-08-19T18:30:00Z"); // 2026-08-20T00:00 at +05:30
     const d = buildDays(
       payload({
@@ -241,11 +242,12 @@ describe("buildDays — the same song under two track indices", () => {
   });
 
   it("a day row's source is the song's most recent play OVERALL, across both indices", () => {
-    // history-days.ts:46-53 states the rule in as many words ("the song's most recent play
+    // history-days.ts:46-52 states the rule in as many words ("the song's most recent play
     // OVERALL, not its last play that day"), and db.ts:145 defines TrackStats.source the same
-    // way. `latestSource` is keyed by TRACK INDEX, so when the song's newest play sits under
-    // the sibling id, an older day's row reports the wrong source — the identity-vs-index
-    // defect that history-patch.ts fixed for the seen-set (audit T2.5) but this file did not.
+    // way. At 04b86f84^ `latestSource` was keyed by TRACK INDEX, so when the song's newest play sat
+    // under the sibling id, an older day's row reported the wrong source — the identity-vs-index
+    // defect that history-patch.ts fixed for the seen-set (audit T2.5) but this file then did not.
+    // 04b86f84 keyed it by identity (history-days.ts:53-55, :63-67); this case holds that.
     const hist = dual();
     hist.plays = [
       [1, MIN("2026-08-20T13:00:00Z"), 1], // newest overall: source "playlist:B"
