@@ -4,7 +4,8 @@
 // It answers red with a one-word reason and nothing about anyone's listening. An input that
 // cannot be measured is null and listed as unchecked, never read as healthy or as red:
 //   - isolation events: Phase 1 records them as telemetry rows (isolation.ts); the route reads
-//     those newer than the last one a check reported, so each turns it red once; telemetry
+//     those newer than the last one a check reported, so each turns it red once, or again
+//     on each check until the mark write succeeds; telemetry
 //     down = unchecked;
 //   - the daily chores' stamp (`daily_at`, written when /api/cron/daily finishes); never
 //     stamped yet = unchecked;
@@ -23,7 +24,7 @@ import type { CaptureHealth } from "@/lib/capture-health";
 import type { Mode } from "@/lib/budget/modes";
 
 export type HealthInputs = {
-  /** Isolation events recorded since the last check window began; null = not measurable. */
+  /** Isolation events newer than the newest one a check reported (at most 48 hours back); null = not measurable. */
   isolationEvents: number | null;
   ownerCapture: CaptureHealth | null;
   /** Age of the daily chores' completion stamp; null = not measurable. */
