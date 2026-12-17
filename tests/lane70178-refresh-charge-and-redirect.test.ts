@@ -10,7 +10,7 @@
 //    control-flow errors"), so the redirect reaches Next instead of becoming ok: false.
 // Real lib code over the throwaway local store, Next's real unstable_rethrow and redirect; the gate
 // and the Spotify client are stand-ins, after() runs its task at once.
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ failSearch: false, redirect: false, recent: [] as unknown[] }));
 
@@ -71,9 +71,12 @@ async function chargedSince(from: { calls: number; rows: number }) {
 }
 
 describe("70178: the refresh's charge and its redirect", () => {
+  // The telemetry client creates usage_ledger on its first open; open it before any case reads
+  // the ledger, so the cases run in any order (71104-2).
+  beforeAll(() => ledgerAdd("lane70178_open", 0));
+
   it("normal mode, nothing new: charges the steady sync tick plus the 1 + 50 delta rows", async () => {
     await setBudgetMode("normal");
-    await ledgerAdd("lane70178_open", 0);
     expect(await ownerStore().recordPlays(Array.from({ length: PLAYS }, (_, i) => rec(i)))).toBe(PLAYS);
     const from = await ledger();
     const r = await refreshHistoryAction(null, 14, NEWEST_MINUTE);

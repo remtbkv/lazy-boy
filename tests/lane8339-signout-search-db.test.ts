@@ -61,7 +61,9 @@ function stubBrowser(idb: ReturnType<typeof queuedIndexedDB>) {
   vi.stubGlobal("sessionStorage", empty());
 }
 
-describe("8319-1: the sign-out form leaves no lb-search@<uid> database behind", () => {
+// clearStored sets search-cache.ts's module-level `ended` for the rest of the process, so only the first
+// sign-out in this file issues an open; the delete-last case must run first (71104-1).
+describe("8319-1: the sign-out form leaves no lb-search@<uid> database behind", { shuffle: false }, () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("the form makes both calls", () => {
