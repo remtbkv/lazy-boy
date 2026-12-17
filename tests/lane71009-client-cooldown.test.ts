@@ -150,4 +150,21 @@ describe("lane 71009: client.ts cooldown findings 70972-1 and 70972-2 (fixed cas
     expect(sends.find((s) => s.path === "/a")!.t).toBeGreaterThanOrEqual(2_250);
     expect(b.state.value).toEqual({ v: "b" });
   });
+
+  it("70972-1, a window under 1 s: a request whose 300 ms token await spans another request's 1 s window waits the rest of it out", async () => {
+    // Lane 71265, finding 71230-2 (lane 71230's kill case C3). client.ts:132-133 "A token getter takes real time:
+    // another request's 429 may have opened a window meanwhile." and :112 "don't add to a throttle in progress".
+    // The cases above use a 3600 s and a 2250 ms window, so a re-check that ignored the last second of a window
+    // (`> Date.now() + 1000`) passed them. /b's 429 Retry-After 1 at t=0 opens a 1250 ms window; /a's getter
+    // resolves at 300 ms, inside it.
+    scriptByPath({ "/b": [rl("1"), ok({ v: "b" })], "/a": [ok({ v: "a" })] });
+    const b = track(new HttpClient("tok", true).get<{ v: string }>("/b"));
+    const a = track(new HttpClient(slowToken(300)).get<{ v: string }>("/a"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await a.done;
+    await b.done;
+    expect(sends[0]).toEqual({ path: "/b", t: 0 });
+    expect(a.state.value).toEqual({ v: "a" });
+    expect(sends.find((s) => s.path === "/a")!.t).toBeGreaterThanOrEqual(1_250); // with the 1 s slack: 300
+  });
 });
