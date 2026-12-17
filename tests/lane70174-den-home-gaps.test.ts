@@ -378,7 +378,40 @@ describe("70174: the day click (den-home.tsx select)", () => {
     expect(H.toasts).toEqual([]);
   });
 
-  it("D08: the payload's newest day comes from the server's rows, never the payload", async () => {
+  // Lane 71243, finding 71226-1: den-home.tsx's two 71204-3 call sites (refreshWant in doRefresh,
+  // shownRows under the table), which memory-rows.ts's own test does not reach.
+  /** The song names the table renders, off the returned tree (one HoldTitle per row). */
+  const tableRows = () => named(tree, "HoldTitle").map((e) => e.props.text as string);
+
+  it("D11c: a refresh on All time after the payload asks the server for no rows (lane 71243, 71226-1)", async () => {
+    await mount();
+    await landHistory();
+    await click("all");
+    const before = H.refresh.length;
+    await flush(125 * S); // the mount's song-change echo (4 s) and the interval tick (2 min)
+    const wants = H.refresh.slice(before).map((c) => c.args[0]);
+    console.log(`D11c: refreshes on All time after the payload ask for ${JSON.stringify(wants)}`);
+    expect(wants.length).toBeGreaterThan(0);
+    expect(wants.every((w) => w === null)).toBe(true);
+  });
+
+  it("D11d: server All time rows from before the payload give way to the payload's list (lane 71243, 71226-1)", async () => {
+    const server = [row("s1", "Server Song", 9)];
+    H.allTimeRows = server;
+    await mount();
+    await click("all"); // no payload yet: the store's list
+    await flush(125 * S); // the interval tick asks for "all" while memory cannot answer All time
+    const k = H.refresh.length - 1;
+    expect(H.refresh[k].args[0]).toBe("all");
+    await answerRefresh(k, { ok: true, daily: STRIP, allTime: ALL, day: "all", tracks: server });
+    expect(tableRows()).toEqual(["Server Song"]);
+    await landHistory();
+    console.log(`D11d: after the payload: table=${tableRows()} tracks slot=${tracks().map((r) => r.name)}`);
+    expect(cards().selected).toBe("all");
+    expect(tableRows()).toEqual(["Song T", "Song Y"]);
+  });
+
+  it("D08:the payload's newest day comes from the server's rows, never the payload", async () => {
     const server = [row("t1", "Song T"), row("t2", "Song T2 (after the payload was built)")];
     H.days.set(Y, [row("y1", "Song Y")]);
     await mount(STRIP, T, server);
