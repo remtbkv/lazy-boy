@@ -241,9 +241,9 @@ export class Resources {
   }
 
   // ---- player ----
-  /** The track playing RIGHT NOW, or null if nothing is actively playing / there
-   *  is no active device. `/me/player` returns 204 (→ undefined) when there is no active
-   *  device, so we never surface stale "last played" data here. */
+  /** The track loaded RIGHT NOW, playing or paused (isPlaying: false), or null if no track is
+   *  loaded (nothing, an episode, a local file) or there is no active device. `/me/player`
+   *  returns 204 (→ undefined) with no active device, so we never surface stale "last played" data. */
   async currentlyPlaying(): Promise<{
     track: Track;
     isPlaying: boolean;

@@ -6,9 +6,9 @@ import { currentMode } from "@/lib/budget/mode";
 import { NOW_PLAYING_MIN_POLL_MS } from "@/lib/budget/modes";
 import { meteredBody } from "@/lib/budget/request-meter";
 
-// Live "what's playing right now". Returns { playing: null } when nothing is
-// actively playing or there's no active device — never stale/last-played data —
-// and a 503 when it can't tell (see the catch).
+// Live "what's playing right now". Returns { playing: null } when no track is loaded (nothing,
+// an episode, a local file) or there's no active device — never stale/last-played data; a paused
+// track answers with that track and isPlaying: false — and a 503 when it can't tell (see the catch).
 // Resolves the playback context (playlist/album name) once and caches it, so the
 // poll doesn't re-hit Spotify for a name it already knows.
 
