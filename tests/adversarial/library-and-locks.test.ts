@@ -2,7 +2,7 @@
 // contract, the unique-song count, the cross-instance lock, and the cooldown's MAX rule.
 //
 // Documented contract, quoted:
-//   db.ts:2905-2909 (removeCachedPlaylistTrack) — "COMPACT the positions after the delete.
+//   db.ts:2909-2913 (removeCachedPlaylistTrack) — "COMPACT the positions after the delete.
 //     diffPositions treats the cached array's INDEX as the position value, so a gap left by
 //     this delete made the next store overwrite the wrong slot (a track silently vanished
 //     from the cache) or trim a live row … One correlated-subquery renumber keeps
@@ -10,7 +10,7 @@
 //   db.ts:3030-3041 (getLibraryTracks) — Liked Songs + every OWNED playlist; other
 //     `Cleaned: …` playlists DO count; the target's own `Cleaned: <name>` does not; backups
 //     (`Dupes removed from: …`) never count. names.ts:12-16 clamps the derived name to 100.
-//   db.ts:2612-2619 (getUniqueSongCount) — "Count of DISTINCT songs (by case-insensitive
+//   db.ts:2616-2623 (getUniqueSongCount) — "Count of DISTINCT songs (by case-insensitive
 //     artist+title) … 0 until first cached."
 //   db.ts:3368-3370 (acquireLock) — "Returns an owner token … null if the lock is held. The
 //     owner check stops a holder that overran its TTL from releasing the lock someone else

@@ -3,7 +3,7 @@
 // indexes into LibraryIndex.playlists (empty for a track that is only in Liked Songs)"; -1 is the
 // "none" value of the interned tables (db.ts:2064 "-1 means "none" (no art, no album, no
 // source)"), which readLibraryIndex's `named.set(String(r.id), playlists.put(r.name))` stores for
-// a "" name and then pushes as a membership (db.ts:2281, 2305). Real store on a throwaway SQLite
+// a "" name and then pushes as a membership (db.ts:2284, 2308). Real store on a throwaway SQLite
 // file, the real gate over a stubbed auth(), forUser mapped to that file.
 import { describe, expect, it, vi } from "vitest";
 import type { Uid } from "@/lib/identity";
