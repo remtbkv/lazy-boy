@@ -2,7 +2,7 @@
 
 Generated from `tests/isolation/authz-registry.ts` and the code by `tests/isolation/authz-doc.ts`; do not edit by hand. `npm test` fails when this file is stale; `AUTHZ_WRITE=1 npx vitest run tests/isolation/authz-map.test.ts` rewrites it. Every cell below is a test (`tests/isolation/authz-{route,auth,action,page}.test.ts`) that runs the entry point through the real Auth.js (a real cookie, src/lib/auth.ts's own callbacks) against a throwaway store seeded with Rem's rows and the scripted Spotify.
 
-59 entry points × 12 principals = 708 cells: 230 allow, 404 deny, 74 isolated. 1 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 22 red-team checks (2 pinned).
+66 entry points × 12 principals = 792 cells: 292 allow, 422 deny, 78 isolated. 2 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 22 red-team checks (2 pinned).
 
 `AUTHZ_TARGET=1 npx vitest run tests/isolation/authz-` runs every pinned cell and check against its target instead: what fails is what the phases still owe.
 
@@ -44,10 +44,17 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 | GET /api/cron/store-bench | D | D | D | D | D | A | A | D | D | D | D | D |
 | GET /api/cron/health | D | D | D | D | D | A | A | D | A | D | D | D |
 | GET /api/auth/session | D | A | I | I | D | D | D | D | D | D | D ←a P4a | D |
+| POST /api/auth/session | D | A | I | I | D | D | D | D | D | D | D ←a P4a | D |
 | GET /api/auth/csrf | A | A | A | A | A | A | A | A | A | A | A | A |
 | GET /api/auth/providers | A | A | A | A | A | A | A | A | A | A | A | A |
+| GET /api/auth/signin | A | A | A | A | A | A | A | A | A | A | A | A |
+| GET /api/auth/signout | A | A | A | A | A | A | A | A | A | A | A | A |
+| GET /api/auth/error | A | A | A | A | A | A | A | A | A | A | A | A |
+| GET /api/auth/verify-request | A | A | A | A | A | A | A | A | A | A | A | A |
+| GET /api/auth/webauthn-options | A | A | A | A | A | A | A | A | A | A | A | A |
 | POST /api/auth/signin/spotify | A | A | A | A | A | A | A | A | A | A | A | A |
 | GET /api/auth/callback/spotify | D | A | I | I | D | D | D | D | D | D | D | D |
+| POST /api/auth/callback/spotify | D | A | I | I | D | D | D | D | D | D | D | D |
 | POST /api/auth/signout | A | A | A | A | A | A | A | A | A | A | A | A |
 | action login | A | A | A | A | A | A | A | A | A | A | A | A |
 | action logout | D | A | I | I | D | D | D | D | D | D | D | D |
@@ -277,6 +284,19 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 - `staleSecret`, `forged`: D — the JWE does not decrypt under the current AUTH_SECRET, so Auth.js answers no session (auth() null)
 - `staleLogout`: D ←a P4a — none: the copied cookie still decodes and is re-issued with a fresh 30 days (F3) [F3]
 
+### POST /api/auth/session
+
+- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: `src/lib/auth.ts:338`.
+- Does, when allowed: Auth.js's session update (CSRF-checked): the jwt callback takes no `trigger` and drops the posted data, so it answers and re-issues exactly as GET /api/auth/session does.
+- Calls (from the source): via `Auth.js`.
+- `anon`: D — no cookie → null
+- `rem`: A — the cookie decodes; the session callback adds `uid`, `admin` and `error` (tokens stay off the session, SECURITY.md)
+- `friendA`, `friendB`: I — the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)
+- `revoked`: D — the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)
+- `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`: D — carries no session cookie; user entry points read only the cookie, so auth() is null and the Authorization header is never consulted
+- `staleSecret`, `forged`: D — the JWE does not decrypt under the current AUTH_SECRET, so Auth.js answers no session (auth() null)
+- `staleLogout`: D ←a P4a — none: the copied cookie still decodes and is re-issued with a fresh 30 days (F3) [F3]
+
 ### GET /api/auth/csrf
 
 - File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: none (public).
@@ -291,6 +311,41 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 - Calls (from the source): via `Auth.js`.
 - `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: provider metadata
 
+### GET /api/auth/signin
+
+- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: none (public).
+- Does, when allowed: redirects to /login with the callbackUrl (pages.signIn, src/lib/auth.ts); reads and writes nothing.
+- Calls (from the source): via `Auth.js`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: a redirect to the sign-in page
+
+### GET /api/auth/signout
+
+- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: none (public).
+- Does, when allowed: renders Auth.js's sign-out confirmation page (no signOut page is configured), whose form posts to POST /api/auth/signout; reads and writes nothing.
+- Calls (from the source): via `Auth.js`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: static HTML; the sign-out itself is the CSRF-checked POST
+
+### GET /api/auth/error
+
+- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: none (public).
+- Does, when allowed: redirects to /login?error=<code> (pages.error, src/lib/auth.ts); reads and writes nothing.
+- Calls (from the source): via `Auth.js`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: a redirect to the sign-in page with the error code
+
+### GET /api/auth/verify-request
+
+- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: none (public).
+- Does, when allowed: renders Auth.js's check-your-email page (no verifyRequest page is configured; the app has no email provider); reads and writes nothing.
+- Calls (from the source): via `Auth.js`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: static HTML
+
+### GET /api/auth/webauthn-options
+
+- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: none (public).
+- Does, when allowed: no WebAuthn provider is configured, so Auth.js answers every caller with a redirect to /login?error=Configuration; reads and writes nothing.
+- Calls (from the source): via `Auth.js`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: the configuration error, the same for everyone
+
 ### POST /api/auth/signin/spotify
 
 - File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: none (public).
@@ -302,6 +357,18 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 - File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: `src/lib/auth.ts:203`.
 - Does, when allowed: finishes OAuth: exchanges the code, reads /v1/me uncached-by-design, runs signIn (owner only), writes the token row, sets the session cookie.
+- Calls (from the source): via `Auth.js`.
+- `anon`: D — a stranger off the dev-mode allowlist: /v1/me 403 → /login?error=SpotifyNotRegistered, nothing written
+- `rem`: A — SPOTIFY_OWNER_ID matches → the token row is written and a cookie set
+- `friendA`, `friendB`: I — owner-only signIn (src/lib/owner.ts) → AccessDenied before the token write; from P4a an invite claim gives them their own uid and row
+- `revoked`: D — owner-only signIn → AccessDenied; from P2 a disabled row is refused with 'ask Rem'
+- `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`: D — a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=
+- `staleSecret`, `staleLogout`, `forged`: D — a replayed callback URL with Rem's code but no state cookie → InvalidCheck
+
+### POST /api/auth/callback/spotify
+
+- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: `src/lib/auth.ts:203`.
+- Does, when allowed: the GET callback by POST: Auth.js runs the same callback on the URL's code and state (Spotify's provider is not form_post), with the same signIn, token write and cookie.
 - Calls (from the source): via `Auth.js`.
 - `anon`: D — a stranger off the dev-mode allowlist: /v1/me 403 → /login?error=SpotifyNotRegistered, nothing written
 - `rem`: A — SPOTIFY_OWNER_ID matches → the token row is written and a cookie set
@@ -750,7 +817,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 - **F1. Any cookie signed with AUTH_SECRET is served as the owner.** Before Phase 1 (lane 12): the session never named its user (auth.ts's jwt callback read the one global token row for every cookie), so a friend's, a revoked friend's, or any other validly signed cookie reached Rem's store and Rem's Spotify grant on every user entry point. Then only the owner-only signIn callback (src/lib/owner.ts) and AUTH_SECRET's secrecy stood in front of it. Closed for Phase 1 in its turn (lane 12): every request's cookie passes the identity check (src/lib/identity.ts), which knows one uid, OWNER_UID; requireUser is the only source of a uid. Phase 2 adds status and session_epoch. Owner: P1: the uid on the session, its identity check and requireUser (lane 12); P2: status and session_epoch from the identity read (lane 15). (pinned by the red-team checks below)
 - **F2. A session whose Spotify grant is gone still reads the whole library and history.** Before Phase 1 (lane 12): the two search routes, the six history actions, /api/metrics and /api/tasks/[id] checked only that a session existed (!!auth()). Once the token row was gone (Log out, or invalid_grant) the session carried `error` and every page refused it, but these kept serving Rem's data to it, including a cookie copied before Log out. PLAN §5.4 says requireUser applies the pages' rule to them; mu/phase1's gateFromSession allowed an errored session (canCallSpotify: false), which would have kept serving it. Closed in Phase 1's turn (lane 12): requireUser refuses a session whose grant is gone on every entry point (src/lib/session-gate.ts). Owner: P1 (lane 12): requireUser applying PLAN §5.4's rule; P4a (lane 19): Log out bumps session_epoch. (pinned by the red-team checks below)
-- **F3. Log out does not end a cookie.** logout deletes the browser's cookie and the global token row, but the JWE stays valid for its 30 days, and GET /api/auth/session re-issues it with a fresh 30 days on every read. A copy left on a shared computer is refused only while the token row is absent: the next sign-in anywhere brings it back to full access. Owner: P1: auth_time's 30-day bound (lane 12); P4a: Log out bumps session_epoch (lane 19). (1 cells: GET /api/auth/session)
+- **F3. Log out does not end a cookie.** logout deletes the browser's cookie and the global token row, but the JWE stays valid for its 30 days, and GET /api/auth/session re-issues it with a fresh 30 days on every read. A copy left on a shared computer is refused only while the token row is absent: the next sign-in anywhere brings it back to full access. Owner: P1: auth_time's 30-day bound (lane 12); P4a: Log out bumps session_epoch (lane 19). (2 cells: GET /api/auth/session; POST /api/auth/session)
 - **F4. logout runs with no session check.** Before Phase 1 (lane 12): the logout server action cleared the global Spotify token row in after() whoever posted it: no cookie, a forged or stale cookie, a friend. Anyone who could post the action stopped closed-app capture until Rem signed in again (the cron then answered 503 'no token'), and plays past Spotify's last 50 were lost. Closed in Phase 1's turn (lane 12): logout clears only the gated user's own token row; a refused caller gets only its cookie cleared. Owner: P1 (lane 12, item 6: every action onto requireActionUser, logout included). (pinned by the red-team checks below)
 - **F5. /usage has no admin rule.** Before Phase 1 (lane 12): any session saw the operator's page: the rows-read ledger, per-page client timings and the Spotify call breakdown with raw paths. PLAN §6.2 layer 7 says both 'require is_admin' and 'for any user but the admin, aggregated'; lane 12's brief says admin-only, which this map takes. Closed in Phase 1's turn (lane 12): /usage is the admin's; anyone else gets notFound() after requirePageUser. Owner: P1 (lane 12, item 6). (pinned by the red-team checks below)
 - **F6. Search payloads carry no user: ETags without a uid, bodies revalidated from the HTTP cache.** Before Phase 1 (lane 12): the library and history ETags were "lib-<shape>-<version>-<day>" with per-store counters that collided across users, the bodies were `private, max-age=0, must-revalidate` (kept in the HTTP cache after sign-out) and carried no `u`, and the cached reads behind them keyed on the version alone. Closed in Phase 1's turn (lane 12): both ETags carry the uid and the store epoch, the bodies are `private, no-store` with `u`, and every cached read goes through userCache (uid and epoch in the key). Owner: P1 (lane 12, items 3-4; PLAN §6.2 layers 4 and 6). (pinned by the red-team checks below)
@@ -789,7 +856,8 @@ Every friend cell in the matrix already passes Rem's own identifiers (his playli
 
 ## 6. What waits on which phase
 
-- **P4a**: 1 cells and 2 red-team checks.
+- **P4a**: 2 cells and 2 red-team checks.
   - GET /api/auth/session: staleLogout
+  - POST /api/auth/session: staleLogout
   - red team: Rem's cookie copied before Log out works fully again once Rem signs in elsewhere (F3)
   - red team: dailyStatsAction accepts any width up to 100,000 days (PLAN §6.6)

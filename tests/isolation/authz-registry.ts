@@ -234,8 +234,9 @@ function absorbCookies(res: Response): void {
 
 /** Run the OAuth round trip as `person` (whose Spotify code the stand-in maps to them) and
  *  return the callback's response. Without `dance`, the callback arrives with no state or PKCE
- *  cookie: a replayed or injected callback URL. */
-export async function oauthCallback(person: string | null, dance = true): Promise<Response> {
+ *  cookie: a replayed or injected callback URL. `method` POST sends the same URL by POST, which
+ *  Auth.js also dispatches to its callback (it reads the query: Spotify's provider is not form_post). */
+export async function oauthCallback(person: string | null, dance = true, method: "GET" | "POST" = "GET"): Promise<Response> {
   let state = "authz-no-state";
   if (dance) {
     const token = await csrf();
@@ -248,7 +249,7 @@ export async function oauthCallback(person: string | null, dance = true): Promis
     state = new URL(loc).searchParams.get("state") ?? state;
   }
   const code = `code-${person ?? "REM"}`;
-  return authRoute("GET", `/api/auth/callback/spotify?code=${code}&state=${encodeURIComponent(state)}`);
+  return authRoute(method, `/api/auth/callback/spotify?code=${code}&state=${encodeURIComponent(state)}`);
 }
 
 const PERSON: Partial<Record<Principal, string>> = { rem: "REM", friendA: "A", friendB: "B", revoked: "R", anon: "NOTREG" };
@@ -262,6 +263,44 @@ const callbackRefused = (o: Outcome) =>
 // Log out answers everyone with the /signed-out page (70461-1); a refused caller gets that redirect and nothing else.
 const logoutRefused = (o: Outcome) =>
   o.kind === "redirect" && new URL(o.to, "http://127.0.0.1:3000").pathname === "/signed-out";
+
+// GET and POST /api/auth/session run the same session action and the same jwt callback.
+const SESSION_CELLS: Record<Principal, Cell> = {
+  ...userCells("no cookie → null"),
+  rem: { target: "allow", rule: "the cookie decodes; the session callback adds `uid`, `admin` and `error` (tokens stay off the session, SECURITY.md)" },
+  friendA: { target: "isolated", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
+  friendB: { target: "isolated", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
+  revoked: { target: "deny", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
+  staleLogout: {
+    target: "deny",
+    today: "allow-own",
+    phase: "P4a",
+    rule: "none: the copied cookie still decodes and is re-issued with a fresh 30 days (F3)",
+    finding: "F3",
+  },
+};
+
+// GET and POST /api/auth/callback/spotify run the same OAuth callback.
+const CALLBACK_CELLS: Record<Principal, Cell> = {
+  anon: { target: "deny", rule: "a stranger off the dev-mode allowlist: /v1/me 403 → /login?error=SpotifyNotRegistered, nothing written" },
+  rem: { target: "allow", rule: "SPOTIFY_OWNER_ID matches → the token row is written and a cookie set" },
+  friendA: {
+    target: "isolated",
+    rule: "owner-only signIn (src/lib/owner.ts) → AccessDenied before the token write; from P4a an invite claim gives them their own uid and row",
+  },
+  friendB: {
+    target: "isolated",
+    rule: "owner-only signIn (src/lib/owner.ts) → AccessDenied before the token write; from P4a an invite claim gives them their own uid and row",
+  },
+  revoked: { target: "deny", rule: "owner-only signIn → AccessDenied; from P2 a disabled row is refused with 'ask Rem'" },
+  vercelCron: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
+  zenbookPinger: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
+  zenbookRecorder: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
+  cronjobOrg: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
+  staleSecret: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
+  staleLogout: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
+  forged: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
+};
 
 // ── The entries ──────────────────────────────────────────────────────────────────────────
 export const ENTRIES: Entry[] = [
@@ -443,22 +482,27 @@ export const ENTRIES: Entry[] = [
     gate: "async session({ session, token }) {",
     gateFile: "src/lib/auth.ts",
     does: "answers the cookie's own session (name, email, expiry, error; never a token) and re-issues the cookie with a fresh 30 days",
-    cells: {
-      ...userCells("no cookie → null"),
-      rem: { target: "allow", rule: "the cookie decodes; the session callback adds `uid`, `admin` and `error` (tokens stay off the session, SECURITY.md)" },
-      friendA: { target: "isolated", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
-      friendB: { target: "isolated", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
-      revoked: { target: "deny", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
-      staleLogout: {
-        target: "deny",
-        today: "allow-own",
-        phase: "P4a",
-        rule: "none: the copied cookie still decodes and is re-issued with a fresh 30 days (F3)",
-        finding: "F3",
-      },
-    },
+    cells: SESSION_CELLS,
     refused: sessionBodyRefused,
     invoke: async () => authRoute("GET", "/api/auth/session"),
+  },
+  {
+    id: "POST /api/auth/session",
+    reaches: false,
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: "async session({ session, token }) {",
+    gateFile: "src/lib/auth.ts",
+    does: "Auth.js's session update (CSRF-checked): the jwt callback takes no `trigger` and drops the posted data, so it answers and re-issues exactly as GET /api/auth/session does",
+    cells: SESSION_CELLS,
+    refused: sessionBodyRefused,
+    invoke: async () => {
+      const token = await csrf();
+      return authRoute("POST", "/api/auth/session", {
+        body: JSON.stringify({ csrfToken: token, data: { uid: "authz-posted" } }),
+        headers: { "content-type": "application/json" },
+      });
+    },
   },
   {
     id: "GET /api/auth/csrf",
@@ -477,6 +521,51 @@ export const ENTRIES: Entry[] = [
     does: "lists the configured provider (Spotify)",
     cells: publicCells("public: provider metadata"),
     invoke: async () => authRoute("GET", "/api/auth/providers"),
+  },
+  {
+    id: "GET /api/auth/signin",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: null,
+    does: "redirects to /login with the callbackUrl (pages.signIn, src/lib/auth.ts); reads and writes nothing",
+    cells: publicCells("public: a redirect to the sign-in page"),
+    invoke: async () => authRoute("GET", "/api/auth/signin"),
+  },
+  {
+    id: "GET /api/auth/signout",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: null,
+    does: "renders Auth.js's sign-out confirmation page (no signOut page is configured), whose form posts to POST /api/auth/signout; reads and writes nothing",
+    cells: publicCells("public: static HTML; the sign-out itself is the CSRF-checked POST"),
+    invoke: async () => authRoute("GET", "/api/auth/signout"),
+  },
+  {
+    id: "GET /api/auth/error",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: null,
+    does: "redirects to /login?error=<code> (pages.error, src/lib/auth.ts); reads and writes nothing",
+    cells: publicCells("public: a redirect to the sign-in page with the error code"),
+    invoke: async () => authRoute("GET", "/api/auth/error?error=AccessDenied"),
+  },
+  {
+    id: "GET /api/auth/verify-request",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: null,
+    does: "renders Auth.js's check-your-email page (no verifyRequest page is configured; the app has no email provider); reads and writes nothing",
+    cells: publicCells("public: static HTML"),
+    invoke: async () => authRoute("GET", "/api/auth/verify-request"),
+  },
+  {
+    id: "GET /api/auth/webauthn-options",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: null,
+    does: "no WebAuthn provider is configured, so Auth.js answers every caller with a redirect to /login?error=Configuration; reads and writes nothing",
+    cells: publicCells("public: the configuration error, the same for everyone"),
+    invoke: async () => authRoute("GET", "/api/auth/webauthn-options"),
   },
   {
     id: "POST /api/auth/signin/spotify",
@@ -500,30 +589,25 @@ export const ENTRIES: Entry[] = [
     gate: "return isOwnerSignIn(profile?.id ?? undefined);",
     gateFile: "src/lib/auth.ts",
     does: "finishes OAuth: exchanges the code, reads /v1/me uncached-by-design, runs signIn (owner only), writes the token row, sets the session cookie",
-    cells: {
-      anon: { target: "deny", rule: "a stranger off the dev-mode allowlist: /v1/me 403 → /login?error=SpotifyNotRegistered, nothing written" },
-      rem: { target: "allow", rule: "SPOTIFY_OWNER_ID matches → the token row is written and a cookie set" },
-      friendA: {
-        target: "isolated",
-        rule: "owner-only signIn (src/lib/owner.ts) → AccessDenied before the token write; from P4a an invite claim gives them their own uid and row",
-      },
-      friendB: {
-        target: "isolated",
-        rule: "owner-only signIn (src/lib/owner.ts) → AccessDenied before the token write; from P4a an invite claim gives them their own uid and row",
-      },
-      revoked: { target: "deny", rule: "owner-only signIn → AccessDenied; from P2 a disabled row is refused with 'ask Rem'" },
-      vercelCron: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
-      zenbookPinger: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
-      zenbookRecorder: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
-      cronjobOrg: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
-      staleSecret: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
-      staleLogout: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
-      forged: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
-    },
+    cells: CALLBACK_CELLS,
     refused: callbackRefused,
     invoke: async (p) => {
       const person = PERSON[p];
       return person ? oauthCallback(person) : oauthCallback("REM", false);
+    },
+  },
+  {
+    id: "POST /api/auth/callback/spotify",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: "return isOwnerSignIn(profile?.id ?? undefined);",
+    gateFile: "src/lib/auth.ts",
+    does: "the GET callback by POST: Auth.js runs the same callback on the URL's code and state (Spotify's provider is not form_post), with the same signIn, token write and cookie",
+    cells: CALLBACK_CELLS,
+    refused: callbackRefused,
+    invoke: async (p) => {
+      const person = PERSON[p];
+      return person ? oauthCallback(person, true, "POST") : oauthCallback("REM", false, "POST");
     },
   },
   {

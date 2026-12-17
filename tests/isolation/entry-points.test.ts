@@ -56,7 +56,7 @@ const REGISTRY: Record<string, Status> = {
   "src/app/(app)/friends/page.tsx": { exempt: "prerendered placeholder with no user data; gate it when it gains any" },
   "src/app/kbtest/page.tsx": { exempt: "dev-only keyboard test page; notFound() in production" },
   "src/app/api/build/route.ts": { exempt: "build id, no auth and no store by design (GOTCHAS)" },
-  "src/app/api/auth/[...nextauth]/route.ts": { exempt: "Auth.js" },
+  "src/app/api/auth/[...nextauth]/route.ts": { exempt: "Auth.js: each action it dispatches needs its own AUTHZ registry row (authz-map.test.ts's census)" },
   "src/app/api/cron/health/route.ts": { exempt: "cron secret (T13 in health.test.ts)" },
   "src/app/api/cron/sync/route.ts": { exempt: "cron secret" },
   "src/app/api/cron/daily/route.ts": { exempt: "cron secret" },

@@ -18,8 +18,23 @@ function walk(dir: string): string[] {
   });
 }
 
+/** The actions the installed Auth.js dispatches, per method: the `case`s of the two switches in
+ *  @auth/core's AuthInternal (lib/index.js), GET's first. Throws when that shape changes, so an
+ *  Auth.js upgrade cannot hide an action from the census. */
+export function authActions(): Record<"GET" | "POST", string[]> {
+  const src = read("node_modules/@auth/core/lib/index.js");
+  const switches = [...src.matchAll(/switch \(action\) \{([\s\S]*?)default:/g)].map((m) =>
+    [...m[1].matchAll(/case "([\w-]+)":/g)].map((c) => c[1]),
+  );
+  if (switches.length !== 2 || src.indexOf('if (method === "GET")') > src.indexOf("switch (action)")) {
+    throw new Error("@auth/core/lib/index.js no longer has AuthInternal's GET then POST action switches: update authActions()");
+  }
+  return { GET: switches[0], POST: switches[1] };
+}
+
 /** Every entry point the code has: [id, file]. Route handlers per exported method, pages and
- *  layouts per file, server actions per exported async function of a "use server" module. */
+ *  layouts per file, server actions per exported async function of a "use server" module. The
+ *  Auth.js catch-all is one entry point per action it dispatches (`GET /api/auth/signin`). */
 export function censusFromCode(): { id: string; file: string }[] {
   const out: { id: string; file: string }[] = [];
   for (const abs of walk(path.join(ROOT, "src/app"))) {
@@ -34,7 +49,10 @@ export function censusFromCode(): { id: string; file: string }[] {
       .join("/");
     if (base === "route.ts") {
       for (const m of src.matchAll(/^export (?:async )?function (GET|POST|PUT|PATCH|DELETE)\b/gm)) {
-        out.push({ id: `${m[1]} /${urlDir}`, file: rel });
+        if (rel.includes("[...nextauth]")) {
+          const actions = authActions()[m[1] as "GET" | "POST"] ?? [];
+          for (const a of actions) out.push({ id: `${m[1]} /api/auth/${a}`, file: rel });
+        } else out.push({ id: `${m[1]} /${urlDir}`, file: rel });
       }
     } else if (base === "page.tsx") {
       out.push({ id: `page /${urlDir}`, file: rel });
@@ -48,12 +66,11 @@ export function censusFromCode(): { id: string; file: string }[] {
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-/** The registry entry that accounts for a code entry point (the Auth.js catch-all maps to its
- *  sub-paths by method). */
+/** The registry entry that accounts for a code entry point (an Auth.js action maps to its row,
+ *  with the provider id after it where it takes one: `GET /api/auth/callback/spotify`). */
 export function registryFor(code: { id: string; file: string }): Entry[] {
   if (code.file.includes("[...nextauth]")) {
-    const method = code.id.split(" ")[0];
-    return ENTRIES.filter((e) => e.file === code.file && e.id.startsWith(`${method} /api/auth/`));
+    return ENTRIES.filter((e) => e.file === code.file && (e.id === code.id || e.id.startsWith(`${code.id}/`)));
   }
   return ENTRIES.filter((e) => e.id === code.id);
 }
