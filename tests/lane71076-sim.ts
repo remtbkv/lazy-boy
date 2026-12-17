@@ -79,6 +79,7 @@ type Req = { id: number; half: "lib" | "hist"; p: Promise<unknown>; res: (v: unk
 
 /** Runs one case against the real class and returns its trace. */
 export async function runCase(c: Case) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const T: any[] = [];
   let now = 1_000;
   let tagN = 0;
@@ -115,6 +116,7 @@ export async function runCase(c: Case) {
     retryMs: RETRY,
     now: () => now,
   });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const pr = pair as any;
   let gv = pr.histGen;
   Object.defineProperty(pr, "histGen", {
@@ -239,6 +241,7 @@ export const newStats = () => ({
 });
 
 /** Replays a trace against the reference model. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function check(T: any[], stored: { lib: L | null; hist: H | null }, st = newStats()) {
   const fails: Fail[] = [];
   const F = (label: string, msg: string, at: number) => fails.push({ label, msg, at });
@@ -256,7 +259,9 @@ export function check(T: any[], stored: { lib: L | null; hist: H | null }, st = 
     expectDrop: 0,
     asyncDrops: 0,
   };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const patches = new Map<number, any>();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const helds = new Map<number, any>();
   const dh = { history: null as H | null };
   const supersede = () => {
@@ -383,6 +388,7 @@ export function check(T: any[], stored: { lib: L | null; hist: H | null }, st = 
         }
         const ref = refSettle((l ?? null) as L | null, h, stored.lib, stored.hist);
         for (const k of ["status", "clearLib", "clearHist", "armRetry", "build", "playsKnown", "hist"] as const)
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           if ((s as any)[k] !== (ref as any)[k]) F("S2", `settle field ${k}: ${String((s as any)[k])} vs model ${String((ref as any)[k])}`, i);
         if (s.lib !== ref.lib) F(l === null && stored.lib ? "ST" : "S2", "settle lib is not the network body or the stored copy", i);
         if (l === null && stored.lib && s.lib === stored.lib) st.storedLibKept++;
