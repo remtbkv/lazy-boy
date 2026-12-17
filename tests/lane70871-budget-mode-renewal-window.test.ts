@@ -1,9 +1,9 @@
-// Lane 70871 (hand mutants over the budget mode memo since f47039fc). getBudgetMode's doc (db.ts:3183-3185):
+// Lane 70871 (hand mutants over the budget mode memo since f47039fc). getBudgetMode's doc (db.ts:3206-3208):
 // "A failed read answers the memo's value for another 10 minutes if there is one, renewed by each failed
 // read, so a process keeps it through an outage of any length"; mode.ts:3-5 says the same of currentMode.
 // tests/lane70414-budget-mode-memo.test.ts holds the renewal only with every failed read landing exactly
 // when the memo ages out (minutes 10 and 20), where a renewal counted from the old stamp and one counted
-// from the failed read agree. Mutant 22 (db.ts:3196 `at: Date.now()` as `at: memo.at + maxAgeMs`) passes
+// from the failed read agree. Mutant 22 (db.ts:3196 at 4f1015ce `at: Date.now()` as `at: memo.at + maxAgeMs`) passes
 // it, and with it a hot path that first reads 30 minutes into an outage sends a read to the down store on
 // every call until the stamp catches up, instead of none for 10 minutes.
 // The mode answered stays freeze under the mutant: this test pins the count of reads sent to the down store

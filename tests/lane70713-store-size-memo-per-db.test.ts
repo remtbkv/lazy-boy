@@ -1,4 +1,4 @@
-// Lane 70713 (hand mutants over db.ts's store sizing, since c3bd014c). db.ts:3904 says the size
+// Lane 70713 (hand mutants over db.ts's store sizing, since c3bd014c). db.ts:3868 says the size
 // memo is "Per (uid, db_name): each user's history has its own size". orphan-scope's per-user case
 // holds the uid half (two uids); this row holds the db_name half: one uid on two databases
 // (forUserAt, the Phase 2 identity read's way in, PHASE1.md), each counted by its daily pass inside
