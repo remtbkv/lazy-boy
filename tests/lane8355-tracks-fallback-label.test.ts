@@ -13,6 +13,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { spotifyCooldownMs } from "@/lib/spotify/client";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -115,6 +116,9 @@ describe("8313-1: <Tracks>' fallback names the cause like the cold header read",
   it("control: a 429 on the track read keeps the rate-limit sentence", async () => {
     const text = await render("pl429", 429);
     expect(text).toBe(RATE_LIMITED);
+    // The 429 leaves client.ts's module cooldownUntil ~250 ms ahead (client.ts:193); wait it out so a
+    // case after this one, under fake setTimeout, does not owe an extra cooldown sleep (71291-1, lane 71331).
+    await new Promise((r) => setTimeout(r, spotifyCooldownMs()));
   });
 
   it("control: a 403 on the track read shows the another-account sentence", async () => {
