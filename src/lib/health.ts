@@ -5,8 +5,8 @@
 // cannot be measured is null and listed as unchecked, never read as healthy or as red:
 //   - isolation events: Phase 1 records them as telemetry rows (isolation.ts); the route reads
 //     those newer than the last one a check reported, so each turns it red once, or again
-//     on each check until the mark write succeeds; telemetry
-//     down = unchecked;
+//     on each check until the mark write succeeds or the event is 48 hours old;
+//     telemetry down = unchecked;
 //   - the daily chores' stamp (`daily_at`, written when /api/cron/daily finishes); never
 //     stamped yet = unchecked;
 //   - Turso's month-to-date pace, as the daily chores' usage check last measured it; no

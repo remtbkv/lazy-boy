@@ -31,8 +31,8 @@ export async function GET(req: Request) {
   }
 
   // Isolation events since the last one a check reported (each e-mails once, or again on each
-  // check until the mark write succeeds, §7.10). The
-  // telemetry store being down makes the count unmeasurable, not zero.
+  // check until the mark write succeeds or the event is 48 hours old, §7.10). The telemetry
+  // store being down makes the count unmeasurable, not zero.
   const floor = new Date(Date.now() - ISOLATION_LOOKBACK_MS).toISOString();
   const seen = marks.isolation_seen && marks.isolation_seen > floor ? marks.isolation_seen : floor;
   const events = await isolationEventsAfter(seen).catch(() => null);
