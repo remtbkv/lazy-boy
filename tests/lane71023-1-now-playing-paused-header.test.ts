@@ -4,10 +4,12 @@
 // the app relies on (src/lib/spotify/resources.ts:273-275 "We no longer gate on
 // currently_playing_type === "track" because /me/player reports it as "unknown" while paused,
 // which would hide a legitimately-loaded track"; src/lib/now-playing-poll.ts:13-15 and :97 poll
-// a paused track every 15 s). The route's header said otherwise (route.ts:9-10 "Returns
-// { playing: null } when nothing is actively playing or there's no active device"), and so did
-// currentlyPlaying's doc (resources.ts:244-245 "or null if nothing is actively playing / there
-// is no active device"). The behavior is right; lane 71086 reworded both comments.
+// a paused track every 15 s in a visible tab (none while hidden, the economy or freeze floor of
+// 30 or 60 s above it)). The route's header said otherwise (route.ts:9-10 before lane 71086:
+// "Returns { playing: null } when nothing is actively playing or there's no active device"), and
+// so did currentlyPlaying's doc (resources.ts:244-245 before lane 71086: "or null if nothing is
+// actively playing / there is no active device"). The behavior is right; lane 71086 reworded both
+// comments.
 // The REAL route, Spotify service and client run against a scripted fetch; the gate, token,
 // store and meter are stubbed.
 import { readFileSync } from "node:fs";
