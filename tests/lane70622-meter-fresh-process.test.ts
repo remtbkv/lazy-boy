@@ -1,10 +1,10 @@
 // Lane 70622 (hand mutants over src/lib/budget/request-meter.ts): the request meter in a fresh
 // process, where nothing has booted it yet. Three promises of the file's header with no test
 // that a one-line change breaks: outside a request the meter records nothing (Q3: `!scope ||`
-// dropped at :98 recorded a (boot) row), the process's CPU before its first metered request is
+// dropped at :116 recorded a (boot) row), the process's CPU before its first metered request is
 // one `(boot)` row and the rows never hold more CPU than the process spent while requests do not
-// overlap (Q7: `shared.booted = true;` dropped at :105; Q16: `shared.bookedUs = upTo;` dropped
-// at :199, each re-counted CPU on every finish), and the key's day is the UTC day (Q2: utcDay on
+// overlap (Q7: `shared.booted = true;` dropped at :123; Q16: `shared.bookedUs = upTo;` dropped
+// at :224, each re-counted CPU on every finish), and the key's day is the UTC day (Q2: utcDay on
 // the server's local calendar day). The flush is a stub: no store, no fetch, no Spotify.
 import { afterEach, describe, expect, it, vi } from "vitest";
 

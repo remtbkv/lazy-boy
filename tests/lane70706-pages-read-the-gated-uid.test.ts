@@ -1,6 +1,6 @@
 // Lane 70706 (hand-mutant pass over the Playlists pages since 70173). Both pages open the store of
 // the uid their own gate returned: `const store = forUser((await requirePageUser()).uid);`
-// (playlists/page.tsx:24, playlists/[id]/page.tsx:30). With the gate kept but the store taken
+// (playlists/page.tsx:21, playlists/[id]/page.tsx:30). With the gate kept but the store taken
 // from Phase 1's owner (D8, G2: `(await requirePageUser()) && forUser(phase1Owner()!)`) every
 // existing test passes, because each mocks the gate as the owner. This pins the uid the page reads:
 // a gated uid that is not the owner's gets forUser's refusal ("no database is mapped to user"),

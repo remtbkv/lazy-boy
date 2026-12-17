@@ -1,5 +1,5 @@
 // Lane 70871 (hand mutants over src/lib/budget/daily.ts since 74bd296f). The health check reads the stored
-// mode and the daily record and takes the worst of them, and says why (src/app/api/cron/health/route.ts:54-56):
+// mode and the daily record and takes the worst of them, and says why (src/app/api/cron/health/route.ts:55-57):
 // "the chores write the record before the mode, so a failed mode write leaves only the record saying
 // economy". daily.ts:11-12: "The record going to the telemetry store fails soft; the mode is the one write
 // that has to land, and its failure fails the chore". tests/lane70220-budget-chore-probes.test.ts holds the

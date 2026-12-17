@@ -3,8 +3,8 @@
 // before this existed" (search-cache.ts:34-35). PayloadCopy.fetch waits for the stored read before it
 // fetches (:241), so an IndexedDB failure that never settles openDb or run would hold Home's search
 // payload forever. No test held the two handlers that settle them on failure: dropping
-// `req.onerror = () => reject(req.error);` (:263) or narrowing `tx.onerror = tx.onabort` to
-// `tx.onerror` (:281) passed every test that reaches the file and the full suite. These rows drive the
+// `req.onerror = () => reject(req.error);` (:265) or narrowing `tx.onerror = tx.onabort` to
+// `tx.onerror` (:283) passed every test that reaches the file and the full suite. These rows drive the
 // real idbKV and PayloadCopy against a fake IndexedDB factory and a scripted fetch.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { idbKV, libraryOk, PayloadCopy, slotFor } from "@/lib/search-cache";
@@ -72,7 +72,7 @@ describe("70779: an IndexedDB failure reads as a miss and Home still gets the ne
     expect(await within(copy.fetch("/api/search/library", UID))).toEqual(BODY);
   });
 
-  it("an open that fails (onerror) is a miss, and the fetch still answers (search-cache.ts:263)", async () => {
+  it("an open that fails (onerror) is a miss, and the fetch still answers (search-cache.ts:265)", async () => {
     vi.stubGlobal("indexedDB", fakeIDB("error", "complete"));
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify(BODY), { status: 200 }));
     const copy = new PayloadCopy(idbKV(UID), slotFor(UID, "library"), libraryOk);
@@ -80,7 +80,7 @@ describe("70779: an IndexedDB failure reads as a miss and Home still gets the ne
     expect(await within(copy.fetch("/api/search/library", UID))).toEqual(BODY);
   });
 
-  it("a transaction that aborts with no error event is a miss, and the fetch still answers (search-cache.ts:281)", async () => {
+  it("a transaction that aborts with no error event is a miss, and the fetch still answers (search-cache.ts:283)", async () => {
     vi.stubGlobal("indexedDB", fakeIDB("ok", "abort-only"));
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify(BODY), { status: 200 }));
     const copy = new PayloadCopy(idbKV(UID), slotFor(UID, "library"), libraryOk);

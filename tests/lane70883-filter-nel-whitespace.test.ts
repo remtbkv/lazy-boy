@@ -1,8 +1,8 @@
 // Lane 70883, finding 70883-1: fuzzyFilter does not treat U+0085 NEXT LINE, a Unicode
 // White_Space character, as whitespace. filter.ts:4 promises "Each whitespace-separated token
 // must appear somewhere in the name" and :6 "a contiguous match of the whole query first";
-// :12 `query.trim()`, :14 `q.split(/\s+/)` and :19 `n.replace(/\s+/g, " ")` use JS's trim and
-// \s, which leave U+0085 out. Shrunk cases from tests/lane70883-props.test.ts (P4c, P4d),
+// :12 `query.trim()`, :14 `q.split(/\s+/)` and :19 `n.replace(/\s+/g, " ")` at 27076d25^ used JS's trim
+// and \s, which leave U+0085 out. Shrunk cases from tests/lane70883-props.test.ts (P4c, P4d),
 // seeds 1, 70883 and 20261213.
 import { describe, expect, it } from "vitest";
 import { fuzzyFilter } from "@/lib/filter";
@@ -29,7 +29,7 @@ describe("fuzzyFilter treats U+0085 as whitespace (70883-1)", () => {
   });
 
   // Lane 70956: pins the trim. The split alone already drops a NEL-only query to no tokens, which
-  // keeps every item in a new array; only the trim reaches :13's early return of the input itself.
+  // keeps every item in a new array; only the trim reaches :18's early return of the input itself.
   it("a query of NEL alone takes the empty-query return: the input array itself", () => {
     const items = [{ name: "a" }];
     expect(fuzzyFilter(items, ` ${NEL}`, (t) => t.name)).toBe(items);

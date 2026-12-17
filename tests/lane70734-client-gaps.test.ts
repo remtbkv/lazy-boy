@@ -65,7 +65,7 @@ describe("lane 70734: client.ts rules without a test (findings 70734-1 to 70734-
   });
 
   it("70734-2: every request carries the 10 s timeout signal (fail fast instead of hanging)", async () => {
-    // client.ts:142-143 "Fail fast instead of hanging a request (and anything awaiting it)."
+    // client.ts:144-145 "Fail fast instead of hanging a request (and anything awaiting it)."
     // Mutant: `AbortSignal.timeout(10000)` as 60000.
     const timeout = vi.spyOn(AbortSignal, "timeout");
     script(ok({ v: 1 }));
@@ -75,7 +75,7 @@ describe("lane 70734: client.ts rules without a test (findings 70734-1 to 70734-
   });
 
   it("70734-3: a network error is logged once per attempt, as status 0, so every call is counted", async () => {
-    // client.ts:146 "Log the failed attempt too (network error / timeout)"; /usage counts status 0
+    // client.ts:148 "Log the failed attempt too (network error / timeout)"; /usage counts status 0
     // as an error (db.ts getSpotifyCallBreakdown). Mutant: the catch block's logSpotifyRequest dropped.
     script(boom(), boom(), boom(), boom());
     const t = new HttpClient("tok", false, "srcN").get("/x").catch((e) => e);
@@ -90,7 +90,7 @@ describe("lane 70734: client.ts rules without a test (findings 70734-1 to 70734-
   });
 
   it("70734-4: getAll follows next past a total that undercounts, and stops only at the last page", async () => {
-    // client.ts:275 "Follow `next` links to collect every item": a playlist that grows during a
+    // client.ts:277 "Follow `next` links to collect every item": a playlist that grows during a
     // scan reports the old total on its first page. Mutant: `url = items.length < total ? page.next : null`.
     script(
       ok({ items: [1, 2], next: "https://api.spotify.com/v1/x?offset=2", total: 2 }),
