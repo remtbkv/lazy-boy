@@ -1,6 +1,6 @@
-// Lane 71278 kill tests (lane folder only, copied into a worktree's tests/ to run): the hand
-// mutants of scripts/import-tail.mjs and scripts/backfill-from-backstop.mjs that pass every
-// existing test. Each case runs the real backfill-from-backstop.mjs as a child process against
+// Lane 71278 kill tests: the hand
+// mutants of scripts/import-tail.mjs and scripts/backfill-from-backstop.mjs that passed every
+// other test. Each case runs the real backfill-from-backstop.mjs as a child process against
 // this file's throwaway store (tests/setup.ts) through the lane 8095/8112 helpers; no store URL,
 // token or network. Each case keeps to its own day. The K1 case must run first: it needs the
 // store's rows in a fixed insertion (rowid) order, so the file keeps its order.
