@@ -2,7 +2,7 @@
 // (8ee51695) over the REAL db.ts acquireLock and the throwaway local store (tests/setup.ts); auth(),
 // the token, the cookie jar and syncRecentPlays stubbed as in
 // tests/lane70205-sync-on-load-one-loop-and-tz-write.test.ts. Only Date is faked.
-// - K1: route.ts:13-14 "a poll under 60 s after any sync ... is skipped" and :46-47 "this one frees
+// - K1: route.ts:14-15 "a poll under 60 s after any sync ... is skipped" and :46-47 "this one frees
 //   at 60 s, where the check above lets a sync through": skipped at 59.999 s, synced at 60 s.
 // - K2: a claim whose sync failed (no last_sync stamp) still holds the window, and frees at 60 s
 //   (:45-47, `acquireLock("onload-sync", STALE_MS - 1)`; db.ts acquireLock frees a lock only once
@@ -11,6 +11,9 @@
 //   the tab's next interval": a throwing claim answers 200 `skipped: "store unavailable"` with
 //   intervalMs and calls no Spotify.
 // - K4: a lost claim answers 200 skipped with intervalMs (:22) and calls no Spotify.
+// - K5: the tab's claim key (:50 `acquireLock("onload-sync", STALE_MS - 1)`) is apart from the
+//   cron tick's 90 s stamp (cron/sync/route.ts:86 `acquireLock("tick", TICK_WINDOW_MS)`): a poll
+//   60 s after a tick's sync syncs, and the tick's next stamp stays free.
 // Landed by lane 71282 for findings 71234-1 (K3, K4) and 71234-2 (K5, the claim key apart from the tick's).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rawClient, resetStore } from "./adversarial/helpers";
