@@ -17,7 +17,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   try {
     const { id } = await params;
-    const body = (await req.json().catch(() => ({}))) as { snapshot?: unknown };
+    const body = ((await req.json().catch(() => ({}))) ?? {}) as { snapshot?: unknown };
     const cachedSnapshot = typeof body.snapshot === "string" ? body.snapshot : undefined;
     const sp = spotifyClient(user.uid, accessToken, false, "playlist-resync");
 
