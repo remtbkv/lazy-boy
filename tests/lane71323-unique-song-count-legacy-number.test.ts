@@ -1,7 +1,7 @@
 // Lane 71323, finding 71284-1 (red at e499d0b8). getUniqueSongCount's catch says "Legacy
-// plain-number value: adopt it and refresh in the background." (db.ts:2642), but JSON.parse("3")
-// is 3, not a throw (:2637), so `Number(parsed.n) || 0` (:2640) served a pre-JSON row as 0 until
-// the recompute the read kicks (:2639) rewrote it as JSON. The same slip lane 71284 fixed in
+// plain-number value: adopt it and refresh in the background." (db.ts:2642 at 58a669ac, as are
+// the cites below), but JSON.parse("3") is 3, not a throw (:2637), so `Number(parsed.n) || 0`
+// (:2640) served a pre-JSON row as 0 until the recompute the read kicks (:2639) rewrote it as JSON. The same slip lane 71284 fixed in
 // scripts/verify-derived.mjs (9332b6c7).
 // Known answers: the library holds "Home" by Artist One and "Away" by Artist One, 2 songs, so the
 // recompute writes n = 2. Case 1 stores the bare number "3": the read before the recompute answers

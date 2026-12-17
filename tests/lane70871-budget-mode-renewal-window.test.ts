@@ -1,4 +1,4 @@
-// Lane 70871 (hand mutants over the budget mode memo since f47039fc). getBudgetMode's doc (db.ts:3208-3210):
+// Lane 70871 (hand mutants over the budget mode memo since f47039fc). getBudgetMode's doc (db.ts:3214-3216):
 // "A failed read answers the memo's value for another 10 minutes if there is one, renewed by each failed
 // read, so a process keeps it through an outage of any length"; mode.ts:3-5 says the same of currentMode.
 // tests/lane70414-budget-mode-memo.test.ts holds the renewal only with every failed read landing exactly
