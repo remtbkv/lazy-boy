@@ -1,8 +1,9 @@
 // Lane 71078, finding 71078-2 (property P-O3; shrunk cases from seeds 71078 / 20261217 and 424242).
-// owner.ts:8-10: "Unset, the stored `me_id` stands in; with neither, this is the first login on an
+// owner.ts:9-11: "Unset, the stored `me_id` stands in; with neither, this is the first login on an
 // empty store and it is let through. A store error throws, which Auth.js turns into AccessDenied —
-// fail closed." With OWNER_UID unset (phase1Owner() null), owner.ts:13 never asks the store
-// (`admin ? await forUser(admin).getMeId() : null`) and :14 lets every profile through.
+// fail closed." With OWNER_UID unset (phase1Owner() null), owner.ts:13 at 1d826c2a never asked the
+// store (`admin ? await forUser(admin).getMeId() : null`) and :14 let every profile through; :15
+// now refuses.
 // db.ts and identity.ts are mocked; no store is opened. Landed by lane 71115 with the fix.
 import { afterEach, describe, expect, it, vi } from "vitest";
 

@@ -1,9 +1,10 @@
 // Lane 71078, finding 71078-1 (property P-U3, seeds 71078 / 20261217 / 424242, every case red).
 // CLAUDE.md:95: userinfo.ts is "sign-in's raw /v1/me read; any non-OK answer (the dev-mode 403
-// among them) becomes the spotify-not-registered profile". userinfo.ts:35 reads the body before it
-// looks at the status, so a non-OK answer whose body read fails rejects instead. Shrunk case: status
+// among them) becomes the spotify-not-registered profile". userinfo.ts:35 read the body before it
+// looked at the status, so a non-OK answer whose body read fails rejected instead; lane 71114 fixed it
+// with `.catch(() => "")`. Shrunk case: status
 // 403 (the dev-mode refusal; P-U3's shrink to the lowest status gives 300, same result), a body
-// stream that errors before its first byte, access token "at". Scratch, never committed.
+// stream that errors before its first byte, access token "at". Landed by lane 71114 with the fix.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SPOTIFY_NOT_REGISTERED, spotifyUserinfo } from "@/lib/spotify/userinfo";
 

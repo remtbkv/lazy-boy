@@ -1,8 +1,9 @@
-// Lane 71076, finding 71076-1: held() answers the body its request fetched even when a patch that
-// waited ahead of it on the same in-flight request has already replaced the payload in memory,
+// Lane 71076, finding 71076-1: held() answered the body its request fetched even when a patch that
+// waited ahead of it on the same in-flight request had already replaced the payload in memory,
 // against src/lib/search-pair.ts:74 "The history payload in memory, once its request answers".
 // den-home sends held()'s newest play minute as refreshHistoryAction's sinceMinute
-// (den-home.tsx:841-842), so the second refresh asks for plays the first already patched in.
+// (den-home.tsx:841-842), so the second refresh asked for plays the first had already patched in.
+// Lane 71117 fixed it: held() re-reads `hist` after its await until it is unchanged.
 // Known answer: refresh A's patch waits on the in-flight history request; refresh B's held() is
 // called after it; when the request lands, A's patch applies first, and B must get the patched payload.
 import { describe, expect, it } from "vitest";
