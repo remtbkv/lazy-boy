@@ -55,7 +55,8 @@ src/app/api/search/       the two payloads Home filters in the browser (gated; p
                          no-store; the uid in the ETag and as `u` in the body): library/ = every track in a playlist or Liked Songs,
                          history/ = every played track + every play. Both load on idle after
                          Home paints; the history half also feeds the day list, which is
-                         grouped out of it client-side instead of fetched per day. The last
+                         grouped out of it client-side instead of fetched per day, and, once
+                         it has landed, the All time list (home/memory-rows.ts). The last
                          good body of each sits in IndexedDB (lib/search-cache.ts) with the ETag it was served with, so a repeat
                          visit searches before the network answers, and the next load sends that ETag as If-None-Match: a 304 answers from the copy, a 200 replaces it
 src/app/api/now-playing/ live "what's playing"; 200 null when no track is loaded (nothing, an episode, a local file), there is no active device, or signed out (never stale; a paused track answers 200 with that track and isPlaying false); 503 when it cannot tell (the gate cannot run, a signed-in user's token read fails, Spotify or the store fails), never 200 null, which would finish the current song; 429 with Retry-After when rate-limited; a failed context-name lookup still answers the track
