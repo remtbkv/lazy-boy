@@ -152,7 +152,9 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   **last 50 plays** and can't page back further, so completeness depends on polling often
   enough that <50 plays accumulate between runs (50 ≈ 3h of nonstop listening). There is
   **no manual sync button** — it's all automatic. Triggered (no `setInterval` — serverless
-  can't run one): in-app while the site is open (`SyncOnLoad` syncs on load, every 2 min (5 in economy and freeze)
+  can't run one): in-app while the site is open (`SyncOnLoad` syncs on load, every 2 min
+  (5 in economy; in freeze it asks every 5 min and /api/sync syncs nothing, the cron tick
+  alone captures)
   while the tab is visible (a hidden tab never syncs), and on tab-focus → `POST /api/sync`, debounced server-side to ~60 s, so an open tab is
   effectively live; the home history view also refreshes on the same cadence via
   `refreshHistoryAction` (every 2 min, 5 in economy and freeze; `sync-interval.ts`)); and — the coverage path for when the app is closed — an **external
