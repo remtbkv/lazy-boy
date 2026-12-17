@@ -33,7 +33,12 @@ function rawFor(u: string): Raw {
   };
 }
 
-function scriptedSpotify(opts: { current: string; queue: string[]; context?: string[] }) {
+// Finding 71366-1, lane 71381: under load a test that timed out left its walk running, and that walk's
+// playlist write reached the NEXT test's stub (saved = x, y, x, y). Each walk now sends its own token
+// and each stub answers only that token, so a leftover walk can never touch a later test's player.
+let walks = 0;
+
+function scriptedSpotify(opts: { current: string; queue: string[]; context?: string[]; token: string }) {
   const p = {
     playing: opts.current as string | null,
     queue: [...opts.queue],
@@ -47,6 +52,8 @@ function scriptedSpotify(opts: { current: string; queue: string[]; context?: str
     const url = new URL(String(input));
     const method = init?.method ?? "GET";
     const path = url.pathname.replace(/^\/v1/, "");
+    const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+    if (auth !== `Bearer ${opts.token}`) return new Response(`another test's walk`, { status: 500 });
     const ok = () => new Response(null, { status: 204 });
     if (method === "GET" && path === "/me/player") {
       p.playerQueries.push(url.search);
@@ -92,12 +99,12 @@ function scriptedSpotify(opts: { current: string; queue: string[]; context?: str
   return p;
 }
 
-async function freshService() {
+async function freshService(token: string) {
   vi.resetModules();
   const mod = await import("@/lib/spotify");
   const { ownerUid } = await import("./owner-store");
   const owner = ownerUid();
-  return mod.spotifyClient(owner, { uid: owner, accessToken: "test-token" }, false, "sim");
+  return mod.spotifyClient(owner, { uid: owner, accessToken: token }, false, "sim");
 }
 
 async function settle<T>(pr: Promise<T>): Promise<{ ok: true; v: T } | { ok: false; e: unknown }> {
@@ -107,8 +114,9 @@ async function settle<T>(pr: Promise<T>): Promise<{ ok: true; v: T } | { ok: fal
 }
 
 async function walk(current: string, queue: string[]) {
-  const p = scriptedSpotify({ current, queue, context: [uri("z1")] });
-  const sp = await freshService();
+  const token = `test-token-${++walks}`;
+  const p = scriptedSpotify({ current, queue, context: [uri("z1")], token });
+  const sp = await freshService(token);
   const r = await settle(sp.saveQueue());
   console.log(
     `[8359] current=${current} queue=${JSON.stringify(queue)} outcome=${JSON.stringify(r.ok ? r.v : String((r as { e: unknown }).e))} saved=${JSON.stringify(p.saved)} playing=${p.playing} queueLeft=${JSON.stringify(p.queue)} seeks=${JSON.stringify(p.seeks)} playerQueries=${JSON.stringify([...new Set(p.playerQueries)])}`,
@@ -152,4 +160,6 @@ describe("8318-1: Save queue sees a podcast episode only if /me/player is asked 
     expect(p.queue).toEqual([]);
     expect(p.seeks).toEqual([{ uri: C, ms: 42_000 }]);
   });
-});
+  // 71366-1, lane 71381: each test re-imports the module graph (vi.resetModules). Under load average 118 the
+  // first test outran the 15 s default, and that timeout is what let its walk write into the next test.
+}, 60_000);
