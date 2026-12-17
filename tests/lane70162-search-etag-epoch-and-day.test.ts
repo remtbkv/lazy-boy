@@ -1,11 +1,12 @@
 // Lane 70162 (hand mutants over src/app/api/): the search payloads' ETag carries the store epoch
 // ("a restored database starts its versions over", src/app/api/search/library/route.ts:15-16) and
 // the UTC day ("the version cannot see an in-place re-tag of a track's name or art ... staleness is
-// bounded at ~24h", :41-44); history's says the same (history/route.ts:10-12). A browser holding an
-// ETag from before a restore, or from yesterday, must get a 200 with the current body, never a 304
-// onto its old copy. Red on mutants M70 (the epoch dropped from the library ETag) and M71 (the day
-// dropped from the history ETag). The gate and the store are stubbed; the version stays the same
-// throughout, so only the epoch or the day can move the tag.
+// bounded at ~72h for a visitor who comes every UTC day, plus 24 h for each day away", :42-45);
+// history's says the same (history/route.ts:10-12). A browser holding an ETag from before a
+// restore, or from yesterday, must get a 200 with the current body, never a 304 onto its old copy.
+// Red on mutants M70 (the epoch dropped from the library ETag) and M71 (the day dropped from the
+// history ETag). The gate and the store are stubbed; the version stays the same throughout, so only
+// the epoch or the day can move the tag.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const st = vi.hoisted(() => ({ epoch: "ep1" }));
