@@ -170,6 +170,13 @@ means Oct 13.]
 With `TELEMETRY_DATABASE_URL` unset, or equal to `TURSO_DATABASE_URL`, telemetry uses the core client:
 tests, dev and today's single-store setup behave exactly as now.
 
+[Dec 17, 2026, lane 71242: since multi-user Phase 1 (32f9e7dc, re-applied as 4b44cf04, Oct 16) there is no single
+core client. With `TELEMETRY_DATABASE_URL` unset, or equal to `TURSO_DATABASE_URL`, telemetry gets its own client
+to that same URL, with the same token and the core retry ladder (src/lib/db.ts:194 and :268-270, `initTelemetry`),
+so the log tables sit in the same store as the listen history (`lazyboy`, or `data/listens.db` when
+`TURSO_DATABASE_URL` is blank too; .env.example:51-54). It creates them only where `mayApplySchema` allows, in
+production or on a local `file:` URL (db.ts:273 and :335-336, c09f6fa9).]
+
 ## 6. Phase A: the code split (lane L1, reviewed by L2)
 
 All in `src/lib/db.ts` unless named. Branch `store-split` in a worktree.
