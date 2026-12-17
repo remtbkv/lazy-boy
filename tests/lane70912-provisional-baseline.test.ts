@@ -150,3 +150,19 @@ describe("70912-2: a pending play the store never lists blocks the next play's c
     expect(out.rows[0].lastPlayed).toBe(new Date(T0 + 80_000).toISOString());
   });
 });
+
+// Rule 1 (optimistic-play.ts:109-111): "lower each of those by one per such expiry".
+// Finding 71252-3 (KO1 of lane 71252's kills/k71252-optimistic.test.ts), added by lane 71301.
+describe("71252 KO1: two expired pending rows each lower the baseline minted on top of them", () => {
+  it("pending, pending, real; the store lists the real play only; after both pending TTLs the song shows the store's 1", () => {
+    let view: PlayRow[] = [];
+    let provs: Provisional[] = [];
+    ({ view, provs } = mint(view, provs, T0, true)); // pending, basePlays 0
+    ({ view, provs } = mint(view, provs, T0 + 40_000, true)); // pending, basePlays 1
+    ({ view, provs } = mint(view, provs, T0 + 200_000)); // real, basePlays 2
+    const now = T0 + 40_000 + PROVISIONAL_TTL_MS + 1_000; // both pending rows expired, the real one not
+    const out = reconcilePlays([row(1, T0 + 200_000)], provs, now);
+    expect(songPlays(out.rows, "Song", "Artist")).toBe(1);
+    expect(out.remaining).toHaveLength(0);
+  });
+});
