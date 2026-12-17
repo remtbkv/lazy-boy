@@ -40,6 +40,7 @@ vi.mock("@/lib/db", () => ({
     ledgerSyncCall: async (kind: string) => {
       state.ledger.push(kind);
     },
+    acquireLock: async () => "owner",
   }),
 }));
 vi.mock("next/headers", () => ({

@@ -36,6 +36,7 @@ vi.mock("@/lib/db", () => ({
     },
     getLastSync: async () => null,
     ledgerSyncCall: async () => {},
+    acquireLock: async () => "owner",
   }),
 }));
 vi.mock("next/headers", () => ({

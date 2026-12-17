@@ -34,6 +34,7 @@ vi.mock("@/lib/db", () => ({
     setUserTzOffset: async () => {},
     getLastSync: async () => null,
     ledgerSyncCall: async () => {},
+    acquireLock: async () => "owner",
   }),
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
