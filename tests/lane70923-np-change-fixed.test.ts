@@ -94,6 +94,29 @@ describe("70923-1: an in-app click after the change does not make it kind=in-app
     });
     expect(c?.kind).toBe("in-app");
   });
+
+  // Lane 71259: lane 70960's commit (6f993385) files kind=in-app "only when the click went out at or
+  // before the change estimate", and np-change.ts:71 says "A click after the change estimate cannot
+  // be what caused it (finding 70923-1)". lane70923-np-change-fixed.test.ts pins the "at" edge and
+  // clicks 2 s or more after the estimate; these rows pin the other side of the edge: a click 1 ms
+  // after the estimate, and one inside the reply's leg (after the estimate, before the reply landed).
+  // Lane 71320, finding 71259-1: the two after-estimate rows of lane 71259's test, moved here.
+  // A shown at 100 s of 200 s at 1,000,000; the poll (sent 1,012,900, received 1,013,000) answers B
+  // 3,000 ms in, so the change estimate is 1,013,000 − 3,000 = 1,010,000 and A had 90 s left: a skip.
+  const base = {
+    shown: song("A", 100_000),
+    shownAt: 1_000_000,
+    next: song("B", 3_000),
+    sentAt: 1_012_900,
+    receivedAt: 1_013_000,
+    renderedAt: 1_013_000,
+  };
+  it("click 1 ms after the estimate (1,010,001): skip, not in-app", () => {
+    expect(npChange({ ...base, inAppAt: 1_010_001 })?.kind).toBe("skip");
+  });
+  it("click 50 ms after the estimate, inside the reply's 100 ms leg: skip, not in-app", () => {
+    expect(npChange({ ...base, inAppAt: 1_010_050 })?.kind).toBe("skip");
+  });
 });
 
 // np-change.ts:23-24 (before lane 70960 reworded it) "How long after the change the last answer still showing the old song
