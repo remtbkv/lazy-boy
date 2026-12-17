@@ -101,13 +101,13 @@ afterEach(() => {
 describe("lane 71370 (finding 71311-1): setPage twice with the same route", () => {
   it('beacons exactly ["pageview", "visit-ms"] under one pv: id', async () => {
     await strictModeMount("/home");
-    expect(S.rand).toBe(1); // one view id drawn: the second call opened no view
     S.now = 3000; // visible since startMetrics at 1000
     fire("pagehide");
     const ev = events();
     expect(ev.map((e) => e.event)).toEqual(["pageview", "visit-ms"]);
     expect(new Set(ev.map((e) => pvOf(e))).size).toBe(1);
     expect(rows()).toEqual(["/home pageview v0", "/home visit-ms 2000 v0"]);
+    expect(S.rand).toBe(1); // one view id drawn: the second call opened no view
   });
 
   it("an lb: mark made before the second call keeps its document-relative value on the loaded view", async () => {
