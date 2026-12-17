@@ -40,7 +40,7 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       playlist positions by id, then by `(name, artist)`, so Spotify's relinked/duplicate ids
       still count (see GOTCHAS § Spotify Web API). `home/dock.tsx`, `resumePlaylistAction`.
 - [x] Right-click a track in a playlist → Remove from playlist / Save to Liked / Add to
-      queue / Share (copy link). `track-context-menu.tsx`, wired in `track-list.tsx`.
+      queue / Share (copy link) / Listen on Spotify (opens the song on open.spotify.com in a new tab). `track-context-menu.tsx`, wired in `track-list.tsx`.
 
 ## Phase 2 — high priority (`future.txt`)
 
@@ -100,7 +100,7 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       (Natural fit for the Claude API; see `claude-api` skill.)
       **Dropped:** no AI features in Lazy Boy (Rem, Dec 13, 2026). Sending track titles to a
       model would also ingest Spotify Content into an AI model, which Spotify's Developer
-      Policy bans. The Describe a playlist feature built Dec 10-12 was removed on Dec 13.
+      Policy bans (RULINGS.md, Oct 15, 6:21 PM). The Describe a playlist feature built Dec 10-12 was removed on Dec 13.
 - [x] **Playlist subtracter "visualizer"** — done for your *own* playlists as the Subtract
       quick action (FEATURES §10): base − others, unique/shared split, save the unique set as
       a new playlist (stripping the shared songs in place went with the old panel in
