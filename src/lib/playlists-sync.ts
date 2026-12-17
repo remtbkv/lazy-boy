@@ -30,6 +30,11 @@ export async function startLibrarySync(user: Gate): Promise<
   { taskId: string; skipped?: undefined } | { skipped: string; taskId?: undefined }
 > {
   const { uid } = user;
+  // The user's task as this call finds it, before any await: a scan that ends while the reads
+  // below wait is still the one this kick joins (finding 71019-1).
+  const atEntry = currentSync.get(uid);
+  const entryStatus = atEntry ? getTaskFor(atEntry, uid)?.status : undefined;
+  const liveAtEntry = entryStatus === "running" || entryStatus === "queued";
   if (!(await spotifyAccessTokenFor(uid))) throw new Error("unauthorized");
   const store = forUser(uid);
 
@@ -66,6 +71,12 @@ export async function startLibrarySync(user: Gate): Promise<
   if (running) {
     const t = getTaskFor(running, uid);
     if (t && (t.status === "running" || t.status === "queued")) {
+      return { taskId: running };
+    }
+    // A scan that was live when this call began, or began after it, and has since finished
+    // done stamped the store this call read as stale: answer it rather than scan again.
+    // Identity, not time: a task finished before entry is not joined (71019-1).
+    if (t && t.status === "done" && (running !== atEntry || liveAtEntry)) {
       return { taskId: running };
     }
   }

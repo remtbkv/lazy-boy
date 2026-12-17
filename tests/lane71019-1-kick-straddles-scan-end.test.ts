@@ -1,0 +1,82 @@
+// Lane 71019, finding 71019-1 (shrunk from the seeded simulation, seed 24301 case 11, in
+// lane71019-library-sync-sim.test.ts). src/lib/playlists-sync.ts:23-24: "Overlapping triggers
+// ... collapse onto that user's running task instead of each kicking off a fresh scan", and
+// :48-49: "A store synced within the client's own 2h staleness window has nothing to scan for."
+// A kick that read a stale library_synced_at (:51) and is still awaiting the mode read (:61)
+// when the user's running scan finishes and stamps the store reaches the join check (:65-71)
+// with that task already done, so it starts a second full scan of a store synced 0 ms before.
+//
+// Every collaborator is a vi.mock (token reads, store, Spotify client, syncLibrary); the
+// registry and budget/mode.ts are real. No store, no Spotify.
+import { describe, expect, it, vi } from "vitest";
+
+const st = vi.hoisted(() => ({
+  syncedAt: null as number | null,
+  scans: 0,
+  release: null as null | (() => void),
+  modeCalls: 0,
+  openB: null as null | (() => void),
+}));
+
+vi.mock("@/lib/auth", () => ({
+  spotifyAccessTokenFor: async (uid: string) => ({ uid, accessToken: "tok" }),
+  getValidAccessTokenFor: async () => "tok",
+}));
+vi.mock("@/lib/db", () => ({
+  forUser: () => ({
+    getLibrarySyncedAt: async () => (st.syncedAt === null ? null : new Date(st.syncedAt).toISOString()),
+  }),
+  getSpotifyCooldownUntil: async () => 0,
+  // The first kick's mode read answers at once; the second kick's waits until the test opens it.
+  getBudgetMode: async () => {
+    st.modeCalls++;
+    if (st.modeCalls === 2) await new Promise<void>((r) => (st.openB = r));
+    return "normal";
+  },
+}));
+vi.mock("@/lib/spotify", () => ({ spotifyClient: () => ({}) }));
+vi.mock("@/lib/sync/library", () => ({
+  syncLibrary: async () => {
+    st.scans++;
+    if (st.scans === 1) await new Promise<void>((r) => (st.release = r));
+    st.syncedAt = Date.now(); // sync/library.ts:119, the stamp at the end of a scan
+  },
+}));
+
+import type { Uid } from "@/lib/identity";
+import { startLibrarySync } from "@/lib/playlists-sync";
+import { taskDone } from "@/lib/tasks/registry";
+
+const H = 60 * 60_000;
+const flush = async () => {
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+};
+
+describe("71019-1: a kick whose reads straddle the end of the user's scan", () => {
+  it("does not start a second scan of the store that scan just stamped", async () => {
+    const user = { uid: "u71019" as Uid, admin: false };
+    st.syncedAt = Date.now() - 3 * H; // stale: past the 2 h window
+
+    const a = await startLibrarySync(user);
+    expect(a.taskId).toBeDefined();
+    expect(st.scans).toBe(1);
+
+    // Kick B reads the stale stamp and parks on the mode read (:61).
+    const b = startLibrarySync(user);
+    await flush();
+    expect(st.modeCalls).toBe(2);
+
+    // A's scan ends and stamps the store while B is parked.
+    st.release!();
+    await taskDone(a.taskId!);
+    expect(Date.now() - st.syncedAt!).toBeLessThan(2 * H);
+
+    st.openB!();
+    const rb = await b;
+    if (rb.taskId) await taskDone(rb.taskId);
+
+    // The promise allows B to answer "fresh" or A's (finished) task; never a second scan.
+    expect(st.scans).toBe(1);
+    expect(rb.taskId === undefined ? rb.skipped : rb.taskId).toBeOneOf(["fresh", a.taskId]);
+  });
+});
