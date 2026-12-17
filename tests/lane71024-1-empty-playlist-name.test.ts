@@ -1,9 +1,9 @@
 // Lane 71024, finding 71024-1 (shrunk from property P8, seed 0x71024a): a playlist stored with an
-// empty name puts -1 into a library track's `playlists` list. db.ts:2081-2082 "`playlists` holds
+// empty name puts -1 into a library track's `playlists` list. db.ts:2083-2084 "`playlists` holds
 // indexes into LibraryIndex.playlists (empty for a track that is only in Liked Songs)"; -1 is the
-// "none" value of the interned tables (db.ts:2064 "-1 means "none" (no art, no album, no
+// "none" value of the interned tables (db.ts:2066 "-1 means "none" (no art, no album, no
 // source)"), which readLibraryIndex's `named.set(String(r.id), playlists.put(r.name))` stores for
-// a "" name and then pushes as a membership (db.ts:2284, 2308). Real store on a throwaway SQLite
+// a "" name and then pushes as a membership (db.ts:2286, 2310). Real store on a throwaway SQLite
 // file, the real gate over a stubbed auth(), forUser mapped to that file.
 import { describe, expect, it, vi } from "vitest";
 import type { Uid } from "@/lib/identity";

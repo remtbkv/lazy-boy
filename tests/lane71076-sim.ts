@@ -489,7 +489,7 @@ export function check(T: any[], stored: { lib: L | null; hist: H | null }, st = 
         for (const [pid, pt] of patches) if (pt.state !== "done") F("P3", `patch ${pid} never answered (${pt.state})`, i);
         for (const [hid, hd] of helds) if (!hd.done) F("H1x", `held ${hid} never answered`, i);
         // Only a refresh's plays count here: a fallback settle (both halves empty) leaves den-home's
-        // history unset by den-home.tsx:675's own early return, which is not the pair's promise.
+        // history unset by den-home.tsx:674's own early return, which is not the pair's promise.
         if (m.hist && m.hist.mem && dh.history !== m.hist.mem) {
           if (m.hist.applied.length) F("D1", "den-home's history state misses a refresh's patched payload", i);
           else st.dhUnsetNoPatch++;

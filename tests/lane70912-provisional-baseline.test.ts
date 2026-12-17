@@ -1,8 +1,8 @@
 // Lane 70912 (seeded properties over src/lib/optimistic-play.ts at ad948dbe) found where the count
 // baseline confirms the wrong play; lane 70961 fixes 70912-2 and adds the cases that pin each part
 // of the fix. Every case runs the client's own sequence: basePlays is songPlays over the rows on
-// screen (den-home.tsx:989), the mint folds the play in with addPlay (den-home.tsx:1011), and each
-// refresh reconciles against the server's day rows (den-home.tsx:896). The promise: "Confirmation
+// screen (den-home.tsx:988), the mint folds the play in with addPlay (den-home.tsx:1010), and each
+// refresh reconciles against the server's day rows (den-home.tsx:895). The promise: "Confirmation
 // is the count going up — the one signal that actually means 'the sync recorded my play'"
 // (optimistic-play.ts:35-36). 70912-1 (a play the screen never had) is Rem's call and not here.
 import { describe, expect, it } from "vitest";
@@ -24,7 +24,7 @@ const row = (plays: number, at: number, over: Partial<PlayRow> = {}): PlayRow =>
   ...over,
 });
 const other = { id: "t2", name: "Other", artist: "Band", uri: "spotify:track:t2" };
-/** The mint as den-home.tsx:989-1011 does it: baseline from the rows on screen, then addPlay. */
+/** The mint as den-home.tsx:988-1010 does it: baseline from the rows on screen, then addPlay. */
 function mint(view: PlayRow[], provs: Provisional[], at: number, pending = false, song: Partial<PlayRow> = {}) {
   const r = row(1, at, { ...song, ...(pending ? { pending: true } : {}) });
   const basePlays = songPlays(view, r.name, r.artist);

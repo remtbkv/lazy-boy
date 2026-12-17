@@ -1,9 +1,9 @@
 // Lane 70981, finding 70981-1: diffPlaylistList's imageChanges is slot-wise, so in the rewrite
 // tier it lists rows whose image did not move. store-diff.ts:149-150 promises "Rows whose image
 // moved, in incoming order. Meaningful for both `image-only` (it is the whole write) and
-// `rewrite` (the reinsert carries them anyway)." The code (store-diff.ts:196-220) compares
-// cached[i] with incoming[i], so a reorder or a replaced row reads as an image move.
-// No caller reads imageChanges outside the image-only tier (db.ts:2510, scripts/test-playlist-sync.mjs:131),
+// `rewrite` (the reinsert carries them anyway)." At 822511aa the code (store-diff.ts:196-220)
+// compared cached[i] with incoming[i], so a reorder or a replaced row read as an image move.
+// No caller reads imageChanges outside the image-only tier (db.ts:2512, scripts/test-playlist-sync.mjs:131),
 // so no write changes; red at 822511aa, green once imageChanges is keyed by id.
 import { describe, it, expect } from "vitest";
 import { diffPlaylistList, type PlaylistListRow } from "@/lib/store-diff";
