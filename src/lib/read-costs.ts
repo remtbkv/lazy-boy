@@ -56,7 +56,9 @@ const SCAN_PLUS_PROBE = 2;
 // ── The sync path ───────────────────────────────────────────────────────────────────────
 
 /** One sync call that lands nothing — the steady-state cron tick, the open tab's poll, and
- *  the on-load POST when the debounce lets it through.
+ *  the on-load POST when the debounce lets it through. That POST's onload-sync claim (the meta
+ *  upsert, db.ts:3415-3420, and a lost claim's single-key read-back, :3426) is outside the 159
+ *  and unledgered: `sync_onload` charges a won claim's sync alone, and a lost claim nothing.
  *
  *  MEASURED, not modeled: 159 rows, from the 15-second counter-vs-tick timeline run against
  *  the live counter on 2026-08-07 11:50 AM–12:00 PM ET (docs/READ_QUOTA.md's "Measurement
