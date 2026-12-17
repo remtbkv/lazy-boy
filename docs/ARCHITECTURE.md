@@ -219,7 +219,8 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   so a dead telemetry store empties those sections, not the page. Unset (or equal to Rem's URL),
   the log tables sit in Rem's database: tests, dev and the pre-migration single store. Its
   `api_log`, `client_metrics` and `cpu_meter` rows carry `user_id` (`-` in `cpu_meter` for no
-  user); `usage_ledger` and `budget_days` rows carry none.
+  user; NULL in `client_metrics`' `server-error` rows, src/instrumentation.ts); `usage_ledger` and
+  `budget_days` rows carry none.
 - **No replica.** A user's database serves every read, every write and all of its `meta`. The libSQL
   **embedded replica** that used to serve row-scanning reads was switched
   off in production on 2026-08-03 (each cold serverless instance bootstrapped the whole ~17 MB
