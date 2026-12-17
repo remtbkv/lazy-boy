@@ -263,7 +263,10 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   (`SyncOnLoad` → `POST /api/sync` on load, on tab-focus, and every 2 min in normal mode,
   5 min in economy and freeze (the interval each reply carries, `lib/budget/sync-interval.ts`);
   in freeze the route harvests nothing (`skipped: "freeze"`); server skips
-  if synced <60 s ago — so an open tab is effectively live, and the home history view also
+  if synced <60 s ago, or if another POST claimed the window <60 s ago (`acquireLock("onload-sync")`,
+  a `lock:onload-sync` row in `meta` taken after that check, so of overlapping POSTs one syncs,
+  and a claim whose sync failed still holds its 60 s), and a failed claim skips too
+  (`skipped: "store unavailable"`) — so an open tab is effectively live, and the home history view also
   re-reads on the same interval); and the **app-closed coverage** path — an **external pinger**
   hitting `/api/cron/sync` with the stored token every 2 min (the Zenbook's user timer
   `lazyboy-cron-sync.timer`, and the cron-job.org job with its own secret; next bullet), with a daily **Vercel Cron** (`vercel.json`) as the backstop. Every scheduled hit carries `Authorization: Bearer $CRON_SECRET`
@@ -345,7 +348,8 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   per-request freshness gate; that machinery was switched off in production on 2026-08-03 and
   deleted on 2026-08-11 (see "Retired: the embedded replica" below). What keeps reads cheap now
   is that the render paths barely read: Home paints from a payload materialized into `meta` on
-  the write path, and the day list + search filter a payload the browser already holds. Writes
+  the write path, and the day list, the All time list once the history payload has landed
+  (`home/memory-rows.ts`), and search filter a payload the browser already holds. Writes
   and everything touching `meta` were always on the primary — the token/lock rows must never be
   read from a copy another instance's refresh hasn't reached, which is the `invalid_grant` race
   `acquireLock` exists to prevent.
