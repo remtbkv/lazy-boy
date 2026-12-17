@@ -40,11 +40,12 @@ a rollback and for a suspected cross-user exposure are at the end.
   the identity check cannot run), actions answer `{ ok: false }`. A session whose Spotify
   grant is gone is refused everywhere. `/api/now-playing` answers `{playing:null}`;
   `/api/build` is deliberately public and carries no personal data. Also public, reading no
-  user data: `/` (a redirect to /home), `/login`, `/reconnect`, `/signed-out`, `/privacy` and
+  user data: `/` (a redirect to /home), `/reconnect`, `/signed-out`, `/privacy` and
   `/terms` with the legal pages' layout, the root layout and the `login` action (it starts a
-  sign-in). Auth.js's own `/api/auth/*` routes are public too: they take no `require*User()`
-  gate, run the identity check in the jwt callback (`src/lib/auth.ts:249`) and read only the
-  cookie holder's own token row after it (:256). The
+  sign-in). `/login` and Auth.js's own `/api/auth/*` routes are public too: they take no
+  `require*User()` gate, run the identity check in the jwt callback (`src/lib/auth.ts:249`) and
+  read only the cookie holder's own token row after it (:256); `/login` uses the answer only to
+  send a live session on to /home. The
   census (`tests/isolation/entry-points.test.ts`) and the authorization map
   (`docs/multi-user/AUTHZ.md`, every entry point against twelve principals through the real
   Auth.js) fail on an entry point nobody accounted for.
