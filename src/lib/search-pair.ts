@@ -73,7 +73,11 @@ export class SearchPair<L extends Payload, H extends Payload> {
 
   /** The history payload in memory, once its request answers (null: none, or it failed). */
   async held(): Promise<H | null> {
-    return this.hist ? await this.hist : null;
+    for (;;) {
+      const p = this.hist;
+      const v = p ? await p : null;
+      if (this.hist === p) return v;
+    }
   }
 
   /** A refresh's delta could not cover the plays since the held payload (refreshHistoryAction's
