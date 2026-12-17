@@ -48,3 +48,25 @@ it("71088-1: a JSON null body counts as no client snapshot and re-pages", async 
     stored: [["p1", [], "s1"]],
   });
 });
+
+// Lane 71216, finding 71153-1: a body that does not parse (empty, or not JSON) also counts as no client
+// snapshot and re-pages. route.ts:20's `.catch(() => ({}))` is what makes it so; without it req.json()
+// rejects and the route answers 500 (mutant 1a of lane 71153, which no test caught).
+it.each([
+  ["an empty body", ""],
+  ["a non-JSON body", "not json"],
+])("71153-1: %s counts as no client snapshot and re-pages", async (_label, body) => {
+  state.playlist = 0;
+  state.pages = 0;
+  state.stored = [];
+  const res = await POST(new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", body }), {
+    params: Promise.resolve({ id: "p1" }),
+  });
+  expect({ status: res.status, body: await res.json(), playlist: state.playlist, pages: state.pages, stored: state.stored }).toEqual({
+    status: 200,
+    body: { ok: true, changed: true, count: 0, snapshot: "s1" },
+    playlist: 1,
+    pages: 1,
+    stored: [["p1", [], "s1"]],
+  });
+});
