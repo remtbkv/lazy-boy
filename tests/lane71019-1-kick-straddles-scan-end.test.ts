@@ -1,10 +1,11 @@
 // Lane 71019, finding 71019-1 (shrunk from the seeded simulation, seed 24301 case 11, in
 // lane71019-library-sync-sim.test.ts). src/lib/playlists-sync.ts:23-24: "Overlapping triggers
 // ... collapse onto that user's running task instead of each kicking off a fresh scan", and
-// :48-49: "A store synced within the client's own 2h staleness window has nothing to scan for."
-// A kick that read a stale library_synced_at (:51) and is still awaiting the mode read (:61)
-// when the user's running scan finishes and stamps the store reaches the join check (:65-71)
-// with that task already done, so it starts a second full scan of a store synced 0 ms before.
+// :53-54: "A store synced within the client's own 2h staleness window has nothing to scan for."
+// Before lane 71080, a kick that read a stale library_synced_at (:56) and was still awaiting
+// the mode read (:66) when the user's running scan finished and stamped the store reached the
+// join check (:70-82) with that task already done, so it started a second full scan of a store
+// synced 0 ms before.
 //
 // Every collaborator is a vi.mock (token reads, store, Spotify client, syncLibrary); the
 // registry and budget/mode.ts are real. No store, no Spotify.
@@ -61,7 +62,7 @@ describe("71019-1: a kick whose reads straddle the end of the user's scan", () =
     expect(a.taskId).toBeDefined();
     expect(st.scans).toBe(1);
 
-    // Kick B reads the stale stamp and parks on the mode read (:61).
+    // Kick B reads the stale stamp and parks on the mode read (:66).
     const b = startLibrarySync(user);
     await flush();
     expect(st.modeCalls).toBe(2);
