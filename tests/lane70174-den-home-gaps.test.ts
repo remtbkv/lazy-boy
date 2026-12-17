@@ -411,7 +411,7 @@ describe("70174: the day click (den-home.tsx select)", () => {
     expect(tableRows()).toEqual(["Song T", "Song Y"]);
   });
 
-  it("D08:the payload's newest day comes from the server's rows, never the payload", async () => {
+  it("D08: the payload's newest day comes from the server's rows, never the payload", async () => {
     const server = [row("t1", "Song T"), row("t2", "Song T2 (after the payload was built)")];
     H.days.set(Y, [row("y1", "Song Y")]);
     await mount(STRIP, T, server);
