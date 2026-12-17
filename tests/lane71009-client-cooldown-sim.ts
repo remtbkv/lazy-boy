@@ -16,7 +16,7 @@ export const K = {
   HARD_BAN_S: 120,
   PERSIST_CAP_MS: 30 * 60 * 1000,
   PATIENT_MAX_MS: 2 * 60 * 1000,
-  PAD_MS: 250, // the code's pad (client.ts:128, 191, 224); the comments are silent on it
+  PAD_MS: 250, // the code's pad (client.ts:128, 193, 226); the comments are silent on it
 };
 
 // ---- PRNG ----

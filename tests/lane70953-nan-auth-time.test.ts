@@ -1,6 +1,6 @@
 // Lane 70953, finding 70953-1: checkIdentity's expiry rung lets auth_time NaN through.
 // src/lib/identity.ts:55 "A session lasts 30 days from its sign-in, enforced by `auth_time`" and
-// identity.ts:84 refuses only a non-number or a number past a bound; NaN is a number and fails
+// identity.ts:84 at 626ad9ff^ refuses only a non-number or a number past a bound; NaN is a number and fails
 // both comparisons, so a claim naming no sign-in moment is never expired and reaches the lookup.
 // Shrunk from seed 461139, case 52 of lane70953-identity-props.test.ts (176 of 15000 cases over
 // seeds 461139, 20261215 and 12648430, all shrinking to this one case).

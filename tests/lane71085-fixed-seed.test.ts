@@ -12,7 +12,7 @@ const dom = (at: number, p: Patch): Act => ({ t: "dom", at, p });
 const frames = (from: number, n: number, dt = 16): Act[] => Array.from({ length: n }, (_, i) => ({ t: "frame", at: from + dt * (i + 1) }) as Act);
 const field = (line: string, k: string) => line.match(new RegExp(`${k}=(\\S+)`))?.[1];
 
-describe("71085-1: an image that failed before the probe first saw it settles like a loaded one (search-perf.ts:77)", () => {
+describe("71085-1: an image that failed before the probe first saw it settles like a loaded one (search-perf.ts:76)", () => {
   it("shrunk: seed 710851, unit 2 case 163, 8 actions", () => {
     const s: Act[] = [
       { t: "dom", at: 6383, p: { k: "present", v: true } },
@@ -83,7 +83,7 @@ describe("71085-1: an image that failed before the probe first saw it settles li
   });
 });
 
-describe("71085-3: no art number on a line whose paint is a dash (search-perf.ts:85-87)", () => {
+describe("71085-3: no art number on a line whose paint is a dash (search-perf.ts:97-101)", () => {
   it("shrunk: seed 71085, shrink pass case 131, 5 actions", () => {
     const s: Act[] = [
       { t: "dom", at: 1018, p: { k: "present", v: true } },

@@ -518,7 +518,7 @@ export function check(run: Run): Verdict {
       }
       for (const [i, s] of starts) if (opUid(i) === h.uid && s.time >= h.time && s.time < h.time + h.holdMs! && s.seq > h.seq) relevant.P6 = true;
     }
-    // The hold is set when the shared refresh settles (token-core.ts:206-207), after the unlock's
+    // The hold is set when the shared refresh settles (token-core.ts:217-218), after the unlock's
     // store round trip, so it may run past the answer + Retry-After by that round trip: measure
     // its end from the settle (the first op of that uid ending on the answer's RefreshError).
     const settle = (h: Ev & { e: "fetchEnd" }) => {

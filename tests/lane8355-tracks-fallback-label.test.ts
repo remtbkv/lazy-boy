@@ -102,7 +102,7 @@ describe("8313-1: <Tracks>' fallback names the cause like the cold header read",
   });
 
   // 70789-2 (lane 70830): fake setTimeout carries the client's three transient retries
-  // (500 + 1000 + 1500 ms, client.ts:155-156) without waiting them out.
+  // (500 + 1000 + 1500 ms, client.ts:157-158) without waiting them out.
   it("a network error on the track read shows the neutral line, not a rate limit", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     const pending = render("plnet", 0);

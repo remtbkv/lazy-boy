@@ -95,7 +95,7 @@ describe("/api/now-playing: a failed context-name lookup keeps the track", () =>
   });
 
   // 70789-2 (lane 70830): fake setTimeout carries the client's three transient retries
-  // (500 + 1000 + 1500 ms, client.ts:155-156) without waiting them out.
+  // (500 + 1000 + 1500 ms, client.ts:157-158) without waiting them out.
   it("context lookup times out on every attempt: the track, nothing cached", async () => {
     const uri = "spotify:playlist:p7679timeout";
     vi.useFakeTimers({ toFake: ["setTimeout"] });

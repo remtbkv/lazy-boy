@@ -307,15 +307,15 @@ export function runReal(script: Act[], start: (q: string, i: Index) => () => voi
 }
 
 // ---------------------------------------------------------------- the reference model
-// From search-perf.ts's comments: :10 and :98 a mark counts at the second frame after the tick
-// that saw the change; :40-42 one line, only the last probe in a burst, none after cancel; :105
-// only our query's container counts; :116-118 only on-screen images; :77 a broken image
-// resolves too; :85-90 art floored at paint; :125-129 artAll after the visible set held (the
+// From search-perf.ts's comments: :10 and :109 a mark counts at the second frame after the tick
+// that saw the change; :41-43 one line, only the last probe in a burst, none after cancel; :116-117
+// only our query's container counts; :127-129 only on-screen images; :86 a broken image
+// resolves too; :94-99 art floored at paint; :136-140 artAll after the visible set held (the
 // frame count, 3, and "held" = same count, all loaded, are the code's constant, no comment gives
-// a number); :113-115 hydrated "x" answers with a dash; :135-137 rows on screen wait for paint;
-// :139 the 20 s bound. `broken`: "comment" = an image already broken when first seen resolves,
-// as :77 says, on the next frame that still sees it complete (lane 71122's guard against a lazy
-// image not yet requested), and a line whose paint mark never landed carries no art number (:85-87);
+// a number); :124-126 hydrated "x" answers with a dash; :146-148 rows on screen wait for paint;
+// :150 the 20 s bound. `broken`: "comment" = an image already broken when first seen resolves,
+// as :86 says, on the next frame that still sees it complete (lane 71122's guard against a lazy
+// image not yet requested), and a line whose paint mark never landed carries no art number (:100-101);
 // "code" = the image waits for an event and art keeps its number without paint, as search-perf.ts
 // did before lane 71122 (findings 71085-1 and 71085-3; a diagnostic run).
 // lateArt (an observation, not a promise): the probe logged an artAll while the visible set in
@@ -428,7 +428,7 @@ export function model(script: Act[], broken: "comment" | "code"): ModelOut {
             if (art1 != null) art1 = Math.max(art1, painted);
             if (artAll != null) artAll = Math.max(artAll, painted);
           } else if (broken === "comment") {
-            art1 = artAll = null; // :85-87 art appears with its row; GOTCHAS "a dash means it never arrived"
+            art1 = artAll = null; // :94-96, :100-101 art appears with its row; GOTCHAS "a dash means it never arrived"
           }
           const rel = (t: number | null) => (t == null ? "—" : `${Math.round(t - p.t0)}ms`);
           line.set(i, `[lb-perf] “${p.q}” rows=${p.rows} paint=${rel(painted)} art1=${rel(art1)} artAll=${rel(artAll)} stats=${rel(stats)} index=${p.index}`);
