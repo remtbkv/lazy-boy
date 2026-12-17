@@ -2498,11 +2498,11 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
     // Same playlists, same names, same owners, same counts, same order — only artwork URLs
     // rotated. That is not a structural change and must not be treated as one: no delete-all,
     // no reinsert, no purge, no full orphan pass. Just the rows whose image moved.
-    //   • NO library_seq. The library search payload reads `SELECT id, name FROM playlists`
-    //     and takes its art from `tracks` — playlist artwork is not in it — so this cannot
-    //     make it stale, and its ETag carries a daily date bucket that bounds an in-place
-    //     re-tag to ~72h for a daily visitor, 24 h more per day away
-    //     (src/app/api/search/library/route.ts:42-47).
+    //   • NO library_seq. The library search payload reads `SELECT id, name FROM playlists` and
+    //     takes its art from `tracks` — playlist artwork is not in it — so this cannot make it
+    //     stale, and its ETag carries a daily date bucket that bounds an in-place re-tag to ~72h
+    //     for a daily visitor, 24 h more per day away, longer while the lapsed body is served again
+    //     at each later read until a refresh succeeds (src/app/api/search/library/route.ts:42-47).
     //   • YES write_seq. The grid's cache entry (getStoredPlaylists) is keyed on the marker,
     //     and the rule at the top of this file is that any write to a table a cached read
     //     serves announces itself. An unannounced image update serves the old art until the
