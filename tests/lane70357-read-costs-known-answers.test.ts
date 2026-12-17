@@ -3,7 +3,7 @@
 // same read-costs function the store calls, so a wrong coefficient or constant inside it moves
 // both sides and stays green. Each row here is a known answer the file's own comments or
 // docs/READ_QUOTA.md state, computed by hand: the calibration store (read-costs.ts:33-44, READ_QUOTA
-// "State when this was written"), the measured steady tick (:58-68), and the per-path figures each
+// "State when this was written"), the measured steady tick (:58-70 at 892f8364), and the per-path figures each
 // comment quotes. Every value is a modeled rows-read charge /usage lists under its reader.
 import { describe, expect, it } from "vitest";
 import {
@@ -30,7 +30,7 @@ describe("70357: the calibration store is the Aug 6 reading (read-costs.ts:33-44
 });
 
 describe("70357: the sync path's charges", () => {
-  it("a tick that lands nothing is the measured 159 (read-costs.ts:61-68)", () => {
+  it("a tick that lands nothing is the measured 159 (read-costs.ts:63-70 at 892f8364)", () => {
     expect(STEADY_SYNC_TICK_ROWS).toBe(159);
   });
   it("a landed tick is the steady 159 plus the 50-row orphan pass: 209", () => {
