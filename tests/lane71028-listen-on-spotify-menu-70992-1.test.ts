@@ -5,6 +5,7 @@
 // Lane 71044, finding 71035-1: the link also carries the menu's item classes (the phone hit area) and
 // its onClick is the menu's onClose; the close test calls the component as a function with React's
 // hooks stubbed, the harness of tests/lane70228-track-menu-action-targets.test.ts (no test DOM).
+// Lane 71302, findings 71257-1, 71257-2 and 71257-3: the link has a display class, the playOnly menu offers no Share, and every menu ends with the link.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -51,6 +52,11 @@ function expectOneLink(html: string) {
   expect(links[0].rel?.split(" ").sort()).toEqual(["noopener", "noreferrer"]);
   // A full-width padded row like the other items, not an inline text-height link (71035-1).
   expect(links[0].class?.split(" ")).toEqual(expect.arrayContaining(["w-full", "px-2.5", "py-2"]));
+  // w-full and py-2 size only a block-level box, and the menu container is not a flex parent (71257-1).
+  const cls = links[0].class?.split(/\s+/) ?? [];
+  expect(cls.some((c) => c === "flex" || c === "block" || c === "grid")).toBe(true);
+  // Every menu ends with Listen on Spotify, ARCHITECTURE.md (71257-3).
+  expect(html.endsWith("Listen on Spotify</a></div>")).toBe(true);
 }
 
 describe("70992-1: Listen on Spotify on every song menu", () => {
@@ -65,6 +71,9 @@ describe("70992-1: Listen on Spotify on every song menu", () => {
   it("Home's playOnly menu (day and search rows) links the song on Spotify", async () => {
     const html = await render({ withPlay: true, playOnly: true, playFrom: [{ id: "p1", name: "Mix" }] });
     expect(html).not.toContain("Save to Liked Songs");
+    // No Share on the playOnly menu, track-context-menu.tsx:72 (71257-2); control: a full menu offers it.
+    expect(html).not.toMatch(/>Share<\/button>/);
+    expect(await render({})).toMatch(/>Share<\/button>/);
     expectOneLink(html);
   });
 });
