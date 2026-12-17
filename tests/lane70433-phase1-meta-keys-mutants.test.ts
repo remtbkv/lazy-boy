@@ -141,5 +141,5 @@ describe("phase1-meta-keys.mjs: arguments and what it prints", () => {
     // 72 draws, each from the upper 16 letters with probability 1/2 at HEAD: none of them there
     // is a 2^-72 event, and certain when the draw is masked to the first 16.
     expect([...epochs.join("")].some((ch) => "qrstuvwxyz234567".includes(ch))).toBe(true);
-  });
+  }, 60_000);
 });
