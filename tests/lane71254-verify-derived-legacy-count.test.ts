@@ -1,4 +1,4 @@
-// Lane 71254 (red at HEAD): a legacy plain-number unique_song_count, on the known-answer store below.
+// Lane 71254 (red at 52db09dc): a legacy plain-number unique_song_count, on the known-answer store below.
 // Known answers worked out by hand:
 //   playlist_tracks hold Nine Inch Nails "Hurt" (t1), Johnny Cash "Hurt" (t2), "hurt" by "nine
 //   inch nails" (t3, t1's song by letter case) and Artist "Song X" (t4), t1 twice: 3 songs
@@ -78,9 +78,10 @@ describe("lane 71254: verify-derived reads a legacy plain-number count", { shuff
     c.close();
   });
 
-  // verify-derived.mjs:129 "Stored as {n, seq} since 2026-08-19 (seq-aware staleness); plain
-  // numbers predate that." with a catch branch for them (:133-135); but JSON.parse("3") is 3, not a
-  // throw, and Number((3).n) || 0 is 0, so the branch never sees a plain number.
+  // At 52db09dc, verify-derived.mjs:129 "Stored as {n, seq} since 2026-08-19 (seq-aware staleness);
+  // plain numbers predate that." with a catch branch for them (:133-135); but JSON.parse("3") is 3,
+  // not a throw, and Number((3).n) || 0 is 0, so the branch never saw a plain number. Today :133-134
+  // read a bare JSON number as n (lane 71284), and the catch is :135-137 (lane 71346, finding 71290-2).
   it("a legacy plain-number value equal to n passes", async () => {
     await setMeta("unique_song_count", "3");
     const r = run();

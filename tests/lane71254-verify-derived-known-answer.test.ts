@@ -85,4 +85,13 @@ describe("lane 71254: verify-derived's report on a hand-made store", { shuffle: 
     expect(r.stdout).toContain("unique_song_count MISMATCH — re-checking in 2000ms (write may have been in flight)");
     expect(r.ms).toBeGreaterThanOrEqual(1900);
   });
+
+  // Lane 71346, finding 71290-1: the only case that reads `re-checking in 0ms`, so the only pin that
+  // verify-derived.mjs:33 reads VERIFY_RECHECK_MS at all (with `Number(2000)` every other test passes).
+  it("VERIFY_RECHECK_MS 0: the re-check waits 0 ms", async () => {
+    await setMeta("unique_song_count", '{"n":5,"seq":1}');
+    const r = run();
+    expect(r.status, r.out).toBe(1);
+    expect(r.stdout).toContain("unique_song_count MISMATCH — re-checking in 0ms (write may have been in flight)");
+  });
 });
