@@ -40,6 +40,19 @@ export async function POST() {
   if (last && Date.now() - new Date(last).getTime() < STALE_MS) {
     return Response.json({ ok: true, skipped: true, intervalMs });
   }
+  // last_sync is stamped only once a sync's Spotify read lands, so POSTs that overlap all pass
+  // the check above; claim the window as the cron tick does, so one of them syncs (finding
+  // 71087-1). A failed claim skips, as the tick's failed stamp does. STALE_MS - 1: a lock is
+  // free only once its expiry has passed (db.ts acquireLock), so this one frees at 60 s, where
+  // the check above lets a sync through.
+  let claimed: string | null;
+  try {
+    claimed = await store.acquireLock("onload-sync", STALE_MS - 1);
+  } catch (e) {
+    console.error("[sync] onload claim failed", e);
+    return Response.json({ ok: true, skipped: "store unavailable", intervalMs });
+  }
+  if (!claimed) return Response.json({ ok: true, skipped: true, intervalMs });
   try {
     const { added, skipped } = await syncRecentPlays(
       spotifyClient(user.uid, accessToken, false, "onload-sync"),
