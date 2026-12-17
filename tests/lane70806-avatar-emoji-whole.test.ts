@@ -50,4 +50,15 @@ describe("70806: the avatar keeps a many-code-point emoji whole", () => {
     expect(await fallbackFor(" Rem")).toBe(" ");
     expect(await fallbackFor("   ")).toBe(" ");
   });
+
+  // Lane 71374 (finding 70879-1): a browser without Intl.Segmenter (Next 16 targets Firefox 111)
+  // falls back to the first code point instead of throwing during hydration.
+  it("without Intl.Segmenter the first code point shows, with no throw", async () => {
+    vi.stubGlobal("Intl", { ...Intl, Segmenter: undefined });
+    try {
+      expect(await fallbackFor("🇰🇬 Rem")).toBe("🇰");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
