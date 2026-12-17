@@ -44,7 +44,7 @@ import {
   searchPlaysAction,
 } from "../history-actions";
 import { DayCards } from "./day-cards";
-import { buildAllTime, rowsFromMemory } from "./memory-rows";
+import { buildAllTime, refreshWant, rowsFromMemory, shownRows } from "./memory-rows";
 
 import { SearchIsland } from "../search-island";
 
@@ -831,9 +831,9 @@ export function DenHome({
       const run = ++refreshRun.current;
       const at = selected;
       // A pinned past day is frozen history, and a search owns its own result set: in both
-      // cases refresh the stats but skip rows we'd only overwrite with identical ones.
-      const followingLatest = selected === (daily[0]?.day ?? null);
-      const want = searching ? null : selected === "all" ? "all" : followingLatest ? "latest" : null;
+      // cases refresh the stats but skip rows we'd only overwrite with identical ones. All time
+      // answered from memory is skipped too: the patch below re-renders it (71204-3).
+      const want = refreshWant(selected, daily[0]?.day ?? null, searching, memoryAllTime !== null);
       // Tell the server the newest play minute the in-memory index holds, so it can hand
       // back exactly the plays the index is missing — including ones the cron tick synced
       // (those return added=0 here and would otherwise slip through until the next payload).
@@ -1223,10 +1223,12 @@ export function DenHome({
     }
   };
 
+  // All time follows the payload's list once it is in (memory-rows.ts shownRows, 71204-3).
+  const viewTracks = shownRows(selected, memoryAllTime, tracks);
   const dayRows = useMemo(() => {
     const f = dir === "asc" ? 1 : -1;
-    return [...tracks].sort((a, b) => f * compareTracks(a, b, sort));
-  }, [tracks, sort, dir]);
+    return [...viewTracks].sort((a, b) => f * compareTracks(a, b, sort));
+  }, [viewTracks, sort, dir]);
 
   // Phone day view: one row PER PLAY (newest first), not per song with a count — a song
   // played twice appears twice, in its actual slots (Rem, 2026-08-13). Desktop (sortable

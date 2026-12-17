@@ -80,3 +80,30 @@ export function rowsFromMemory(
   if (!mem?.newest || day >= mem.newest) return null;
   return mem.rows.get(day) ?? [];
 }
+
+/** The view a refresh asks refreshHistoryAction for rows of (den-home.tsx doRefresh's `want`):
+ *  none while searching (the search owns its result set) or on a pinned past day (frozen
+ *  history), "latest" on the newest day, and "all" only while memory cannot answer All time
+ *  (`allTimeInMemory`): once it can, the server's list rides the slow marker and would replace
+ *  the patched payload's on screen (lane 71225, finding 71204-3). */
+export function refreshWant(
+  view: string,
+  latestDay: string | null,
+  searching: boolean,
+  allTimeInMemory: boolean,
+): "all" | "latest" | null {
+  if (searching) return null;
+  if (view === "all") return allTimeInMemory ? null : "all";
+  return view === latestDay ? "latest" : null;
+}
+
+/** The rows the table shows for `view`: All time follows the payload's list (buildAllTime) once
+ *  it is in, so a patch re-renders it and server rows already in `tracks` (a click or refresh
+ *  that set out before the payload landed) do not replace it; every other view shows `tracks`. */
+export function shownRows(
+  view: string,
+  allTime: TrackStats[] | null,
+  tracks: TrackStats[],
+): TrackStats[] {
+  return view === "all" && allTime ? allTime : tracks;
+}
