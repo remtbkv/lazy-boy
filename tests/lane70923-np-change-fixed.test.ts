@@ -10,7 +10,7 @@ const song = (id: string, progressMs: number, durationMs = 200_000, isPlaying = 
   durationMs,
 });
 
-// np-change.ts:31 "A change this soon after an in-app play is that play landing." A click that
+// np-change.ts:32 "A change this soon after an in-app play is that play landing." A click that
 // went out after the change (by the answer's own estimate, receivedAt − p_new) cannot be what
 // caused it; the row belongs with natural or skip.
 describe("70923-1: an in-app click after the change does not make it kind=in-app", () => {

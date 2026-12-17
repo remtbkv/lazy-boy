@@ -1,5 +1,5 @@
 // Lane 70885, layer B harness: N tabs, each a real PollLoop + real leaderElection wired the way
-// src/components/now-playing-context.tsx:421-556 wires them (visibility → wake or claim, the 12 s
+// src/components/now-playing-context.tsx:422-565 wires them (visibility → wake or claim, the 12 s
 // rescue that claims after 24 s without a fresh state, onChange → start(seed if under 6 s old) or
 // stop, plus lane 70962's re-claim on a visible stand-down within RECLAIM_MS of being shown as
 // leader, close → stop + dispose), over a scripted clock (no real timers, no network) and a Web
@@ -23,7 +23,7 @@ import {
 import { NOW_PLAYING_MIN_POLL_MS } from "@/lib/budget/modes";
 
 const MAX_SCHEDULE_MS = 20 * 60_000; // now-playing-poll.ts:31
-const POLL_MS = STEADY_MS; // now-playing-context.tsx:113
+const POLL_MS = STEADY_MS; // now-playing-context.tsx:114
 
 export function mulberry32(a: number) {
   return () => {
@@ -294,7 +294,7 @@ export async function runCase(spec: CaseSpec): Promise<{ violations: Violation[]
     const t = clock.now;
     stats.sends++;
     tab.sends++;
-    // L4 (:220 "at most one request in flight"; context :545 "the lock holder is the sole poller")
+    // L4 (:220 "at most one request in flight"; context :550 "the lock holder is the sole poller")
     if (tab.inFlight > 0) fail("L4-one-in-flight", `tab ${tab.n} sent with ${tab.inFlight} out`);
     if (!tab.loop.running) fail("L4-sole-poller", `tab ${tab.n} sent while its loop is stopped`);
     if (!tab.open) fail("L4-sole-poller", `closed tab ${tab.n} sent`);
@@ -366,7 +366,7 @@ export async function runCase(spec: CaseSpec): Promise<{ violations: Violation[]
     if (tab.visible === v) return;
     tab.visible = v;
     if (!v) return;
-    // context :425-429 onVisible
+    // context :428-434 onVisible
     if (tab.isLeader) {
       tab.shownAsLeaderAt = clock.now;
       if (tab.loop.running) kickExpect(tab, true);
@@ -429,23 +429,23 @@ export async function runCase(spec: CaseSpec): Promise<{ violations: Violation[]
     const openTabs = tabs.filter((x) => x.open);
     const leaders = openTabs.filter((x) => x.isLeader);
     const running = tabs.filter((x) => x.loop.running);
-    // L1 (:331 "One leader per browser")
+    // L1 (:344 "One leader per browser")
     if (leaders.length > 1) fail("L1-one-leader", `leaders ${leaders.map((x) => x.n)}`);
     if (running.length > 1) fail("L1-one-leader", `running loops ${running.map((x) => x.n)}`);
-    // L2: a leader whenever a tab is open (:331-334, a queued tab "takes over when the stealer closes")
+    // L2: a leader whenever a tab is open (:344-350, a queued tab "takes over when the stealer closes")
     // (settled: no grant or rejection on its way, so nothing will make a leader without a new event)
     if (openTabs.length > 0 && leaders.length === 0) {
       leaderlessSince ??= clock.now;
       fail("L2-leader-exists", `open ${openTabs.map((x) => `${x.n}${x.visible ? "v" : "h"}`)}, none leads; queue ${locks.queue.length}, holder ${locks.holder ? "set" : "none"}`);
     } else leaderlessSince = null;
-    // L3 (:331 "the leader is a VISIBLE tab whenever one exists")
+    // L3 (:344 "the leader is a VISIBLE tab whenever one exists")
     const anyVisible = openTabs.some((x) => x.visible);
     if (anyVisible && leaders.length === 1 && !leaders[0].visible) {
       hiddenLeadSince ??= clock.now;
       if (!spec.multi) fail("L3-visible-leader", `leader ${leaders[0].n} hidden, visible ${openTabs.filter((x) => x.visible).map((x) => x.n)}`);
     } else hiddenLeadSince = null;
-    // L10: context.tsx:536-537 "A visible tab that hasn't applied a fresh state in 4 poll periods
-    // takes the lead" — checked every 2 periods (:543), so a visible follower stays one with a
+    // L10: context.tsx:541-542 "A visible tab that hasn't applied a fresh state in 4 poll periods
+    // takes the lead" — checked every 2 periods (:548), so a visible follower stays one with a
     // state over 4 periods old for at most one check interval plus the lock latency.
     for (const x of openTabs) {
       const stale = clock.now - (shared?.at ?? -Infinity);
@@ -494,7 +494,7 @@ export async function runCase(spec: CaseSpec): Promise<{ violations: Violation[]
           tab.isLeader = false;
           tab.loop.stop();
           tab.election.dispose();
-          // context :558-567 cleanup; the browser then shows a neighbour if the closed tab was shown
+          // context :568-577 cleanup; the browser then shows a neighbour if the closed tab was shown
           if (!spec.multi && lastVisible === tab) {
             const rest = tabs.filter((x) => x.open);
             lastVisible = rest[rest.length - 1] ?? null;
@@ -524,7 +524,7 @@ export async function runCase(spec: CaseSpec): Promise<{ violations: Violation[]
         const tab = pickOpen(ev.which);
         if (tab) setVisible(tab, !tab.visible);
       } else if (ev.kind === "action") {
-        // context :403-406 refresh(): the leader kicks its loop (a follower's one-off fetch is not the loop's)
+        // context :404-407 refresh(): the leader kicks its loop (a follower's one-off fetch is not the loop's)
         const leader = openTabs.find((x) => x.isLeader);
         if (leader && openTabs.some((x) => x.visible)) {
           if (leader.loop.running) kickExpect(leader, false);

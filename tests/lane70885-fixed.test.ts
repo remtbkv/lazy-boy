@@ -179,7 +179,7 @@ describe("70885-2: the leader is a visible tab whenever one exists (now-playing-
 
   // 70885-3: two windows. The second window's tab leads; minimizing that window hides it, and the
   // first window's visible tab gets no visibilitychange, so nothing claims until the provider's
-  // staleness rescue (context.tsx:536-543, a state over 24 s old, checked every 12 s).
+  // staleness rescue (context.tsx:538-548, a state over 24 s old, checked every 12 s).
   // Lane 70962 took the doc fix: now-playing-poll.ts's leaderElection comment and
   // NOW_PLAYING_LATENCY.md §7 name this exception, and this case pins it (the rescue's claim is
   // the provider case "70885-3 pin" below).
@@ -198,7 +198,7 @@ describe("70885-2: the leader is a visible tab whenever one exists (now-playing-
     const b = tab(true); // window 2, opened visible: steals
     await clock.runUntil(20, () => {});
     await flush();
-    b.visible = false; // window 2 minimized (a hidden tab claims nothing, :339)
+    b.visible = false; // window 2 minimized (a hidden tab claims nothing, :356)
     await clock.runUntil(20_000, () => {});
     await flush();
     // the documented exception: no visibilitychange in window 1, so the hidden tab still leads

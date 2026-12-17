@@ -1,5 +1,5 @@
 // Lane 70929, finding 70929-1: a signal carried by a Request input never reaches doFetch.
-// store-fetch.ts:57 promises "Caller-supplied signals win.", but :64 reads only `init?.signal`, so a
+// At bb3f795a^, store-fetch.ts:57 promises "Caller-supplied signals win.", but :64 reads only `init?.signal`, so a
 // caller that hands the store fetch `new Request(url, { signal })` (the FetchLike signature takes
 // RequestInfo) gets a 15 s AbortSignal.timeout instead, and aborting its controller stops nothing.
 // Shrunk from the seeded simulation (tests/sim-70929.test.ts, property signal-request): seeds
