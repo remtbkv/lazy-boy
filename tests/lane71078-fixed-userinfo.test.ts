@@ -1,0 +1,31 @@
+// Lane 71078, finding 71078-1 (property P-U3, seeds 71078 / 20261217 / 424242, every case red).
+// CLAUDE.md:95: userinfo.ts is "sign-in's raw /v1/me read; any non-OK answer (the dev-mode 403
+// among them) becomes the spotify-not-registered profile". userinfo.ts:35 reads the body before it
+// looks at the status, so a non-OK answer whose body read fails rejects instead. Shrunk case: status
+// 403 (the dev-mode refusal; P-U3's shrink to the lowest status gives 300, same result), a body
+// stream that errors before its first byte, access token "at". Scratch, never committed.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SPOTIFY_NOT_REGISTERED, spotifyUserinfo } from "@/lib/spotify/userinfo";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const brokenBody = () =>
+  new ReadableStream<Uint8Array>({
+    start(ctrl) {
+      ctrl.error(new TypeError("terminated (stub: connection reset mid-body)"));
+    },
+  });
+
+describe("71078-1: a non-OK /v1/me answer whose body cannot be read", () => {
+  for (const status of [403, 300]) {
+    it(`status ${status}: resolves the not-registered profile, no throw`, async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.stubGlobal("fetch", async () => new Response(brokenBody(), { status }));
+      const p = await spotifyUserinfo({ tokens: { access_token: "at" } });
+      expect(p.id).toBe(SPOTIFY_NOT_REGISTERED);
+    });
+  }
+});

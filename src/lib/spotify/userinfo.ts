@@ -32,7 +32,7 @@ export async function spotifyUserinfo({
     // account (multi-user PLAN.md §5.1; static check S5).
     cache: "no-store",
   });
-  const body = await res.text();
+  const body = await res.text().catch(() => "");
   if (!res.ok) {
     console.warn(`[auth] spotify /v1/me answered ${res.status}: ${body.slice(0, 200)}`);
     return { id: SPOTIFY_NOT_REGISTERED, display_name: null, email: null, images: [] };
