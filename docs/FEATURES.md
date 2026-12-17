@@ -136,8 +136,8 @@ against the primary.
   downloads it again; that is how a track's fields refreshed by a listen-history sync (db.ts
   `recordPlays`, no `library_seq` bump) reach it, up to ~72h late for a visitor who opens Home
   every UTC day and 24 h later for each day away (the server entry's 24 h `revalidate`, then the
-  stale body Next serves once after it lapses while it refreshes, which the browser holds to the
-  end of that UTC day).
+  stale body Next serves once (again at each later read until a refresh succeeds) after it lapses
+  while it refreshes, which the browser holds to the end of that UTC day).
 - `/api/search/history` — every played song plus every individual play as
   `[track, minute, source]` (2,959 songs, 7,050 plays, 168 KB gzipped); a catalog (backfill)
   play carries a fourth slot, `1`, which an unscoped search ignores and Home's day lists skip, as

@@ -43,8 +43,8 @@ export async function GET(req: Request) {
   // in-place re-tag of a track's name or art, so without it a stale copy could live
   // indefinitely. With it, staleness is bounded at ~72h for a visitor who comes every UTC day,
   // plus 24 h for each day away: the server entry's 24 h `revalidate` (db.ts), then the stale
-  // body Next serves once after it lapses while it refreshes, which this tag holds to the end of
-  // that UTC day.
+  // body Next serves once (again at each later read until a refresh succeeds) after it lapses
+  // while it refreshes, which this tag holds to the end of that UTC day.
   const epoch = await store.storeEpoch();
   const day = new Date().toISOString().slice(0, 10);
   const etag = `"lib-${LIBRARY_INDEX_SHAPE}-${user.uid}-${epoch}-${version}-${day}"`;

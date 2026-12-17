@@ -2143,12 +2143,12 @@ export { LIBRARY_INDEX_SHAPE, HISTORY_INDEX_SHAPE };
  *  that moves on every play, and this payload is the half that must survive a listening
  *  session in the browser cache.
  *
- *  STALENESS BOUND: it does not move for an in-place edit of a track's name, artist, album or
- *  art (a re-tag by Spotify, or a play sync refreshing a track's fields). Those are bounded to
- *  ~72h for a visitor who comes every UTC day, plus 24 h for each day away, by the cache
- *  entry's own `revalidate` (24 h), the stale body unstable_cache serves once after it lapses
- *  (the refresh lands after the answer; next 16.2.6 unstable-cache.js:193-201), and the ETag's
- *  daily bucket, which holds that body in the browser to the end of the UTC day (the bucket only
+ *  STALENESS BOUND: it does not move for an in-place edit of a track's name, artist, album or art (a
+ *  re-tag by Spotify, or a play sync refreshing a track's fields). Those are bounded to ~72h for a
+ *  visitor who comes every UTC day, plus 24 h for each day away, by the cache entry's own `revalidate`
+ *  (24 h), the stale body unstable_cache serves once (again at each later read until a refresh succeeds)
+ *  after it lapses (the refresh lands after the answer; next 16.2.6 unstable-cache.js:193-201), and the
+ *  ETag's daily bucket, which holds that body in the browser to the end of the UTC day (the bucket only
  *  re-validates the browser; the body it re-validates against is this entry).
  *
  *  Returns null when the store can't be read — the caller must serve uncached rather than
