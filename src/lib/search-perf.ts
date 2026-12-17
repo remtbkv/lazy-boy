@@ -66,7 +66,15 @@ export function startSearchProbe(query: string, index: IndexStatus): () => void 
   };
 
   const track = (img: HTMLImageElement) => {
-    if (imgs.has(img)) return;
+    if (imgs.has(img)) {
+      // An image that failed before this probe first saw it (a row kept from the previous
+      // keystroke) fires no event again; it reads complete with naturalWidth 0. It settles on
+      // the next frame that still sees it complete, not at first sight, so that an on-screen
+      // lazy image the browser has not requested yet, if it reads complete too, is requested
+      // (and so no longer complete) before then.
+      if (imgs.get(img) == null && img.complete) imgs.set(img, performance.now());
+      return;
+    }
     if (img.complete && img.naturalWidth > 0) {
       imgs.set(img, performance.now());
       return;
@@ -88,6 +96,8 @@ export function startSearchProbe(query: string, index: IndexStatus): () => void 
     if (painted != null) {
       if (art1 != null) art1 = Math.max(art1, painted);
       if (artAll != null) artAll = Math.max(artAll, painted);
+    } else {
+      art1 = artAll = null; // no row painted, so no art on screen either
     }
     console.log(
       `[lb-perf] “${query}” rows=${rowCount} paint=${rel(painted)} art1=${rel(art1)} ` +
