@@ -54,7 +54,7 @@ describe("history-days.ts", () => {
     ...over,
   });
 
-  it("D1: with no offset argument (den-home.tsx:306) a play buckets on the RUNTIME's local day", () => {
+  it("D1: with no offset argument (den-home.tsx:325) a play buckets on the RUNTIME's local day", () => {
     // New York in winter: getTimezoneOffset() is +300, i.e. UTC−5 → 03:30Z is 22:30 the day before.
     vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(300);
     const d = buildDays(payload({ plays: [[0, MIN("2026-12-10T03:30:00Z"), 0]] }));
@@ -157,7 +157,7 @@ describe("handoff.ts", () => {
     return polls;
   };
 
-  it("H4: handoffRun caps the run at the song (den-home.tsx:998 adds it to today's listened time)", () => {
+  it("H4: handoffRun caps the run at the song (den-home.tsx:1005 adds it to today's listened time)", () => {
     expect(handoffRun({ startAt: T, durationMs: 180 * S }, T + 3_600 * S)).toBe(180 * S);
   });
 
