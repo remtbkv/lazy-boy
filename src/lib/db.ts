@@ -1524,9 +1524,11 @@ async function searchHistory(u: UserDb, query: string, limit = 300): Promise<Tra
 // no tracks in it and every client silently lost its index).
 // The rule, for all of these: CHANGING THE RETURN SHAPE OF A CACHED READ MEANS MOVING ITS CACHE
 // KEY in the same commit — bump a shape token in the key parts (what the search payloads do) or
-// rename the key array. `TrackStats`, `DayStats` and `StoredPlaylist` are the shapes the four
+// rename the key array. `TrackStats`, `DayStats` and `StoredPlaylist` are the shapes the five
 // entries below serve; add or remove a field on any of them and their keys must move with it.
-// A stale-shaped entry cannot be detected at runtime and does not expire for a day.
+// A stale-shaped entry cannot be detected at runtime and does not expire for a day
+// (`FROZEN_TTL_S`: "plays-by-day-frozen", like the two search payloads) or an hour
+// (`LIVE_TTL_S`: "all-time-plays", "daily-stats", "plays-by-day-live", "stored-playlists").
 const FROZEN_TTL_S = 86_400; // a frozen day re-reads at most once a day (see above)
 const LIVE_TTL_S = 3_600; // garbage bound only; write_seq in the key is what keeps these fresh
 // A day is frozen once it is today-2 or older in the user's zone.
