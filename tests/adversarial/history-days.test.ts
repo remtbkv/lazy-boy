@@ -1,6 +1,6 @@
 // ADVERSARIAL — src/lib/history-days.ts
-// Expectations from the file's own comments (lines 20-30, 32-35, 37-53, 61-63, 86-95,
-// 118-119) and db.ts's TrackStats.source doc (db.ts:107, "where it was played from on the
+// Expectations from the file's own comments (lines 21-31, 33-36, 38-68, 76-78, 103-112,
+// 135-139) and db.ts's TrackStats.source doc (db.ts:145, "where it was played from on the
 // MOST RECENT play").
 
 import { describe, expect, it } from "vitest";
@@ -47,7 +47,7 @@ describe("buildDays — degenerate payloads", () => {
 
   it("newest never names a day the client holds no rows for", () => {
     // `newest` is the frontier: "Days strictly older than this are fully covered"
-    // (history-days.ts:26-29) and den-home.tsx:284 routes `day >= newest` to the server.
+    // (history-days.ts:26-29) and memory-rows.ts:80 routes `day >= newest` to the server.
     // A frontier pointing at a day with nothing in it is not a day the payload covers.
     const d = buildDays(
       payload({
@@ -136,7 +136,7 @@ describe("buildDays — conservation", () => {
 
   it("per-day play rows stay newest-first", () => {
     // "Plays arrive newest-first, so each day's per-play list is already newest-first."
-    // (history-days.ts:118)
+    // (history-days.ts:135)
     const d = buildDays(build(), EST);
     for (const list of d.playRows.values()) {
       for (let i = 1; i < list.length; i++) {
@@ -225,9 +225,10 @@ describe("buildDays — the same song under two track indices", () => {
   });
 
   it("per-play row ids stay unique when both indices play in the same minute", () => {
-    // playRows ids are `identity@minute` (history-days.ts:67); the day list uses `id` as the
-    // React key (history-days.ts:93-95). Two indices of one song sharing a minute — the very
-    // dual-id payload history-patch.ts:57-59 says exists — collide.
+    // playRows ids were `identity@minute` (history-days.ts:67 at 04b86f84^), now
+    // identity@minute#position (history-days.ts:82-84); the day list uses `id` as the
+    // React key (history-days.ts:111-112). Two indices of one song sharing a minute — the very
+    // dual-id payload history-patch.ts:60-62 says exists — collided under identity@minute.
     const hist = dual();
     const m = MIN("2026-08-20T12:00:00Z");
     hist.plays = [
@@ -241,7 +242,7 @@ describe("buildDays — the same song under two track indices", () => {
 
   it("a day row's source is the song's most recent play OVERALL, across both indices", () => {
     // history-days.ts:46-53 states the rule in as many words ("the song's most recent play
-    // OVERALL, not its last play that day"), and db.ts:107 defines TrackStats.source the same
+    // OVERALL, not its last play that day"), and db.ts:145 defines TrackStats.source the same
     // way. `latestSource` is keyed by TRACK INDEX, so when the song's newest play sits under
     // the sibling id, an older day's row reports the wrong source — the identity-vs-index
     // defect that history-patch.ts fixed for the seen-set (audit T2.5) but this file did not.
@@ -270,7 +271,7 @@ describe("buildDays — the same song under two track indices", () => {
 
 describe("buildDays — grouped row ordering and stamps", () => {
   it("sorts a day by plays desc, then lastPlayed desc", () => {
-    // history-days.ts:113-115
+    // history-days.ts:130-132
     const hist = payload({
       tracks: [
         ["A", "X", -1, -1, 0],
@@ -292,7 +293,7 @@ describe("buildDays — grouped row ordering and stamps", () => {
 
   it("a grouped row's lastPlayed is the day's newest play and firstPlayed its oldest", () => {
     // "the row was created from the day's LAST play — its time is already right, and every
-    //  later play can only push firstPlayed back" (history-days.ts:86-90)
+    //  later play can only push firstPlayed back" (history-days.ts:103-104)
     const hist = payload({
       tracks: [["A", "X", -1, -1, 0]],
       plays: [
