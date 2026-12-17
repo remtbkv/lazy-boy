@@ -77,7 +77,10 @@ describe("70157-2: refreshAccessToken", () => {
     const calls = tokenEndpoint((_rt, n) => (n < 2 ? status(503) : ok("at-new")));
     const mem = memoryTokenStore({ [A]: { accessToken: "old", refreshToken: "rt", expiresAt: EXPIRED } });
     const core = createTokenCore(mem.store);
-    const got = await core.getValidAccessToken(A).catch((e) => e);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const pending = core.getValidAccessToken(A).catch((e) => e);
+    await vi.advanceTimersByTimeAsync(900);
+    const got = await pending;
     console.log(`[70267 T07] calls=${calls.length} got=${JSON.stringify(got?.accessToken ?? String(got))}`);
     expect(got?.accessToken).toBe("at-new");
     expect(calls.length).toBe(3);
@@ -227,7 +230,10 @@ describe("70157-3: refreshShared and the lock", () => {
     tokenEndpoint((_rt, n) => (n < 3 ? status(503) : ok("at-new")));
     const mem = memoryTokenStore({ [A]: { accessToken: "old", refreshToken: "rt", expiresAt: EXPIRED } });
     const core = createTokenCore(mem.store);
-    await core.getValidAccessToken(A).catch(() => null); // three 503s: transient
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const failed = core.getValidAccessToken(A).catch(() => null); // three 503s: transient
+    await vi.advanceTimersByTimeAsync(900);
+    await failed;
     console.log(`[70267 T22] locks after failed refresh=${mem.locks.size}`);
     expect(mem.locks.size).toBe(0);
     // The user's next request, a second later, refreshes at once instead of waiting out a lease.

@@ -55,7 +55,10 @@ describe("8024-1: token endpoint 429 with Retry-After", () => {
     const calls = tokenEndpoint(() => new Response("{}", { status: 429, headers: { "Retry-After": "0" } }));
     const mem = memoryTokenStore({ [A]: { accessToken: "old", refreshToken: "rt", expiresAt: EXPIRED } });
     const core = createTokenCore(mem.store);
-    await core.getValidAccessToken(A).catch(() => null);
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const pending = core.getValidAccessToken(A).catch(() => null);
+    await vi.advanceTimersByTimeAsync(900);
+    await pending;
     expect(calls.length).toBe(3);
   });
 
