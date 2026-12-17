@@ -50,8 +50,10 @@ export function censusFromCode(): { id: string; file: string }[] {
     if (base === "route.ts") {
       for (const m of src.matchAll(/^export (?:async )?function (GET|POST|PUT|PATCH|DELETE)\b/gm)) {
         if (rel.includes("[...nextauth]")) {
-          const actions = authActions()[m[1] as "GET" | "POST"] ?? [];
-          for (const a of actions) out.push({ id: `${m[1]} /api/auth/${a}`, file: rel });
+          // A method Auth.js has no action list for is one entry for the file, so it needs its own row.
+          const actions = authActions()[m[1] as "GET" | "POST"];
+          if (!actions) out.push({ id: `${m[1]} /${urlDir}`, file: rel });
+          else for (const a of actions) out.push({ id: `${m[1]} /api/auth/${a}`, file: rel });
         } else out.push({ id: `${m[1]} /${urlDir}`, file: rel });
       }
     } else if (base === "page.tsx") {
