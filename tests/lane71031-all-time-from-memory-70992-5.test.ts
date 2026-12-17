@@ -83,6 +83,23 @@ describe("buildAllTime: the all-time list out of the payload", () => {
     expect(memoryRows.ALL_TIME_LIMIT).toBe(300);
   });
 
+  // Lane 71183, findings 71171-2 and 71035-5: two catalog plays newest, so an older catalog
+  // play cannot lock out the real play behind them (memory-rows.ts:36's `catalog !== 1 &&`).
+  it("takes the source from a real play behind two newer catalog plays", () => {
+    const hist: HistoryPayload = {
+      images: [], albums: [], sources: ["Backfill new", "Backfill old", "Real"],
+      tracks: [["Delta", "Dee", -1, -1, 0]],
+      plays: [
+        [0, m("2026-12-10T12:00:00Z"), 0, 1],
+        [0, m("2026-12-09T12:00:00Z"), 1, 1],
+        [0, m("2026-12-08T12:00:00Z"), 2],
+      ],
+    };
+    const [delta] = memoryRows.buildAllTime(hist);
+    expect(delta.plays).toBe(3);
+    expect(delta.source).toBe("Real");
+  });
+
   it("breaks a plays and last-played tie by name, as ORDER BY t.name ASC does", () => {
     const t = m("2026-12-10T12:00:00Z");
     const hist: HistoryPayload = {
