@@ -362,7 +362,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/playlists/sync/route.ts",
     kind: "route",
     gate: "const user = await requireRouteUser();",
-    does: "starts a full library scan with Rem's grant as a background task; rewrites playlists, playlist_tracks, saved_tracks",
+    does: "starts a full library scan with Rem's grant as a background task, unless a Spotify cooldown is live, the store synced within 2 h, or the budget is in freeze with a store synced before (each answered as skipped); rewrites playlists, playlist_tracks, saved_tracks",
     cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
     invoke: async () => (await route("@/app/api/playlists/sync/route", "POST")())(),
   },

@@ -192,7 +192,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 ### POST /api/playlists/sync
 
 - File: `src/app/api/playlists/sync/route.ts`. Gate today: `src/app/api/playlists/sync/route.ts:10`.
-- Does, when allowed: starts a full library scan with Rem's grant as a background task; rewrites playlists, playlist_tracks, saved_tracks.
+- Does, when allowed: starts a full library scan with Rem's grant as a background task, unless a Spotify cooldown is live, the store synced within 2 h, or the budget is in freeze with a store synced before (each answered as skipped); rewrites playlists, playlist_tracks, saved_tracks.
 - Calls (from the source): via `startLibrarySync`, `requireRouteUser`, `taskDone`.
 - `anon`: D — requireRouteUser: no session → 401 with the signed-out marker before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
