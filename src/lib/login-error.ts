@@ -1,5 +1,5 @@
 // What /login says when sign-in fails. The code is the `error` query parameter that Auth.js
-// (pages.error = "/login") or the signIn callback (SpotifyNotRegistered) puts on the URL.
+// (pages.signIn and pages.error = "/login") or the signIn callback (SpotifyNotRegistered) puts on the URL.
 export function loginErrorMessage(code: string | undefined): string | null {
   if (!code) return null;
   if (code === "SpotifyNotRegistered") {
