@@ -45,14 +45,17 @@ const CORE_TABLES = ["tracks", "plays", "contexts", "meta", "playlists", "playli
 // upsert's ON (`ON CONFLICT`, `ON DELETE`, `ON UPDATE`) starts no list. A quote or
 // `(` may follow the keyword with no space. `\b` after the name keeps `metadata` and
 // `tracks_archive` out; client_metrics' `meta` COLUMN never follows a keyword. The list scan
-// stops at the next clause keyword, `;` or parenthesis, so a column list's commas
+// steps over one level of `(…)` without reading the commas inside it (`FROM (api_log), plays`
+// is fenced, `ON coalesce(c.ts, meta) = 1` is not; a deeper nesting before the comma still
+// ends the scan, finding 71343-1), and stops at the next clause keyword, `;` or any other
+// parenthesis, so a column list's commas
 // (`ORDER BY ts, meta`) are not a FROM list's, and each scan ends at the next FROM, JOIN, ON or USING,
 // which keeps the match linear in the statement's length.
 const LIST_END = "FROM|JOIN|WHERE|GROUP|ORDER|HAVING|LIMIT|WINDOW|UNION|EXCEPT|INTERSECT|ON|USING|SET|VALUES|RETURNING|SELECT";
 const CORE_RE = new RegExp(
   String.raw`(?:\b(?:FROM|JOIN|INTO|UPDATE(?:\s+OR\s+(?:ROLLBACK|ABORT|REPLACE|FAIL|IGNORE))?|TABLE|ON)` +
-    String.raw`(?:\s+|(?=["'\`\[(]))(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:\(\s*)*` +
-    String.raw`|\b(?:(?:FROM|JOIN)\s|ON\s(?!\s*(?:CONFLICT|DELETE|UPDATE)\b)|USING\s*\([^()]*\))(?:(?!\b(?:${LIST_END})\b)[^;()])*?,\s*(?:\(\s*)*|\btable_info\(\s*)` +
+    String.raw`(?:\s+|(?=["'\`\[(]))(?:IF\s+(?:NOT\s+)?EXISTS(?:\s+|(?=["'\`\[])))?(?:\(\s*)*` +
+    String.raw`|\b(?:(?:FROM|JOIN)(?=[\s"'\`\[(])|ON(?=[\s"'\`\[(])(?!\s*(?:CONFLICT|DELETE|UPDATE)\b)|USING\s*\([^()]*\))(?:(?!\b(?:${LIST_END})\b)(?:[^;()]|\([^()]*\)))*?,\s*(?:\(\s*)*|\btable_info\s*\(\s*)` +
     String.raw`(?:["'\`\[]?main["'\`\]]?\s*\.\s*)?["'\`\[]?(${CORE_TABLES.join("|")})\b`,
   "i",
 );

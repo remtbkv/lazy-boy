@@ -136,6 +136,40 @@ test("classifier controls: column lists, string values and comments", () => {
   for (const s of passed) assert.equal(namesCoreTable(s), null, `should pass: ${s}`);
 });
 
+// Lane 71343's counterexamples, each null before lane 71344's change; SQLite 3.53.4 runs every one.
+test("classifier: a list comma after a parenthesis, a quote or ( right after FROM, JOIN, ON or EXISTS, table_info (", () => {
+  const fenced = [
+    // 71343-1: a comma in a FROM list or after a join's ON (meter-proxy.mjs:21), after a (…) group
+    ["SELECT * FROM (api_log), plays", "plays"],
+    ["SELECT * FROM api_log, (SELECT 1) s, plays", "plays"],
+    ["SELECT * FROM api_log, json_each('[1]') j, plays", "plays"],
+    ["SELECT * FROM api_log a JOIN client_metrics c ON (a.ts = c.ts), plays", "plays"],
+    ["SELECT * FROM api_log a JOIN client_metrics c ON coalesce(a.ts, c.ts) = 1, plays", "plays"],
+    ["SELECT * FROM api_log a JOIN client_metrics c ON a.ts IN (1, 2), plays", "plays"],
+    // 71343-2: "A quote or `(` may follow the keyword with no space" (meter-proxy.mjs:45-46)
+    ['SELECT * FROM"api_log", plays', "plays"],
+    ["SELECT * FROM[api_log], plays", "plays"],
+    ['SELECT * FROM api_log JOIN"client_metrics", plays', "plays"],
+    ['SELECT * FROM api_log a JOIN client_metrics c ON"c".ts = a.ts, plays', "plays"],
+    ["SELECT * FROM(api_log), plays", "plays"],
+    ["SELECT * FROM api_log a JOIN client_metrics c ON(a.ts = c.ts), plays", "plays"],
+    // 71343-3: `IF [NOT] EXISTS` then a quote (meter-proxy.mjs:41-42)
+    ['DROP TABLE IF EXISTS"plays"', "plays"],
+    ["DROP TABLE IF EXISTS[meta]", "meta"],
+    ['CREATE TABLE IF NOT EXISTS"plays" (id INTEGER)', "plays"],
+    // 71343-4: whitespace or a comment before table_info's parenthesis (comments stripped, :23)
+    ["PRAGMA table_info (plays)", "plays"],
+    ["PRAGMA table_info/**/(plays)", "plays"],
+  ];
+  for (const [s, t] of fenced) assert.equal(namesCoreTable(s)?.toLowerCase(), t, `should fence: ${s}`);
+  // Controls: 70690's comma inside a function call after ON, and the spaced forms.
+  assert.equal(namesCoreTable("SELECT * FROM api_log a JOIN client_metrics c ON coalesce(c.ts, meta) = 1"), null);
+  assert.equal(namesCoreTable("SELECT * FROM api_log a JOIN client_metrics c ON c.meta = a.path"), null);
+  for (const s of ["DROP TABLE IF EXISTS plays", "PRAGMA table_info(plays)", 'CREATE INDEX IF NOT EXISTS"i" ON plays (track_id)']) {
+    assert.equal(namesCoreTable(s), "plays", `should fence: ${s}`);
+  }
+});
+
 // ops/zenbook-meter's comments against the files they describe (finding 70167-7).
 test("comments: the readmeter service names the timer's interval, the header names every telemetry table", () => {
   const svc = fs.readFileSync(path.join(here, "lazyboy-readmeter.service"), "utf8");
