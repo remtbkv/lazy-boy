@@ -592,8 +592,8 @@ fetch at all), `stats` = the frame the rows are complete (at once on the payload
 server fallback answers otherwise), `index` = where the query was answered
 (`memory` / `idb` / `fetching` / `fallback`; `idb` = the set built from the browser's stored
 copy, before the fresh pair landed). A dash means it never arrived — `stats=—` is a failed
-fallback search, which is reported rather than waited out. Everything is behind one boolean
-read, so with the flag off the probe costs one boolean read per query; the four data
+fallback search, which is reported rather than waited out. The probe is behind one boolean
+read, so with the flag off it costs one boolean read per query; the four data
 attributes den-home.tsx renders stay. Implementation: `src/lib/search-perf.ts`, which is
 the ablation harness that measured the album-art variants, so its numbers are comparable with
 the ones quoted in the commit history.
