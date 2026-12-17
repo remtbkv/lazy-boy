@@ -155,7 +155,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   },
   // A failed sign-in lands on /login with ?error=<code>, which the page explains, never on
   // Auth.js's generic error page.
-  pages: { error: "/login" },
+  pages: { signIn: "/login", error: "/login" },
   providers: [
     Spotify({
       clientId: process.env.SPOTIFY_CLIENT_ID,
