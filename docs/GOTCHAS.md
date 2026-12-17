@@ -161,8 +161,10 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   showed its generic "problem with the server configuration" page (production, 2026-10-14).
   `src/lib/spotify/userinfo.ts` now reads `/v1/me` for the provider and the signIn callback
   sends that case to `/login?error=SpotifyNotRegistered`. Letting the person in is the
-  dashboard's User Management list, and the store is single-user (one global token), so
-  the owner-only guard (`lib/owner.ts`) refuses any other account even once allowlisted.
+  dashboard's User Management list, and Phase 1 has one user (every sign-in is stamped with
+  `OWNER_UID` and writes its tokens over the owner's `spotify_tokens` row in Rem's database,
+  `spotify_tokens_dev` outside production), so the owner-only guard (`lib/owner.ts`) refuses
+  any other account even once allowlisted.
 - **The same song carries different track ids in different places (relinking /
   duplicate releases).** A track stored in a playlist and the *same* track as it
   comes back from `/me/player/recently-played` can have **different ids** (market
@@ -407,7 +409,9 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   it keys the entry AND rides in the ETag, so the server cache and the browser cache invalidate
   together). `TrackStats` / `DayStats` / `StoredPlaylist` are the shapes the other cached reads
   serve; add or remove a field on one of them and its key must move too. Nothing detects a
-  stale-shaped entry at runtime, and it does not expire for a day.
+  stale-shaped entry at runtime, and it does not expire for a day; after it lapses, Next serves
+  it once more while it refreshes, and again at each later read until a refresh succeeds (db.ts,
+  the library payload's staleness bound).
 - **A client must never treat "HTTP 200" as "a payload I can read", and never let a failed
   request leave a spinner up.** Same incident, second half: the search box hung on "Searching…"
   indefinitely, which was NOT the stale shape (that degrades to the server fallback) but a
