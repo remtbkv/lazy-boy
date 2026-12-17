@@ -1,7 +1,7 @@
 // Lane 8026, finding 8026-4: refreshHistoryAction answers the client's held minute with at most
 // the newest 50 plays (history-actions.ts, `store.searchHistory("", 50)` filtered `>=` the held
 // minute), and den-home patches that delta into the in-memory payload and then holds its newest
-// minute. A hidden Home tab runs no refresh (den-home.tsx:893-896, :1022-1025) and catches up with
+// minute. A hidden Home tab runs no refresh (den-home.tsx:917, :1035) and catches up with
 // ONE refresh when it is looked at again, so more than 50 plays while it was hidden leave the
 // older ones out of the patched payload for the visit: Home's memory days (any day older than the
 // newest) and search miss them. Real lib code over the throwaway local store (tests/setup.ts);

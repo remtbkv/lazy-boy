@@ -1,6 +1,6 @@
 // Lane 71078, finding 71078-1 (property P-U3, seeds 71078 / 20261217 / 424242, every case red
 // before lane 71114's fix).
-// CLAUDE.md:95: userinfo.ts is "sign-in's raw /v1/me read; any non-OK answer (the dev-mode 403
+// CLAUDE.md:96: userinfo.ts is "sign-in's raw /v1/me read; any non-OK answer (the dev-mode 403
 // among them) becomes the spotify-not-registered profile". userinfo.ts:35 at 1d826c2a
 // (`const body = await res.text();`) read the body before it looked at the status, so a non-OK
 // answer whose body read fails rejected instead; lane 71114 fixed it with `.catch(() => "")`, the

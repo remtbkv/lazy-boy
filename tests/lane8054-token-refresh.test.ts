@@ -1,7 +1,7 @@
 // Lane 8024's token-core finding 8024-1, run against the core with the two-user memory store and a
 // scripted token endpoint (tests/isolation/harness.ts). No store, no Spotify.
-//   8024-1: a 429 from the token endpoint carries Retry-After; the core retries inside a second
-//           regardless (token-core.ts:104-106), three token calls per request.
+//   8024-1: a 429 from the token endpoint carries Retry-After; the core retried inside a second
+//           regardless (token-core.ts:104-106 at 37edb7b3^), three token calls per request.
 // Copied by lane 8054 from lane 8024's lane8024-token-refresh.test.ts: the 8024-1 block only (its
 // 8024-3 block is a red test for an unqueued PLAUSIBLE finding, its 8024-4 block a characterization
 // that lane8054-token-transient-null.test.ts replaces).

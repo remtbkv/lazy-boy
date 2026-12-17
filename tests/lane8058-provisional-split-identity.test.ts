@@ -1,9 +1,10 @@
-// 8040-2: a day's rows are grouped per track id (db.ts:1687 `GROUP BY t.id`), so one song
-// (same name and artist) can be two rows: a single and its album version. The provisional's
-// baseline (den-home.tsx:962-964 `tracks.find(... identityKey)?.plays`) and its confirmation
-// (optimistic-play.ts:91-92 `serverRows.find(...)`, `(server?.plays ?? 0) > p.basePlays`) both
-// read only the FIRST row with the identity, so a play recorded under the second row never
-// confirms and is added again on top of the server's count until the 5-minute TTL.
+// 8040-2: a day's rows are grouped per track id (db.ts:1804 `GROUP BY t.id`), so one song
+// (same name and artist) can be two rows: a single and its album version. Before f2fa5761 the
+// provisional's baseline (den-home.tsx:968-971 at f2fa5761^ `tracks.find(... identityKey)?.plays`)
+// and its confirmation (optimistic-play.ts:91-92 at f2fa5761^ `serverRows.find(...)`,
+// `(server?.plays ?? 0) > p.basePlays`) both read only the FIRST row with the identity, so a play
+// recorded under the second row never confirmed and was added again on top of the server's count
+// until the 5-minute TTL.
 import { describe, expect, it } from "vitest";
 import { reconcilePlays, songPlays, type PlayRow, type Provisional } from "@/lib/optimistic-play";
 

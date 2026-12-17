@@ -1,4 +1,4 @@
-// Lane 7650 (7613 Tier 3 note db.ts:860): a harvest whose recently-played read succeeds with
+// Lane 7650 (7613 Tier 3 note db.ts:860 at f4d18069^): a harvest whose recently-played read succeeds with
 // an EMPTY list is still a harvest, so it stamps last_sync and capture health reads healthy.
 // Before, recordPlays returned on an empty batch ahead of the stamp, so an account with no
 // recent plays (a friend's first days) read "History capture stopped" after 2 h however
