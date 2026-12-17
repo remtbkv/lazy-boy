@@ -129,7 +129,9 @@ async function checkUniqueSongCount() {
   // Stored as {n, seq} since 2026-08-19 (seq-aware staleness); plain numbers predate that.
   let storedN;
   try {
-    storedN = Number(JSON.parse(stored).n) || 0;
+    // JSON.parse("3") is 3, not a throw, so a plain number is read here (finding 71254-4, lane 71284).
+    const p = JSON.parse(stored);
+    storedN = typeof p === "number" ? p : Number(p.n) || 0;
   } catch {
     storedN = Number(stored) || 0;
   }
