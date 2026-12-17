@@ -129,11 +129,12 @@ network. It used to run `LIKE '%q%'` over the whole history per keystroke — 1,
 against the primary.
 - `/api/search/library` — every track in a playlist or in Liked Songs as
   `[name, artist, image, album, playlists]` (13,464 songs, 577 KB gzipped). This is the half
-  that makes a never-played song findable. It changes only when the library does (a playlist,
+  that makes a never-played song findable. Its version moves only when the library does (a playlist,
   which tracks it holds or their order, Liked Songs, or a re-page's refresh of a track's fields;
   not an artwork-only playlist update; `meta.library_seq`), so a repeat visit revalidates it in a
   304 with no body; its ETag also carries the UTC day, so the first visit of a new UTC day
-  downloads it again.
+  downloads it again; that is how a track's fields refreshed by a listen-history sync (db.ts
+  `recordPlays`, no `library_seq` bump) reach it, up to ~24h late.
 - `/api/search/history` — every played song plus every individual play as
   `[track, minute, source]` (2,959 songs, 7,050 plays, 168 KB gzipped); a catalog (backfill)
   play carries a fourth slot, `1`, which an unscoped search ignores and Home's day lists skip, as
