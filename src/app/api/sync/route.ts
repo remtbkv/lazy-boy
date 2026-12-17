@@ -10,8 +10,8 @@ import { SYNC_INTERVAL_MS, SYNC_ON_LOAD } from "@/lib/budget/modes";
 
 // In-app history sync. SyncOnLoad pings this on load, every 2 min while the tab is visible (the reply's interval:
 // 5 in economy and freeze), and on tab-focus; this server-side debounce coalesces those (and multiple tabs / quick
-// navigations) so we only actually hit Spotify when a sync is genuinely due. Half the client's 2-min cadence (5 in
-// economy), so a tab's timed polls are never debounced by its previous sync; a poll under 60 s after any sync, the
+// navigations) so we only actually hit Spotify when a sync is genuinely due. Half the client's 2-min cadence (a fifth of
+// economy's 5), so a tab's timed polls are never debounced by its previous sync; a poll under 60 s after any sync, the
 // cron tick's included, is skipped. The Zenbook's 2-min timer and the cron-job.org job → /api/cron/sync capture whether or not the app is open.
 const STALE_MS = 60 * 1000;
 
