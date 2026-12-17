@@ -217,8 +217,9 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   and a store fetch of one 4 s attempt. No user path awaits it: its writes are fired with
   `void` or run in `after()` (`/api/metrics`), and `/usage` settles its log sections one by one
   so a dead telemetry store empties those sections, not the page. Unset (or equal to Rem's URL),
-  the log tables sit in Rem's database: tests, dev and the pre-migration single store. Its rows
-  carry `user_id`.
+  the log tables sit in Rem's database: tests, dev and the pre-migration single store. Its
+  `api_log`, `client_metrics` and `cpu_meter` rows carry `user_id` (`-` in `cpu_meter` for no
+  user); `usage_ledger` and `budget_days` rows carry none.
 - **No replica.** A user's database serves every read, every write and all of its `meta`. The libSQL
   **embedded replica** that used to serve row-scanning reads was switched
   off in production on 2026-08-03 (each cold serverless instance bootstrapped the whole ~17 MB
@@ -232,7 +233,8 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   marker (`write_seq` published at most every 10 min, `slowSeq`) for the history payload and
   the all-time list. A payload read with no version runs fresh and caches nothing
   (`getLibraryIndex`, `getHistoryIndex`): a search route's read when its version read fails,
-  each time it happens.
+  each time it happens, and `cron/store-bench`'s two history-payload probes on each
+  `?store=core` run.
 - **The store lived on the Zenbook from 2026-08-08 to 2026-10-16.** Turso's free org
   hard-blocked reads on 2026-08-08 at 102.8% of the month's rows_read; production could render
   nothing, and the emergency bridge became the architecture when Rem chose to keep it: a
@@ -259,7 +261,7 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   data moved to Turso `lazyboy`; from 2026-08-08 until then it was DORMANT, and kept for the
   fallback. It reads
   the org's real usage from Turso's platform API and returns 500 when any metered dimension
-  runs ahead of 1.5× the even month pace (or 90% absolute) — while dormant, a check about a
+  reaches or runs ahead of 1.5× the even month pace (or 90% absolute) — while dormant, a check about a
   database production no longer read or wrote. It stayed wired because it is the guard that would have
   to exist on day one of a fallback to Turso, and because its reconciliation half is what
   writes the platform total and the residual into the ledger `/usage` renders. Its logic lives
