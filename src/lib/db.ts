@@ -2634,12 +2634,18 @@ async function getUniqueSongCount(u: UserDb): Promise<number> {
   // library marker has moved since it was computed, kick a background recompute so the next
   // render is right. Never blocks a render.
   try {
-    const parsed = JSON.parse(v) as { n: number; seq: string | null };
+    const parsed = JSON.parse(v) as { n: number; seq: string | null } | number;
+    if (typeof parsed === "number") {
+      // Legacy plain-number value: adopt it and refresh in the background. JSON.parse("3") is 3,
+      // not a throw, so it lands here, not in the catch (finding 71284-1, lane 71323).
+      kickUniqueRecompute(u);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
     const cur = await getMeta(u, LIBRARY_SEQ_KEY).catch(() => null);
     if (parsed.seq !== cur) kickUniqueRecompute(u);
     return Number(parsed.n) || 0;
   } catch {
-    // Legacy plain-number value: adopt it and refresh in the background.
+    // Not JSON: adopt what Number() reads of it and refresh in the background.
     kickUniqueRecompute(u);
     return Number(v) || 0;
   }
