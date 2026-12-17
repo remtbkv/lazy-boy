@@ -1,6 +1,6 @@
 // requireUser(): the one source of a uid for an entry point (docs/multi-user/PLAN.md §5.1,
 // §6.2 layer 2). It wraps auth() and answers in the shape each kind of entry point needs:
-//   - allowed: the branded uid, whether the user is the admin, whether Spotify can be called;
+//   - allowed (a uid-shaped session whose Spotify grant is alive): the branded uid and whether the user is the admin;
 //   - refused (no session, or a session without a uid): a page redirects to /login (/reconnect,
 //     which says what happened, when the session's Spotify grant is gone), a route
 //     answers 401 with the signed-out marker (the browser clears its stores on it, §6.2 layer

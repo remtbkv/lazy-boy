@@ -594,6 +594,7 @@ request reads one global token row, and the owner guard runs only at sign-in (`s
   canCallSpotify }`, or refuses: a redirect for a page, a 401 for a route, `{ ok: false }` for an
   action (01b S2), or the retryable answer above. It is the only source of a uid for an entry point,
   and it merges the three gate strengths 01b §2.4 found into one rule.
+  [Dec 17, 2026: `canCallSpotify` left the gate's answer in 32f9e7dc, when requireUser began refusing a session whose Spotify grant is gone on every entry point (AUTHZ F2), so an allowed answer is the branded uid with `{ admin }` and implies a live grant (src/lib/session-gate.ts, `Gate`).]
 - **The uid goes on the session** (security R15). `auth()` returns what the session callback returns
   (`next-auth` beta.31 `lib/index.js:22-31`), and handing the uid over through a `cache()` box may be a
   pass-through in route handlers (01b §3.3, unverified), which would refuse every route. The uid is not
