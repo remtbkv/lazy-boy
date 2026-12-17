@@ -34,7 +34,8 @@ export function authActions(): Record<"GET" | "POST", string[]> {
 
 /** Every entry point the code has: [id, file]. Route handlers per exported method, pages and
  *  layouts per file, server actions per exported async function of a "use server" module. The
- *  Auth.js catch-all is one entry point per action it dispatches (`GET /api/auth/signin`). */
+ *  Auth.js catch-all is one entry point per action it dispatches (`GET /api/auth/signin`), and one
+ *  entry for the file for a method Auth.js has no action list for (`PUT /api/auth/[...nextauth]`). */
 export function censusFromCode(): { id: string; file: string }[] {
   const out: { id: string; file: string }[] = [];
   for (const abs of walk(path.join(ROOT, "src/app"))) {
