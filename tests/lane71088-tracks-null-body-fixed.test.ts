@@ -6,7 +6,7 @@
 // `body.snapshot` off null and the route answered 500 "Cannot read properties of null (reading
 // 'snapshot')" without reading the header. Red at HEAD 804ec543, green since 005680c8 (route.ts:20
 // `?? {}`). Mocks as lane 70162's pins.
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ playlist: 0, pages: 0, stored: [] as unknown[] }));
 
@@ -36,6 +36,13 @@ vi.mock("@/lib/db", () => ({
 
 const { POST } = await import("@/app/api/playlists/[id]/tracks/route");
 
+// state is one object for the whole file: every case counts from zero, so the cases pass in any order (71213-1).
+beforeEach(() => {
+  state.playlist = 0;
+  state.pages = 0;
+  state.stored = [];
+});
+
 it("71088-1: a JSON null body counts as no client snapshot and re-pages", async () => {
   const res = await POST(new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", body: "null" }), {
     params: Promise.resolve({ id: "p1" }),
@@ -56,9 +63,6 @@ it.each([
   ["an empty body", ""],
   ["a non-JSON body", "not json"],
 ])("71153-1: %s counts as no client snapshot and re-pages", async (_label, body) => {
-  state.playlist = 0;
-  state.pages = 0;
-  state.stored = [];
   const res = await POST(new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", body }), {
     params: Promise.resolve({ id: "p1" }),
   });
