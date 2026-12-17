@@ -97,7 +97,7 @@ describe("history-patch.ts", () => {
     albums: ["Album"],
     sources: ["Gym"],
     tracks: [["Song", "Artist", 0, 0, 200_000]],
-    // The server's minute is floor(played_at / 60 s) (db.ts:2361).
+    // The server's minute is floor(played_at / 60 s) (db.ts:2363).
     plays: [[0, MIN("2026-08-20T12:00:45.000Z"), 0]],
   });
 

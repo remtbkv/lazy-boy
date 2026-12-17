@@ -1,4 +1,4 @@
-// Lane 70202, mutant H12: den-home calls persistableDay(day) with no zone (den-home.tsx:378),
+// Lane 70202, mutant H12: den-home calls persistableDay(day) with no zone (den-home.tsx:377),
 // so the default `offsetMin = -new Date(now).getTimezoneOffset()` (home-recovery.ts:123) is the
 // one production uses, and every case in home-recovery.test.ts passes the offset explicitly.
 // With the sign flipped, a New York evening reads as the next morning and yesterday, a live

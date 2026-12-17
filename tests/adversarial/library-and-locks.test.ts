@@ -2,21 +2,21 @@
 // contract, the unique-song count, the cross-instance lock, and the cooldown's MAX rule.
 //
 // Documented contract, quoted:
-//   db.ts:2909-2913 (removeCachedPlaylistTrack) — "COMPACT the positions after the delete.
+//   db.ts:2911-2915 (removeCachedPlaylistTrack) — "COMPACT the positions after the delete.
 //     diffPositions treats the cached array's INDEX as the position value, so a gap left by
 //     this delete made the next store overwrite the wrong slot (a track silently vanished
 //     from the cache) or trim a live row … One correlated-subquery renumber keeps
 //     index === position, which is the invariant every diff consumer assumes."
-//   db.ts:3052-3063 (getLibraryTracks) — Liked Songs + every OWNED playlist; other
+//   db.ts:3055-3064 (getLibraryTracks) — Liked Songs + every OWNED playlist; other
 //     `Cleaned: …` playlists DO count; the target's own `Cleaned: <name>` does not; backups
 //     (`Dupes removed from: …`) never count. names.ts:12-16 clamps the derived name to 100.
-//   db.ts:2616-2623 (getUniqueSongCount) — "Count of DISTINCT songs (by case-insensitive
+//   db.ts:2618-2625 (getUniqueSongCount) — "Count of DISTINCT songs (by case-insensitive
 //     artist+title) … 0 until first cached."
-//   db.ts:3402-3404 (acquireLock) — "Returns an owner token … null if the lock is held. The
+//   db.ts:3404-3406 (acquireLock) — "Returns an owner token … null if the lock is held. The
 //     owner check stops a holder that overran its TTL from releasing the lock someone else
-//     has since acquired." db.ts:3409-3412 — same-millisecond acquisitions must not mint the
+//     has since acquired." db.ts:3411-3414 — same-millisecond acquisitions must not mint the
 //     same token.
-//   db.ts:3186 (setSpotifyCooldownUntil) — "MAX, not overwrite: a later, shorter ban
+//   db.ts:3188 (setSpotifyCooldownUntil) — "MAX, not overwrite: a later, shorter ban
 //     must never SHORTEN a persisted longer one."
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSpotifyCooldownUntil, setSpotifyCooldownUntil } from "@/lib/db";
@@ -116,7 +116,7 @@ describe("playlist_tracks positions stay dense (0..n-1) under stores and removal
   });
 
   it("two track ids sharing one uri: positions stay dense after removing that uri", async () => {
-    // Spotify hands the same song different ids across contexts (db.ts:3264-3265), so a uri
+    // Spotify hands the same song different ids across contexts (db.ts:3266-3267), so a uri
     // can resolve to more than one `tracks` row.
     await store.storePlaylistTracks("p1", [
       track("id1", { uri: "spotify:track:same" }),
