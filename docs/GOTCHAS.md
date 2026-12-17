@@ -409,7 +409,10 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   it keys the entry AND rides in the ETag, so the server cache and the browser cache invalidate
   together). `TrackStats` / `DayStats` / `StoredPlaylist` are the shapes the other cached reads
   serve; add or remove a field on one of them and its key must move too. Nothing detects a
-  stale-shaped entry at runtime, and it does not expire for a day; after it lapses, Next serves
+  stale-shaped entry at runtime, and it does not expire for a day (`FROZEN_TTL_S`: the
+  "plays-by-day-frozen" entry and the two search payloads) or an hour (`LIVE_TTL_S`:
+  "all-time-plays", "daily-stats", "plays-by-day-live", "stored-playlists"); after it lapses,
+  Next serves
   it once more while it refreshes, and again at each later read until a refresh succeeds (db.ts,
   the library payload's staleness bound).
 - **A client must never treat "HTTP 200" as "a payload I can read", and never let a failed
