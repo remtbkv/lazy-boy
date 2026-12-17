@@ -1,8 +1,8 @@
 // Lane 70162 (hand mutants over src/app/api/): what /api/sync (the open tab's history sync)
 // promises in its own comments and no test held. Red on one mutant of src/app/api/sync/route.ts each:
 //   M61  the tzoffset cookie is clamped to [-720, 840] minutes before it is stored (:37);
-//   M62  a harvest skipped on the cooldown is not ledgered as the tab's burn (:48-50);
-//   M63  a Spotify 429 answers 200 `skipped: "rate-limited"`, never a 500 to the background poll (:53-55).
+//   M62  a harvest skipped on the cooldown is not ledgered as the tab's burn (:61-63);
+//   M63  a Spotify 429 answers 200 `skipped: "rate-limited"`, never a 500 to the background poll (:66-68).
 // Stubs as in tests/budget-routes.test.ts.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -6,7 +6,7 @@
 //   offset, which parseTzOffset (src/lib/db.ts) reads back as null, so the Home payload's day
 //   buckets fall back to HOME_TZ until a POST with the cookie comes.
 // - 70631-9 (mutant SY4): the harvest's Spotify client is the gated user's fail-fast one,
-//   labeled "onload-sync" (:45), the label /usage's Spotify-calls table splits the open tab's
+//   labeled "onload-sync" (:58), the label /usage's Spotify-calls table splits the open tab's
 //   calls from the cron's "cron-sync" by.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
