@@ -1,5 +1,6 @@
-// Who may sign in. The store is single-user: the jwt callback writes the signing-in account's
-// tokens over the one global `spotify_tokens` row, and the cron harvests with whatever sits
+// Who may sign in. Phase 1 has one user: the jwt callback stamps every sign-in with OWNER_UID
+// and writes the signing-in account's tokens over the owner's `spotify_tokens` row in Rem's
+// database (`spotify_tokens_dev` outside production), and the cron harvests with whatever sits
 // there — so a second account completing sign-in would hijack history capture and flip
 // `me_id`. auth.ts's signIn callback asks this before Auth.js ever reaches the jwt callback.
 import { forUser } from "@/lib/db";
@@ -7,9 +8,11 @@ import { phase1Owner } from "@/lib/identity";
 
 // The owner is SPOTIFY_OWNER_ID (set in prod and .env.local). Unset, the stored `me_id` stands
 // in; with neither, this is the first login on an empty store and it is let through. A store
-// error throws, which Auth.js turns into AccessDenied — fail closed.
+// error throws, which Auth.js turns into AccessDenied — fail closed. With OWNER_UID unset there
+// is no store to ask, so it refuses (auth.ts refuses before asking).
 export async function isOwnerSignIn(profileId: string | undefined): Promise<boolean> {
   const admin = phase1Owner();
+  if (!process.env.SPOTIFY_OWNER_ID && !admin) return false;
   const owner = process.env.SPOTIFY_OWNER_ID || (admin ? await forUser(admin).getMeId() : null);
   if (!owner) return true;
   return profileId === owner;
