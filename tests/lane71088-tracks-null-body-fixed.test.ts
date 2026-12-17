@@ -1,10 +1,11 @@
 // Lane 71088, finding 71088-1 (fixed-seed case, shrunk from seeds 71088, 20261217 and 0xc0ffee of
 // lane71088-tracks-props.test.ts). A request body of the JSON literal `null` carries no client
-// snapshot, and CLAUDE.md:66 says the freshness check "re-pages its tracks into the DB unless the
+// snapshot, and CLAUDE.md:53 says the freshness check "re-pages its tracks into the DB unless the
 // client's snapshot_id and Spotify's match (no snapshot from either side re-pages)"; route.ts:20
-// turns a body that does not parse into `{}` for that reason. `null` parses, so route.ts:21 reads
-// `body.snapshot` off null and the route answers 500 "Cannot read properties of null (reading
-// 'snapshot')" without reading the header. Red at HEAD 804ec543. Mocks as lane 70162's pins.
+// turns a body that does not parse into `{}` for that reason. `null` parsed, so route.ts:21 read
+// `body.snapshot` off null and the route answered 500 "Cannot read properties of null (reading
+// 'snapshot')" without reading the header. Red at HEAD 804ec543, green since 005680c8 (route.ts:20
+// `?? {}`). Mocks as lane 70162's pins.
 import { expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ playlist: 0, pages: 0, stored: [] as unknown[] }));
