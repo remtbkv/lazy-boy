@@ -696,7 +696,7 @@ export function DenHome({
   const loadIndex = () => pairRef.current?.load();
 
   // Opt-in timing readout (lib/search-perf.ts): one console line per query, off unless the
-  // `lb-perf` flag is set. Keyed on the query alone — the search effect below also re-runs when
+  // `lb-perf` flag is set. Keyed on the query and the mode, not on the data — the search effect below also re-runs when
   // its data lands, and restarting the probe there would mean it never finished. Each keystroke
   // supersedes the previous probe, so what gets logged is the wait after the last one.
   useEffect(() => {
