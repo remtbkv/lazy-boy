@@ -44,7 +44,9 @@ const CORE_TABLES = ["tracks", "plays", "contexts", "meta", "playlists", "playli
 // constraint (`JOIN c ON 1 = 1, plays`), or inside `table_info(`. A column constraint's or an
 // upsert's ON (`ON CONFLICT`, `ON DELETE`, `ON UPDATE`) starts no list. A quote or
 // `(` may follow the keyword with no space. `\b` after the name keeps `metadata` and
-// `tracks_archive` out; client_metrics' `meta` COLUMN never follows a keyword. The list scan
+// `tracks_archive` out; client_metrics' `meta` COLUMN written `c.meta` never matches, but a bare
+// `meta` or a single-quoted bare word (`'plays'`) right after ON or `DISTINCT FROM` reads as a
+// table and is fenced (fail-closed, finding 71343-5), so write `c.meta` there. The list scan
 // steps over one level of `(…)` without reading the commas inside it (`FROM (api_log), plays`
 // is fenced, `ON coalesce(c.ts, meta) = 1` is not; a deeper nesting before the comma still
 // ends the scan, finding 71343-1), and stops at the next clause keyword, `;` or any other

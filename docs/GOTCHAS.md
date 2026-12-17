@@ -810,7 +810,9 @@ list (also after a join's `ON` or `USING (…)` constraint, `JOIN c ON 1 = 1, pl
 `ON CONFLICT`, `ON DELETE` or `ON UPDATE` starts no list) or `table_info(`, the schema and name quoted or not (stored SQL resolved, comments and
 string values stripped, so `'--'` in a string is text and `'rows from plays'` is not a table;
 an unresolvable `sql_id` is fenced too) and logs it as `fenced` in the query log.
-Telemetry passes; `client_metrics.meta` is a column and never follows a keyword. `touch` turns
+Telemetry passes; `client_metrics.meta` is a column, but a bare `meta` or a single-quoted bare
+word (`'plays'`) right after `ON` or `DISTINCT FROM` reads as a table and is fenced
+(`JOIN client_metrics c ON meta = a.path`), so write `c.meta` there. `touch` turns
 it on, `rm` off, no restart (`FENCE_FILE` overrides the path). A 503 from the store, surfacing as
 a store error in something that should not talk to the Zenbook any more, is this fence working:
 repoint the caller, don't remove the file. Adding a table: put it in `CORE_TABLES` there if it

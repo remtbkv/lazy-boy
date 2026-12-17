@@ -170,6 +170,32 @@ test("classifier: a list comma after a parenthesis, a quote or ( right after FRO
   }
 });
 
+// 71343-5: a bare `meta` or a single-quoted bare word right after ON or DISTINCT FROM reads as a
+// table (meter-proxy.mjs:47-49), fail-closed; written `c.meta` it passes. SQLite runs all three.
+test("classifier: a bare meta or 'plays' right after ON or DISTINCT FROM is fenced, c.meta passes", () => {
+  const fenced = [
+    ["SELECT * FROM api_log a JOIN client_metrics c ON meta = a.path", "meta"], // 71343-5
+    ["SELECT * FROM client_metrics WHERE ts IS DISTINCT FROM meta", "meta"], // 71343-5
+    ["SELECT * FROM api_log a JOIN client_metrics c ON 'plays' = c.page", "plays"], // 71343-5
+  ];
+  for (const [s, t] of fenced) assert.equal(namesCoreTable(s), t, `should fence: ${s}`);
+  assert.equal(namesCoreTable("SELECT * FROM client_metrics c WHERE ts IS DISTINCT FROM c.meta"), null);
+});
+
+// 71343-6: forms meter-proxy.mjs:41-42 promises (`UPDATE OR <conflict>`, `IF [NOT] EXISTS`, a
+// `main.` schema) that no other test pinned; each row fails on the one-line mutant named beside it.
+test("classifier: UPDATE OR FAIL, ROLLBACK and ABORT, IF EXISTS without NOT, whitespace round the schema's dot", () => {
+  const fenced = [
+    ["UPDATE OR FAIL plays SET skipped = 1", "plays"], // :58 `|FAIL|` dropped
+    ["UPDATE OR ROLLBACK plays SET skipped = 1", "plays"], // :58 `ROLLBACK|ABORT|` dropped
+    ["UPDATE OR ABORT meta SET value = ? WHERE key = ?", "meta"], // :58 `ROLLBACK|ABORT|` dropped
+    ["DROP TABLE IF EXISTS plays", "plays"], // :59 `(?:NOT\s+)?EXISTS` made `NOT\s+EXISTS`
+    ["DELETE FROM main . plays", "plays"], // :61 `\s*\.\s*` made `\.`
+    ['SELECT * FROM "main"\n."plays"', "plays"], // :61 `\s*\.\s*` made `\.`
+  ];
+  for (const [s, t] of fenced) assert.equal(namesCoreTable(s), t, `should fence: ${s}`);
+});
+
 // ops/zenbook-meter's comments against the files they describe (finding 70167-7).
 test("comments: the readmeter service names the timer's interval, the header names every telemetry table", () => {
   const svc = fs.readFileSync(path.join(here, "lazyboy-readmeter.service"), "utf8");
