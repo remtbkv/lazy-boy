@@ -141,7 +141,10 @@ against the primary.
 - `/api/search/history` — every played song plus every individual play as
   `[track, minute, source]` (2,959 songs, 7,050 plays, 168 KB gzipped); a catalog (backfill)
   play carries a fourth slot, `1`, which an unscoped search ignores and Home's day lists skip, as
-  does a search scoped to a picked day (its per-day count). Its version is the
+  does a search scoped to a picked day (its per-day count); Home's All time list, grouped out of
+  the same payload (`buildAllTime`, home/memory-rows.ts), counts it as `readAllTimePlays` does
+  and takes a song's source from its latest non-catalog play (else its latest
+  play). Its version is the
   slow marker (`slow_seq_pub`, write_seq published at most every 10 minutes), so it is
   re-fetched after listening, and a new play reaches the payload up to 10 minutes late.
 
