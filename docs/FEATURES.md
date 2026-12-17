@@ -134,7 +134,10 @@ against the primary.
   not an artwork-only playlist update; `meta.library_seq`), so a repeat visit revalidates it in a
   304 with no body; its ETag also carries the UTC day, so the first visit of a new UTC day
   downloads it again; that is how a track's fields refreshed by a listen-history sync (db.ts
-  `recordPlays`, no `library_seq` bump) reach it, up to ~24h late.
+  `recordPlays`, no `library_seq` bump) reach it, up to ~72h late for a visitor who opens Home
+  every UTC day and 24 h later for each day away (the server entry's 24 h `revalidate`, then the
+  stale body Next serves once after it lapses while it refreshes, which the browser holds to the
+  end of that UTC day).
 - `/api/search/history` — every played song plus every individual play as
   `[track, minute, source]` (2,959 songs, 7,050 plays, 168 KB gzipped); a catalog (backfill)
   play carries a fourth slot, `1`, which an unscoped search ignores and Home's day lists skip, as

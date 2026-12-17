@@ -207,7 +207,9 @@ art → `album-thumb`; sort dropdown → `sort-menu`; bottom search pill → `se
   slow marker; the library index rides `meta.library_seq`, which moves only on a library write
   (the playlist list, a playlist's tracks or their order, a re-page's refresh of a track's fields,
   Liked Songs; db.ts:786-788), so an in-place edit of a track's name, artist, album or art
-  reaches it up to ~24h late; db.ts).
+  reaches it up to ~72h late for a visitor who opens Home every UTC day and 24 h later for each
+  day away, through the entry's 24 h `revalidate`, one stale serve after it lapses and the
+  browser's UTC-day ETag; db.ts).
 
 ## Build / run
 
