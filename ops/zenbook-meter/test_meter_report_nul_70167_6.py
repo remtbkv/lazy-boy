@@ -2,7 +2,8 @@
 
 Planted query logs only: each case runs the script with HOME pointed at a fresh temp directory
 holding ~/lazyboy-sqld/querylog/<day>.jsonl, so it never reads the Zenbook's log. The single
-planted day is the newest file, so no projection line prints and the cases read only the day line.
+planted day is before any run date, so a projection line prints too (finding 70167-5); the cases
+read only the day line.
 Run: python3 -m unittest discover -s ops/zenbook-meter
 """
 import json, os, re, shutil, subprocess, sys, tempfile, unittest

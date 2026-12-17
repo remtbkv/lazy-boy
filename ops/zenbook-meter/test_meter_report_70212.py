@@ -1,9 +1,10 @@
 """Lane 70212's known answers for meter-report.py and readmeter.sh (finding 70212-4, lane 70282).
 
 Each case points HOME at a temp directory holding planted ~/lazyboy-sqld files and runs the
-script as a subprocess; nothing reads the Zenbook. The cases hold main's behavior (findings
-70167-5 and 70167-6 change the projection's day choice and the NUL line; these avoid both).
-The planted days are before any run date, so they stay complete once 70167-5 drops today's file.
+script as a subprocess; nothing reads the Zenbook. The cases hold main's behavior. They avoid
+finding 70167-6's change to the NUL line, and since 70167-5 (lane 71266) they hold its day choice:
+the projection counts every listed day before today's UTC date. The planted days are before any
+run date, so all of them are complete and count, the newest file and a named day included.
 Run: python3 -m unittest discover -s ops/zenbook-meter
 """
 import json, os, subprocess, sys, tempfile, unittest
@@ -61,23 +62,27 @@ class Report(unittest.TestCase):
 
     def test_every_day_and_the_projection_from_the_complete_days(self):
         # R01 R02 R03 R05 R06 R07: sums per day, meter errors (a meterError line and a NUL line),
-        # the newest file left out, the 30-day average and Turso's free-plan share.
+        # the newest file counted (it is past, so complete; 70167-5), the 30-day average and Turso's free-plan share.
+        # Known answer: reads (50M + 100M + 900M) / 3 * 30 = 10,500,000,000 = 2100% of 500M, writes 300K / 3 * 30 = 3,000,000 = 30% of 10M.
         self.assertEqual(run_report(self, self.tmp.name).splitlines(), [
             "2026-11-01  requests=2  rows_read=50,000,000  rows_written=100,000  meter_errors=2",
             "2026-11-02  requests=1  rows_read=100,000,000  rows_written=200,000  meter_errors=0",
             "2026-11-03  requests=1  rows_read=900,000,000  rows_written=0  meter_errors=0",
             "",
-            "30-day projection from 2 complete day(s): reads 2,250,000,000 (450% of Turso free), "
-            "writes 4,500,000 (45%)",
+            "30-day projection from 3 complete day(s): reads 10,500,000,000 (2100% of Turso free), "
+            "writes 3,000,000 (30%)",
         ])
 
     def test_a_named_day_prints_only_that_day_with_its_top_queries(self):
-        # R04
+        # R04. Known answer for the named past day's projection (70167-5): reads 100M * 30 = 3,000,000,000 = 600%, writes 200K * 30 = 6,000,000 = 60%.
         self.assertEqual(run_report(self, self.tmp.name, "2026-11-02").splitlines(), [
             "2026-11-02  requests=1  rows_read=100,000,000  rows_written=200,000  meter_errors=0",
             "   read 100,000,000  write  200,000  calls      1  SELECT b",
             "   -- top writers --",
             "   write  200,000  calls      1  SELECT b",
+            "",
+            "30-day projection from 1 complete day(s): reads 3,000,000,000 (600% of Turso free), "
+            "writes 6,000,000 (60%)",
         ])
 
 

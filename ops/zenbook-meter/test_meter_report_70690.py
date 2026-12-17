@@ -4,7 +4,8 @@ Lane 70690's hand mutants R11 (meter-report.py:18 `errors="replace"` -> strict d
 (:34 `q[0] += 1` -> `q[0] = 1`) passed every other test: a named day's calls column, and a reboot's
 cut prefix that ends inside a multi-byte character. Planted query logs only: each case runs the
 script with HOME pointed at a fresh temp directory holding ~/lazyboy-sqld/querylog/<day>.jsonl, so
-it never reads the Zenbook's log. One planted day, the newest file, so no projection line prints.
+it never reads the Zenbook's log. One planted day, before any run date, so it is complete and the
+projection line counts it (finding 70167-5).
 Run: python3 -m unittest discover -s ops/zenbook-meter
 """
 import json, os, shutil, subprocess, sys, tempfile, unittest
@@ -59,7 +60,9 @@ class MeterReport70690(unittest.TestCase):
     def test_control_plain_lines(self):
         rc, out, err = run((line("a", "SELECT a", 5) + line("a", "SELECT a", 7)).encode())
         self.assertEqual(rc, 0, err)
-        self.assertEqual(out.splitlines(), [DAY + "  requests=2  rows_read=12  rows_written=0  meter_errors=0"])
+        # Known answer for the past day's projection (70167-5): reads 12 * 30 = 360, writes 0, each 0% of the free plan.
+        self.assertEqual(out.splitlines(), [DAY + "  requests=2  rows_read=12  rows_written=0  meter_errors=0", "",
+                                            "30-day projection from 1 complete day(s): reads 360 (0% of Turso free), writes 0 (0%)"])
 
 
 if __name__ == "__main__":
