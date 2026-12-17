@@ -5,6 +5,7 @@
 // Lane 70324 landed the day click (finding 70174-1), the refresh and the strip's extend (70174-2)
 // and the handoff mint and its reconcile (70174-3), plus a control that holds on every mutant.
 // Lane 70325 landed the search cases (D14, D29-D33, finding 70174-4).
+// Lane 71317 landed lane 71255's K05, K06, K09, K11 and K12 (findings 71255-1 to 71255-5), with the perf probe and patchHistory stubs below.
 //
 // The repo has no DOM test environment: components are called as functions with React's hooks
 // stubbed (lane 70203's style). This file goes one step further, because DenHome's behavior lives
@@ -51,6 +52,9 @@ const H = vi.hoisted(() => {
     toasts: [] as string[],
     events: [] as { kind: string; meta: string }[],
     listeners: new Map<string, (() => void)[]>(),
+    perf: false,
+    probes: [] as string[],
+    curHist: null as unknown,
   };
 });
 
@@ -116,7 +120,13 @@ vi.mock("@/lib/metrics-client", () => ({
   recordAppEvent: (kind: string, meta: string) => void H.events.push({ kind, meta }),
   discardMetrics: () => {},
 }));
-vi.mock("@/lib/search-perf", () => ({ searchPerfEnabled: () => false, startSearchProbe: () => () => {} }));
+vi.mock("@/lib/search-perf", () => ({
+  searchPerfEnabled: () => H.perf,
+  startSearchProbe: (q: string) => {
+    H.probes.push(q);
+    return () => {};
+  },
+}));
 vi.mock("@/lib/search-cache", () => ({
   idbKV: () => ({}),
   slotFor: () => "slot",
@@ -138,8 +148,12 @@ vi.mock("@/lib/search-pair", () => ({
     async held() {
       return H.held;
     }
-    async patchHistory() {
-      return null;
+    async patchHistory(fn: (h: unknown) => unknown) {
+      if (!H.curHist) return null;
+      const h = fn(H.curHist);
+      if (!h) return null;
+      H.curHist = h;
+      return { lib: null, hist: h };
     }
     refetchHistory() {
       H.refetches++;
@@ -295,6 +309,7 @@ beforeEach(() => {
     slots: [], i: 0, effects: [], dirty: false, phone: false, playing: null, playingAt: T0,
     refresh: [], dayCalls: [], days: new Map(), allTimeRows: "fail", dailyCalls: 0,
     allDaily: STRIP, held: null, refetches: 0, pair: null, toasts: [], events: [], listeners: new Map(),
+    perf: false, probes: [], curHist: null,
   });
   const store = new Map<string, string>();
   vi.stubGlobal("sessionStorage", {
@@ -674,5 +689,93 @@ describe("70174: the search (den-home.tsx groups memo, the phone's scope)", () =
     await flush();
     console.log(`D14: after leaving search the strip shows ${cards().selected} (want ${B})`);
     expect(cards().selected).toBe(B);
+  });
+});
+
+// Lane 71255 (hand mutants of den-home.tsx since a714c3cd), landed by lane 71317: findings 71255-1 to
+// 71255-5, each case a mutant the full suite let through.
+describe("71255: den-home.tsx's All time wiring and search rows (hand mutants since a714c3cd)", () => {
+  /** The song names the table renders, off the returned tree (one HoldTitle per row). */
+  const tableRows = () => named(tree, "HoldTitle").map((e) => e.props.text as string);
+  async function type(q: string) {
+    island().onQuery(q);
+    render();
+    await flush();
+  }
+
+  it("K05: on today after the payload, a refresh still asks for today's rows (refreshWant's argument order, 71255-1)", async () => {
+    await mount();
+    await landHistory();
+    const before = H.refresh.length;
+    await flush(125 * S);
+    const wants = H.refresh.slice(before).map((c) => c.args[0]);
+    console.log(`K05: refreshes on today after the payload ask for ${JSON.stringify(wants)}`);
+    expect(wants.length).toBeGreaterThan(0);
+    expect(wants.every((w) => w === "latest")).toBe(true);
+  });
+
+  it("K06: a refresh while a query stands asks for no rows (the search owns its result set, 71255-2)", async () => {
+    // On the phone, where a picked day stays picked under a query (COMMON.md:254-255), so the case
+    // holds whether or not desktop typing moves to All time (open finding 70992-6).
+    H.phone = true;
+    await mount();
+    await landHistory();
+    island().onFocusChange(true);
+    render();
+    await flush();
+    await type("song");
+    await click(T);
+    expect(cards().selected).toBe(T);
+    const before = H.refresh.length;
+    await flush(125 * S);
+    const wants = H.refresh.slice(before).map((c) => c.args[0]);
+    console.log(`K06: refreshes while searching on today ask for ${JSON.stringify(wants)}`);
+    expect(wants.length).toBeGreaterThan(0);
+    expect(wants.every((w) => w === null)).toBe(true);
+  });
+
+  it("K09: after the payload a picked day's table shows that day, not the All time list (71255-3)", async () => {
+    await mount();
+    await landHistory();
+    await click(Y);
+    console.log(`K09: ${Y} after the payload: table=${tableRows()}`);
+    expect(tableRows()).toEqual(["Song Y"]);
+    await click(T);
+    expect(tableRows()).toEqual(["Song T"]);
+  });
+
+  it("K11: a refresh's new play reaches the All time table through the patched payload (71255-4)", async () => {
+    H.curHist = HIST;
+    await mount();
+    await landHistory();
+    await click("all");
+    expect(tableRows()).toEqual(["Song T", "Song Y"]);
+    await flush(125 * S);
+    const k = H.refresh.length - 1;
+    expect(H.refresh[k].args[0]).toBe(null);
+    const played = row("n1", "Song N", 1, "2026-12-10T16:30:00.000Z");
+    await answerRefresh(k, {
+      ok: true, daily: STRIP, allTime: ALL, day: null, tracks: null, newPlays: [played], historyBehind: false,
+    });
+    console.log(`K11: All time after a patch: table=${tableRows()}`);
+    expect(cards().selected).toBe("all");
+    expect(tableRows()).toEqual(["Song N", "Song T", "Song Y"]);
+  });
+
+  it("K12: with the perf flag on, switching songs/artists restarts the probe for the same query (71255-5)", async () => {
+    H.perf = true;
+    await mount();
+    await landHistory();
+    await type("song");
+    const btn = (() => {
+      const all: El[] = [];
+      walk(island().children, all);
+      return all.find((e) => e.type === "button" && e.props.children === "artists")!;
+    })();
+    (btn.props.onClick as () => void)();
+    render();
+    await flush();
+    console.log(`K12: probes started: ${JSON.stringify(H.probes)}`);
+    expect(H.probes).toEqual(["song", "song"]);
   });
 });
