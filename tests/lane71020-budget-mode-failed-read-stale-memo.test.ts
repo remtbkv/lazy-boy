@@ -2,10 +2,10 @@
 // mode.ts:3-5: "A failed read with a memo answers the memo's mode, freeze included, for 10 more minutes, renewed
 // by each failed read, so a process keeps it through an outage of any length"; mode.ts:2-3: "normal ... when the
 // store cannot say and this process has no memo". db.ts:3202-3204 says the same of getBudgetMode.
-// getBudgetMode (db.ts:3205-3219) takes `const memo = g.__lbBudgetMode` before its read and, when the read fails,
-// answers and writes back that snapshot. A good read or setBudgetMode in the same process while the read is out
-// replaces the memo; the failed read then answers the older mode and puts it back, renewed, so the process keeps
-// the older mode through the outage that follows.
+// Before lane 71073, getBudgetMode (db.ts:3205-3219) took `const memo = g.__lbBudgetMode` before its read and, when
+// the read failed, answered and wrote back that snapshot. A good read or setBudgetMode in the same process while the
+// read was out replaced the memo; the failed read then answered the older mode and put it back, renewed, so the
+// process kept the older mode through the outage that followed. These cases pin the fix.
 //
 // The seam is lanes 70414/70871's: a Proxy over the owner's client answers the budget_mode SELECT and INSERT from
 // an in-memory value, and here parks each SELECT until the test answers or fails it. Time is a fake Date.
@@ -77,7 +77,7 @@ beforeEach(() => {
   vi.setSystemTime(now);
 });
 
-describe("71020-1: a failed read answers the memo it took before the read, not the memo as it stands", () => {
+describe("71020-1: a failed read answers the memo as it stands, not the memo it took before the read", () => {
   // Shrunk from seed 71020, property P9 (runs/full/P9_failed_read_keeps_the_newer_memo_seed71020.json), with
   // the store's value and an outage of a day added to show the cost.
   it("seed 71020 P9: setBudgetMode('freeze') while a read is out, the read fails: the process keeps freeze through the outage", async () => {
