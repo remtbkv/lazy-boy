@@ -2302,7 +2302,7 @@ async function readLibraryIndex(u: UserDb): Promise<LibraryIndex> {
     const pl = named.get(String(r.pid));
     // The same song can sit in a playlist under two ids (Spotify's re-issues), and in several
     // playlists — both collapse here, so a playlist is listed once per song.
-    if (pl !== undefined && !membership.includes(pl)) membership.push(pl);
+    if (pl !== undefined && pl >= 0 && !membership.includes(pl)) membership.push(pl);
   }
   for (const r of savedRes.rows) add(r);
   // The three reads' rows size their cost directly: each membership and each saved track with
