@@ -354,7 +354,11 @@ describe("71483: seeding and the heal", () => {
     ]);
     expect(counts(await segs())).toEqual(F1_COUNTS);
     expect(await through()).toBe(await maxId());
-    expect(seen.filter((s) => /FROM plays/.test(s))).toHaveLength(1);
+    // One scan: the GROUP BY; the only other plays read is the bookmark's MAX(id), a rowid lookup.
+    const playsReads = seen.filter((s) => /FROM plays/.test(s));
+    expect(playsReads.filter((s) => /GROUP BY/.test(s))).toHaveLength(1);
+    expect(playsReads.filter((s) => !/GROUP BY/.test(s)).every((s) => /\(SELECT MAX\(id\) FROM plays\)/.test(s))).toBe(true);
+    expect(playsReads).toHaveLength(2);
     // Seeded once: the next read is one meta statement again.
     recording = [];
     await store.getHistoryManifest();

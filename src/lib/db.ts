@@ -1009,6 +1009,157 @@ const ALLTIME_RECOMPUTE_SQL = `INSERT INTO meta (key, value)
   FROM plays WHERE 1
   ON CONFLICT(key) DO UPDATE SET value = excluded.value`;
 
+// ── History segment versions and counts (P3, PLAN §9.1; lane 71479's PLAN_LANES.md "P3") ──────
+// A segment is a UTC month `YYYY-MM` of real plays, or `catalog` for every backfill row whatever
+// its date. meta `seg_seq:<segment>` = {"v":<version>,"n":<play rows, skipped ones included>}, and
+// meta.seg_seq_through = the largest plays.id the counts include. A write that adds rows moves its
+// segments' `n` and `v` through the count step; any other write that changes what a segment's body
+// shows (a verdict, listened_ms, an orphan flag, a context's name, a played track's fields) bumps
+// that segment's `v` (segBumpStmts and the SQL forms below), so the browser's stored copy of the
+// segment is refetched. scripts/import-tail.mjs carries a copy of the count step's SQL.
+const SEGMENT_CATALOG = "catalog";
+/** The segment of the plays row `p` (an alias, or "" for unqualified columns). */
+function segOf(p: string): string {
+  const c = p ? `${p}.` : "";
+  return `CASE WHEN ${c}context_type = 'backfill' THEN '${SEGMENT_CATALOG}' ELSE substr(${c}played_at, 1, 7) END`;
+}
+const SEG_THROUGH = `(SELECT CAST(t.value AS INTEGER) FROM meta t WHERE t.key = 'seg_seq_through')`;
+const SEG_V_PLUS_1 = `json_set(meta.value, '$.v', COALESCE(json_extract(meta.value, '$.v'), 0) + 1)`;
+
+// The count step: each segment's new rows (id > seg_seq_through) add to its `n` and 1 to its `v`,
+// then the bookmark moves to MAX(id). It counts rows any writer inserted, at the cost of the new
+// rows only (a rowid range). With no bookmark (a store that never ran it) it counts every row once,
+// the same answer ensureSegmentSeqs writes.
+const SEG_COUNT_STMTS: InStatement[] = [
+  {
+    sql: `INSERT INTO meta (key, value)
+          SELECT 'seg_seq:' || seg, json_object('v', 1, 'n', COUNT(*))
+          FROM (SELECT ${segOf("p")} AS seg FROM plays p WHERE p.id > COALESCE(${SEG_THROUGH}, 0))
+          WHERE 1 GROUP BY seg
+          ON CONFLICT(key) DO UPDATE SET value = json_object(
+            'v', COALESCE(json_extract(meta.value, '$.v'), 0) + 1,
+            'n', COALESCE(json_extract(meta.value, '$.n'), 0) + json_extract(excluded.value, '$.n'))`,
+    args: [],
+  },
+  {
+    sql: `INSERT INTO meta (key, value)
+          SELECT 'seg_seq_through', m FROM (SELECT MAX(id) AS m FROM plays WHERE id > COALESCE(${SEG_THROUGH}, 0))
+          WHERE m IS NOT NULL
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    args: [],
+  },
+];
+
+/** `v + 1` on each named segment that has a row (no count change). */
+function segBumpStmts(segments: string[]): InStatement[] {
+  const keys = [...new Set(segments)].map((s) => `seg_seq:${s}`);
+  const out: InStatement[] = [];
+  for (let i = 0; i < keys.length; i += 500) {
+    const chunk = keys.slice(i, i + 500);
+    out.push({
+      sql: `UPDATE meta SET value = ${SEG_V_PLUS_1} WHERE key IN (${chunk.map(() => "?").join(",")})`,
+      args: chunk,
+    });
+  }
+  return out;
+}
+
+/** `v + 1` on the segments of the plays rows `p` that `where` selects, decided at commit inside
+ *  the caller's batch (for sites whose months only SQL knows: a successor, a track's or a
+ *  context's plays through idx_plays_track or idx_plays_context). */
+function segBumpWhereStmt(where: string, args: (string | number | null)[] | Record<string, string | number | null>): InStatement {
+  return {
+    sql: `UPDATE meta SET value = ${SEG_V_PLUS_1}
+          WHERE key IN (SELECT 'seg_seq:' || ${segOf("p")} FROM plays p WHERE ${where})`,
+    args,
+  };
+}
+
+/** The segments of the plays of these tracks, bumped: a played track's name, artist, art, album
+ *  or duration was written in the same batch (PLAN §9.1). One statement per 500 ids. */
+function trackSegBumpStmts(ids: string[]): InStatement[] {
+  const out: InStatement[] = [];
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500);
+    out.push(segBumpWhereStmt(`p.track_id IN (${chunk.map(() => "?").join(",")})`, chunk));
+  }
+  return out;
+}
+
+/** Bump the segments an `UPDATE … RETURNING seg` statement reported (the orphan passes). */
+async function bumpReturnedSegments(u: UserDb, results: ResultSet[]): Promise<void> {
+  const segs = results.flatMap((r) => r.rows.map((row) => String(row.seg)));
+  if (segs.length > 0) await (await u.client()).batch(segBumpStmts(segs), "write");
+}
+
+/** Every segment recounted in one GROUP BY scan of plays, the bookmark set to MAX(id): a key whose
+ *  `n` differs (or is new) gets the count and `v + 1` (`{"v":1,"n":count}` for a new key). With
+ *  `onlyIfUnseeded`, both statements do nothing once seg_seq_through exists. */
+function segRecountStmts(onlyIfUnseeded: boolean): InStatement[] {
+  const gate = onlyIfUnseeded ? `AND ${SEG_THROUGH} IS NULL` : "";
+  return [
+    {
+      sql: `INSERT INTO meta (key, value)
+            SELECT 'seg_seq:' || seg, json_object('v', 1, 'n', n)
+            FROM (SELECT ${segOf("p")} AS seg, COUNT(*) AS n FROM plays p GROUP BY seg)
+            WHERE 1 ${gate}
+            ON CONFLICT(key) DO UPDATE SET value = json_object(
+              'v', COALESCE(json_extract(meta.value, '$.v'), 0) + 1, 'n', json_extract(excluded.value, '$.n'))
+            WHERE json_extract(meta.value, '$.n') IS NOT json_extract(excluded.value, '$.n')`,
+      args: [],
+    },
+    {
+      sql: `INSERT INTO meta (key, value)
+            SELECT 'seg_seq_through', COALESCE((SELECT MAX(id) FROM plays), 0) WHERE 1 ${gate}
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      args: [],
+    },
+  ];
+}
+
+/** Seed every segment's row and seg_seq_through with one scan when the bookmark is absent (a
+ *  database's first read with this code that no recordPlays reached first). */
+async function ensureSegmentSeqs(u: UserDb): Promise<void> {
+  await (await u.client()).batch(segRecountStmts(true), "write");
+}
+
+/** Home's segment manifest (PLAN §9.1): each segment's version and play count and the store's
+ *  epoch, months newest first, `catalog` last. */
+export type HistoryManifest = { epoch: string; segments: [segment: string, v: number, n: number][] };
+
+/** The manifest, read with one `meta` statement (a seg_seq range read plus store_epoch and the
+ *  bookmark). A database without the bookmark is seeded first, once. */
+async function getHistoryManifest(u: UserDb): Promise<HistoryManifest> {
+  const client = await u.client();
+  const read = () =>
+    client.execute(
+      `SELECT key, value FROM meta
+       WHERE (key >= 'seg_seq:' AND key < 'seg_seq;') OR key IN ('store_epoch', 'seg_seq_through')`,
+    );
+  let res = await read();
+  if (!res.rows.some((r) => String(r.key) === "seg_seq_through")) {
+    await ensureSegmentSeqs(u);
+    res = await read();
+  }
+  let epoch = "";
+  const segments: [string, number, number][] = [];
+  for (const r of res.rows) {
+    const key = String(r.key);
+    if (key === "store_epoch") epoch = String(r.value);
+    else if (key.startsWith("seg_seq:")) {
+      try {
+        const o = JSON.parse(String(r.value)) as { v?: unknown; n?: unknown };
+        segments.push([key.slice("seg_seq:".length), Number(o.v), Number(o.n)]);
+      } catch {
+        /* a malformed row is left out; the daily heal rewrites it */
+      }
+    }
+  }
+  const rank = (s: string) => (s === SEGMENT_CATALOG ? "" : s);
+  segments.sort((a, b) => (rank(a[0]) < rank(b[0]) ? 1 : rank(a[0]) > rank(b[0]) ? -1 : 0));
+  return { epoch, segments };
+}
+
 // After the re-rule, refresh the cached all-time totals and Home's payload, which embeds them:
 // a flipped verdict and the new duration both move the totals, and outside the library sync
 // (the playlist page, the tracks route, the actions, the clean task) nothing else refreshes them
@@ -1103,6 +1254,8 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
 
   const toWrite = tracksNeedingWrite(tracks, cached);
   const stmts: InStatement[] = toWrite.map(trackUpsertStmt);
+  // The segments that already hold plays of a written track (P3, PLAN §9.1).
+  stmts.push(...trackSegBumpStmts(toWrite.map((t) => t.id)));
   const renamed = identityChanges(tracks, cached);
   const arrived = durationArrivals(tracks, cached);
   stmts.push(...reopenVerdictStmts(arrived));
@@ -1197,6 +1350,20 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
     // depending on delivery order (wave-3 independent adversarial suite, F2/F3).
     // listened_ms is measured from the same predecessor, so it re-opens with the verdict (P2).
     // A tail append's own row carries its values, so the tie clause leaves that row alone (P2).
+    // The successor this re-opens may sit in another segment than the insert (the count step
+    // bumps the insert's own): bump it first, while its values still say it is re-opened (P3).
+    // A tail append has no successor, and its tie-mates share its month.
+    if (!ruled) {
+      stmts.push(
+        segBumpWhereStmt(
+          `(p.skipped IS NOT NULL OR p.listened_ms IS NOT NULL) AND p.id = (
+             SELECT s.id FROM plays s
+             WHERE s.played_at > :at AND (s.context_type IS NULL OR s.context_type <> 'backfill')
+             ORDER BY s.played_at ASC, s.track_id ASC LIMIT 1)`,
+          { at: r.playedAt },
+        ),
+      );
+    }
     stmts.push({
       sql: `UPDATE plays SET skipped = NULL, listened_ms = NULL
             WHERE (skipped IS NOT NULL OR listened_ms IS NOT NULL) AND (
@@ -1210,7 +1377,9 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   }
   // A renamed song can move the verdict of older plays, from any playlist. In the batch, after
   // the `tracks` rows it reads, so a cut-off call never commits the rename without it (70114-2).
-  stmts.push(...identityOrphanStmts(renamed));
+  const identityAt = stmts.length;
+  const identityStmts = identityOrphanStmts(renamed);
+  stmts.push(...identityStmts);
   // Only announce a change if there IS one. A tick that found nothing new writes just the
   // last_sync stamp below — a meta key, which nothing cached is derived from — and the sync
   // runs every couple of minutes, so bumping unconditionally would throw away every cached
@@ -1219,10 +1388,14 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   if (changed) stmts.push(writeSeqStmt());
   // Stamp last_sync atomically with the plays.
   stmts.push(lastSyncStmt());
-  // The all-time totals, last in the batch (P2, PLAN §8.3): the advance over the rowid range of
-  // new plays, or the dirty flag when it cannot advance. Lane 71483's count step goes before them.
-  if (insertResultIdx.length > 0) stmts.push(ALLTIME_DIRTY_UNLESS_ADVANCE_STMT, ALLTIME_ADVANCE_STMT);
+  // The segment counts (P3, PLAN §9.1: the count step over the rowid range of new plays), then the
+  // all-time totals, last in the batch (P2, PLAN §8.3): the advance over the same range, or the
+  // dirty flag when it cannot advance.
+  if (insertResultIdx.length > 0) {
+    stmts.push(...SEG_COUNT_STMTS, ALLTIME_DIRTY_UNLESS_ADVANCE_STMT, ALLTIME_ADVANCE_STMT);
+  }
   const results = await client.batch(stmts, "write");
+  await bumpReturnedSegments(u, results.slice(identityAt, identityAt + identityStmts.length));
   // A no-change tick (the steady-state cron every couple of minutes) wrote only last_sync —
   // nothing a cached read serves — so skip the orphan recompute (~0.2s UPDATE over zero rows)
   // it would otherwise pay each tick.
@@ -1263,6 +1436,14 @@ async function recordContexts(u: UserDb, contexts: ContextRecord[]): Promise<voi
   const now = new Date().toISOString();
   await client.batch(
     [
+      // A name that resolves or changes moves the segments of the plays from that context
+      // (idx_plays_context), decided before the upsert overwrites the stored name (P3, PLAN §9.1).
+      ...contexts.map((c) =>
+        segBumpWhereStmt(
+          `p.context_uri = :uri AND (SELECT x.name FROM contexts x WHERE x.uri = :uri) IS NOT :name`,
+          { uri: c.uri, name: c.name },
+        ),
+      ),
       ...contexts.map((c) => ({
         sql: `INSERT INTO contexts (uri, name, type, checked_at)
               VALUES (:uri, :name, :type, :at)
@@ -1396,8 +1577,14 @@ const ORPHAN_SCOPE_CHUNK = 100;
 /** A play whose stored verdict is missing or differs from the rule's. */
 const ORPHAN_STALE = `(p.ctx_orphan IS NULL OR p.ctx_orphan <> (${ORPHAN_PREDICATE}))`;
 
+// Each flipped row comes back as its segment, which the caller bumps (P3, PLAN §9.1: `UPDATE …
+// RETURNING`). The file client reports rowsAffected 0 for a statement that returns rows, so a
+// count of flips is the returned rows' count.
 function orphanUpdateStmt(where: string, args: string[]): InStatement {
-  return { sql: `UPDATE plays AS p SET ctx_orphan = (${ORPHAN_PREDICATE}) WHERE ${where}`, args };
+  return {
+    sql: `UPDATE plays AS p SET ctx_orphan = (${ORPHAN_PREDICATE}) WHERE ${where} RETURNING ${segOf("")} AS seg`,
+    args,
+  };
 }
 
 /** The `{ playlistIds }` re-judgment as statements, one per chunk of ids. storePlaylistTracks
@@ -1487,10 +1674,13 @@ async function recomputeOrphanFlags(
     scoped.push(orphanUpdateStmt(ORPHAN_STALE, []));
   }
   let changed = 0;
+  const results: ResultSet[] = [];
   for (const stmt of scoped) {
     const res = await client.execute(stmt);
-    changed += Number(res.rowsAffected);
+    results.push(res);
+    changed += res.rows.length;
   }
+  await bumpReturnedSegments(u, results);
   // `plays` is served by cached reads and this ran AFTER its caller's batch already bumped,
   // so the flags need their own announcement or an entry cached in between holds rows whose
   // verdict is stale. Only when rows actually flipped: the common case is 0, and a bump there
@@ -1588,6 +1778,10 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
     updates.push({ sql: `UPDATE plays SET ${sets.join(", ")} WHERE id = ?`, args: [...args, r.id] });
   }
   if (updates.length > 0) {
+    // The months of the rows it writes (every one a real play) move (P3, PLAN §9.1).
+    updates.push(
+      ...segBumpStmts(rows.filter((r) => r.skipped === null || r.listenedMs === null).map((r) => r.playedAt.slice(0, 7))),
+    );
     updates.push(ALLTIME_DIRTY_STMT);
     await client.batch(updates, "write");
     // Same rule recomputeOrphanFlags follows: this ran AFTER the caller's batch already
@@ -1825,6 +2019,9 @@ async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): 
       ALLTIME_RECOMPUTE_SQL,
       "DELETE FROM meta WHERE key = 'alltime_dirty'",
       "SELECT value FROM meta WHERE key = 'alltime_stats'",
+      // The heal also recounts every history segment's `n` and moves the `v` of any it finds
+      // wrong (P3, PLAN §9.1); in the same batch, a second GROUP BY scan of plays.
+      ...(opts.heal ? segRecountStmts(false) : []),
     ],
     "write",
   );
@@ -3030,7 +3227,10 @@ async function storePlaylistTracks(u: UserDb,
   }));
   const cachedTracks = await readCachedTracks(client, [...new Set(incoming.map((t) => t.id))]);
 
-  const stmts: InStatement[] = tracksNeedingWrite(incoming, cachedTracks).map(trackUpsertStmt);
+  const toWrite = tracksNeedingWrite(incoming, cachedTracks);
+  const stmts: InStatement[] = toWrite.map(trackUpsertStmt);
+  // The segments that already hold plays of a written track (P3, PLAN §9.1).
+  stmts.push(...trackSegBumpStmts(toWrite.map((t) => t.id)));
   const renamed = identityChanges(incoming, cachedTracks);
   const arrived = durationArrivals(incoming, cachedTracks);
   stmts.push(...reopenVerdictStmts(arrived));
@@ -3067,7 +3267,8 @@ async function storePlaylistTracks(u: UserDb,
   // A renamed song can flip plays from any playlist. In the batch, after the `tracks` rows it
   // reads, so a cut-off call never commits the rename without it (70116-2). A rename is a
   // `tracks` write, so the batch already carries the write_seq bump that announces its flips.
-  stmts.push(...identityOrphanStmts(renamed));
+  const identityStmts = identityOrphanStmts(renamed);
+  stmts.push(...identityStmts);
   stmts.push({
     sql: `INSERT INTO meta (key, value) VALUES (:k, :v)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -3085,7 +3286,9 @@ async function storePlaylistTracks(u: UserDb,
   // write_seq, so announce it as recomputeOrphanFlags would; a steady re-store writes nothing.
   const flipped = results
     .slice(orphanAt, orphanAt + orphanStmts.length)
-    .reduce((n, r) => n + Number(r.rowsAffected), 0);
+    .reduce((n, r) => n + r.rows.length, 0);
+  // The flipped rows' segments, from both orphan passes (P3, PLAN §9.1).
+  await bumpReturnedSegments(u, results.slice(orphanAt, orphanAt + orphanStmts.length + identityStmts.length));
   if (flipped > 0 && !announced) await bumpWriteSeq(u);
   // A song's duration landed: re-rule the verdicts the batch re-opened.
   if (arrived.length > 0) {
@@ -3237,7 +3440,10 @@ async function storeSavedTracks(
   }));
   const cachedTracks = await readCachedTracks(client, [...new Set(incoming.map((t) => t.id))]);
 
-  const stmts: InStatement[] = tracksNeedingWrite(incoming, cachedTracks).map(trackUpsertStmt);
+  const toWrite = tracksNeedingWrite(incoming, cachedTracks);
+  const stmts: InStatement[] = toWrite.map(trackUpsertStmt);
+  // The segments that already hold plays of a written track (P3, PLAN §9.1).
+  stmts.push(...trackSegBumpStmts(toWrite.map((t) => t.id)));
   const renamed = identityChanges(incoming, cachedTracks);
   const arrived = durationArrivals(incoming, cachedTracks);
   stmts.push(...reopenVerdictStmts(arrived));
@@ -3265,12 +3471,16 @@ async function storeSavedTracks(
   if (stmts.length > 0) stmts.push(writeSeqStmt(), librarySeqStmt());
   // saved_tracks is not read by the orphan verdict, but a renamed song is. In the batch, as in
   // storePlaylistTracks, so the rename never commits without its re-judgment (70116-2).
-  stmts.push(...identityOrphanStmts(renamed));
+  const identityAt = stmts.length;
+  const identityStmts = identityOrphanStmts(renamed);
+  stmts.push(...identityStmts);
   const sig = opts.signals ?? { total: tracks.length, topAddedAt: tracks[0]?.addedAt ?? null };
   stmts.push(metaStmt("liked_total", String(sig.total)));
   stmts.push(metaStmt("liked_top_added_at", sig.topAddedAt ?? ""));
   stmts.push(metaStmt("saved_synced_at", new Date().toISOString()));
-  await client.batch(stmts, "write");
+  const results = await client.batch(stmts, "write");
+  // The flipped rows' segments (P3, PLAN §9.1).
+  await bumpReturnedSegments(u, results.slice(identityAt, identityAt + identityStmts.length));
   // A song's duration landed: re-rule the verdicts the batch re-opened.
   if (arrived.length > 0) {
     await recomputeSkipFlags(u);
@@ -4563,6 +4773,7 @@ const USER_FNS = {
   getHarvestGate,
   getHistoryIndex,
   getHistoryIndexVersion,
+  getHistoryManifest,
   getHomePayload,
   getLastSync,
   getLibraryIndex,

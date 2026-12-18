@@ -28,6 +28,8 @@ const FIXTURES: Record<string, Fixture> = {
   getHealthMarks: { kind: "read", call: (s) => s.getHealthMarks() },
   getHistoryIndex: { kind: "marker", call: async (s) => s.getHistoryIndex(await s.getHistoryIndexVersion()) },
   getHistoryIndexVersion: { kind: "read", call: (s) => s.getHistoryIndexVersion() },
+  // Lane 71483 (P3): on a seeded store with no seg_seq_through it seeds the segment rows first, its own database only.
+  getHistoryManifest: { kind: "read", call: (s) => s.getHistoryManifest() },
   getHomePayload: { kind: "marker", call: (s) => s.getHomePayload() },
   getLastSync: { kind: "read", call: (s) => s.getLastSync() },
   getLibraryIndex: { kind: "marker", call: async (s) => s.getLibraryIndex(await s.getLibraryIndexVersion()) },
