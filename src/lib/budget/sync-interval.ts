@@ -7,16 +7,31 @@ import { SYNC_INTERVAL_MS } from "@/lib/budget/modes";
 
 export const DEFAULT_SYNC_INTERVAL_MS = SYNC_INTERVAL_MS.normal;
 let current = DEFAULT_SYNC_INTERVAL_MS;
+let libraryKickHeld = false;
 
 export function syncIntervalMs(): number {
   return current;
 }
 
 /** Take the interval from a /api/sync reply; anything else (an error, an older deployment's
- *  reply) keeps the last one. */
+ *  reply) keeps the last one. A reply with an interval that no longer says "freeze" also
+ *  releases the library kick's hold (below). */
 export function noteSyncReply(body: unknown): void {
   const v = (body as { intervalMs?: unknown } | null)?.intervalMs;
-  if (typeof v === "number" && Number.isFinite(v) && v > 0) current = v;
+  if (typeof v === "number" && Number.isFinite(v) && v > 0) {
+    current = v;
+    if ((body as { skipped?: unknown }).skipped !== "freeze") libraryKickHeld = false;
+  }
+}
+
+/** The library kick (components/playlists-sync.tsx) holds after /api/playlists/sync answers
+ *  "frozen", until a /api/sync reply says the freeze is over (finding 70155-2). */
+export function holdLibraryKick(): void {
+  libraryKickHeld = true;
+}
+
+export function libraryKickHolds(): boolean {
+  return libraryKickHeld;
 }
 
 /** How long an ambient trigger (a return to the tab, a timer) waits after the last run: the

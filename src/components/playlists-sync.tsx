@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { Task } from "@/lib/tasks/registry";
 import { clearIfSignedOut } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
+import { holdLibraryKick, libraryKickHolds } from "@/lib/budget/sync-interval";
 
 // The 2-minute cron tick owns library freshness — it re-scans whenever the store is more than
 // 30 min old, without a session and whether or not the app is open. So this client kick is a
@@ -91,13 +92,19 @@ export function PlaylistsSync({ syncedAt }: { syncedAt: string | null | undefine
     const stale = !syncedAt || Date.now() - new Date(syncedAt).getTime() > STALE_MS;
     if (!stale || inFlight || Date.now() - lastAttempt < COOLDOWN_MS) return;
     const coldStart = !syncedAt;
+    // In freeze the route answers a store that has synced before with "frozen" for as long as the
+    // freeze lasts, so after that answer only an empty store kicks until /api/sync's reply says
+    // the freeze is over (lib/budget/sync-interval.ts; finding 70155-2).
+    if (!coldStart && libraryKickHolds()) return;
     inFlight = true;
     lastAttempt = Date.now();
     fetch("/api/playlists/sync", { method: "POST" })
       .then(async (res) => {
         clearIfSignedOut(res, uid);
-        if (!coldStart || !res.ok) return;
-        const { taskId } = (await res.json()) as { taskId?: string };
+        if (!res.ok) return;
+        const { taskId, skipped } = (await res.json()) as { taskId?: string; skipped?: string };
+        if (skipped === "frozen") holdLibraryKick();
+        if (!coldStart) return;
         if (taskId) void watchColdStart(taskId, uid, () => router.refresh());
       })
       .catch(() => {

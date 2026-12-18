@@ -827,7 +827,10 @@ ARCHITECTURE.md "The budget" has the design. What bites:
   first scan then comes from the playlists page's own kick (`/api/playlists/sync`), which the
   modes do not gate for an empty store. For a store that has synced before, that kick answers
   `skipped: "frozen"` in freeze too (`startLibrarySync`, finding 70145-1, lane 70183); in normal
-  and economy only its own 2-hour age gate holds it.
+  and economy only its own 2-hour age gate holds it. After a "frozen" answer the tab's kick
+  holds (an empty store's excepted) until a `/api/sync` reply no longer says `skipped: "freeze"`,
+  so a frozen store costs a tab one such POST, not one per visit past the kick's 60 s cooldown
+  (`holdLibraryKick` in sync-interval.ts, finding 70155-2, lane 71543).
 - **Adding a telemetry table** means adding it to `TELEMETRY` in
   `ops/zenbook-meter/meter-proxy.test.mjs` (its oracle) and to `resetStore`'s list in
   `tests/adversarial/helpers.ts`. Neither table name may end in a core table's name after a
