@@ -100,7 +100,7 @@ function weightedSample(r, pool, n) {
 /**
  * The history a spec describes, every random choice from `seed`:
  *   { months: [{ seg, plays, distinct, fresh, skipped, days? }], catalog?: { rows, identities, shared },
- *     contexts, contextShare, hanShare, newAlbumShare }
+ *     contexts, contextShare, hanShare, newAlbumShare, lengths? }
  * A month's `plays` are its served (not skipped) plays over `distinct` identities, `fresh` of them first
  * played that month; `skipped` more rows are stored and ruled skipped by their gap; `days` (default: the
  * month's length) is how many days from the 1st it spans. The catalog holds `rows` backfill plays over
@@ -126,9 +126,11 @@ export function generateHistory(spec, seed = 71488) {
     return s;
   };
 
+  // Word counts (Latin names) and character counts (Han names), [min, max], fitted in lane 71488's REPORT.md.
+  const L = { name: [1, 5], artist: [1, 3], album: [2, 5], hanName: [2, 7], hanArtist: [2, 5], hanAlbum: [3, 8], ...spec.lengths };
   const artists = []; // { name, han, albums: [] }
   const newAlbum = (r, artist) => {
-    const name = r() < 0.04 ? pickOf(r, COMMON_ALBUMS) : artist.han ? han(r, 2, 6) : words(r, 1, 3);
+    const name = r() < 0.04 ? pickOf(r, COMMON_ALBUMS) : artist.han ? han(r, ...L.hanAlbum) : words(r, ...L.album);
     const a = { name, image: art(r) };
     artist.albums.push(a);
     return a;
@@ -140,10 +142,10 @@ export function generateHistory(spec, seed = 71488) {
       if (artists.length > 0 && r() < 0.6) artist = artists[Math.floor(Math.pow(r(), 2) * artists.length)];
       else {
         const isHan = r() < (spec.hanShare ?? 0);
-        artist = { name: isHan ? han(r, 2, 4) : words(r, 1, 2), han: isHan, albums: [] };
+        artist = { name: isHan ? han(r, ...L.hanArtist) : words(r, ...L.artist), han: isHan, albums: [] };
         artists.push(artist);
       }
-      const name = artist.han ? han(r, 2, 6) : words(r, 1, 4);
+      const name = artist.han ? han(r, ...L.hanName) : words(r, ...L.name);
       const key = `${artist.name.toLowerCase()}\n${name.toLowerCase()}`;
       if (usedKeys.has(key)) continue;
       usedKeys.add(key);
@@ -261,6 +263,51 @@ export function generateHistory(spec, seed = 71488) {
   }
   return { contexts, catalog, plays, counts };
 }
+
+// ── The measured scenarios (lane 71488's REPORT.md holds their sizes) ──────────────────────
+// R0 is fitted to 01d's Oct 14 counts: served plays per month (O3's table, October +1 for 01d's 21,559 total),
+// first plays per month (§3.1: June 1,900, July 934, August 780, September 404, October the rest of 4,187 real
+// identities), 481 skipped rows (22,040 stored - 21,559 served), 7,529 catalog rows over 7,427 identities, 256
+// identities in both (4,187 + 7,427 - 11,358). hanShare and newAlbumShare were fitted so R0's single body (in
+// Oct 14's shape) comes within 5% of the 1,791,138 bytes 01d measured.
+const BASE = { contexts: 111, contextShare: 0.7, hanShare: 0.25, newAlbumShare: 0.72 };
+const R0_MONTHS = [
+  { seg: "2026-06", plays: 3459, distinct: 1950, fresh: 1900, skipped: 119 },
+  { seg: "2026-07", plays: 2879, distinct: 1570, fresh: 934, skipped: 99 },
+  { seg: "2026-08", plays: 3632, distinct: 1820, fresh: 780, skipped: 125 },
+  { seg: "2026-09", plays: 2692, distinct: 1390, fresh: 404, skipped: 92 },
+  { seg: "2026-10", plays: 1368, distinct: 826, fresh: 169, skipped: 46, days: 14 },
+];
+const R0_CATALOG = { rows: 7529, identities: 7427, shared: 256 };
+const I_MONTHS = Array.from({ length: 60 }, (_, m) => ({
+  seg: `${2021 + Math.floor((11 + m) / 12)}-${String(((11 + m) % 12) + 1).padStart(2, "0")}`,
+  plays: 1517,
+  distinct: 800,
+  fresh: Math.round(400 * Math.pow(0.977, m)),
+  skipped: 50,
+}));
+
+export const SCENARIOS = {
+  R0: { ...BASE, months: R0_MONTHS, catalog: R0_CATALOG },
+  // R0 and two more months at ~3,000 plays: the projected size in December.
+  R1: {
+    ...BASE,
+    months: [
+      ...R0_MONTHS,
+      { seg: "2026-11", plays: 3000, distinct: 1500, fresh: 450, skipped: 100 },
+      { seg: "2026-12", plays: 3000, distinct: 1500, fresh: 400, skipped: 100 },
+    ],
+    catalog: R0_CATALOG,
+  },
+  // 100 plays a day for a month, with June 2026's variety (the owner's most varied month: 1,900 songs).
+  H: { ...BASE, months: [{ seg: "2026-12", plays: 3100, distinct: 1950, fresh: 1950, skipped: 100 }] },
+  // A five-year import: 60 months of 1,517 plays (91,020) and R0's catalog.
+  I: { ...BASE, months: I_MONTHS, catalog: R0_CATALOG },
+  // Codex review item 16: a dense month (300 plays a day, every one a song never played before) and a catalog
+  // near the limit (14,000 rows of R0's shape).
+  D: { ...BASE, months: [{ seg: "2026-12", plays: 9300, distinct: 9300, fresh: 9300, skipped: 0 }] },
+  C14: { ...BASE, months: [], catalog: { rows: 14000, identities: 13810, shared: 0 } },
+};
 
 // ── The writer ─────────────────────────────────────────────────────────────────────────────
 
