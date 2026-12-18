@@ -132,8 +132,10 @@ describe("71480: user-schema step 2 (plays.listened_ms)", () => {
       F1_PLAYS.map((p) => [p.playedAt, f1Play(p.label).skipped, f1Play(p.label).listenedMs]),
     );
     expect(got.find((r) => r.context_type === "backfill")?.listened_ms).toBeNull();
+    // Lane 71482 (P2b): the pass's fills set alltime_dirty and the same recordPlays call recomputes
+    // the totals, which clears it (here it stayed '1').
     expect(
       await withDb("filled", async (c) => (await c.execute("SELECT value FROM meta WHERE key = 'alltime_dirty'")).rows[0]?.value),
-    ).toBe("1");
+    ).toBeUndefined();
   });
 });

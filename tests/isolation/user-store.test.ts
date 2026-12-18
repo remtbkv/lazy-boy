@@ -69,13 +69,14 @@ const FIXTURES: Record<string, Fixture> = {
   maybeRecomputeAllTimeStats: {
     kind: "read",
     call: (s) => s.maybeRecomputeAllTimeStats(),
-    why: "throttled: the seed's own recompute is under 10 minutes old",
+    why: "the seed leaves no alltime_dirty (lane 71482; it was the 10-minute gate)",
   },
   playedTracksInContext: { kind: "marker", call: (s) => s.playedTracksInContext("spotify:playlist:pl-1") },
   readProbe: { kind: "read", call: (s) => s.readProbe() },
   readSavedRows: { kind: "read", call: (s) => s.readSavedRows() },
   rebuildHomePayload: { kind: "write", call: (s) => s.rebuildHomePayload() },
-  recomputeAllTimeStats: { kind: "write", call: (s) => s.recomputeAllTimeStats() },
+  // Lane 71482: no alltime_at stamp any more, so over the seed's own totals it rewrites the same value.
+  recomputeAllTimeStats: { kind: "read", call: (s) => s.recomputeAllTimeStats(), why: "rewrites the value the seed wrote" },
   recomputeUniqueSongCount: { kind: "read", call: (s) => s.recomputeUniqueSongCount(), why: "rewrites the value the seed wrote" },
   recordContexts: { kind: "write", call: (s, t) => s.recordContexts([{ uri: "spotify:album:x", name: `${t}-only-album-ctx`, type: "album" }]) },
   recordPlays: { kind: "write", call: (s, t) => s.recordPlays([playOf(t, 5, 10)]) },

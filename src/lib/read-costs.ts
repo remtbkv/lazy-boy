@@ -68,25 +68,32 @@ export const STEADY_SYNC_TICK_ROWS = 159;
  *  on its own. */
 export const ORPHAN_NEW_ONLY_ROWS = 50;
 
-/** `recomputeAllTimeStats` → `orderedRealPlays`: an ordered full scan of `plays` with a
- *  `tracks` probe per row. ~14.4K at the calibration store — the figure the sibling sweep
- *  names. Grows linearly with history, which is why it is throttled to once per 10 minutes
- *  and why the queued lever is an incremental accumulator. */
+/** `recomputeAllTimeStats` from the stored columns (P2, lane 71482): one scan of `plays`
+ *  summing `listened_ms`, with no `tracks` probe, so one row per plays row (~7.2K at the
+ *  calibration store). It was an ordered full scan with a `tracks` probe per row
+ *  (`orderedRealPlays`, 2 per row, ~14.4K) throttled to once per 10 minutes; the incremental
+ *  accumulator in recordPlays' batch replaced that throttle, and the recompute now runs only
+ *  when `meta.alltime_dirty` is set, on a cold card and in the daily heal. */
 export function allTimeRecomputeRows(plays: number = CALIBRATION.plays): number {
-  return SCAN_PLUS_PROBE * plays;
+  return plays;
 }
 
-/** One sync call that lands at least one play: the steady cost, the bounded orphan
- *  recompute, and the all-time recompute. ~14.6K modeled at the calibration store against
- *  ~14.8K measured for a landed-play tick on 2026-08-07 — the closest agreement in this file.
+/** One sync call that lands at least one play: the steady cost and the bounded orphan
+ *  recompute. ~14.6K modeled at the calibration store against ~14.8K measured for a landed-play
+ *  tick on 2026-08-07 — the closest agreement in this file — when it also charged the all-time
+ *  recompute.
  *
- *  KNOWN BIAS: the all-time recompute is gated to once per 10 minutes
- *  (`ALLTIME_RECOMPUTE_MIN_MS` in db.ts), and the sync route cannot see whether the gate
- *  opened, so consecutive landed ticks inside one window are each charged the full recompute
- *  when only the first paid it. That OVERSTATES the ledger during a listening session, which
- *  shrinks the residual — the bias runs toward under-alarming, never toward a false alarm. */
-export function landedSyncTickRows(plays: number = CALIBRATION.plays): number {
-  return STEADY_SYNC_TICK_ROWS + ORPHAN_NEW_ONLY_ROWS + allTimeRecomputeRows(plays);
+ *  KNOWN BIAS (before P2): the all-time recompute was gated to once per 10 minutes
+ *  (`ALLTIME_RECOMPUTE_MIN_MS` in db.ts), and the sync route could not see whether the gate
+ *  opened, so consecutive landed ticks inside one window were each charged the full recompute
+ *  when only the first paid it. That OVERSTATED the ledger during a listening session, which
+ *  shrinks the residual — the bias ran toward under-alarming, never toward a false alarm.
+ *  [Dec 18, 2026, lane 71600 (P2 ported onto this line): the 10-minute gate is gone and a landed
+ *  tick recomputes only when `meta.alltime_dirty` is set, so the recompute is charged by its own
+ *  read, under `alltime_recompute` (db.ts recomputeAllTimeStats), only when it runs, as on main
+ *  (lane 70200), and this bias is gone.] */
+export function landedSyncTickRows(): number {
+  return STEADY_SYNC_TICK_ROWS + ORPHAN_NEW_ONLY_ROWS;
 }
 
 /** `refreshHistoryAction`'s own reads on top of the sync call it makes: the
