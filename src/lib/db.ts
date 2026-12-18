@@ -2164,6 +2164,11 @@ async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): 
       ALLTIME_RECOMPUTE_SQL,
       // Cleared only with no real play pending at this commit (ANY_REAL_PENDING).
       `DELETE FROM meta WHERE key = 'alltime_dirty' AND NOT ${ANY_REAL_PENDING}`,
+      // An older build's all-time gate reads this stamp, which this build no longer writes. With
+      // none stored, a rolled-back build recomputes on its first landed play, and its totals (no
+      // throughId) make the roll-forward walk the chain in reopenAfterOlderBuild (lane 71491,
+      // Codex review item 3).
+      "DELETE FROM meta WHERE key = 'alltime_at'",
       "SELECT value FROM meta WHERE key = 'alltime_stats'",
       // The heal also recounts every history segment's `n` and moves the `v` of any it finds
       // wrong (P3, PLAN §9.1); in the same batch, a second GROUP BY scan of plays. The seg_seq
@@ -2172,7 +2177,7 @@ async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): 
     ],
     "write",
   );
-  const [before, , , after] = all;
+  const [before, , , , after] = all;
   if (opts.heal) await recordSegmentDrift(u, all[all.length - 4], all[all.length - 1]);
   const recomputed = JSON.parse(String(after.rows[0].value)) as Record<string, unknown>;
   const stats = pickAllTimeStats(recomputed);
