@@ -48,7 +48,7 @@ class Owner(Base):
         c.commit()
         c.close()
         with self.assertRaisesRegex(RuntimeError, "owner_uid"):
-            backup.strip_and_ship(raw, "remote:x", backup.CORE_ROWS, own_db=True)
+            backup.strip_and_ship(raw, "remote:x", tb.keep(backup.CORE_ROWS, own_db=True))
         self.assertEqual(os.listdir(self.remote), [])
 
 
@@ -67,15 +67,22 @@ class Prune(Base):
 
 class Main(Base):
     def run_main(self, turso_fails):
-        def fake_turso(db, d, rem):
+        def fake_turso(db, url, token, d, rem, keep):
             with open(os.path.join(d, "%s-20261210-0940.db" % db), "wb") as f:
                 f.write(b"raw rows, friends included")
             if turso_fails:
                 raise RuntimeError("counts turso vs dump")
             return "fine"
+        # Phase 4a's main(): the admin from lazyboy-app's users row, the friends' prune and the
+        # deletion check (test_backup_run.py runs those for real).
         with mock.patch.object(backup, "HOME", self.tmp.name), \
+                mock.patch.dict(os.environ, {"LAZYBOY_TURSO_URL": "https://stub.invalid", "LAZYBOY_TURSO_RO_TOKEN": "stub",
+                                             "LAZYBOY_APP_URL": "https://stub.invalid", "LAZYBOY_APP_RO_TOKEN": "stub"}), \
+                mock.patch.object(backup, "admin_identity", lambda: (REM, "lazyboy")), \
+                mock.patch.object(backup, "prune_friends", lambda: None), \
+                mock.patch.object(backup, "check_no_friend_files", lambda: True), \
                 mock.patch.object(backup, "turso", fake_turso), \
-                mock.patch.object(backup, "sqlite_file", lambda *a: "fine"):
+                mock.patch.object(backup, "sqlite_file", lambda *a, **k: "fine"):
             with self.assertRaises(SystemExit) as cm:
                 backup.main()
         with open(os.path.join(self.tmp.name, "backup.log")) as f:
@@ -87,14 +94,14 @@ class Main(Base):
         code, log = self.run_main(turso_fails=True)
         self.assertEqual(code, 1)
         self.assertEqual(glob.glob(os.path.join(self.tmp.name, "turso", "lazyboy", "*.db")), [])
-        self.assertIn("FAIL turso:lazyboy RuntimeError", log)
-        for name in ("turso:lazyboy", "zenbook", "backstop"):
+        self.assertIn("FINAL_FAIL lazyboy-backup turso:lazyboy RuntimeError", log)
+        for name in ("turso:lazyboy", "turso:lazyboy-app", "zenbook", "backstop"):
             self.assertIn("prune %s:" % name, log)
 
     def test_control_every_job_ok_exits_0(self):
         code, log = self.run_main(turso_fails=False)
         self.assertEqual(code, 0)
-        self.assertEqual(log.count(" ok "), 3)
+        self.assertEqual(log.count(" ok "), 4)
 
 
 class SqliteFile(Base):
@@ -107,8 +114,9 @@ class SqliteFile(Base):
     def test_a_live_telemetry_file_ships_filtered(self):
         # B19, B21: sqlite_file is untested; a good file must ship with the friend's rows dropped.
         d = self.raw("snapshots")
-        out = backup.sqlite_file("zenbook", self.src(), d, "remote:x", 50, backup.TELEMETRY_ROWS)
-        self.assertRegex(out, r"^zenbook-\d{8}-\d{4}\.db\.gz \d+KB stripped=0 dropped=3 api_log=3 ")
+        out = backup.sqlite_file("zenbook", self.src(), d, "remote:x", 50, tb.keep(backup.TELEMETRY_ROWS))
+        # Phase 4a's log line counts the rows shipped, after the filter: Rem's and the untagged one.
+        self.assertRegex(out, r"^zenbook-\d{8}-\d{4}\.db\.gz \d+KB stripped=0 dropped=3 api_log=2 ")
         gz = glob.glob(os.path.join(self.remote, "*.db.gz"))
         self.assertEqual(len(gz), 1)
         _, data = self.shipped(gz[0])
@@ -131,24 +139,17 @@ class SqliteFile(Base):
         # B20: the copy may differ from the live file by `slack` either way, not more.
         d = self.raw("snapshots")
         with self.counts_off_by(51), self.assertRaisesRegex(RuntimeError, "counts live vs copy"):
-            backup.sqlite_file("zenbook", self.src(), d, "remote:x", 50, backup.TELEMETRY_ROWS)
+            backup.sqlite_file("zenbook", self.src(), d, "remote:x", 50, tb.keep(backup.TELEMETRY_ROWS))
         self.assertEqual(os.listdir(self.remote), [])
 
     def test_control_a_copy_within_slack_ships(self):
         d = self.raw("snapshots")
         with self.counts_off_by(50):
-            backup.sqlite_file("zenbook", self.src(), d, "remote:x", 50, backup.TELEMETRY_ROWS)
+            backup.sqlite_file("zenbook", self.src(), d, "remote:x", 50, tb.keep(backup.TELEMETRY_ROWS))
         self.assertEqual(len(os.listdir(self.remote)), 1)
 
 
 class Turso(Base):
-    def setUp(self):
-        Base.setUp(self)
-        for k in ("LAZYBOY_TURSO_URL", "LAZYBOY_TURSO_RO_TOKEN"):
-            self.env[k] = os.environ.get(k)
-        os.environ["LAZYBOY_TURSO_URL"] = "https://stub.invalid"
-        os.environ["LAZYBOY_TURSO_RO_TOKEN"] = "stub"
-
     def run_turso(self, owner, dump=None, before=None, after=None):
         src = self.raw("turso-src.db")
         core_db(src, owner)
@@ -164,13 +165,14 @@ class Turso(Base):
         with mock.patch.object(backup, "turso_counts", side_effect=[before or counts, after or counts]), \
                 mock.patch.object(backup.urllib.request, "urlopen", fake_urlopen):
             try:
-                return backup.turso("lazyboy", d, "remote:x"), counts
+                return backup.turso("lazyboy", "https://stub.invalid", "stub", d, "remote:x",
+                                    tb.keep(backup.CORE_ROWS, own_db=True)), counts
             finally:
                 self.assertEqual(seen, ["https://stub.invalid/dump"])
                 os.remove(src)
 
     def test_a_friends_database_dumped_from_turso_is_never_uploaded(self):
-        # B22: turso() is the only caller passing own_db=True.
+        # B22: main()'s job for the admin's database is the only caller passing own_db=True.
         with self.assertRaisesRegex(RuntimeError, "owner_uid"):
             self.run_turso(FRIEND)
         self.assertEqual(os.listdir(self.remote), [])

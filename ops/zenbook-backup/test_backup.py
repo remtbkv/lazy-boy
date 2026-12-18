@@ -85,6 +85,11 @@ def core_db(path, owner):
     c.close()
 
 
+def keep(rows, own_db=False, owner=REM):
+    """strip_and_ship's `keep` for one of backup.py's *_ROWS, with Rem as the admin."""
+    return lambda c: backup.keep_owner_rows(c, rows, owner, own_db)
+
+
 class Filter(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -97,11 +102,14 @@ class Filter(unittest.TestCase):
         with open(rclone, "w") as f:
             f.write('#!/bin/sh\n[ "$1" = copy ] || exit 2\ncp "$2" "%s/"\n' % self.remote)
         os.chmod(rclone, os.stat(rclone).st_mode | stat.S_IXUSR)
-        self.env = {k: os.environ.get(k) for k in ("PATH", "LAZYBOY_OWNER_UID")}
+        self.env = {k: os.environ.get(k) for k in ("PATH",)}
         os.environ["PATH"] = bindir + os.pathsep + os.environ["PATH"]
-        os.environ["LAZYBOY_OWNER_UID"] = REM
+        # One try per upload, no wait: the retry's own cases are in test_backup_run.py.
+        self.waits = mock.patch.object(backup, "RETRY_WAITS", ())
+        self.waits.start()
 
     def tearDown(self):
+        self.waits.stop()
         for k, v in self.env.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -128,7 +136,7 @@ class Filter(unittest.TestCase):
         mine = {t: rows(raw, t, "user_id = '%s' OR user_id IS NULL OR user_id = '-'" % REM)
                 for t in ("api_log", "client_metrics", "cpu_meter")}
         whole = {t: rows(raw, t) for t in ("usage_ledger", "budget_days")}
-        gz, stripped, dropped = backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
+        gz, stripped, dropped = backup.strip_and_ship(raw, "remote:x", keep(backup.TELEMETRY_ROWS))
         out, data = self.shipped(gz)
         self.assertEqual(dropped, 3)
         for t, want in mine.items():
@@ -152,7 +160,7 @@ class Filter(unittest.TestCase):
                 c.commit()
                 c.close()
                 with self.assertRaisesRegex(RuntimeError, "unclassified table"):
-                    backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
+                    backup.strip_and_ship(raw, "remote:x", keep(backup.TELEMETRY_ROWS))
                 self.assertEqual(os.listdir(self.remote), [])
                 os.remove(raw)
 
@@ -162,7 +170,7 @@ class Filter(unittest.TestCase):
         tables = backup.tables(sqlite3.connect(raw))
         before = {t: rows(raw, t) for t in tables if t != "meta"}
         meta = rows(raw, "meta", "key NOT LIKE 'spotify_tokens%' AND key NOT LIKE 'lock:%'")
-        gz, stripped, dropped = backup.strip_and_ship(raw, "remote:x", backup.CORE_ROWS, own_db=True)
+        gz, stripped, dropped = backup.strip_and_ship(raw, "remote:x", keep(backup.CORE_ROWS, own_db=True))
         out, _ = self.shipped(gz)
         self.assertEqual((stripped, dropped), (2, 0))
         for t, want in before.items():
@@ -175,53 +183,93 @@ class Filter(unittest.TestCase):
                 raw = self.raw("lazyboy.db")
                 core_db(raw, owner)
                 with self.assertRaisesRegex(RuntimeError, "owner_uid"):
-                    backup.strip_and_ship(raw, "remote:x", backup.CORE_ROWS, own_db=True)
+                    backup.strip_and_ship(raw, "remote:x", keep(backup.CORE_ROWS, own_db=True))
                 self.assertEqual(os.listdir(self.remote), [])
                 os.remove(raw)
 
-    def test_no_owner_uid_in_the_environment_fails_every_copy(self):
+    def test_no_admin_uid_fails_every_copy(self):
+        # The admin's uid now comes from lazyboy-app's users row (admin_identity), not
+        # LAZYBOY_OWNER_UID; a copy handed none still fails, whichever *_ROWS needs it.
         for v in (None, ""):
-            with self.subTest(v=v):
-                if v is None:
-                    os.environ.pop("LAZYBOY_OWNER_UID")
-                else:
-                    os.environ["LAZYBOY_OWNER_UID"] = v
-                raw = self.raw("zenbook.db")
-                telemetry_db(raw)
-                with self.assertRaisesRegex(RuntimeError, "LAZYBOY_OWNER_UID"):
-                    backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
-                self.assertEqual(os.listdir(self.remote), [])
-                os.remove(raw)
+            for name, rows_, own_db in (("TELEMETRY_ROWS", backup.TELEMETRY_ROWS, False),
+                                        ("CORE_ROWS", backup.CORE_ROWS, True)):
+                with self.subTest(v=v, rows=name):
+                    raw = self.raw("db.db")
+                    (core_db(raw, REM) if own_db else telemetry_db(raw))
+                    with self.assertRaisesRegex(RuntimeError, "not a uid"):
+                        backup.strip_and_ship(raw, "remote:x", keep(rows_, own_db, owner=v))
+                    self.assertEqual(os.listdir(self.remote), [])
+                    os.remove(raw)
 
     def test_an_owner_uid_not_shaped_like_a_uid_fails_the_copy(self):
         # 70166-3: the filter compares for equality, so a padded or malformed owner deletes Rem's own
-        # rows and the copy used to ship. Each must fail naming the variable; Rem's exact uid ships.
-        for v in ("   ", "\n", REM + "\n", " " + REM, REM + " ", "-", "rem uid", '"%s"' % REM,
-                  REM.upper(), REM[:-1], REM + "a", "remaaaaaaaa1"):
+        # rows and the copy used to ship. Each must fail, in the filter and in the admin row's read;
+        # Rem's exact uid ships.
+        bad = ("   ", "\n", REM + "\n", " " + REM, REM + " ", "-", "rem uid", '"%s"' % REM,
+               REM.upper(), REM[:-1], REM + "a", "remaaaaaaaa1")
+        for v in bad:
             with self.subTest(v=v):
-                os.environ["LAZYBOY_OWNER_UID"] = v
                 raw = self.raw("zenbook.db")
                 telemetry_db(raw)
-                with self.assertRaisesRegex(RuntimeError, "LAZYBOY_OWNER_UID"):
-                    backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
+                with self.assertRaisesRegex(RuntimeError, "not a uid"):
+                    backup.strip_and_ship(raw, "remote:x", keep(backup.TELEMETRY_ROWS, owner=v))
                 self.assertEqual(os.listdir(self.remote), [])
                 os.remove(raw)
+        for v in bad:
+            with self.subTest(admin_row=v), \
+                    mock.patch.dict(os.environ, {"LAZYBOY_APP_URL": "https://stub.invalid", "LAZYBOY_APP_RO_TOKEN": "stub"}), \
+                    mock.patch.object(backup, "pipeline", lambda *a: [[[{"value": v}, {"value": "lazyboy"}]]]):
+                with self.assertRaisesRegex(RuntimeError, "the admin row names uid"):
+                    backup.admin_identity()
         with self.subTest("control: Rem's uid"):
-            os.environ["LAZYBOY_OWNER_UID"] = REM
             raw = self.raw("zenbook.db")
             telemetry_db(raw)
-            gz, _, dropped = backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
+            gz, _, dropped = backup.strip_and_ship(raw, "remote:x", keep(backup.TELEMETRY_ROWS))
             out, _ = self.shipped(gz)
             self.assertEqual(dropped, 3)
             self.assertEqual(rows(out, "api_log", "user_id = '%s'" % REM)[0][-1], "'%s'" % REM)
+        with self.subTest("control: Rem's admin row"), \
+                mock.patch.dict(os.environ, {"LAZYBOY_APP_URL": "https://stub.invalid", "LAZYBOY_APP_RO_TOKEN": "stub"}), \
+                mock.patch.object(backup, "pipeline", lambda *a: [[[{"value": REM}, {"value": "lazyboy"}]]]):
+            self.assertEqual(backup.admin_identity(), (REM, "lazyboy"))
 
     def test_the_filter_classifies_every_table_db_ts_creates(self):
         def created(sql):
             return set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", sql))
         self.assertEqual(set(backup.CORE_ROWS), created(schema("CORE_SCHEMA")))
-        self.assertEqual(set(backup.TELEMETRY_ROWS), created(schema("TELEMETRY_SCHEMA")))
-        self.assertEqual({t for t, col in backup.TELEMETRY_ROWS.items() if col}, user_id_tables())
+        # The Zenbook file: db.ts's telemetry tables, the frozen core copy's seven tables as None
+        # (70166-2, until lane 1909 drops them) and Phase 4a's lifecycle_log (deletion.ts, by uid).
+        self.assertEqual(set(backup.TELEMETRY_ROWS) - set(backup.CORE_ROWS) - {"lifecycle_log"},
+                         created(schema("TELEMETRY_SCHEMA")))
+        self.assertEqual({t: backup.TELEMETRY_ROWS.get(t, "missing") for t in backup.CORE_ROWS}, backup.CORE_ROWS)
+        self.assertEqual({t for t, col in backup.TELEMETRY_ROWS.items() if col}, user_id_tables() | {"lifecycle_log"})
+        self.assertEqual(backup.TELEMETRY_ROWS["lifecycle_log"], "uid")
         self.assertFalse(any(backup.CORE_ROWS.values()))
+
+    def test_the_zenbook_file_with_the_frozen_core_copy_ships_whole_but_a_friends_rows(self):
+        # 70166-2: the Zenbook's sqld file holds the pre-cutover core copy until lane 1909 drops it.
+        raw = self.raw("zenbook.db")
+        telemetry_db(raw)
+        c = sqlite3.connect(raw)
+        c.executescript(schema("CORE_SCHEMA"))
+        c.commit()
+        c.close()
+        core_db(raw + ".core", REM)
+        c = sqlite3.connect(raw)
+        c.execute("ATTACH ? AS src", (raw + ".core",))
+        for t in sorted(backup.CORE_ROWS):
+            c.execute('INSERT INTO "%s" SELECT * FROM src."%s"' % (t, t))
+        c.commit()
+        c.execute("DETACH src")
+        c.close()
+        os.remove(raw + ".core")
+        frozen = {t: rows(raw, t) for t in backup.CORE_ROWS if t != "meta"}
+        gz, stripped, dropped = backup.strip_and_ship(raw, "remote:x", keep(backup.TELEMETRY_ROWS))
+        out, data = self.shipped(gz)
+        self.assertEqual((stripped, dropped), (2, 3))
+        for t, want in frozen.items():
+            self.assertEqual(rows(out, t), want, t)
+        self.assertNotIn(FRIEND.encode(), data)
 
     def test_prune_removes_a_raw_copy_a_cut_off_run_left(self):
         # 70166-5: main() deletes a failed job's *.db, but a run stopped mid-copy never reaches that

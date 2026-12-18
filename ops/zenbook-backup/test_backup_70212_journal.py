@@ -19,7 +19,7 @@ import os, sqlite3, sys
 sys.path.insert(0, sys.argv[2])
 import backup
 c = sqlite3.connect(sys.argv[1])
-backup.keep_owner_rows(c, backup.TELEMETRY_ROWS, False)
+backup.keep_owner_rows(c, backup.TELEMETRY_ROWS, sys.argv[3])
 os._exit(1)
 """
 
@@ -33,7 +33,7 @@ class CutOffStrip(unittest.TestCase):
         os.makedirs(d)
         raw = os.path.join(d, "zenbook-20261210-0940.db")
         telemetry_db(raw)
-        r = subprocess.run([sys.executable, "-c", CUT, raw, HERE], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, "-c", CUT, raw, HERE, tb.REM], capture_output=True, text=True)
         self.assertEqual(r.returncode, 1, r.stderr)
         return raw
 

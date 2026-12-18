@@ -47,7 +47,7 @@ class Tokens(Base):
                                                          ("lock:spotify_refresh", "1")])
         c.commit()
         c.close()
-        gz, stripped, _ = backup.strip_and_ship(raw, "remote:x", backup.CORE_ROWS, own_db=True)
+        gz, stripped, _ = backup.strip_and_ship(raw, "remote:x", tb.keep(backup.CORE_ROWS, own_db=True))
         out, data = self.shipped(gz)
         self.assertEqual(stripped, 4)
         self.assertEqual(rows(out, "meta", "key LIKE 'spotify_tokens%' OR key LIKE 'lock:%'"), [])
@@ -61,14 +61,14 @@ class Upload(Base):
         raw = self.raw("zenbook.db")
         tb.telemetry_db(raw)
         with self.assertRaisesRegex(RuntimeError, "rclone upload refused"):
-            backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
+            backup.strip_and_ship(raw, "remote:x", tb.keep(backup.TELEMETRY_ROWS))
         self.assertEqual(os.listdir(self.remote), [])
 
     def test_control_an_accepted_upload_returns(self):
         self.rclone_stub(copy_rc=0)
         raw = self.raw("zenbook.db")
         tb.telemetry_db(raw)
-        gz, _, _ = backup.strip_and_ship(raw, "remote:x", backup.TELEMETRY_ROWS)
+        gz, _, _ = backup.strip_and_ship(raw, "remote:x", tb.keep(backup.TELEMETRY_ROWS))
         self.assertEqual(self.rclone_calls(), [["copy", gz, "remote:x", "--retries", "3"]])
 
 
@@ -81,16 +81,23 @@ class Retention(Base):
         self.assertEqual(self.rclone_calls(), [["delete", "remote:y", "--min-age", "45d"]])
 
     def test_main_prunes_each_remote_at_its_listed_retention(self):
-        # X28, X31: every job prunes its own remote; TURSO_DBS gives a database's (name, retention).
+        # X28, X31: every job prunes its own remote; ADMIN_KEEP and APP_KEEP give the two Turso
+        # databases' retention (the admin's database is named by his users row, mocked here).
         self.rclone_stub()
         with mock.patch.object(backup, "HOME", self.tmp.name), \
-                mock.patch.object(backup, "turso", lambda *a: "fine"), \
-                mock.patch.object(backup, "sqlite_file", lambda *a: "fine"):
+                mock.patch.dict(os.environ, {"LAZYBOY_TURSO_URL": "https://stub.invalid", "LAZYBOY_TURSO_RO_TOKEN": "stub",
+                                             "LAZYBOY_APP_URL": "https://stub.invalid", "LAZYBOY_APP_RO_TOKEN": "stub"}), \
+                mock.patch.object(backup, "admin_identity", lambda: (REM, "lazyboy")), \
+                mock.patch.object(backup, "prune_friends", lambda: None), \
+                mock.patch.object(backup, "check_no_friend_files", lambda: True), \
+                mock.patch.object(backup, "turso", lambda *a, **k: "fine"), \
+                mock.patch.object(backup, "sqlite_file", lambda *a, **k: "fine"):
             with self.assertRaises(SystemExit) as cm:
                 backup.main()
         self.assertEqual(cm.exception.code, 0)
         deletes = [c for c in self.rclone_calls() if c[0] == "delete"]
         self.assertEqual(deletes, [["delete", "onedrive-backup:lazyboy-turso/lazyboy", "--min-age", "60d"],
+                                   ["delete", "onedrive-backup:lazyboy-turso/lazyboy-app", "--min-age", "60d"],
                                    ["delete", "onedrive-backup:lazyboy-db", "--min-age", "60d"],
                                    ["delete", "onedrive-backup:lazyboy-backstop", "--min-age", "60d"]])
 
