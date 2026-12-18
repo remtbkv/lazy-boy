@@ -64,7 +64,8 @@ describe("8133: a duration landing outside the library sync", { shuffle: false }
     ]);
     expect(await skippedAt(`${D2}T10:00:45.000Z`, "y")).toBe(1);
     // The stored row also carries the accumulator's throughId (lane 71482), which readers drop.
-    const { throughId: _through, ...cached } = JSON.parse(String(await metaValue("alltime_stats")));
+    const cached = JSON.parse(String(await metaValue("alltime_stats")));
+    delete cached.throughId;
     const payload = await owner.getHomePayload();
     console.log("home_payload allTime after:", JSON.stringify(payload?.allTime));
     expect(cached.plays).toBe(built.allTime.plays - 1);
@@ -85,7 +86,8 @@ describe("8133: a duration landing outside the library sync", { shuffle: false }
     expect(await owner.recordPlays([play("z", `${D3}T10:00:45.000Z`, 200_000)])).toBe(0);
     expect(await skippedAt(`${D3}T10:00:45.000Z`, "z")).toBe(1);
     // The stored row also carries the accumulator's throughId (lane 71482), which readers drop.
-    const { throughId: _through, ...cached } = JSON.parse(String(await metaValue("alltime_stats")));
+    const cached = JSON.parse(String(await metaValue("alltime_stats")));
+    delete cached.throughId;
     expect(cached.plays).toBe(before.plays - 1);
     expect((await owner.getHomePayload())?.allTime).toEqual(cached);
   });
