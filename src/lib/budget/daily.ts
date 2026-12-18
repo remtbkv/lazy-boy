@@ -10,7 +10,9 @@
 // such a dimension (unmeasured, no record) with no mode, so it takes no part in the app's mode
 // and is not recorded, and a run with nothing measured or recorded writes no mode and fails
 // (finding 70533-1). The record going to the telemetry store fails soft; the mode is the one
-// write that has to land, and its failure fails the chore where /api/cron/daily shows it.
+// write that has to land: a failed write is tried once more in the run (finding 71014-2: a stored
+// mode left below the record is what an outage of the record falls back to), and a second
+// failure fails the chore where /api/cron/daily shows it.
 import "server-only";
 import { getBudgetMode, readBudgetDay, readMeter, recordBudgetDay, setBudgetMode } from "@/lib/db";
 import { fetchOrgUsage } from "@/lib/usage-check";
@@ -47,7 +49,7 @@ export async function runBudgetChore(now = Date.now()): Promise<string> {
     () => true,
     () => false,
   );
-  await setBudgetMode(mode);
+  await setBudgetMode(mode).catch(() => setBudgetMode(mode));
   const dims = known
     .map((d) => `${d.dimension} ${d.fraction === null ? "unmeasured" : `${Math.round(d.fraction * 100)}%`} ${d.mode}`)
     .join(", ");
