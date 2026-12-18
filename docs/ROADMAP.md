@@ -44,8 +44,9 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
 
 ## Phase 2 — high priority (`future.txt`)
 
-- [x] **Compare another user's playlist** — real song diff (saved vs unsaved), savable.
-      (Prototype only displayed; this also lets you save the diff.)
+- [~] **Compare another user's playlist** — real song diff (saved vs unsaved), savable.
+      (Prototype only displayed; this also lets you save the diff.) Partial: `compareUser`
+      is in the service layer, but no page or action calls it yet (the page is not built).
 - [x] **Logout UX fix** — the prototype's logout button was unreachable (hover gap). Our
       header dropdown has a small `sideOffset` (no gap) and logout is a form-submit menu
       item, so the hover→click path stays connected. Uses Auth.js `signOut`.

@@ -31,8 +31,12 @@ closed. A hosted instance adds a persistent DB + a scheduler.
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/remtbkv/lazy-boy&env=AUTH_SECRET,OWNER_UID,SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET,AUTH_URL,TURSO_DATABASE_URL,TURSO_AUTH_TOKEN,CRON_SECRET&envDescription=See%20.env.example%20for%20what%20each%20value%20is)
 
-1. **Database** — create a [Turso](https://turso.tech) (libSQL) DB and set `TURSO_DATABASE_URL`
-   (`turso db show <name> --url`) and `TURSO_AUTH_TOKEN` (`turso db tokens create <name>`). Get the CLI to run these comands or just find it somewhere in the site.
+1. **Database** — deploying onto a new, empty Turso database is not supported yet: the app
+   refuses a remote database with no `meta` table (`src/lib/db.ts`, code `unprovisioned`), and
+   no script in the repo provisions one. A seed script is planned. The variables it will need:
+   create a [Turso](https://turso.tech) (libSQL) DB and set `TURSO_DATABASE_URL`
+   (`turso db show <name> --url`; use the URL's `https://` form, since `libsql://` means
+   websockets, which skip the store fetch — `.env.example`) and `TURSO_AUTH_TOKEN` (`turso db tokens create <name>`). Get the CLI to run these comands or just find it somewhere in the site.
 2. **Vercel env** — set `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `AUTH_SECRET`, `OWNER_UID` (the value `npm run setup` wrote into `.env.local`, or a new one from the one-liner in `.env.example`; without it every sign-in is refused), the two Turso vars, `CRON_SECRET`
    (`openssl rand -base64 32`), and `AUTH_URL` = your deployed origin (e.g.
    `https://<project-name>.vercel.app`).
@@ -41,8 +45,8 @@ closed. A hosted instance adds a persistent DB + a scheduler.
    history keeps syncing when the app isn't open: a systemd timer on an always-on machine
    (this deployment uses one on the Zenbook) or a free [cron-job.org](https://cron-job.org)
    job, every 2 minutes — method GET, one header `Authorization: Bearer <CRON_SECRET>`
-   (same value as in Vercel). For a third-party pinger such as cron-job.org, you can instead
-   set `CRON_SECRET_EXT` in Vercel and send that: it opens only `/api/cron/sync` and
+   (same value as in Vercel). For a third-party pinger such as cron-job.org, set
+   `CRON_SECRET_EXT` in Vercel and send that instead: it opens only `/api/cron/sync` and
    `/api/cron/health`, so the service never holds the key to the other cron routes (this
    deployment does this). The URL is your deployed origin + `/api/cron/sync`. With neither
    `CRON_SECRET` nor `CRON_SECRET_EXT` set, the endpoint stays closed. When you rotate the secret, update the pinger too
