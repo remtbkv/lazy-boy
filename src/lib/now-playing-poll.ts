@@ -344,7 +344,7 @@ export type LockManagerLike = {
 /** One leader per browser, and the leader is a VISIBLE tab whenever one exists, except across
  *  two windows: a tab already visible when the leading window is hidden gets no
  *  visibilitychange, so it follows the hidden leader (its track-boundary polls) until it goes 4
- *  poll periods (24 s) without a fresh state and the provider's staleness rescue, checked every
+ *  poll periods (24 s; at the server's floor in economy and freeze) without a fresh state and the provider's staleness rescue, checked every
  *  2 (12 s), claims (now-playing-context.tsx; finding 70885-3). `claim()`
  *  steals the lock (call it when the tab becomes visible). The tab it was stolen from hears
  *  `onChange(false)` and queues again, so it takes over when the stealer closes. Before this a

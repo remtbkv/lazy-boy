@@ -171,6 +171,9 @@ route keeps answering a Spotify 429 as 429 with `Retry-After` and any other fail
   depends on a hidden one only across two windows: a tab already visible when the leading window
   is hidden gets no visibilitychange, so it follows the hidden leader's track-boundary polls until
   it goes 24 s (4 poll periods) without a fresh state and the provider's staleness rescue, checked
-  every 12 s, takes the lead (now-playing-context.tsx; finding 70885-3).
+  every 12 s, takes the lead (now-playing-context.tsx; finding 70885-3). In economy and freeze the
+  poll period is the server's floor, which the leader relays with each state: the rescue waits
+  120 s and 240 s, so two visible tabs no longer trade the lead and poll past the floor (finding
+  70160-1).
 - With two visible tabs during a 429 back-off, the second tab's rescue can take the lead and ask
   once per ~36 s; the server's cooldown answers it without calling Spotify on the same instance.

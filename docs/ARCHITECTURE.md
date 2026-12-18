@@ -401,7 +401,8 @@ hour-old cache and the probe cadences in §6's table are not built here (Phase 3
   shared `NowPlayingProvider` (`now-playing-context.tsx`) polls `/api/now-playing` from one
   leader tab (a visible one whenever one exists, except across two windows: a tab already
   visible when the leading window is hidden follows the hidden leader's track-boundary polls
-  until it goes 24 s without a fresh state and the provider's staleness rescue, checked every
+  until it goes 24 s without a fresh state (4 periods of the server's now-playing floor in
+  economy and freeze, 120 s and 240 s; finding 70160-1) and the provider's staleness rescue, checked every
   12 s, takes the lead), on the schedule in `lib/now-playing-poll.ts`:
   every 6s while playing and visible, ~300 ms after the track's predicted end with a short
   burst if Spotify has not moved yet, every 15s paused or idle, boundaries only while hidden,
