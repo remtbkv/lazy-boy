@@ -316,7 +316,11 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   song's verdicts in the same batch (`reopenVerdictStmts` over `durationArrivals`), re-rules
   them and refreshes `alltime_stats` and Home's payload once (`refreshAfterDurationArrivals`;
   the library sync once at its end). **A new way for a track's duration to land must do the
-  same** (findings 8095-1, 8133-1, 8150-2).
+  same** (findings 8095-1, 8133-1, 8150-2). [Dec 18, 2026, P2 and P3 on local `main` only: the
+  listened time is now stored per play (`plays.listened_ms`), so the same re-open also sets
+  `listened_ms` NULL, sets `meta.alltime_dirty` and bumps the segments of that track's plays. Lane
+  71492 widened the trigger from a duration arriving to any duration change, since a known duration
+  that changes can flip a verdict too.]
 - **The daily chores have their own route, `/api/cron/daily` — never route by a header.**
   They sat in `/api/cron/sync` behind `if (req.headers.get("x-vercel-cron"))`, a header Vercel
   does not send (it sends `x-vercel-cron-schedule`), so the all-time heal, the prunes and the
@@ -419,6 +423,26 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   Next serves
   it once more while it refreshes, and again at each later read until a refresh succeeds (db.ts,
   the library payload's staleness bound).
+- **A write that changes what a history segment shows must move that segment's version in the
+  same batch** (P3 on local `main` since Dec 18, 2026, not deployed; multi-user PLAN §9.1). A
+  segment's body is cached by `userCache` and stored in the browser under
+  `<epoch>.<version>` from `meta.seg_seq:<YYYY-MM|catalog>`, so nothing else invalidates it. Rows
+  added to `plays` are counted by the count step (`SEG_COUNT_STMTS` in db.ts, a copy in
+  `scripts/import-tail.mjs`), which moves `n` and `v` for any writer, an older build included. Every
+  other change needs a bump: a re-opened or re-ruled verdict or `listened_ms` (the successor's month
+  as well as the insert's), a `ctx_orphan` flip, a context's name, a played track's name, artist,
+  art, album or duration, a script's batch (`segBumpStmts`, `segBumpWhereStmt`, `trackSegBumpStmts`,
+  `orphanFlipStmts`). Put the bump in the writing statement's own batch, never a second round trip
+  (lane 71485, Codex review item 7), and give it a test that writes to an old month and sees only
+  that month's `v` move. P2's pairing rule is the same kind: every statement that sets `skipped`
+  NULL sets `listened_ms` NULL too. The daily heal recounts `n` and records `meta.seg_drift`; it
+  cannot see a body change that left `n` alone.
+  The shape tokens in `src/lib/search-shape.ts` are separate per payload: `LIBRARY_INDEX_SHAPE`,
+  `HISTORY_INDEX_SHAPE` (the single body, still served as the fallback) and `HISTORY_SEGMENT_SHAPE`
+  (`"s1"`). Changing a segment's wire format moves the segment token. Rolling P3 forward after a
+  rollback moves it too, because a build without P3 bumps nothing: a lane 71491 probe had such a
+  build rename a song in a month with no new row, and that month's version stayed put. The route
+  answers a tab still on the old token with 409.
 - **A client must never treat "HTTP 200" as "a payload I can read", and never let a failed
   request leave a spinner up.** Same incident, second half: the search box hung on "Searching…"
   indefinitely, which was NOT the stale shape (that degrades to the server fallback) but a
@@ -619,6 +643,11 @@ are easy to break:
   it could replace a fresher day the page holds. `setHistory` takes network bodies only. A copy the
   route answered 304 for counts as a network body: the 304 says its ETag (version, epoch, day) is
   the one the route would serve now.
+  [Dec 18, 2026, P3 on local `main` only: the segment records follow a narrower form of this rule.
+  When every segment the page's manifest lists is held, stored or fetched, and each stored record
+  matches the manifest's version, shape and count, the merge is the complete history as of the
+  manifest and feeds the day list too (`SegmentHistory`, `lib/search-pair.ts`, Codex review item 11).
+  Records that do not all match feed search only.]
 - **It is the payloads' validator; the HTTP cache never is.** Both routes answer `private, no-store`
   (multi-user PLAN §6.2 layer 6), so the browser stores nothing and never sends If-None-Match on its
   own; until lane 7659 (audit F2) the routes' 304 branches never ran and every visit downloaded both
@@ -629,6 +658,10 @@ are easy to break:
 - **The key carries the shape** (`search-shape.ts`, the same token as the Data Cache key and the
   ETag), so a deploy that bumps a shape makes every stored body a miss, deleted on read. Bump the
   token, never reuse it. A stored body also passes the network path's validators or is deleted.
+  [Dec 18, 2026, P3 on local `main` only: a history segment's record is keyed by segment as well,
+  `slotFor(uid, "history", segment)`, with version `<epoch>.<version>` and `HISTORY_SEGMENT_SHAPE`. The
+  segment route sends no ETag, since the version in its URL does that job, and records of segments the
+  manifest no longer lists are deleted.]
 - **It is per user.** Each user has their own database, named by `userStorageName`; records are
   keyed and stamped with the uid the `(app)` layout renders (`useUid()`), another key clears the
   store, and a body whose `u` is not the page's user is dropped like a network one. The sign-out

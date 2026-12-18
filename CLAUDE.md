@@ -59,6 +59,16 @@ src/app/api/search/       the two payloads Home filters in the browser (gated; p
                          it has landed, the All time list (home/memory-rows.ts). The last
                          good body of each sits in IndexedDB (lib/search-cache.ts) with the ETag it was served with, so a repeat
                          visit searches before the network answers, and the next load sends that ETag as If-None-Match: a 304 answers from the copy, a 200 replaces it
+                         [Dec 18, 2026, P3, local main only, not deployed: Home now fetches the
+                         history as segments from h/ below, at mount; history/ is the fallback when
+                         the manifest read fails, and an open tab of an older build keeps using it]
+src/app/api/search/h/[segment]/  one history segment (P3, multi-user PLAN §9.1): a UTC month
+                         `YYYY-MM` of real plays or `catalog` (every backfill row), as
+                         `?v=<epoch>.<version>&s=<shape>`; gated, private, no-store, no ETag (the
+                         version in the URL). Home's page reads the manifest (`getHistoryManifest`, the
+                         meta `seg_seq:*` rows) beside its payload and fetches what the browser lacks;
+                         lib/history-segments.ts holds the wire types, lib/search-pair.ts's
+                         SegmentHistory the load
 src/app/api/now-playing/ live "what's playing"; 200 null when no track is loaded (nothing, an episode, a local file), there is no active device, or signed out (never stale; a paused track answers 200 with that track and isPlaying false); 503 when it cannot tell (the gate cannot run, a signed-in user's token read fails, Spotify or the store fails), never 200 null, which would finish the current song; 429 with Retry-After when rate-limited; a failed context-name lookup still answers the track
 src/app/api/build/       this deployment's build id, unauthenticated, no DB — fetched with
                          credentials omitted so it escapes Vercel's deployment pinning
@@ -103,6 +113,12 @@ src/lib/db.ts            libSQL store (listen-history + tokens); async; file: fa
                          (sqld on the Zenbook over the Funnel), never awaited on a user path.
                          Unset TELEMETRY_DATABASE_URL = the log tables in Rem's database.
                          docs/multi-user/PHASE1.md, STORE_MIGRATION.md, GOTCHAS.md
+                         P2 (local main only): plays.listened_ms, user schema step 2, NULL =
+                         pending and set NULL wherever skipped is; meta alltime_stats carries
+                         throughId and advances in SQL, alltime_dirty marks it for a recompute,
+                         the daily heal writes alltime_drift. P3: meta seg_seq:<YYYY-MM|catalog>
+                         = {"v","n"} per history segment, seg_seq_through the last plays.id
+                         counted; a write that changes a segment's body moves its v (GOTCHAS.md)
 src/lib/store-fetch.ts   the fetch every store query rides: pins accept-encoding to gzip
                          (brotli on the Zenbook's CPU cost the history payload 26s) and owns
                          the retry ladder, rebuilding the Request per attempt (core: 3 x 15 s;
@@ -158,6 +174,8 @@ scripts/import-extended-history.mjs  refill outage gaps from Spotify's Extended 
                          History export; both importers close with scripts/import-tail.mjs
 scripts/np-latency.mjs   read-only: np-change percentiles by path and kind, Home's verdicts joined to
                          the store's plays (NOW_PLAYING_2S §4.4, branch plan/0136_nowplay_2s)
+scripts/fill-listened-ms.mjs  P2's one-time fill of plays.listened_ms (PLAN §11.3 step 3; --dry-run
+                         first); scripts/verify-derived.mjs checks the column and its sum
 scripts/script-user.mjs  every store script's required --user <uid> (OWNER_UID in Phase 1)
 scripts/phase1-meta-keys.mjs  writes owner_uid, schema_version, min_reader, store_epoch into a
                          database's meta (Phase 1's deploy step on Rem's `lazyboy`)

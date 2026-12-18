@@ -185,12 +185,25 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   cold store, an extended strip, and the fallback while the payload loads. On a repeat visit
   the search box answers before the network does, from the browser's IndexedDB copy of both
   payloads (`lib/search-cache.ts`, STORE_MIGRATION §10); the day list waits for the network copy.
+  [Dec 18, 2026, P3 on local `main` only, not deployed (multi-user PLAN §9.1-9.2, lanes 71483-71487): the history
+  payload is monthly segments plus a `catalog` segment, each its own `userCache` entry keyed by its version in
+  `meta.seg_seq:<segment>`. Home's server render reads the manifest (every segment's version and play count, one
+  `meta` range read) beside the Home payload, and the browser requests the segments its IndexedDB copy lacks at
+  mount, parsing and merging them in an idle callback (`SegmentHistory`, `lib/search-pair.ts`). When every listed
+  segment is held, stored or fetched, the merge also feeds the day list, which builds only the selected day
+  (`buildDay`); `history-ready` waits for the history half alone. A failed manifest read falls back to the single
+  body.]
 - **Derived stats, search & resume:** "listened" time is computed per play (the gap since the
   previous play, because `played_at` is when a play ENDED; capped at the song length; under
   5 s counts as zero; a play after an idle stretch is assumed to have run in full) — Spotify
   reports *when* a play ended, never *how long* it ran (`src/lib/skip-rule.ts`). Whole-table
   totals (`alltime_stats`) are cached in `meta` and recomputed on write; per-day totals compute
-  live. **Resume** (`resumePlaylistAction`) picks up where you left off, matching plays to
+  live. [Dec 18, 2026, P2 on local `main` only, not deployed (multi-user PLAN §8.3, lanes 71480-71482, 71490,
+  71492): each real play's listened time is stored in `plays.listened_ms` (NULL = not yet ruled, set and cleared
+  with `skipped`), and the totals advance in SQL in `recordPlays`' write batch over the plays past
+  `alltime_stats.throughId`; a write that re-opens verdicts sets `meta.alltime_dirty`, and the next pass
+  recomputes from the stored columns with no `tracks` probe. The daily heal records a difference in
+  `meta.alltime_drift`.] **Resume** (`resumePlaylistAction`) picks up where you left off, matching plays to
   playlist positions by id then by `(name, artist)`. New `db.ts` queries follow the
   conventions in that file's header (drive joins from the indexed hot table; cache aggregates
   on write; do gap math in JS, not SQL window functions). Details in `docs/GOTCHAS.md`.
@@ -199,6 +212,9 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   source rows. `node --env-file=.env.local scripts/verify-derived.mjs` recomputes all three from
   source against the primary (`--user <OWNER_UID>` required) and exits 1 with the named diff when a stored value disagrees
   (read-only; `--demo` injects and restores a deliberate corruption to show it actually fails).
+  [Dec 18, 2026, P2 on local `main`: it also checks every real play's `listened_ms` against the chain (a pending
+  NULL is a FAIL) and `SUM(listened_ms)` against `alltime_stats.durationMs`; `scripts/fill-listened-ms.mjs`
+  writes the column once (PLAN §11.3).]
 - **A database per user, reached only through `forUser(uid)`** (multi-user PLAN §4, §6.2 layer
   3). Every per-user function in `db.ts` takes the user's database as its first argument and
   none is exported; `forUser(uid)` binds them (a `UserStore`), so a call that forgets the user
@@ -292,6 +308,10 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
 - `metrics` (POST) — the browser's timings → `client_metrics`; 204, 413 over 16 KiB or 50 events.
 - `search/library`, `search/history` (GET) — Home's two search payloads; `private, no-store`, the
   uid in the ETag and body.
+- `search/h/[segment]` (GET) — one history segment, `?v=<epoch>.<version>&s=<shape>` (P3, local `main` only since
+  Dec 18, 2026); `private, no-store`, the uid in the body. 400 for a bad key or query, 409 for another build's shape,
+  404 for a segment the manifest lacks, 503 when the version cannot be read; a moved version answers the current
+  body with `X-Segment-Version`.
 - `playlists/[id]/tracks` (POST) — one playlist's snapshot check and re-page.
 - `build` (GET) — this deployment's build id; unauthenticated, no DB, fetched with credentials
   omitted.

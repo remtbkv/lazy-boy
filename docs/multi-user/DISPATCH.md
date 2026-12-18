@@ -80,6 +80,13 @@ Rem plays five songs in the morning, and he approves the friend's request once l
   friend's database and keeps only Rem's rows in every copy, telemetry included. That supersedes ab94d7e's filter, which was written for the
   single-database layout, so Rem need not deploy ab94d7e. Lane 24 ticks the item.
 - After the first friend (§8): P2, P3 (before mid-December) and P4, the 122-play replay, and friends' history imports.
+  [Dec 18, 2026, lane 71491: Rem decided on Dec 18 at 7:12 AM to build P3 now ("yeah go ahaed P3"), with P2 first as
+  PLAN §8.3 and §13.3 order it, ahead of the first friend and in place of the O2 stopgap. Lanes 71480-71488, 71490
+  and 71492 landed P2 and P3 on local `main`, 0a4fbdb1 through 7d0bc05e, and lane 71491 added b89eb3c8 (the
+  roll-forward repair, Codex review item 3); lane 71489's review landed nothing. Production's line (`mu/deploy-p4a`,
+  f2c8937) has none of it: no `listened_ms`, no `seg_seq` key, no `/api/search/h` route. The port to that line, the
+  122-play replay, P2's fill and the deploy are Rem's (PLAN §11.3, the runbook in lane 71491's REPORT.md). P4 and
+  friends' history imports are not built.]
 
 ## The Oct 16 plan
 

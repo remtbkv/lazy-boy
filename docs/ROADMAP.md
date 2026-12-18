@@ -66,6 +66,12 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       panel, deleted in `b96a2ff` with its `/api/find*` routes following in `045d4a1`; a search
       result's expansion on Home now lists the playlists the song is in, from the library
       payload: FEATURES "Library search".)
+      [Dec 18, 2026: multi-user PLAN's P2 (stored listened time per play, the all-time totals
+      kept as an accumulator) and P3 (the history loaded as monthly segments, days built one at a
+      time, 50 search rows painted at a time) are built on local `main`, not deployed. The
+      production deploy, the 122-play replay and P2's fill are Rem's steps (PLAN §11.3).
+      Not built: P4 (the Home payload patched in place, the whole-history strip from segments),
+      newest-first loading and yearly segments, the visit-start delta and the prefix filter.]
 
 ## Phase 3 — user behavior (`future.txt`)
 
