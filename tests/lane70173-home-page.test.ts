@@ -31,7 +31,8 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/require-user", () => ({ requirePageUser: async () => ({ uid: "aaaaaaaaaaaa", admin: true }) }));
 vi.mock("@/lib/auth", () => ({ auth: async () => ({ user: { name: state.name } }) }));
-vi.mock("@/lib/tz", () => ({ tzOffsetMinutes: async () => state.tz }));
+// Lane 71548 (7806-5): the page also reads the cookie alone for the times it renders.
+vi.mock("@/lib/tz", () => ({ tzOffsetMinutes: async () => state.tz, cookieTzOffsetMinutes: async () => state.tz }));
 vi.mock("@/lib/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/db")>();
   const store = {

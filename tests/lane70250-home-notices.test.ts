@@ -3,7 +3,8 @@
 // never, and the retry time could be wrong. Renders the real components to markup. The retry time
 // renders in the runtime's zone and default locale (rate-limit-notice.tsx's comment; 7806-5 is
 // Rem's call), so TZ is pinned to UTC here and the hour format may be 12- or 24-hour: this pins
-// HEAD's behavior, it does not endorse it.
+// HEAD's behavior, it does not endorse it. Since lane 71548 (7806-5, decided by lane 71590: tzoffset
+// shift) the server shifts by the page's `tz` (the browser's offset); tz 0 here keeps the UTC render.
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -42,14 +43,14 @@ describe("CaptureHealthNotice", () => {
 
 describe("RateLimitNotice", () => {
   it("control: an active cooldown shows the rate-limit line", () => {
-    expect(html(createElement(RateLimitNotice, { until: UNTIL }))).toContain("Spotify is rate-limiting this app");
+    expect(html(createElement(RateLimitNotice, { until: UNTIL, tz: 0 }))).toContain("Spotify is rate-limiting this app");
   });
 
   it("is absent when the page passes 0 (no cooldown)", () => {
-    expect(html(createElement(RateLimitNotice, { until: 0 }))).toBe("");
+    expect(html(createElement(RateLimitNotice, { until: 0, tz: 0 }))).toBe("");
   });
 
   it("shows the retry time to the minute, in the rendering zone (UTC here)", () => {
-    expect(html(createElement(RateLimitNotice, { until: UNTIL }))).toMatch(/next retry ~(1:05\s?PM|13:05)\./);
+    expect(html(createElement(RateLimitNotice, { until: UNTIL, tz: 0 }))).toMatch(/next retry ~(1:05\s?PM|13:05)\./);
   });
 });

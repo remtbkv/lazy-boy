@@ -60,7 +60,12 @@ vi.mock("@/lib/auth", async () => {
 });
 vi.mock("@/lib/tz", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/tz")>();
-  return { ...real, tzOffsetMinutes: async (s: Parameters<typeof real.tzOffsetMinutes>[0]) => (state.home ? 0 : real.tzOffsetMinutes(s)) };
+  return {
+    ...real,
+    tzOffsetMinutes: async (s: Parameters<typeof real.tzOffsetMinutes>[0]) => (state.home ? 0 : real.tzOffsetMinutes(s)),
+    // Lane 71548 (7806-5): Home also reads the cookie alone for the times it renders.
+    cookieTzOffsetMinutes: async () => (state.home ? 0 : real.cookieTzOffsetMinutes()),
+  };
 });
 vi.mock("@/lib/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/db")>();

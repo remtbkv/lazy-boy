@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import type { DayStats, TrackStats } from "@/lib/db";
-import { exactTimeShort, formatDuration, timeAgo } from "@/lib/format";
+import { clockTime, exactTimeShort, formatDuration, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/search-perf";
 import { patchHistoryPayload } from "@/lib/history-patch";
@@ -48,12 +48,6 @@ import { DayCards } from "./day-cards";
 import { buildAllTime, lazyDays, refreshWant, rowsFromMemory, shownRows } from "./memory-rows";
 
 import { SearchIsland } from "../search-island";
-
-// Time-of-day only — the rows already sit under a picked day, so repeating the date
-// on every line would be noise.
-function clockTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-}
 
 // Sorting for the day / all-time list. The sort keys ARE the table's columns, so the column
 // headers are the control — no separate dropdown restating them (see the header row below).
@@ -321,6 +315,7 @@ export function DenHome({
   initialDay,
   initialTracks,
   manifest = null,
+  tz,
 }: {
   daily: DayStats[];
   allTime: { plays: number; durationMs: number; since: string | null };
@@ -328,6 +323,8 @@ export function DenHome({
   initialTracks: TrackStats[];
   /** The history segments' manifest (page.tsx); null when its read failed: the single history body then loads. */
   manifest?: HistoryManifest | null;
+  /** The browser's UTC offset in minutes (the `tzoffset` cookie, page.tsx): the server's play times render on it. */
+  tz: number;
 }) {
   const uid = useUid();
   // ---- Day selection (client cache, one action call per uncached day) ----
@@ -1586,7 +1583,10 @@ export function DenHome({
                                     where the plays count used to sit (the count is gone —
                                     a repeat play is its own row). suppressHydrationWarning
                                     on the time: same clock/zone mechanisms as the cells
-                                    below. */}
+                                    below. It sits on the <p>, so it does not cover the
+                                    time's <span>: a time that still differs (a stale
+                                    cookie) throws the mismatch and React re-renders the
+                                    rows on the client, as before (7806-5). */}
                                 <div className="flex min-w-0 items-baseline gap-2">
                                   <p className="truncate text-[13px] text-muted-foreground select-none sm:select-text">
                                     {t.artist}
@@ -1599,7 +1599,7 @@ export function DenHome({
                                       <span className="truncate">{from}&nbsp;·&nbsp;</span>
                                     ) : null}
                                     <span className="whitespace-nowrap">
-                                      {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed)}
+                                      {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed, tz)}
                                     </span>
                                   </p>
                                 </div>
@@ -1622,12 +1622,13 @@ export function DenHome({
                           </td>
                           {/* suppressHydrationWarning: same two mechanisms as the phone fold
                               above — timeAgo()'s clock boundary, clockTime()'s server-UTC vs
-                              browser-local zone. */}
+                              browser-local zone (the server shifts by the `tzoffset` cookie, so
+                              only a stale cookie or a DST change still differs). */}
                           <td
                             suppressHydrationWarning
                             className="hidden py-2 pr-6 text-right tabular-nums text-muted-foreground sm:table-cell"
                           >
-                            {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed)}
+                            {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed, tz)}
                           </td>
                           <td className="hidden py-2 text-right text-muted-foreground lg:table-cell">
                             <FromCell text={from ?? "(queued)"} />

@@ -3,7 +3,7 @@ import path from "node:path";
 import { auth } from "@/lib/auth";
 import { forUser, getSpotifyCooldownUntil, type HomePayload, type UserStore } from "@/lib/db";
 import { requirePageUser } from "@/lib/require-user";
-import { tzOffsetMinutes } from "@/lib/tz";
+import { cookieTzOffsetMinutes, tzOffsetMinutes } from "@/lib/tz";
 import { DenHome } from "./den-home";
 import { RateLimitNotice } from "./rate-limit-notice";
 import { CaptureHealthNotice } from "./capture-health-notice";
@@ -78,13 +78,17 @@ export default async function HomePage() {
   // The history segments' manifest rides the page (multi-user PLAN §9.1, P3; lane 71486): one meta read beside the
   // payload's, so Home knows at mount which segments its browser copy lacks. A failed read never takes the page
   // down: Home then loads the single history body as before.
-  const [session, payload, cooldownUntil, captureHealth, manifest] = await Promise.all([
+  const [session, payload, cooldownUntil, captureHealth, manifest, cookieTz] = await Promise.all([
     auth(),
     store.getHomePayload().catch(() => null),
     getSpotifyCooldownUntil().catch(() => 0),
     store.getCaptureHealth().catch(() => null),
     store.getHistoryManifest().catch(() => null),
+    cookieTzOffsetMinutes(),
   ]);
+  // The browser's offset for the times rendered here (7806-5): the cookie, else the offset the
+  // payload was built with, so no store read is added.
+  const tz = cookieTz ?? payload?.tzOffsetMinutes ?? 0;
   const name = session?.user?.name ?? "You";
   const { daily, allTime, initialDay, initialTracks } = payload ?? (await readHomeInline(store));
   const first = name.split(" ")[0] || name;
@@ -120,7 +124,7 @@ export default async function HomePage() {
           </div>
 
           {/* eslint-disable-next-line react-hooks/purity -- per-request clock read, like the greeting */}
-          <RateLimitNotice until={cooldownUntil > Date.now() ? cooldownUntil : 0} />
+          <RateLimitNotice until={cooldownUntil > Date.now() ? cooldownUntil : 0} tz={tz} />
           {/* While Spotify's cooldown holds, the line above already says why nothing is landing. */}
           {/* eslint-disable-next-line react-hooks/purity -- per-request clock read, like the greeting */}
           <CaptureHealthNotice health={cooldownUntil > Date.now() ? null : captureHealth} />
@@ -131,6 +135,7 @@ export default async function HomePage() {
             initialDay={initialDay}
             initialTracks={initialTracks}
             manifest={manifest}
+            tz={tz}
           />
         </div>
       </main>
