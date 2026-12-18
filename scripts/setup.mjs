@@ -1,6 +1,8 @@
 // One-time local setup: create .env.local from .env.example and generate AUTH_SECRET and
-// OWNER_UID, so a new user only has to paste their Spotify Client ID + Secret. Safe to re-run
-// — it never overwrites an existing .env.local. Run with `npm run setup`.
+// OWNER_UID, so a new user only has to paste their Spotify Client ID + Secret and set
+// SPOTIFY_OWNER_ID to their Spotify user id (unset on an empty store, every sign-in is refused:
+// src/lib/owner.ts, finding 70429-12). Safe to re-run — it never overwrites an existing
+// .env.local. Run with `npm run setup`.
 import { existsSync, copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 
@@ -23,5 +25,5 @@ if (existsSync(ENV)) {
 }
 
 console.log(
-  "\nNext: paste your Spotify Client ID + Secret into .env.local (that's all you need for\nlocal use), then run `npm run dev` and open http://127.0.0.1:3000.",
+  "\nNext: paste your Spotify Client ID + Secret into .env.local, and set SPOTIFY_OWNER_ID to\nyour Spotify user id, the last part of your profile URL (https://open.spotify.com/user/<id>).\nOnly that account may sign in; until it is set every sign-in is refused. Then run\n`npm run dev` and open http://127.0.0.1:3000.",
 );

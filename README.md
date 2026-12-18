@@ -17,8 +17,11 @@ requires the app's owner to have Premium for the app to work).
    npm install
    npm run setup     # creates .env.local and generates AUTH_SECRET and OWNER_UID for you
    ```
-   Then paste your Spotify **Client ID** and **Secret** into `.env.local`. That's the only
-   thing you must fill in for local use. Everything else is optional (see comments).
+   Then paste your Spotify **Client ID** and **Secret** into `.env.local`, and set
+   `SPOTIFY_OWNER_ID` to your Spotify user id: the last part of your Spotify profile URL,
+   `https://open.spotify.com/user/<id>`. Only that account may sign in, and every sign-in is
+   refused until it is set. Those three are all you must fill in for local use. Everything else
+   is optional (see comments).
 3. **Run it:** `npm run dev`, open http://127.0.0.1:3000, sign in with Spotify.
 
 > Use `127.0.0.1`, not `localhost` — Spotify rejects `localhost` redirect URIs (the app
@@ -29,7 +32,7 @@ requires the app's owner to have Premium for the app to work).
 Only needed if you want an always-on instance that keeps syncing your history while the app is
 closed. A hosted instance adds a persistent DB + a scheduler.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/remtbkv/lazy-boy&env=AUTH_SECRET,OWNER_UID,SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET,AUTH_URL,TURSO_DATABASE_URL,TURSO_AUTH_TOKEN,CRON_SECRET&envDescription=See%20.env.example%20for%20what%20each%20value%20is)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/remtbkv/lazy-boy&env=AUTH_SECRET,OWNER_UID,SPOTIFY_OWNER_ID,SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET,AUTH_URL,TURSO_DATABASE_URL,TURSO_AUTH_TOKEN,CRON_SECRET&envDescription=See%20.env.example%20for%20what%20each%20value%20is)
 
 1. **Database** — deploying onto a new, empty Turso database is not supported yet: the app
    refuses a remote database with no `meta` table (`src/lib/db.ts`, code `unprovisioned`), and
@@ -37,7 +40,7 @@ closed. A hosted instance adds a persistent DB + a scheduler.
    create a [Turso](https://turso.tech) (libSQL) DB and set `TURSO_DATABASE_URL`
    (`turso db show <name> --url`; use the URL's `https://` form, since `libsql://` means
    websockets, which skip the store fetch — `.env.example`) and `TURSO_AUTH_TOKEN` (`turso db tokens create <name>`). Get the CLI to run these comands or just find it somewhere in the site.
-2. **Vercel env** — set `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `AUTH_SECRET`, `OWNER_UID` (the value `npm run setup` wrote into `.env.local`, or a new one from the one-liner in `.env.example`; without it every sign-in is refused), the two Turso vars, `CRON_SECRET`
+2. **Vercel env** — set `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `AUTH_SECRET`, `OWNER_UID` (the value `npm run setup` wrote into `.env.local`, or a new one from the one-liner in `.env.example`; without it every sign-in is refused), `SPOTIFY_OWNER_ID` (your Spotify user id, as in local step 2; without it every sign-in on a new install is refused), the two Turso vars, `CRON_SECRET`
    (`openssl rand -base64 32`), and `AUTH_URL` = your deployed origin (e.g.
    `https://<project-name>.vercel.app`).
 3. **Spotify** — add `https://<your-domain>/api/auth/callback/spotify` as a Redirect URI.

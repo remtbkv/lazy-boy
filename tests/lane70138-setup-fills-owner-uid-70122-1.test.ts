@@ -5,6 +5,10 @@
 // README could not sign in. The fill now writes a uid-shaped OWNER_UID (identity.ts newUid's
 // alphabet) where the copied line is blank, and never overwrites a value already set.
 //
+// Lane 71473, finding 70429-12: owner.ts now refuses every sign-in when neither SPOTIFY_OWNER_ID
+// nor a stored me_id exists, and a new install has no me_id, so setup's closing message (and
+// .env.example) must tell the user to set SPOTIFY_OWNER_ID instead of "that's all you need".
+//
 // setup.mjs runs as a child process with its cwd in a scratch directory under TMPDIR holding a
 // copy of .env.example. No env file is loaded, no store and no network.
 import { spawnSync } from "node:child_process";
@@ -50,10 +54,27 @@ describe("lane 70138: npm run setup fills OWNER_UID with AUTH_SECRET (70122-1)",
     expect(value(example, "OWNER_UID")).toBe("");
     const r = setup(dir);
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toMatch(/that's all you need for\s+local use/);
     const env = envLocal(dir);
     expect(value(env, "OWNER_UID")).toMatch(/^[a-z2-7]{12}$/);
     expect(Buffer.from(value(env, "AUTH_SECRET") ?? "", "base64").length).toBe(32);
+  });
+
+  it("71473 (70429-12): the closing message says to set SPOTIFY_OWNER_ID, and where the id is", () => {
+    const fresh = scratch();
+    const r = setup(fresh);
+    expect(r.status, r.out).toBe(0);
+    // setup cannot know the id, so it leaves the line blank; the message is what fills it.
+    expect(value(envLocal(fresh), "SPOTIFY_OWNER_ID")).toBe("");
+    expect(r.out).toContain("set SPOTIFY_OWNER_ID to\nyour Spotify user id");
+    expect(r.out).toContain("https://open.spotify.com/user/<id>");
+    expect(r.out).toContain("until it is set every sign-in is refused");
+    expect(r.out).not.toMatch(/that's all you need/);
+  });
+
+  it("71473 (70429-12): .env.example says an empty store refuses sign-in, not that it lets the first login through", () => {
+    expect(value(example, "SPOTIFY_OWNER_ID")).toBe("");
+    expect(example).not.toMatch(/first login through/);
+    expect(example).toContain("every sign-in is refused until SPOTIFY_OWNER_ID is set");
   });
 
   it("control: a second run leaves the file as it was", () => {

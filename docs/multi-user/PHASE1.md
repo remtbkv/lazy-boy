@@ -397,3 +397,5 @@ and usage-check routes) on top of `cronCaller()` (both secrets: `/api/cron/sync`
 For lane 14: production has no `SPOTIFY_OWNER_ID` (`vercel env ls`, names only), so the sign-in's
 owner guard (`src/lib/owner.ts`) rests on the stored `me_id`, and on an empty store it lets the
 first sign-in through. Setting `SPOTIFY_OWNER_ID` beside `OWNER_UID` in step 1 removes that.
+Since finding 70429-12 (Dec 18, 2026) the guard fails closed instead: with neither
+`SPOTIFY_OWNER_ID` nor a stored `me_id`, every sign-in is refused.

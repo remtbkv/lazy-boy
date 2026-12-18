@@ -106,7 +106,8 @@ path inside the extracted `package/` directory.
 
 `signIn` (`auth.ts:344-347`) sends the not-registered sentinel to `/login?error=SpotifyNotRegistered`
 and otherwise returns `isOwnerSignIn(profile.id)` (`src/lib/owner.ts:10-14`). The owner is
-`SPOTIFY_OWNER_ID`, else the stored `me_id`; with neither, the first sign-in on an empty store passes.
+`SPOTIFY_OWNER_ID`, else the stored `me_id`; with neither, every sign-in is refused (finding 70429-12,
+Dec 18, 2026; before it, the first sign-in on an empty store passed).
 A store error throws, and Auth.js turns a throw or `false` into AccessDenied
 (`@auth/core lib/actions/callback/index.js:393-405`), which `/login` words as "single-user for now"
 (`src/lib/login-error.ts:11-13`). Five cases pin the decision (`tests/owner-signin.test.ts`). Auth.js
