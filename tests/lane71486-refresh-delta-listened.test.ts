@@ -23,7 +23,7 @@ vi.mock("@/lib/session", () => ({
 const { refreshHistoryAction } = await import("@/app/(app)/history-actions");
 const { setBudgetMode } = await import("@/lib/db");
 const { ownerStore } = await import("./owner-store");
-const { rawClient } = await import("./adversarial/helpers");
+const { rawClient, resetStore } = await import("./adversarial/helpers");
 const { patchHistoryPayload } = await import("@/lib/history-patch");
 const { buildDay, buildDays } = await import("@/lib/history-days");
 const { f1Record, f1CatalogSql } = await import("./fixtures/history-f1");
@@ -31,13 +31,18 @@ const { f1Record, f1CatalogSql } = await import("./fixtures/history-f1");
 const MIN = (isoZ: string) => Math.floor(Date.parse(isoZ) / 60000);
 const EMPTY = { images: [], albums: [], sources: [], tracks: [], plays: [] };
 
+// F1's p3 and p4, and p5 moved to 00:03:00: 150 s after p3, 120 s after skipped p4, both under tC's 10-min cap.
+// Each case starts from an empty store (the run is shuffled with --sequence.shuffle too).
+async function seed() {
+  await resetStore();
+  await setBudgetMode("freeze");
+  const p5 = { ...f1Record("p5"), playedAt: "2026-11-01T00:03:00.000Z" };
+  await ownerStore().recordPlays([f1Record("p3"), f1Record("p4"), p5]);
+}
+
 describe("71486: the refresh delta and the patched play", () => {
   it("p5 after a skipped p4 listened 120 s (gap from p4), and the patch writes [t, m, s, 0, 120]", async () => {
-    await setBudgetMode("freeze");
-    const store = ownerStore();
-    // F1's p3 and p4, and p5 moved to 00:03:00: 150 s after p3, 120 s after skipped p4, both under tC's 10-min cap.
-    const p5 = { ...f1Record("p5"), playedAt: "2026-11-01T00:03:00.000Z" };
-    await store.recordPlays([f1Record("p3"), f1Record("p4"), p5]);
+    await seed();
     const r = await refreshHistoryAction(null, 14, MIN("2026-11-01T00:00:30Z"));
     expect(r.ok).toBe(true);
     const rows = r.newPlays ?? [];
@@ -49,7 +54,7 @@ describe("71486: the refresh delta and the patched play", () => {
   });
 
   it("a catalog row stamped inside the delta's window is not a new play", async () => {
-    await setBudgetMode("freeze");
+    await seed();
     const [track, play] = f1CatalogSql();
     await (await rawClient()).batch(
       [track, { ...play, args: [play.args[0], "2026-11-01T00:04:00.000Z"] }],
@@ -60,17 +65,17 @@ describe("71486: the refresh delta and the patched play", () => {
   });
 
   it("the manifest comes back when asked for, read after the delta, and not otherwise", async () => {
-    await setBudgetMode("freeze");
+    await seed();
     const store = ownerStore();
     const plain = await refreshHistoryAction(null, 14, MIN("2026-11-01T00:00:30Z"));
     expect(plain.manifest).toBeUndefined();
     const asked = await refreshHistoryAction(null, 14, MIN("2026-11-01T00:00:30Z"), true);
     expect(asked.manifest).toEqual(await store.getHistoryManifest());
-    // The catalog row above went in by raw SQL, past every writer's count step, so only 2026-11 is listed yet.
-    expect(asked.manifest?.segments.map(([s]) => s)).toEqual(["2026-11"]);
+    expect(asked.manifest?.segments.map(([s, , n]) => [s, n])).toEqual([["2026-11", 3]]);
   });
 
   it("historyBehind brings the manifest without being asked", async () => {
+    await resetStore();
     await setBudgetMode("freeze");
     const store = ownerStore();
     const rec = (i: number, playedAt: string) => ({
