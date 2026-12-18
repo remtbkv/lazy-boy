@@ -5,7 +5,12 @@
 // to what db.ts's init() builds, so the two cannot drift apart unnoticed. Phase 1's turn moves
 // db.ts onto versioned steps (USER_SCHEMA there); this list then becomes its first version.
 
-export const USER_SCHEMA_VERSION = 1;
+// [Lane 71600: version 2 is P2's step (plays.listened_ms and idx_plays_listened_null, db.ts
+// migrateListenedMs), additive, so min_reader stays 1 below.]
+export const USER_SCHEMA_VERSION = 2;
+/** The oldest code that may read a database this file provisions: db.ts's MIN_READER_WRITTEN.
+ *  Every step so far is additive, so it stays 1 while the version moves. */
+const MIN_READER = 1;
 
 export const USER_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS tracks (
@@ -25,6 +30,7 @@ export const USER_SCHEMA_STATEMENTS: readonly string[] = [
     context_uri TEXT,
     ctx_orphan INTEGER,
     skipped INTEGER,
+    listened_ms INTEGER,
     UNIQUE (track_id, played_at)
   )`,
   `CREATE TABLE IF NOT EXISTS contexts (uri TEXT PRIMARY KEY, name TEXT, type TEXT, checked_at TEXT)`,
@@ -57,14 +63,15 @@ export const USER_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_plays_skip_null ON plays (played_at) WHERE skipped IS NULL`,
   `CREATE INDEX IF NOT EXISTS idx_plays_context ON plays (context_uri)`,
   `CREATE INDEX IF NOT EXISTS idx_plays_orphan_null ON plays (id) WHERE ctx_orphan IS NULL`,
+  `CREATE INDEX IF NOT EXISTS idx_plays_listened_null ON plays (played_at) WHERE listened_ms IS NULL AND (context_type IS NULL OR context_type <> 'backfill')`,
 ];
 
 /** The four keys of §4.5: whose database this is, its version, the oldest code that may read it,
  *  and a random store epoch. Written once: a re-run of a crashed provisioning keeps the first. */
 export function userMetaStatement(uid: string, storeEpoch: string): { sql: string; args: Record<string, string> } {
   return {
-    sql: `INSERT INTO meta (key, value) VALUES ('owner_uid', :uid), ('schema_version', :v), ('min_reader', :v), ('store_epoch', :e)
+    sql: `INSERT INTO meta (key, value) VALUES ('owner_uid', :uid), ('schema_version', :v), ('min_reader', :m), ('store_epoch', :e)
           ON CONFLICT(key) DO NOTHING`,
-    args: { uid, v: String(USER_SCHEMA_VERSION), e: storeEpoch },
+    args: { uid, v: String(USER_SCHEMA_VERSION), m: String(MIN_READER), e: storeEpoch },
   };
 }

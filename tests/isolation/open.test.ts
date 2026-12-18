@@ -220,7 +220,8 @@ describe("schema states (PLAN §4.5)", () => {
 });
 
 describe("openVerdict (the decision, for remote databases a test cannot open)", () => {
-  const full = { owner_uid: A, schema_version: "1", min_reader: "1", store_epoch: "eeeeeeeeeeee" };
+  // At the code's version (lane 71480 moved it from 1 to 2, an additive step).
+  const full = { owner_uid: A, schema_version: String(USER_SCHEMA_VERSION), min_reader: "1", store_epoch: "eeeeeeeeeeee" };
   const remote = { local: false, mayApply: false };
 
   it("opens its owner's database at the code's version", () => {
@@ -241,7 +242,8 @@ describe("openVerdict (the decision, for remote databases a test cannot open)", 
     expect(openVerdict(behind, A, { local: false, mayApply: true })).toEqual({ kind: "apply", from: 0 });
   });
   it("min_reader above the code refuses whoever asks", () => {
-    expect(openVerdict({ ...full, schema_version: "3", min_reader: "2" }, A, remote)).toMatchObject({ code: "too-new" });
+    const ahead = { schema_version: String(USER_SCHEMA_VERSION + 2), min_reader: String(USER_SCHEMA_VERSION + 1) };
+    expect(openVerdict({ ...full, ...ahead }, A, remote)).toMatchObject({ code: "too-new" });
   });
 
   it("only production code, or a local file, may apply a step: a dev server or a test against a remote URL refuses", () => {

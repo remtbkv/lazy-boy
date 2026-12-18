@@ -9,7 +9,9 @@
 // edges border stored plays. The rule judges a play by its PREDECESSOR (played_at is an END
 // stamp, C1), so the stored play after the run is the one whose verdict moved; the stored play
 // before it is re-opened too, which re-rules to the same verdict and costs one row.
-// recomputeSkipFlags re-rules every NULL on the next sync that lands a play.
+// recomputeSkipFlags re-rules every NULL on the next sync that lands a play. listened_ms is
+// measured from the same predecessor, so it re-opens with the verdict (P2's pairing rule,
+// docs/multi-user/PLAN.md §8.3); the importers insert it NULL, which is pending too.
 //
 // Re-opening only the oldest captured item's predecessor (the backstop script's first cut)
 // missed every window but the first, because the recorder dump spans its whole history
@@ -49,11 +51,13 @@ export function insertedRuns(existing, inserted) {
  *  write_seq (the marker every cached read and the client history payload key on), and drop
  *  Home's materialized payload so the next load computes it inline and rebuilds it — the
  *  payload is built in TypeScript on the write path (db.ts rebuildHomePayload), which a node
- *  script cannot call. Run after the inserts, in the same batch. */
+ *  script cannot call. meta.alltime_dirty is set as well (P2, PLAN §8.3; the same SQL as db.ts
+ *  ALLTIME_DIRTY_STMT), so the recompute from the stored columns runs once the next pass has ruled
+ *  the new plays. Run after the inserts, in the same batch. */
 export function importTailStmts(runs) {
   return [
     ...runs.map((r) => ({
-      sql: `UPDATE plays SET skipped = NULL
+      sql: `UPDATE plays SET skipped = NULL, listened_ms = NULL
             WHERE (played_at IN (?, ?) AND ${NOT_BACKFILL})
                OR id = (SELECT id FROM plays WHERE played_at < ? AND ${NOT_BACKFILL}
                         ORDER BY played_at DESC, track_id DESC LIMIT 1)
@@ -67,5 +71,10 @@ export function importTailStmts(runs) {
       args: [],
     },
     { sql: "DELETE FROM meta WHERE key = 'home_payload'", args: [] },
+    {
+      sql: `INSERT INTO meta (key, value) VALUES ('alltime_dirty', '1')
+            ON CONFLICT(key) DO UPDATE SET value = '1'`,
+      args: [],
+    },
   ];
 }
