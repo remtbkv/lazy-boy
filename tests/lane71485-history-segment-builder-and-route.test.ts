@@ -103,7 +103,8 @@ async function segment(seg: string): Promise<HistorySegment> {
 
 /** The body without v, u, seg, n, serialized as the route serializes it. */
 function strip(b: HistorySegment): string {
-  const { v: _v, u: _u, seg: _s, n: _n, ...rest } = b;
+  const rest: Partial<HistorySegment> = { ...b };
+  for (const k of ["v", "u", "seg", "n"] as const) delete rest[k];
   return JSON.stringify(rest);
 }
 
