@@ -1419,11 +1419,18 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // Last, read at commit: whether any real play is left with listened_ms NULL (a late insert, its
   // re-opened successor, a tail append whose guard failed, a duration's re-open). A tail append
   // ruled with its insert leaves none, and then the skip pass below is not run (Codex review item 4,
-  // lane 71492).
+  // lane 71492). LISTENED_PENDING_ANY's probe as a row read, its table named in the text (the meter
+  // proxy's fence test reads db.ts's statements with interpolations blanked).
   const pendingAt = changed ? stmts.length : -1;
-  if (changed) stmts.push({ sql: `SELECT ${LISTENED_PENDING_ANY} AS pending`, args: [] });
+  if (changed) {
+    stmts.push({
+      sql: `SELECT 1 AS pending FROM plays l
+            WHERE l.listened_ms IS NULL AND (l.context_type IS NULL OR l.context_type <> 'backfill') LIMIT 1`,
+      args: [],
+    });
+  }
   const results = await client.batch(stmts, "write");
-  const pendingAfter = pendingAt >= 0 && Number(results[pendingAt].rows[0].pending) === 1;
+  const pendingAfter = pendingAt >= 0 && results[pendingAt].rows.length > 0;
   await bumpReturnedSegments(u, results.slice(identityAt, identityAt + identityStmts.length));
   // A no-change tick (the steady-state cron every couple of minutes) wrote only last_sync —
   // nothing a cached read serves — so skip the orphan recompute (~0.2s UPDATE over zero rows)

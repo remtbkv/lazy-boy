@@ -12,6 +12,8 @@
 // armed for the first batch a predicate matches, runs the competing writer to completion before that
 // batch goes to the store, so the stale writer always commits last. A cut-off call is a SQLite trigger
 // that aborts the skip pass's fill once (as tests/lane71482-alltime-accumulator.test.ts (4b) does).
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 type Stmt = string | { sql: string };
@@ -317,5 +319,15 @@ describe("71492 item 4: a duration change re-rules the song's plays through each
     expect(await row("L", at("10:05:00"))).toEqual([0, 200_000]);
     expect(await row("Z", at("10:10:00"))).toEqual([0, 200_000]);
     expect(await four()).toEqual(await chainTotals());
+  });
+
+  it("the batch's pending read is one probe of idx_plays_listened_null", async () => {
+    const src = readFileSync(path.resolve(__dirname, "..", "src", "lib", "db.ts"), "utf8");
+    const m = /sql: `(SELECT 1 AS pending FROM plays l[^`]*)`/.exec(src);
+    expect(m, "the pending read in db.ts").not.toBeNull();
+    await resetStore();
+    const plan = (await sql(`EXPLAIN QUERY PLAN ${m![1]}`)).map((r) => String(r.detail));
+    console.log(`71492 item 4 pending read plan: ${JSON.stringify(plan)}`);
+    expect(plan).toEqual([expect.stringMatching(/^SCAN l USING (COVERING )?INDEX idx_plays_listened_null$/)]);
   });
 });
