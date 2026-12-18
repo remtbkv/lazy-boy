@@ -1835,23 +1835,33 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
       sets.push("skipped = ?");
       args.push(isSkip(prevAt, r.playedAt, r.durationMs));
     }
-    if (r.listenedMs === null) {
+    // A NULL verdict beside a stored listened_ms is an older build's re-open (it sets `skipped`
+    // NULL alone): the predecessor or the duration moved, so listened_ms is measured again with
+    // the verdict (lane 71490, finding 71489-1).
+    if (r.listenedMs === null || r.skipped === null) {
       sets.push("listened_ms = ?");
       args.push(listenedMs(prevAt, r.playedAt, r.durationMs));
     }
-    // Written only if, at commit, the row still holds the NULLs read, its song still has the
-    // duration read, and its predecessor in the chain still ends where the one read did. A writer
-    // that landed a play before it or a new duration after this read has re-ruled it (or will),
-    // and this stale answer must not overwrite that (Codex review item 1, lane 71492).
+    // Written only if, at commit, the row still holds the values read (the NULLs, and a stored
+    // listened_ms being measured again), its song still has the duration read, and its
+    // predecessor in the chain still ends where the one read did. A writer that landed a play
+    // before it or a new duration after this read has re-ruled it (or will), and this stale
+    // answer must not overwrite that (Codex review item 1, lane 71492).
     updates.push({
       sql: `UPDATE plays SET ${sets.join(", ")}
-            WHERE id = ? AND ${sets.map((s) => `${s.split(" ")[0]} IS NULL`).join(" AND ")}
+            WHERE id = ? AND ${sets.map((s) => `${s.split(" ")[0]} IS ?`).join(" AND ")}
               AND (SELECT t.duration_ms FROM tracks t WHERE t.id = plays.track_id) IS ?
               AND (SELECT q.played_at FROM plays q
                    WHERE (q.context_type IS NULL OR q.context_type <> 'backfill')
                      AND (q.played_at < plays.played_at OR (q.played_at = plays.played_at AND q.track_id < plays.track_id))
                    ORDER BY q.played_at DESC, q.track_id DESC LIMIT 1) IS ?`,
-      args: [...args, r.id, r.durationMs, prevAt],
+      args: [
+        ...args,
+        r.id,
+        ...sets.map((s) => (s.startsWith("skipped") ? r.skipped : r.listenedMs)),
+        r.durationMs,
+        prevAt,
+      ],
     });
   }
   if (updates.length > 0) {
@@ -2082,6 +2092,58 @@ function pickAllTimeStats(o: Record<string, unknown>): AllTimeStats {
 }
 const ALLTIME_FIELDS = ["plays", "uniqueTracks", "durationMs", "since"] as const;
 
+/** A build without P2 (a rollback, or the running build between P2's fill and its deploy, PLAN
+ *  §11.3) re-opens and re-rules `skipped` alone, so a row it re-ruled keeps the listened_ms measured
+ *  from its old predecessor or old duration, and no pending probe finds it (lane 71489's finding
+ *  71489-1, Codex review item 3). That build's all-time recompute writes alltime_stats without
+ *  `throughId`, which this build always writes, so stored totals without one mean an older build
+ *  wrote them last: then one chain walk re-opens (both columns NULL, the pairing rule) every ruled
+ *  real play whose listened_ms differs from the chain's, and the skip pass that follows rules them
+ *  again and moves their months. One read of every real play with its song's duration, charged as
+ *  the recompute's scan; nothing when throughId is there or no totals are stored (a cold store). */
+async function reopenAfterOlderBuild(u: UserDb): Promise<void> {
+  const v = await getMeta(u, "alltime_stats");
+  if (v === null) return;
+  try {
+    if (Number.isInteger((JSON.parse(v) as Record<string, unknown>).throughId)) return;
+  } catch {
+    /* unreadable totals: walk the chain */
+  }
+  ledgerAddLinear(u, "alltime_recompute", allTimeRecomputeRows);
+  const client = await u.client();
+  const res = await client.execute(`
+    SELECT p.id AS id, p.played_at AS playedAt, p.skipped AS skipped,
+           p.listened_ms AS listenedMs, t.duration_ms AS durationMs
+    FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
+    WHERE ${NOT_BACKFILL}
+    ORDER BY p.played_at ASC, p.track_id ASC`);
+  const rows = plainRows(res.rows) as unknown as {
+    id: number;
+    playedAt: string;
+    skipped: number | null;
+    listenedMs: number | null;
+    durationMs: number | null;
+  }[];
+  const stale: number[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (r.skipped === null || r.listenedMs === null) continue; // pending: the skip pass rules it
+    const prevAt = i > 0 ? rows[i - 1].playedAt : null;
+    if (r.listenedMs !== listenedMs(prevAt, r.playedAt, r.durationMs)) stale.push(r.id);
+  }
+  if (stale.length === 0) return;
+  const stmts: InStatement[] = [];
+  for (let i = 0; i < stale.length; i += 500) {
+    const chunk = stale.slice(i, i + 500);
+    stmts.push({
+      sql: `UPDATE plays SET skipped = NULL, listened_ms = NULL WHERE id IN (${chunk.map(() => "?").join(",")})`,
+      args: chunk,
+    });
+  }
+  stmts.push(ALLTIME_DIRTY_STMT);
+  await client.batch(stmts, "write");
+}
+
 /** Recompute and cache the all-time totals from the stored columns (P2, PLAN §8.3): rule any
  *  pending play first, then one statement scans `plays` (ALLTIME_RECOMPUTE_SQL) and writes the
  *  totals with `throughId`, in the batch that clears meta.alltime_dirty. Runs when a tick finds
@@ -2090,6 +2152,7 @@ const ALLTIME_FIELDS = ["plays", "uniqueTracks", "durationMs", "since"] as const
  *  recomputed ones, inside the same batch, and when a field differs while the flag was clear,
  *  records meta.alltime_drift and logs one `[alltime] drift` line. */
 async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): Promise<AllTimeStats> {
+  await reopenAfterOlderBuild(u);
   await recomputeSkipFlags(u);
   // One scan of every plays row, charged as the scan starts (the store size it is sized from is
   // read before this batch rewrites alltime_stats, as the chain scan's charge was).
