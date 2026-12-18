@@ -1109,12 +1109,6 @@ function trackSegBumpStmts(ids: string[]): InStatement[] {
   return out;
 }
 
-/** Bump the segments the orphan passes' statements returned (their RETURNING clause, as `seg`). */
-async function bumpReturnedSegments(u: UserDb, results: ResultSet[]): Promise<void> {
-  const segs = results.flatMap((r) => r.rows.map((row) => String(row.seg)));
-  if (segs.length > 0) await (await u.client()).batch(segBumpStmts(segs), "write");
-}
-
 /** Every segment recounted in one GROUP BY scan of plays, the bookmark set to MAX(id): a key whose
  *  `n` differs (or is new) gets the count and `v + 1` (`{"v":1,"n":count}` for a new key). With
  *  `onlyIfUnseeded`, both statements do nothing once seg_seq_through exists. */
@@ -1138,6 +1132,25 @@ function segRecountStmts(onlyIfUnseeded: boolean): InStatement[] {
       args: [],
     },
   ];
+}
+
+/** Every seg_seq row (a meta range read). */
+const SEG_ROWS_SQL = "SELECT key, value FROM meta WHERE key >= 'seg_seq:' AND key < 'seg_seq;'";
+
+/** The heal's count drift (Codex review item 6): each segment whose `n` the recount changed, as
+ *  [segment, stored n, recounted n], from the seg_seq rows read before and after the recount in
+ *  its batch. Written to meta.seg_drift with one `[segments] drift` line, as the totals' drift
+ *  is (alltime_drift); a heal that finds none writes nothing. */
+async function recordSegmentDrift(u: UserDb, before: ResultSet, after: ResultSet): Promise<void> {
+  const nOf = (rs: ResultSet) =>
+    new Map(rs.rows.map((r) => [String(r.key).slice("seg_seq:".length), parseSegSeq(r.value)?.n ?? null]));
+  const was = nOf(before);
+  const segments: [string, number | null, number | null][] = [];
+  for (const [seg, n] of nOf(after)) if (was.get(seg) !== n) segments.push([seg, was.get(seg) ?? null, n]);
+  if (segments.length === 0) return;
+  const drift = JSON.stringify({ at: new Date().toISOString(), segments });
+  console.warn("[segments] drift", drift);
+  await setMeta(u, "seg_drift", drift);
 }
 
 /** Seed every segment's row and seg_seq_through with one scan when the bookmark is absent (a
@@ -1406,9 +1419,7 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   }
   // A renamed song can move the verdict of older plays, from any playlist. In the batch, after
   // the `tracks` rows it reads, so a cut-off call never commits the rename without it (70114-2).
-  const identityAt = stmts.length;
-  const identityStmts = identityOrphanStmts(renamed);
-  stmts.push(...identityStmts);
+  stmts.push(...identityOrphanStmts(renamed));
   // Only announce a change if there IS one. A tick that found nothing new writes just the
   // last_sync stamp below — a meta key, which nothing cached is derived from — and the sync
   // runs every couple of minutes, so bumping unconditionally would throw away every cached
@@ -1438,7 +1449,6 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   }
   const results = await client.batch(stmts, "write");
   const pendingAfter = pendingAt >= 0 && results[pendingAt].rows.length > 0;
-  await bumpReturnedSegments(u, results.slice(identityAt, identityAt + identityStmts.length));
   // A no-change tick (the steady-state cron every couple of minutes) wrote only last_sync —
   // nothing a cached read serves — so skip the orphan recompute (~0.2s UPDATE over zero rows)
   // it would otherwise pay each tick.
@@ -1621,14 +1631,23 @@ const ORPHAN_SCOPE_CHUNK = 100;
 /** A play whose stored verdict is missing or differs from the rule's. */
 const ORPHAN_STALE = `(p.ctx_orphan IS NULL OR p.ctx_orphan <> (${ORPHAN_PREDICATE}))`;
 
-// Each flipped row comes back as its segment, which the caller bumps (P3, PLAN §9.1: the update
-// RETURNING the rows it wrote). The file client reports rowsAffected 0 for a statement that
-// returns rows, so a count of flips is the returned rows' count.
+// Each flipped row comes back (RETURNING) so a caller can count flips: the file client reports
+// rowsAffected 0 for a statement that returns rows.
 function orphanUpdateStmt(where: string, args: string[]): InStatement {
   return {
     sql: `UPDATE plays AS p SET ctx_orphan = (${ORPHAN_PREDICATE}) WHERE ${where} RETURNING ${segOf("")} AS seg`,
     args,
   };
+}
+
+/** One orphan flip as two statements for one batch: the segment bump of the rows it is about to
+ *  flip (P3, PLAN §9.1), then the flip. The bump evaluates the verdict before the flip writes it,
+ *  so it picks exactly the rows whose value changes, and it commits with the flip (Codex review
+ *  item 7, lane 71485: the bump was a second round trip after the flip's RETURNING, so a call cut
+ *  off between the two left the month's version unmoved). Cost: the verdict is evaluated twice
+ *  over the flip's scope (one playlist's plays, one renamed song's plays, the unruled rows). */
+function orphanFlipStmts(where: string, args: string[]): InStatement[] {
+  return [segBumpWhereStmt(`(${where}) AND p.ctx_orphan IS NOT (${ORPHAN_PREDICATE})`, args), orphanUpdateStmt(where, args)];
 }
 
 /** The `{ playlistIds }` re-judgment as statements, one per chunk of ids. storePlaylistTracks
@@ -1640,7 +1659,7 @@ function playlistOrphanStmts(playlistIds: string[]): InStatement[] {
   for (let i = 0; i < playlistIds.length; i += ORPHAN_SCOPE_CHUNK) {
     const ids = playlistIds.slice(i, i + ORPHAN_SCOPE_CHUNK);
     stmts.push(
-      orphanUpdateStmt(
+      ...orphanFlipStmts(
         `${ORPHAN_STALE} AND p.context_uri IN (${ids.map(() => "?").join(", ")})`,
         ids.map((id) => `spotify:playlist:${id}`),
       ),
@@ -1659,7 +1678,7 @@ function identityOrphanStmts(identities: { name: string; artist: string }[]): In
   for (let i = 0; i < identities.length; i += ORPHAN_SCOPE_CHUNK) {
     const ids = identities.slice(i, i + ORPHAN_SCOPE_CHUNK);
     stmts.push(
-      orphanUpdateStmt(
+      ...orphanFlipStmts(
         `${ORPHAN_STALE} AND p.track_id IN (SELECT x.id FROM tracks x WHERE ${ids
           .map(() => "(lower(x.artist) = lower(?) AND lower(x.name) = lower(?))")
           .join(" OR ")})`,
@@ -1707,7 +1726,7 @@ async function recomputeOrphanFlags(
   // avoid running it over every historical play just to learn nothing changed.
   const scoped: InStatement[] = [];
   if (opts.newOnly) {
-    scoped.push(orphanUpdateStmt("p.ctx_orphan IS NULL", []));
+    scoped.push(...orphanFlipStmts("p.ctx_orphan IS NULL", []));
   } else if (opts.playlistIds) {
     scoped.push(...playlistOrphanStmts(opts.playlistIds));
   } else {
@@ -1715,16 +1734,14 @@ async function recomputeOrphanFlags(
     // caller, and the rest are bounded by construction (a ≤50-row partial index, one
     // playlist's plays, one renamed song's plays) and would be noise.
     ledgerAddLinear(u, "orphan_full_pass", orphanFullPassRows);
-    scoped.push(orphanUpdateStmt(ORPHAN_STALE, []));
+    scoped.push(...orphanFlipStmts(ORPHAN_STALE, []));
   }
+  // Each bump and its flip in one batch (orphanFlipStmts), one pair per round trip as before.
   let changed = 0;
-  const results: ResultSet[] = [];
-  for (const stmt of scoped) {
-    const res = await client.execute(stmt);
-    results.push(res);
+  for (let i = 0; i < scoped.length; i += 2) {
+    const [, res] = await client.batch(scoped.slice(i, i + 2), "write");
     changed += res.rows.length;
   }
-  await bumpReturnedSegments(u, results);
   // `plays` is served by cached reads and this ran AFTER its caller's batch already bumped,
   // so the flags need their own announcement or an entry cached in between holds rows whose
   // verdict is stale. Only when rows actually flipped: the common case is 0, and a bump there
@@ -2070,7 +2087,7 @@ async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): 
   // read before this batch rewrites alltime_stats, as the chain scan's charge was).
   ledgerAddLinear(u, "alltime_recompute", allTimeRecomputeRows);
   const client = await u.client();
-  const [before, , , after] = await client.batch(
+  const all = await client.batch(
     [
       "SELECT key, value FROM meta WHERE key IN ('alltime_stats', 'alltime_dirty')",
       ALLTIME_RECOMPUTE_SQL,
@@ -2078,11 +2095,14 @@ async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): 
       `DELETE FROM meta WHERE key = 'alltime_dirty' AND NOT ${ANY_REAL_PENDING}`,
       "SELECT value FROM meta WHERE key = 'alltime_stats'",
       // The heal also recounts every history segment's `n` and moves the `v` of any it finds
-      // wrong (P3, PLAN §9.1); in the same batch, a second GROUP BY scan of plays.
-      ...(opts.heal ? segRecountStmts(false) : []),
+      // wrong (P3, PLAN §9.1); in the same batch, a second GROUP BY scan of plays. The seg_seq
+      // rows read before and after it (meta only) are what the drift record compares.
+      ...(opts.heal ? [SEG_ROWS_SQL, ...segRecountStmts(false), SEG_ROWS_SQL] : []),
     ],
     "write",
   );
+  const [before, , , after] = all;
+  if (opts.heal) await recordSegmentDrift(u, all[all.length - 4], all[all.length - 1]);
   const recomputed = JSON.parse(String(after.rows[0].value)) as Record<string, unknown>;
   const stats = pickAllTimeStats(recomputed);
   if (opts.heal) {
@@ -3454,8 +3474,7 @@ async function storePlaylistTracks(u: UserDb,
   // A renamed song can flip plays from any playlist. In the batch, after the `tracks` rows it
   // reads, so a cut-off call never commits the rename without it (70116-2). A rename is a
   // `tracks` write, so the batch already carries the write_seq bump that announces its flips.
-  const identityStmts = identityOrphanStmts(renamed);
-  stmts.push(...identityStmts);
+  stmts.push(...identityOrphanStmts(renamed));
   stmts.push({
     sql: `INSERT INTO meta (key, value) VALUES (:k, :v)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -3474,8 +3493,6 @@ async function storePlaylistTracks(u: UserDb,
   const flipped = results
     .slice(orphanAt, orphanAt + orphanStmts.length)
     .reduce((n, r) => n + r.rows.length, 0);
-  // The flipped rows' segments, from both orphan passes (P3, PLAN §9.1).
-  await bumpReturnedSegments(u, results.slice(orphanAt, orphanAt + orphanStmts.length + identityStmts.length));
   if (flipped > 0 && !announced) await bumpWriteSeq(u);
   // A song's duration landed: re-rule the verdicts the batch re-opened.
   if (arrived.length > 0) {
@@ -3658,16 +3675,12 @@ async function storeSavedTracks(
   if (stmts.length > 0) stmts.push(writeSeqStmt(), librarySeqStmt());
   // saved_tracks is not read by the orphan verdict, but a renamed song is. In the batch, as in
   // storePlaylistTracks, so the rename never commits without its re-judgment (70116-2).
-  const identityAt = stmts.length;
-  const identityStmts = identityOrphanStmts(renamed);
-  stmts.push(...identityStmts);
+  stmts.push(...identityOrphanStmts(renamed));
   const sig = opts.signals ?? { total: tracks.length, topAddedAt: tracks[0]?.addedAt ?? null };
   stmts.push(metaStmt("liked_total", String(sig.total)));
   stmts.push(metaStmt("liked_top_added_at", sig.topAddedAt ?? ""));
   stmts.push(metaStmt("saved_synced_at", new Date().toISOString()));
   const results = await client.batch(stmts, "write");
-  // The flipped rows' segments (P3, PLAN §9.1).
-  await bumpReturnedSegments(u, results.slice(identityAt, identityAt + identityStmts.length));
   // A song's duration landed: re-rule the verdicts the batch re-opened.
   if (arrived.length > 0) {
     await recomputeSkipFlags(u);

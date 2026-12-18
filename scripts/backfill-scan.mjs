@@ -96,15 +96,16 @@ if (!RUN) {
 let inserted = 0;
 for (let i = 0; i < toInsert.length; i += 200) {
   const chunk = toInsert.slice(i, i + 200);
-  const res = await db.batch(
-    chunk.map((id) => ({
-      sql: `INSERT OR IGNORE INTO plays (track_id, played_at, context_type, context_uri, ctx_orphan)
-            VALUES (?, ?, 'backfill', NULL, 0)`,
-      args: [id, SENTINEL],
-    })),
-    "write",
-  );
-  inserted += res.reduce((n, r) => n + (r.rowsAffected ?? 0), 0);
+  // Each batch ends with the history segments' count step (P3, PLAN §9.1), so the rows it
+  // commits count into the `catalog` segment and move its version in the same commit: a run cut
+  // off at a later batch leaves no committed row uncounted (Codex review item 8, lane 71485).
+  const inserts = chunk.map((id) => ({
+    sql: `INSERT OR IGNORE INTO plays (track_id, played_at, context_type, context_uri, ctx_orphan)
+          VALUES (?, ?, 'backfill', NULL, 0)`,
+    args: [id, SENTINEL],
+  }));
+  const res = await db.batch([...inserts, ...segCountStmts()], "write");
+  inserted += res.slice(0, inserts.length).reduce((n, r) => n + (r.rowsAffected ?? 0), 0);
 }
 // write_seq bump = every cached read/payload/ETag revalidates; dropping home_payload makes
 // the next /home load rebuild it (readHomeInline kicks rebuildHomePayload).
@@ -112,7 +113,4 @@ await db.execute(
   "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'write_seq'",
 );
 await db.execute("DELETE FROM meta WHERE key = 'home_payload'");
-// The history segments' count step (P3, PLAN §9.1): the rows inserted above count into the
-// `catalog` segment and bump its version, so the browser's stored copy of it is refetched.
-await db.batch(segCountStmts(), "write");
 console.log(`Inserted ${inserted} backfill plays at ${SENTINEL}; write_seq bumped, payload dropped.`);
