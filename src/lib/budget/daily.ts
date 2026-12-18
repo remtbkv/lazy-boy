@@ -3,9 +3,10 @@
 // month-to-date usage (the usage check's own platform read), runs budget.ts over them, stores
 // one row per dimension for /usage, and writes the app-wide mode the hot paths read.
 //
-// A source that does not answer leaves its dimensions unmeasured, and each keeps the mode it
-// had in the last record (or, with no record, the stored app mode), so an outage never lifts
-// economy or freeze. An absent stored mode counts as normal; a read of it that fails leaves
+// A source that does not answer leaves its dimensions unmeasured, and each keeps the worse of
+// the mode it had in the last record and the stored app mode (with no record, the stored app
+// mode; finding 71014-1: a record that failed soft leaves an older, lower one as the last), so
+// an outage never lifts economy or freeze. An absent stored mode counts as normal; a read of it that fails leaves
 // such a dimension (unmeasured, no record) with no mode, so it takes no part in the app's mode
 // and is not recorded, and a run with nothing measured or recorded writes no mode and fails
 // (finding 70533-1). The record going to the telemetry store fails soft; the mode is the one

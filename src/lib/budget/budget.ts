@@ -138,8 +138,9 @@ function measured(inputs: { meter: MeterTotals | null; turso: TursoTotals | null
 
 /** Every dimension's projection and mode, and the app's mode (its worst dimension's). `prev`
  *  is each dimension's mode in the last record; `fallbackPrev` stands in for a dimension the
- *  record lacks (the stored app mode). A dimension that could not be measured keeps its mode:
- *  an outage of the meter or of Turso's API never lifts a freeze. */
+ *  record lacks (the stored app mode). A dimension that could not be measured keeps the worse
+ *  of its last-record mode and the stored app mode (a record that failed soft leaves an older,
+ *  lower one; finding 71014-1): an outage of the meter or of Turso's API never lifts a freeze. */
 export function budgetReport(
   inputs: { meter: MeterTotals | null; turso: TursoTotals | null },
   prev: Partial<Record<Dimension, Mode>>,
@@ -150,7 +151,7 @@ export function budgetReport(
     const was = prev[dimension] ?? fallbackPrev;
     const limit = HARD_LIMITS[dimension];
     const used = measured(inputs, dimension);
-    if (used === null) return { dimension, used: null, projected: null, limit, fraction: null, mode: was };
+    if (used === null) return { dimension, used: null, projected: null, limit, fraction: null, mode: worstMode([was, fallbackPrev]) };
     const factor = dimension === "vercel_cpu_ms" ? CPU_CALIBRATION : 1;
     const projected = projectMonth(used, now) * factor + OTHER_PROJECTS[dimension];
     const fraction = projected / limit;
