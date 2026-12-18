@@ -32,12 +32,13 @@ describe("8095-2: the all-time totals after an import", { shuffle: false }, () =
     // after the import reports its cold state with the right count, not FAIL.
     // getAllTimeStats above re-caches it, so a second run reads OK.
     // Lane 71480: in a store with plays.listened_ms (schema 2) the imported plays and the run's
-    // two edges are pending until the next pass rules them, and verify-derived counts a pending
-    // listened_ms as a FAIL (lane 71481's rule), so this run exits 1 on that line alone.
+    // two edges are pending until the next pass rules them. Lane 71481's rule counted a pending
+    // listened_ms as a FAIL, so this run exited 1 on that line alone; lane 71530 (finding 71480-1,
+    // decided by lane 71590) reports it as an OK with the count, so the run exits 0.
     const failing = v.out.split("\n").filter((l) => /^\w+\s+FAIL\s/.test(l)).map((l) => l.split(/\s+/)[0]);
-    expect(failing, v.out).toEqual(["listened_ms"]);
-    expect(verifyLine(v.out, "listened_ms")).toMatch(/FAIL\s+4 pending \(NULL\) of 4 plays/);
-    expect(v.status, v.out).toBe(1);
+    expect(failing, v.out).toEqual([]);
+    expect(verifyLine(v.out, "listened_ms")).toMatch(/OK\s+0 plays agree \| 4 pending \(NULL\) of 4 plays$/);
+    expect(v.status, v.out).toBe(0);
     expect(verifyLine(v.out, "alltime_stats")).toMatch(/^alltime_stats\s+NOT-CACHED .*\bplays=4 /);
     expect(verifyLine(runScript("verify-derived.mjs", [], { db: false }).out, "alltime_stats")).toMatch(/^alltime_stats\s+OK/);
   }, 60_000);
