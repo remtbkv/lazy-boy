@@ -45,9 +45,10 @@ async function keys(db: string): Promise<Record<string, string>> {
 // a store the app made, not from the script.
 const SCHEMA1_TABLES = ["tracks", "plays", "contexts", "meta", "playlists", "playlist_tracks", "saved_tracks"];
 // What the app's later additive steps add on those tables, which schema 1 (the script's check)
-// does not have: step 2, plays.listened_ms and its index (lane 71480).
+// does not have: step 2, plays.listened_ms and its index (lane 71480); step 3, idx_plays_catalog
+// (lane 71525).
 const AFTER_SCHEMA1_COLS = ["plays.listened_ms"];
-const AFTER_SCHEMA1_INDEXES = ["idx_plays_listened_null"];
+const AFTER_SCHEMA1_INDEXES = ["idx_plays_listened_null", "idx_plays_catalog"];
 
 /** A store as it is before Phase 1, made once by the app: the whole schema, none of the four keys. */
 async function makeSource(): Promise<void> {

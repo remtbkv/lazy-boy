@@ -318,8 +318,9 @@ export class StoreRefusedError extends Error {
  *  every database had before versions existed: CORE_SCHEMA and migrateCore, all idempotent
  *  and additive. A new additive step appends here with the next version; a rebuild also
  *  raises MIN_READER_WRITTEN, so the previous build refuses the database instead of
- *  misreading it (PLAN §4.5 item 6). Version 2 adds plays.listened_ms (P2, migrateListenedMs). */
-export const USER_SCHEMA_VERSION = 2;
+ *  misreading it (PLAN §4.5 item 6). Version 2 adds plays.listened_ms (P2, migrateListenedMs).
+ *  Version 3 adds idx_plays_catalog (P3, finding 71488-1, migrateCatalogIndex). */
+export const USER_SCHEMA_VERSION = 3;
 const MIN_READER_WRITTEN = 1;
 const USER_SCHEMA: { version: number; kind: "additive" | "rebuild"; apply(c: Client): Promise<void> }[] = [
   {
@@ -334,6 +335,11 @@ const USER_SCHEMA: { version: number; kind: "additive" | "rebuild"; apply(c: Cli
     version: 2,
     kind: "additive",
     apply: (c) => migrateListenedMs(c),
+  },
+  {
+    version: 3,
+    kind: "additive",
+    apply: (c) => migrateCatalogIndex(c),
   },
 ];
 
@@ -727,6 +733,15 @@ async function migrateListenedMs(client: Client): Promise<void> {
   }
   await client.execute(
     "CREATE INDEX IF NOT EXISTS idx_plays_listened_null ON plays (played_at) WHERE listened_ms IS NULL AND (context_type IS NULL OR context_type <> 'backfill')",
+  );
+}
+
+// The catalog segment's rows (segmentRange's `p.context_type = 'backfill'`), newest first, without
+// a walk of every play (finding 71488-1). SQLite uses a partial index only for a query whose WHERE
+// has a term matching the index's WHERE, so segmentRange's catalog term keeps this exact text.
+async function migrateCatalogIndex(client: Client): Promise<void> {
+  await client.execute(
+    "CREATE INDEX IF NOT EXISTS idx_plays_catalog ON plays (played_at) WHERE context_type = 'backfill'",
   );
 }
 
@@ -2985,7 +3000,8 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
 /** The plays rows of one segment. A month is the half-open text range ['YYYY-MM', the next
  *  month), exactly the rows whose substr(played_at, 1, 7) is the month (segOf, the count
  *  step's grouping) whatever a stamp's form past its month, read through idx_plays_played_at.
- *  The catalog is every backfill row: no index serves it, so its rebuild is a plays scan. */
+ *  The catalog is every backfill row, read through the partial index idx_plays_catalog (schema
+ *  step 3), whose WHERE this term must match. */
 function segmentRange(segment: string): { where: string; args: string[] } {
   if (segment === SEGMENT_CATALOG) return { where: `p.context_type = 'backfill'`, args: [] };
   const y = Number(segment.slice(0, 4));

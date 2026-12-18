@@ -16,7 +16,7 @@
 // Prints what it found and what it wrote; never a token, never more of the URL than its host.
 //
 // The schema below is a COPY of src/lib/db.ts (CORE_SCHEMA, migrateCore, migrateListenedMs,
-// USER_SCHEMA_VERSION, MIN_READER_WRITTEN): db.ts imports "server-only", react and @/ aliases,
+// migrateCatalogIndex, USER_SCHEMA_VERSION, MIN_READER_WRITTEN): db.ts imports "server-only", react and @/ aliases,
 // which plain node cannot load. tests/lane71505-provision-store.test.ts fails when the copy and
 // db.ts's own provisioning differ; a new schema step in db.ts goes here too.
 import { randomBytes } from "node:crypto";
@@ -24,7 +24,7 @@ import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
 import { scriptUserOrExit, withoutUser } from "./script-user.mjs";
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const MIN_READER = 1;
 
 const CORE_SCHEMA = `
@@ -99,6 +99,13 @@ async function migrateListenedMs(client) {
   }
   await client.execute(
     "CREATE INDEX IF NOT EXISTS idx_plays_listened_null ON plays (played_at) WHERE listened_ms IS NULL AND (context_type IS NULL OR context_type <> 'backfill')",
+  );
+}
+
+// Schema 3 (db.ts migrateCatalogIndex).
+async function migrateCatalogIndex(client) {
+  await client.execute(
+    "CREATE INDEX IF NOT EXISTS idx_plays_catalog ON plays (played_at) WHERE context_type = 'backfill'",
   );
 }
 
@@ -184,6 +191,7 @@ async function main() {
     await client.executeMultiple(CORE_SCHEMA);
     await migrateCore(client);
     await migrateListenedMs(client);
+    await migrateCatalogIndex(client);
     await client.batch(
       Object.entries(write).map(([key, value]) => ({ sql: "INSERT INTO meta (key, value) VALUES (?, ?)", args: [key, value] })),
       "write",

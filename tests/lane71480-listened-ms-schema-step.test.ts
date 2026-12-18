@@ -7,6 +7,8 @@
 //
 // Per-user files, as tests/isolation/open.test.ts and lane 70130's test do: the source database
 // is A's, written through the app with F1 (tests/fixtures/history-f1.ts), then copied.
+// (Lane 71525 added step 3, idx_plays_catalog: an open now raises schema_version to the code's
+// version, CODE below, past 2; the steps after 2 leave plays as they were.)
 import { copyFileSync } from "node:fs";
 import path from "node:path";
 import { createClient } from "@libsql/client";
@@ -16,6 +18,7 @@ import { A, useUserFiles } from "./isolation/user-dbs";
 import { F1_PLAYS, f1CatalogSql, f1Play, f1Record } from "./fixtures/history-f1";
 
 let dir = "";
+const CODE = String(USER_SCHEMA_VERSION);
 const fileOf = (db: string) => path.join(dir, `${db}.db`);
 const INDEX_SQL =
   "CREATE INDEX idx_plays_listened_null ON plays (played_at) WHERE listened_ms IS NULL AND (context_type IS NULL OR context_type <> 'backfill')";
@@ -77,11 +80,11 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("71480: user-schema step 2 (plays.listened_ms)", () => {
-  it("the code is at schema 2; a database provisioned fresh has the column and the index", async () => {
-    expect(USER_SCHEMA_VERSION).toBe(2);
+  it("the code is at schema 2 or later; a database provisioned fresh has the column and the index", async () => {
+    expect(USER_SCHEMA_VERSION).toBeGreaterThanOrEqual(2);
     expect(await cols("src")).toContain("listened_ms");
     expect(await indexSql("src")).toBe(INDEX_SQL);
-    expect(await schemaVersion("src")).toEqual({ schema_version: "2", min_reader: "1" });
+    expect(await schemaVersion("src")).toEqual({ schema_version: CODE, min_reader: "1" });
   });
 
   it("a schema-1 database with rows opens to schema 2 with listened_ms NULL on every row", async () => {
@@ -89,7 +92,7 @@ describe("71480: user-schema step 2 (plays.listened_ms)", () => {
     const before = await withDb("v1", async (c) => (await c.execute(V1_COLS)).rows.map((r) => JSON.stringify(r)));
     expect(before).toHaveLength(8);
     await forUserAt(A, "v1").getLastSync();
-    expect(await schemaVersion("v1")).toEqual({ schema_version: "2", min_reader: "1" });
+    expect(await schemaVersion("v1")).toEqual({ schema_version: CODE, min_reader: "1" });
     expect(await cols("v1")).toContain("listened_ms");
     expect(await indexSql("v1")).toBe(INDEX_SQL);
     const after = await withDb("v1", async (c) => (await c.execute("SELECT * FROM plays ORDER BY id")).rows);
@@ -107,14 +110,14 @@ describe("71480: user-schema step 2 (plays.listened_ms)", () => {
     copyFileSync(fileOf("twice"), fileOf("twice-again"));
     await forUserAt(A, "twice-again").getLastSync();
     expect(await dump("twice-again")).toEqual(once);
-    expect((await schemaVersion("twice-again")).schema_version).toBe("2");
+    expect((await schemaVersion("twice-again")).schema_version).toBe(CODE);
     // The column is already there while the database still says schema 1 (§11.3: the fill
     // script adds it before the deploy): the step runs again and must change nothing.
     copyFileSync(fileOf("twice"), fileOf("col-first"));
     await withDb("col-first", (c) => c.execute("UPDATE meta SET value = '1' WHERE key = 'schema_version'"));
     await expect(forUserAt(A, "col-first").getLastSync()).resolves.not.toThrow();
     expect(await dump("col-first")).toEqual(once);
-    expect((await schemaVersion("col-first")).schema_version).toBe("2");
+    expect((await schemaVersion("col-first")).schema_version).toBe(CODE);
   });
 
   it("after the step, the next harvest's skip pass fills listened_ms from the chain and keeps every verdict", async () => {
