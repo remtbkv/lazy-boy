@@ -2,7 +2,7 @@
 // mode.ts:3-5: "A failed read with a memo answers the memo's mode, freeze included, for 10 more minutes, renewed
 // by each failed read, so a process keeps it through an outage of any length"; mode.ts:2-3: "normal ... when the
 // store cannot say and this process has no memo". db.ts:3214-3216 says the same of getBudgetMode.
-// Before lane 71073, getBudgetMode (db.ts:3215-3229) took `const memo = g.__lbBudgetMode` before its read and, when
+// Before lane 71073, getBudgetMode (db.ts:3205-3218 at 15bff576^) took `const memo = g.__lbBudgetMode` before its read and, when
 // the read failed, answered and wrote back that snapshot. A good read or setBudgetMode in the same process while the
 // read was out replaced the memo; the failed read then answered the older mode and put it back, renewed, so the
 // process kept the older mode through the outage that followed. These cases pin the fix.
