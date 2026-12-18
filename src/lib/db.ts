@@ -1086,7 +1086,7 @@ function trackSegBumpStmts(ids: string[]): InStatement[] {
   return out;
 }
 
-/** Bump the segments an `UPDATE … RETURNING seg` statement reported (the orphan passes). */
+/** Bump the segments the orphan passes' statements returned (their RETURNING clause, as `seg`). */
 async function bumpReturnedSegments(u: UserDb, results: ResultSet[]): Promise<void> {
   const segs = results.flatMap((r) => r.rows.map((row) => String(row.seg)));
   if (segs.length > 0) await (await u.client()).batch(segBumpStmts(segs), "write");
@@ -1577,9 +1577,9 @@ const ORPHAN_SCOPE_CHUNK = 100;
 /** A play whose stored verdict is missing or differs from the rule's. */
 const ORPHAN_STALE = `(p.ctx_orphan IS NULL OR p.ctx_orphan <> (${ORPHAN_PREDICATE}))`;
 
-// Each flipped row comes back as its segment, which the caller bumps (P3, PLAN §9.1: `UPDATE …
-// RETURNING`). The file client reports rowsAffected 0 for a statement that returns rows, so a
-// count of flips is the returned rows' count.
+// Each flipped row comes back as its segment, which the caller bumps (P3, PLAN §9.1: the update
+// RETURNING the rows it wrote). The file client reports rowsAffected 0 for a statement that
+// returns rows, so a count of flips is the returned rows' count.
 function orphanUpdateStmt(where: string, args: string[]): InStatement {
   return {
     sql: `UPDATE plays AS p SET ctx_orphan = (${ORPHAN_PREDICATE}) WHERE ${where} RETURNING ${segOf("")} AS seg`,
