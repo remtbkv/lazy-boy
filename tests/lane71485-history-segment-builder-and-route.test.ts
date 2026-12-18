@@ -12,7 +12,7 @@
 //
 // Stubbed: next/cache with the faithful stub (Next 16.2.6's keying, so the cache key is observable), next/server's
 // after (the ledger rows it defers are dropped), the route's gate. Real: db.ts and user-cache.ts against the file.
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 // A recorder on the store client (as lane 71483's test wraps it): the SQL and mode of each execute and batch.
 let recording: { sql: string; args: unknown; mode?: string }[] | null = null;
@@ -48,6 +48,7 @@ vi.mock("@/lib/require-user", () => ({
     gate.refuse ? new Response(null, { status: 401 }) : { uid: process.env.OWNER_UID as string, admin: false },
 }));
 
+import { createClient } from "@libsql/client";
 import { __cache } from "./stubs/next-cache-faithful";
 import type { HistoryIndex, PlayRecord } from "@/lib/db";
 import { mergeSegments, segmentOfMinute, type HistorySegment } from "@/lib/history-segments";
@@ -152,6 +153,12 @@ beforeAll(async () => {
   // case then fails on its own import).
   await import("@/app/api/search/h/[segment]/route").catch(() => null);
 }, 60_000);
+// resetStore keeps store_epoch and drops the seg_seq rows, so the next case's versions start over under the same
+// epoch: a restore without a new epoch, which production never does (a restore writes one). Each case starts with
+// an empty cache, or it would meet the last case's bodies (seen on the first full-file run).
+beforeEach(() => {
+  __cache.clear();
+});
 afterAll(() => {
   recording = null;
 });
@@ -208,8 +215,15 @@ describe("the segment bodies on F1 (PLAN_LANES 71485 known answers)", () => {
     const at = seen.indexOf(rows[0]);
     expect(seen[at - 1].sql).toMatch(/FROM meta/);
     expect(seen[at - 1].mode).toBe("read");
-    const plan = await sql(`EXPLAIN QUERY PLAN ${rows[0].sql}`, rows[0].args as (string | number)[]);
-    expect(plan.map((r) => String(r.detail)).join(" | ")).toMatch(/idx_plays_played_at/);
+    // On its own client, closed after: an EXPLAIN left unfinalized on the shared raw client holds the file's read
+    // lock, and the next write gets SQLITE_BUSY (seen on the first run).
+    const ex = createClient({ url: process.env.TURSO_DATABASE_URL as string });
+    try {
+      const plan = await ex.execute({ sql: `EXPLAIN QUERY PLAN ${rows[0].sql}`, args: rows[0].args as (string | number)[] });
+      expect(plan.rows.map((r) => String(r.detail)).join(" | ")).toMatch(/idx_plays_played_at/);
+    } finally {
+      ex.close();
+    }
   });
 });
 
@@ -230,7 +244,7 @@ describe("Codex item 13: identity across months, and the tie rule", () => {
   it("per-segment play facts match the single body's slice; after the merge each identity carries its newest play's metadata", async () => {
     await resetStore();
     await store.recordPlays([
-      rec("tA", "Song A", "Artist 1", "2026-10-10T10:00:00.000Z", { album: "Album X", albumImage: "https://i.scdn.co/image/a", durationMs: 200000 }),
+      rec("tA9", "Song A", "Artist 1", "2026-10-10T10:00:00.000Z", { album: "Album X", albumImage: "https://i.scdn.co/image/a", durationMs: 200000 }),
     ]);
     // The same song under another Spotify id, with other art, album and length, a month later.
     await store.recordPlays([

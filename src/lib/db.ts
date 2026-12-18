@@ -39,8 +39,14 @@ import {
 } from "@/lib/skip-rule";
 import { captureHealth, type CaptureHealth } from "@/lib/capture-health";
 import { makeStoreFetch } from "@/lib/store-fetch";
-import { HISTORY_INDEX_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
-import { SEGMENT_CATALOG, type HistoryManifest } from "@/lib/history-segments";
+import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
+import {
+  SEGMENT_CATALOG,
+  isSegmentKey,
+  type HistoryManifest,
+  type HistorySegment,
+  type SegmentPlay,
+} from "@/lib/history-segments";
 import { isMode, type Mode } from "@/lib/budget/modes";
 import type { MeterSample } from "@/lib/budget/meter";
 import {
@@ -52,6 +58,7 @@ import {
   dailyStatsRows,
   dayPlaysRows,
   historyPayloadRebuildRows,
+  historySegmentRebuildRows,
   landedSyncTickRows,
   libraryPayloadRebuildRows,
   libraryTracksRows,
@@ -1961,7 +1968,7 @@ async function searchHistory(u: UserDb, query: string, limit = 300): Promise<Tra
 // rename the key array. `TrackStats`, `DayStats` and `StoredPlaylist` are the shapes the five
 // entries below serve; add or remove a field on any of them and their keys must move with it.
 // A stale-shaped entry cannot be detected at runtime and does not expire for a day
-// (`FROZEN_TTL_S`: "plays-by-day-frozen", like the two search payloads) or an hour
+// (`FROZEN_TTL_S`: "plays-by-day-frozen", like the two search payloads and "history-segment") or an hour
 // (`LIVE_TTL_S`: "all-time-plays", "daily-stats", "plays-by-day-live", "stored-playlists").
 const FROZEN_TTL_S = 86_400; // a frozen day re-reads at most once a day (see above)
 const LIVE_TTL_S = 3_600; // garbage bound only; write_seq in the key is what keeps these fresh
@@ -2861,6 +2868,135 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
     tracks,
     plays,
   };
+}
+
+// ── The history in segments (multi-user PLAN §9.1, P3) ──────────────────────────────────
+// GET /api/search/h/<segment> serves one segment (the wire types are history-segments.ts's): a
+// UTC month's real, NOT_SKIPPED plays, or every catalog play, each body interned on its own as
+// readHistoryIndex interns the single body. The browser keeps each segment and refetches those
+// whose version or count moved in Home's manifest (getHistoryManifest), so a landed play costs
+// the current month's rebuild instead of the whole history's.
+//
+// One snapshot per key (Codex review item 9, Dec 18): the body's epoch and version are read in
+// the same read batch as its rows, and the cache keeps a body only under the key that names
+// that epoch and version. A write that lands between the route's choice of version and the
+// builder's read makes the snapshot name a newer version; that body is answered uncached and
+// the next request caches it under its own key.
+//
+// Order: played_at DESC, then id DESC (the newest row first among equal stamps), the order a
+// backward walk of idx_plays_played_at gives readHistoryIndex's `played_at DESC`.
+
+/** The plays rows of one segment. A month is the half-open text range ['YYYY-MM', the next
+ *  month), exactly the rows whose substr(played_at, 1, 7) is the month (segOf, the count
+ *  step's grouping) whatever a stamp's form past its month, read through idx_plays_played_at.
+ *  The catalog is every backfill row: no index serves it, so its rebuild is a plays scan. */
+function segmentRange(segment: string): { where: string; args: string[] } {
+  if (segment === SEGMENT_CATALOG) return { where: `p.context_type = 'backfill'`, args: [] };
+  const y = Number(segment.slice(0, 4));
+  const m = Number(segment.slice(5, 7));
+  const next = m === 12 ? `${String(y + 1).padStart(4, "0")}-01` : `${segment.slice(0, 5)}${String(m + 1).padStart(2, "0")}`;
+  return { where: `p.played_at >= ? AND p.played_at < ? AND ${NOT_BACKFILL}`, args: [segment, next] };
+}
+
+/** A seg_seq row's {v, n}, or null unless both are non-negative integers. */
+function parseSegSeq(raw: unknown): { v: number; n: number } | null {
+  try {
+    const o = JSON.parse(String(raw)) as { v?: unknown; n?: unknown };
+    const ok = (x: unknown): x is number => Number.isSafeInteger(x) && (x as number) >= 0;
+    return ok(o.v) && ok(o.n) ? { v: o.v, n: o.n } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** One segment's body, uncached, from one read snapshot: its seg_seq row, store_epoch and rows.
+ *  Null for a key that is not a segment or a segment with no seg_seq row. Throws when the row
+ *  is not two integers or the epoch is missing (the route answers 503). */
+async function readHistorySegment(u: UserDb, segment: string): Promise<HistorySegment | null> {
+  if (!isSegmentKey(segment)) return null;
+  const range = segmentRange(segment);
+  const client = await u.client();
+  const [metaRes, res] = await client.batch(
+    [
+      { sql: `SELECT key, value FROM meta WHERE key IN ('store_epoch', ?)`, args: [`seg_seq:${segment}`] },
+      {
+        sql: `SELECT t.name AS name, t.artist AS artist, t.album AS album, t.album_image AS image,
+                     t.duration_ms AS durationMs, p.played_at AS playedAt,
+                     ${sourceExpr("p", "c")} AS source, p.listened_ms AS listenedMs
+              FROM plays p JOIN tracks t ON t.id = p.track_id
+                LEFT JOIN contexts c ON c.uri = p.context_uri
+              WHERE ${range.where} AND ${NOT_SKIPPED}
+              ORDER BY p.played_at DESC, p.id DESC`,
+        args: range.args,
+      },
+    ],
+    "read",
+  );
+  let epoch: string | null = null;
+  let raw: unknown;
+  for (const r of metaRes.rows) {
+    if (String(r.key) === "store_epoch") epoch = String(r.value);
+    else raw = r.value;
+  }
+  if (raw === undefined) return null;
+  const seq = parseSegSeq(raw);
+  if (seq === null || epoch === null) throw new Error(`history segment ${segment}: unreadable seg_seq row or no store_epoch`);
+
+  const images = interner();
+  const albums = interner();
+  const sources = interner();
+  const tracks: HistoryTrack[] = [];
+  const at = new Map<string, number>();
+  const plays = res.rows.map((r): SegmentPlay => {
+    const key = `${String(r.artist).toLowerCase()}\n${String(r.name).toLowerCase()}`;
+    let i = at.get(key);
+    if (i === undefined) {
+      at.set(key, (i = tracks.length));
+      tracks.push([String(r.name), String(r.artist), images.put(r.image), albums.put(r.album), Number(r.durationMs) || 0]);
+    }
+    const listenedS = r.listenedMs == null ? 0 : Math.round(Number(r.listenedMs) / 1000);
+    return [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), sources.put(r.source), listenedS];
+  });
+  // A month reads its range (its n rows, skipped ones included, plus any catalog row dated in
+  // it) and probes tracks and contexts per returned row; the catalog scans every plays row.
+  const returned = res.rows.length;
+  if (segment === SEGMENT_CATALOG) {
+    ledgerAddLinear(u, "history_segment", (all) => historySegmentRebuildRows(Math.max(all, returned), returned));
+  } else {
+    afterResponse(() => ledgerAdd("history_segment", historySegmentRebuildRows(Math.max(seq.n, returned), returned)));
+  }
+  return { v: `${epoch}.${seq.v}`, u: u.uid, seg: segment, n: seq.n, images: images.values, albums: albums.values, sources: sources.values, tracks, plays };
+}
+
+// Keyed by uid and epoch (userCache's key parts), the segment, its version and the shape token
+// (key parts and arguments, as getLibraryIndex's note says). The epoch is an argument too: the
+// builder checks its snapshot against the key it will be stored under.
+const historySegmentCached = userCache(
+  "history-segment",
+  async (uid: Uid, dbName: string, epoch: string, segment: string, version: number, _shape: string) => {
+    const body = await readHistorySegment(userDb(uid, dbName), segment);
+    // Thrown, not returned: unstable_cache keeps whatever the callback returns.
+    if (body?.v !== `${epoch}.${version}`) throw Object.assign(new Error("history segment moved"), { segmentMoved: true, body });
+    return body;
+  },
+  [HISTORY_SEGMENT_SHAPE],
+  { revalidate: FROZEN_TTL_S },
+);
+
+/** A segment's body at `version` (its manifest row's `v`), cached under that version. When
+ *  the store has moved past it (a write after the caller read the manifest, or a restore's
+ *  new epoch), the current body is answered uncached; its `v` names what it holds. Null for a
+ *  segment the store has no seg_seq row for. */
+async function getHistorySegment(u: UserDb, segment: string, version: number): Promise<HistorySegment | null> {
+  if (!isSegmentKey(segment)) return null;
+  const epoch = await u.epoch();
+  try {
+    return await historySegmentCached(u.uid, epoch, u.dbName, epoch, segment, version, HISTORY_SEGMENT_SHAPE);
+  } catch (e) {
+    const moved = e as { segmentMoved?: boolean; body?: HistorySegment | null };
+    if (moved.segmentMoved) return moved.body ?? null;
+    throw e;
+  }
 }
 
 async function getLastSync(u: UserDb): Promise<string | null> {
@@ -4825,6 +4961,7 @@ const USER_FNS = {
   getHistoryIndex,
   getHistoryIndexVersion,
   getHistoryManifest,
+  getHistorySegment,
   getHomePayload,
   getLastSync,
   getLibraryIndex,
@@ -4850,6 +4987,7 @@ const USER_FNS = {
   ledgerSyncCall,
   maybeRecomputeAllTimeStats,
   playedTracksInContext,
+  readHistorySegment,
   rebuildHomePayload,
   recomputeAllTimeStats,
   recomputeUniqueSongCount,

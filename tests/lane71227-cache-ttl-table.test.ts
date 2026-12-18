@@ -24,6 +24,8 @@ describe("71227: each cached read's revalidate matches db.ts's TTL comment", () 
       "plays-by-day-frozen": 86_400,
       "library-index": 86_400,
       "history-index": 86_400,
+      // Lane 71485 (P3): one history segment, keyed by its version; the day is a garbage bound.
+      "history-segment": 86_400,
       "all-time-plays": 3_600,
       "daily-stats": 3_600,
       "plays-by-day-live": 3_600,
