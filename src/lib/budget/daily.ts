@@ -9,7 +9,10 @@
 // an outage never lifts economy or freeze. An absent stored mode counts as normal; a read of it that fails leaves
 // such a dimension (unmeasured, no record) with no mode, so it takes no part in the app's mode
 // and is not recorded, and a run with nothing measured or recorded writes no mode and fails
-// (finding 70533-1). The record going to the telemetry store fails soft; the mode is the one
+// (finding 70533-1). The exception to "never lifts": with that read failed, a measured dimension
+// the record lacks starts from normal, so one projected between ROOM and ECONOMY_ABOVE (budget.ts)
+// stays normal, and with the record unreadable too the run can write normal over a stored economy
+// or freeze (finding 71349-1). The record going to the telemetry store fails soft; the mode is the one
 // write that has to land: a failed write is tried once more in the run (finding 71014-2: a stored
 // mode left below the record is what an outage of the record falls back to), and a second
 // failure fails the chore where /api/cron/daily shows it.
