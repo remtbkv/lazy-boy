@@ -27,6 +27,8 @@ const SCRATCH_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "lazyboy-bench-"));
 const sourceExpr = (p, c) =>
   `CASE WHEN ${p}.ctx_orphan = 1 THEN NULL
                ELSE COALESCE(${c}.name, ${p}.context_type) END`;
+const NOT_BACKFILL = `(p.context_type IS NULL OR p.context_type <> 'backfill')`;
+const NOT_SKIPPED = `(p.skipped IS NULL OR p.skipped = 0)`;
 
 const SELECT_TRACK = (join) => `
   SELECT t.id, t.name, t.artist, t.uri, t.album, t.album_image AS albumImage,
@@ -48,17 +50,29 @@ const SELECT_PLAY = (join) => `
     LEFT JOIN contexts c ON c.uri = p.context_uri`;
 
 const HIST = (join) =>
-  `${SELECT_PLAY(join)} WHERE t.name LIKE ? OR t.artist LIKE ?
+  `${SELECT_PLAY(join)} WHERE (t.name LIKE ? OR t.artist LIKE ?) AND ${NOT_SKIPPED}
           ORDER BY p.played_at DESC LIMIT ?`;
 const HIST_ARGS = ["%the%", "%the%", 300];
 
 const DAILY = (join) =>
-  `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs
+  `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs,
+                 p.skipped AS skipped
           FROM plays p ${join} JOIN tracks t ON t.id = p.track_id
-          WHERE p.played_at >= :cutoff
-          ORDER BY p.played_at ASC`;
-// getDailyStats(offsetMin, days=14) → cutoff = now - (14+2) days
-const dailyArgs = () => ({ cutoff: new Date(Date.now() - 16 * 86_400_000).toISOString() });
+          WHERE ${NOT_BACKFILL}
+            AND p.played_at >= COALESCE(
+                  (SELECT MAX(p3.played_at) FROM plays p3
+                   WHERE p3.played_at < :cutoff
+                     AND (p3.context_type IS NULL OR p3.context_type <> 'backfill')),
+                  :cutoff)
+          ORDER BY p.played_at ASC, p.track_id ASC`;
+// readDailyStats(offsetMin = 0, days = 14) → cutoff = the local midnight of the day days + 2 back
+// (finding 70115-1); the fetch reaches back to the last real play before it.
+const dailyArgs = (offsetMin = 0, days = 14) => {
+  const edgeOffMs = Math.max(-720, Math.min(840, Math.round(offsetMin) || 0)) * 60_000;
+  const edgeDay = new Date(Date.now() - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);
+  const cutoff = new Date(Date.parse(`${edgeDay}T00:00:00.000Z`) - edgeOffMs).toISOString();
+  return { cutoff };
+};
 
 const PLAYS_PLAIN = `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs
      FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
@@ -68,7 +82,7 @@ const PLAYS_LEAD = `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.dur
      FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
      ORDER BY p.played_at ASC`;
 
-const ALLTIME = `${SELECT_TRACK("LEFT")} GROUP BY t.id
+const ALLTIME = `${SELECT_TRACK("LEFT")} WHERE ${NOT_SKIPPED} GROUP BY t.id
           ORDER BY plays DESC, lastPlayed DESC, t.name ASC LIMIT ?`;
 
 // db.ts recomputeUniqueSongCount(): the GROUP BY (artist, title) scan with its per-song count,
@@ -437,7 +451,8 @@ async function modeDay() {
   const localDay = (col) => `date(${col}, '${m >= 0 ? "+" : ""}${m} minutes')`;
   // db.ts getPlaysByDay, before and after.
   const OLD = (day) => ({
-    sql: `${SELECT_TRACK("LEFT")} WHERE ${localDay("p.played_at")} = :day
+    sql: `${SELECT_TRACK("LEFT")} WHERE ${NOT_BACKFILL} AND ${NOT_SKIPPED}
+            AND ${localDay("p.played_at")} = :day
           GROUP BY t.id ORDER BY plays DESC, lastPlayed DESC`,
     args: { day },
   });
@@ -446,6 +461,7 @@ async function modeDay() {
     return {
       sql: `${SELECT_TRACK("LEFT")}
             WHERE p.played_at >= :from AND p.played_at < :to
+              AND ${NOT_BACKFILL} AND ${NOT_SKIPPED}
               AND ${localDay("p.played_at")} = :day
             GROUP BY t.id ORDER BY plays DESC, lastPlayed DESC`,
       args: {
@@ -577,7 +593,7 @@ async function modeSearch() {
   for (const r of members) {
     const m = libTracks[libAdd(r)][4];
     const pl = named.get(String(r.pid));
-    if (pl !== undefined && !m.includes(pl)) m.push(pl);
+    if (pl !== undefined && pl >= 0 && !m.includes(pl)) m.push(pl);
   }
   for (const r of saved) libAdd(r);
 
