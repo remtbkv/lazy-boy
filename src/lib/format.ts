@@ -7,7 +7,8 @@
 // differ on every load, not just across a minute boundary. Call sites that are in the first
 // render carry `suppressHydrationWarning` on the smallest element that holds the text; see
 // docs/GOTCHAS.md "Hydration mismatches". `formatDuration`/`formatListenTime` take a plain
-// number and are safe anywhere.
+// number and are safe anywhere. `clockTime` shifts the server's render by the browser's offset,
+// so its two renders differ only when that offset is stale or a DST change lies between.
 
 /** Track length, e.g. 5:29. */
 export function formatDuration(ms?: number | null): string {
@@ -65,10 +66,11 @@ export function exactTimeShort(iso: string): string {
 }
 
 /** Time of day only, e.g. "4:30 PM" (Home's day rows already sit under a picked day, so
- *  repeating the date on every line would be noise). The browser formats in its own zone; the server (UTC on
- *  Vercel) shifts by `tzMin`, the browser's offset from the `tzoffset` cookie, so its HTML
- *  holds the browser's text and hydration matches (7806-5, DECIDED.md Q53). A stale cookie or
- *  a time across a DST change from now still differs, and the browser's render then wins. */
+ *  repeating the date on every line would be noise). The browser formats in its own zone; the
+ *  server (UTC on Vercel) shifts by `tzMin`, the browser's offset from the `tzoffset` cookie,
+ *  so its HTML holds the browser's text and hydration matches (7806-5, DECIDED.md Q53). A
+ *  stale cookie or a time across a DST change from now still differs; which text React then
+ *  shows depends on where the call site puts suppressHydrationWarning. */
 export function clockTime(at: string | number, tzMin: number): string {
   const opts = { hour: "numeric", minute: "2-digit" } as const;
   if (typeof window !== "undefined") return new Date(at).toLocaleTimeString(undefined, opts);
