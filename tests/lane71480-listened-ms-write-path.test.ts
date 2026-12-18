@@ -74,8 +74,9 @@ describe("71480: F1 delivered in order p1..p7, then the catalog row by raw SQL",
     // Binding change (REPORT.md): backfill-scan.mjs writes no verdict, and no pass rules a catalog
     // row, so k1's skipped stays NULL (F1's table says 0; both read as not skipped).
     expect(k1).toEqual({ playedAt: F1_CATALOG.playedAt, contextType: "backfill", skipped: null, listenedMs: null });
-    // The passes that filled the pending plays set the dirty flag.
-    expect(await meta("alltime_dirty")).toBe("1");
+    // Lane 71482 (P2b): each tail append lands ruled and the totals advance in its batch, so no
+    // pass fills anything and the dirty flag stays clear (here it said the filling passes set it).
+    expect(await meta("alltime_dirty")).toBeNull();
   });
 });
 
@@ -159,6 +160,8 @@ describe("71480: an import through import-extended-history.mjs", () => {
     const got = await verdicts();
     console.log(`71480 after the next recordPlays ${JSON.stringify(got)}`);
     expect(got).toEqual(expected());
-    expect(await meta("alltime_dirty")).toBe("1");
+    // Lane 71482 (P2b): the same call recomputes the totals on the flag the import set and the
+    // pass set again, and the recompute clears it (here it stayed '1').
+    expect(await meta("alltime_dirty")).toBeNull();
   });
 });

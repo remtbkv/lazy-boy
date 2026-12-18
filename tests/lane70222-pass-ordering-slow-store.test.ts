@@ -26,6 +26,18 @@ vi.mock("@libsql/client", async (orig) => {
     ...real,
     createClient: (cfg: Parameters<typeof real.createClient>[0]) => {
       const c = real.createClient(cfg);
+      // Since lane 71482 the totals' write is a batch (recomputeAllTimeStats' upsert from the
+      // stored columns), held the same way as the meta write below.
+      const batch = c.batch.bind(c);
+      c.batch = ((stmts: Parameters<typeof batch>[0], mode?: Parameters<typeof batch>[1]) => {
+        const sqls = stmts.map((s) => (typeof s === "string" ? s : s.sql));
+        if (hooks.slowAllTime && sqls.some((s) => s.includes("SELECT 'alltime_stats', json_object("))) {
+          const held = new Promise((r) => setTimeout(r, 300)).then(() => batch(stmts, mode));
+          hooks.heldWrite = held;
+          return held;
+        }
+        return batch(stmts, mode);
+      }) as typeof c.batch;
       const execute = c.execute.bind(c);
       c.execute = (async (stmt: Parameters<typeof execute>[0], args?: unknown) => {
         const sql = typeof stmt === "string" ? stmt : stmt.sql;

@@ -246,28 +246,30 @@ describe("the cron tick's library rescan follows the mode", () => {
   });
 });
 
-describe("the all-time recompute's gate follows the mode", () => {
+// Lane 71482 (P2b): the 10/30-minute recompute gate (ALLTIME_GATE_MS) is gone. recordPlays
+// advances the all-time totals in its write batch, so every landed play reaches them at once in
+// every mode, a minute after the last one as well as an hour after.
+describe("the all-time totals follow every landed play, in every mode", () => {
   beforeEach(async () => {
     await resetStore();
   });
 
-  async function landedAfter(minutes: number, mode: Mode): Promise<boolean> {
+  async function playsAfterLanding(minutes: number, mode: Mode): Promise<number> {
     await setBudgetMode(mode);
     const c = await rawClient();
-    const stamp = String(Date.now() - minutes * MIN);
-    await c.execute({ sql: "INSERT OR REPLACE INTO meta (key, value) VALUES ('alltime_at', ?)", args: [stamp] });
-    await ownerStore().recordPlays([play(`t${minutes}${mode}`, new Date(Date.now() - 5 * MIN).toISOString(), 180_000)]);
-    const v = (await c.execute("SELECT value FROM meta WHERE key = 'alltime_at'")).rows[0]?.value;
-    return String(v) !== stamp;
+    await ownerStore().recordPlays([play(`t${minutes}${mode}`, new Date(Date.now() - minutes * MIN).toISOString(), 180_000)]);
+    const v = (await c.execute("SELECT value FROM meta WHERE key = 'alltime_stats'")).rows[0]?.value;
+    return Number(JSON.parse(String(v)).plays);
   }
 
-  it("normal: 15 minutes since the last recompute runs it", async () => {
-    expect(await landedAfter(15, "normal")).toBe(true);
+  it("normal: each landed play counts at once", async () => {
+    expect(await playsAfterLanding(31, "normal")).toBe(1);
+    expect(await playsAfterLanding(15, "normal")).toBe(2);
   });
-  it("economy and freeze: 15 minutes waits, 31 runs it", async () => {
-    expect(await landedAfter(15, "economy")).toBe(false);
-    expect(await landedAfter(31, "economy")).toBe(true);
-    expect(await landedAfter(15, "freeze")).toBe(false);
-    expect(await landedAfter(31, "freeze")).toBe(true);
+  it("economy and freeze: each landed play counts at once", async () => {
+    expect(await playsAfterLanding(31, "economy")).toBe(1);
+    expect(await playsAfterLanding(15, "economy")).toBe(2);
+    expect(await playsAfterLanding(10, "freeze")).toBe(3);
+    expect(await playsAfterLanding(5, "freeze")).toBe(4);
   });
 });

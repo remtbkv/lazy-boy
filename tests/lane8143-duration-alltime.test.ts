@@ -63,7 +63,8 @@ describe("8133: a duration landing outside the library sync", { shuffle: false }
       { id: "y", artist: "Artist", title: "Song y", uri: "spotify:track:y", album: "Album", albumImage: null, durationMs: 200_000 },
     ]);
     expect(await skippedAt(`${D2}T10:00:45.000Z`, "y")).toBe(1);
-    const cached = JSON.parse(String(await metaValue("alltime_stats")));
+    // The stored row also carries the accumulator's throughId (lane 71482), which readers drop.
+    const { throughId: _through, ...cached } = JSON.parse(String(await metaValue("alltime_stats")));
     const payload = await owner.getHomePayload();
     console.log("home_payload allTime after:", JSON.stringify(payload?.allTime));
     expect(cached.plays).toBe(built.allTime.plays - 1);
@@ -83,7 +84,8 @@ describe("8133: a duration landing outside the library sync", { shuffle: false }
     // recently-played hands back the imported play itself, now with its duration: no insert.
     expect(await owner.recordPlays([play("z", `${D3}T10:00:45.000Z`, 200_000)])).toBe(0);
     expect(await skippedAt(`${D3}T10:00:45.000Z`, "z")).toBe(1);
-    const cached = JSON.parse(String(await metaValue("alltime_stats")));
+    // The stored row also carries the accumulator's throughId (lane 71482), which readers drop.
+    const { throughId: _through, ...cached } = JSON.parse(String(await metaValue("alltime_stats")));
     expect(cached.plays).toBe(before.plays - 1);
     expect((await owner.getHomePayload())?.allTime).toEqual(cached);
   });

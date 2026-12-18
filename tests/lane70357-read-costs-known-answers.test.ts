@@ -36,9 +36,12 @@ describe("70357: the sync path's charges", () => {
   it("a landed tick is the steady 159 plus the 50-row orphan pass: 209", () => {
     expect(landedSyncTickRows()).toBe(209);
   });
-  it("the all-time recompute is a plays scan plus a tracks probe a row: 2 x 1,000 = 2,000 (lane 70146's plan read 1,950)", () => {
-    expect(allTimeRecomputeRows(1_000)).toBe(2_000);
-    expect(allTimeRecomputeRows()).toBe(14_388); // "~14.4K at the calibration store"
+  // Lane 71482 (P2b): the recompute sums the stored listened_ms, one scan of plays with no tracks
+  // probe. It was a plays scan plus a tracks probe a row: 2 x 1,000 = 2,000 (lane 70146's plan
+  // read 1,950), 14,388 at the calibration store.
+  it("the all-time recompute is a plays scan without probes: 1 x 1,000 = 1,000", () => {
+    expect(allTimeRecomputeRows(1_000)).toBe(1_000);
+    expect(allTimeRecomputeRows()).toBe(7_194); // the calibration store's plays rows
   });
   it("the daily context pass is plays + contexted plays: 1,000 + 750 = 1,750, the plan's figure", () => {
     expect(contextsFullPassRows(1_000, 750)).toBe(1_750);

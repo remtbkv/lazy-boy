@@ -130,10 +130,11 @@ describe("70146-6: recomputeAllTimeStats charges its own read, from every caller
     console.log(`refreshAfterDurationArrivals: alltime_recompute charged ${got.rows}`);
     expect(got).toEqual({ calls: 1, rows: RECOMPUTE });
   });
-  it("the library sync's maybeRecomputeAllTimeStats charges it when the gate is open", async () => {
-    await q("DELETE FROM meta WHERE key = 'alltime_at'");
+  // Lane 71482 (P2b): the 10-minute gate became meta.alltime_dirty; the recompute runs when it is set.
+  it("the library sync's maybeRecomputeAllTimeStats charges it when alltime_dirty is set", async () => {
+    await q("INSERT OR REPLACE INTO meta (key, value) VALUES ('alltime_dirty', '1')");
     const got = await recomputeCharge(() => owner.maybeRecomputeAllTimeStats());
-    console.log(`maybeRecomputeAllTimeStats, gate open: alltime_recompute charged ${got.rows}`);
+    console.log(`maybeRecomputeAllTimeStats, alltime_dirty set: alltime_recompute charged ${got.rows}`);
     expect(got).toEqual({ calls: 1, rows: RECOMPUTE });
   });
   it("a landed sync tick is charged its steady cost and the bounded orphan pass, the recompute no longer", async () => {
@@ -177,8 +178,8 @@ describe("controls: a read that does not run charges nothing", () => {
     expect(stats.plays).toBe(650);
     expect(after).toEqual(before);
   });
-  it("maybeRecomputeAllTimeStats inside its gate charges no reader", async () => {
-    await owner.recomputeAllTimeStats(); // stamps alltime_at now
+  it("maybeRecomputeAllTimeStats with alltime_dirty clear charges no reader", async () => {
+    await owner.recomputeAllTimeStats(); // clears alltime_dirty (lane 71482; it stamped alltime_at before)
     await settle();
     const before = await allReaders();
     await owner.maybeRecomputeAllTimeStats();

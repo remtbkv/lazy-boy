@@ -57,7 +57,8 @@ function spotify(prefix: string, n: number, liked: string[] = [], failAt?: numbe
 
 // The totals the sync left must be the live ones, and Home's payload must carry them.
 async function expectFreshTotals() {
-  const left = await metaJson("alltime_stats");
+  // The stored row also carries the accumulator's throughId (lane 71482), which readers drop.
+  const { throughId: _through, ...left } = await metaJson("alltime_stats");
   const payload = await metaJson("home_payload");
   expect(payload.allTime).toEqual(left);
   expect(await owner.recomputeAllTimeStats()).toEqual(left);

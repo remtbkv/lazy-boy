@@ -1064,7 +1064,7 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
     [
       {
         sql: `SELECT track_id AS trackId, played_at AS playedAt, skipped, listened_ms AS listenedMs,
-                     context_type AS contextType
+                     context_type AS contextType, ctx_orphan AS ctxOrphan
               FROM plays WHERE played_at >= ?`,
         args: [minAt],
       },
@@ -1087,15 +1087,18 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
     skipped: number | null;
     listenedMs: number | null;
     contextType: string | null;
+    ctxOrphan: number | null;
   }[];
   const existing = new Set(existingRows.map(playKey));
   // A real play still unruled in the window: a call cut off in the passes after its batch left
   // its new play and that play's reset successor NULL, and its rerun of the same harvest
   // inserts nothing, so the passes run on this instead (finding 8600-1). A completed pass
   // leaves no real play NULL, so a steady tick still runs neither. A NULL listened_ms is pending
-  // too (P2): a play an older build or an import wrote, or one from before the column.
+  // too (P2): a play an older build or an import wrote, or one from before the column. So is a
+  // NULL ctx_orphan: a tail append lands already ruled on skips (P2), so after a cut in the
+  // orphan pass its membership verdict is the only NULL left to say the passes never ran.
   const pending = existingRows.some(
-    (r) => (r.skipped === null || r.listenedMs === null) && r.contextType !== "backfill",
+    (r) => (r.skipped === null || r.listenedMs === null || r.ctxOrphan === null) && r.contextType !== "backfill",
   );
 
   const toWrite = tracksNeedingWrite(tracks, cached);
