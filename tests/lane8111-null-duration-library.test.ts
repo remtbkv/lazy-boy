@@ -55,9 +55,11 @@ describe("8095-1: the library scan's duration re-rules an imported play", () => 
     ]);
     expect(await skippedAt(`${day}T10:00:45.000Z`, "b")).toBe(1);
     // Plant a wrong verdict: a re-open of b's plays would correct it, so it staying wrong
-    // proves a duration that was already known re-opens nothing.
+    // proves a track write that keeps a known duration re-opens nothing. (Lane 71492, Codex review
+    // item 4: the write here was 200 s to 210 s, a known-to-known change, which now re-opens and
+    // corrects it; lane71492-p2-write-path-races.test.ts pins that. The write keeps 200 s now.)
     await q("UPDATE plays SET skipped = 0 WHERE track_id = 'b'");
-    await owner.storePlaylistTracks("P2", [track("b", 210_000)]);
+    await owner.storePlaylistTracks("P2", [track("b", 200_000)]);
     expect(await skippedAt(`${day}T10:00:45.000Z`, "b")).toBe(0);
   });
 });

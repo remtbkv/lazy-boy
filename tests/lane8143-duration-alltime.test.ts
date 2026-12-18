@@ -103,11 +103,13 @@ describe("8133: a duration landing outside the library sync", { shuffle: false }
     const t = (id: string, durationMs: number) => ({
       id, artist: "Artist", title: `Song ${id}`, uri: `spotify:track:${id}`, album: "Album", albumImage: null, durationMs,
     });
-    // A known-to-known duration change and a new track: neither is a duration arrival.
-    await owner.storePlaylistTracks("P2", [t("k", 210_000), t("n", 180_000)]);
-    await owner.storeSavedTracks([t("k", 220_000), t("n", 180_000)]);
-    await owner.recordPlays([play("k", "2026-07-10T10:00:00.000Z", 230_000)]);
-    expect((await q("SELECT duration_ms AS d FROM tracks WHERE id = 'k'"))[0].d).toBe(230_000);
+    // Writes of k that keep its duration and a new track: none changes a duration. (Lane 71492, Codex
+    // review item 4: a known-to-known change, 200 s to 210 s here before, now re-rules k's plays and
+    // refreshes, as lane71492-p2-write-path-races.test.ts pins, so this control keeps k at 200 s.)
+    await owner.storePlaylistTracks("P2", [t("k", 200_000), t("n", 180_000)]);
+    await owner.storeSavedTracks([t("k", 200_000), t("n", 180_000)]);
+    await owner.recordPlays([play("k", "2026-07-10T10:00:00.000Z", 200_000)]);
+    expect((await q("SELECT duration_ms AS d FROM tracks WHERE id = 'k'"))[0].d).toBe(200_000);
     expect(JSON.parse(String(await metaValue("alltime_stats"))).plays).toBe(999);
     expect(await metaValue("home_payload")).toBe("sentinel");
   });
