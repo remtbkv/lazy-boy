@@ -25,9 +25,11 @@ import { runBudgetChore } from "@/lib/budget/daily";
 type Chore = [name: string, run: (store: UserStore) => Promise<unknown>];
 
 const CHORES: Chore[] = [
-  // Daily heal for the throttled all-time recompute: a listening session's last plays can
-  // land inside the 10-min gate and stay uncounted until the next session.
-  ["recomputeAllTimeStats", (s) => s.recomputeAllTimeStats()],
+  // Daily heal for the all-time totals (P2, PLAN §8.3): recordPlays advances them in SQL and a
+  // dirty flag recomputes them after the events the advance cannot follow; this recomputes them
+  // from the stored columns once a day and, when the stored ones differed, records
+  // meta.alltime_drift, so a drift those rules miss lasts a day at most and is reported.
+  ["recomputeAllTimeStats", (s) => s.recomputeAllTimeStats({ heal: true })],
   // …and the heal must reach Home: the card renders the copy embedded in home_payload, which
   // only rebuilds when a play lands (audit 2026-08-19, T2.2).
   ["rebuildHomePayload", (s) => s.rebuildHomePayload()],

@@ -32,7 +32,6 @@ import { userCache } from "@/lib/user-cache";
 import type { Track } from "@/lib/spotify/types";
 import { BACKUP_PREFIX, cleanedName } from "@/lib/clean/names";
 import {
-  allTimeStats,
   isSkip,
   listenedMs,
   playedAtConvention,
@@ -41,7 +40,7 @@ import {
 import { captureHealth, type CaptureHealth } from "@/lib/capture-health";
 import { makeStoreFetch } from "@/lib/store-fetch";
 import { HISTORY_INDEX_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
-import { ALLTIME_GATE_MS, isMode, type Mode } from "@/lib/budget/modes";
+import { isMode, type Mode } from "@/lib/budget/modes";
 import type { MeterSample } from "@/lib/budget/meter";
 import {
   CALIBRATION,
@@ -841,8 +840,8 @@ async function readWriteSeq(client: StoreClient): Promise<string | null> {
 
 // The store's marker, read ONCE per request and shared: every cached read (see "Read
 // caching") keys off it, and three serial single-key reads cost 65-72ms against 23-26ms for
-// one (the round-trip note at the top of the file). Same per-request box as orderedRealPlays
-// below and the token box in auth.ts — React cache() gives a per-request box; outside a
+// one (the round-trip note at the top of the file). Same per-request box as
+// the token box in auth.ts — React cache() gives a per-request box; outside a
 // request (the cron path) cache() has no dispatcher and is a pass-through, so each call reads
 // again instead, which is correct, just not deduped. Keyed by (uid, db_name): two users'
 // markers are small integers that collide, so a shared box would key one user's cache
@@ -941,6 +940,75 @@ const ALLTIME_DIRTY_STMT: InStatement = {
   args: [],
 };
 
+// ── The all-time accumulator (P2, PLAN §8.3; lane 71479's PLAN_LANES.md "P2") ───────────────
+// meta.alltime_stats holds the four AllTimeStats fields plus `throughId`, the largest plays.id
+// the totals include. recordPlays ends its write batch with the two statements below: the totals
+// advance in SQL over the rowid range `plays.id > throughId` (the plays inserted since, by this
+// batch or any writer before it), so two harvests landing overlapping batches, or a re-sent one,
+// each add only rows that are new. PLAN names changes() after each insert as the primary form
+// once checked inside a Turso batch; the rowid range is its named fallback, which behaves the
+// same on a local file and on Turso (PLAN_LANES.md, Departures 1).
+// A counted play is real (not backfill) with skipped = 0, adding its listened_ms; a play is new to
+// uniqueTracks when no counted play of its track lies at or below throughId (idx_plays_track).
+// The advance runs only when every real play in the range is ruled; a pending one (skipped or
+// listened_ms NULL: an out-of-order insert, a failed tail-append guard, an older build's row) or
+// totals without a throughId (no row, or one an older build wrote) set alltime_dirty instead,
+// and the recompute from the stored columns settles them.
+// Real-play tests are spelled out here: NOT_BACKFILL is declared further down the module.
+const ALLTIME_THROUGH = `(SELECT CASE WHEN json_valid(m.value) THEN
+     CASE WHEN json_type(m.value, '$.throughId') = 'integer' THEN json_extract(m.value, '$.throughId') END END
+   FROM meta m WHERE m.key = 'alltime_stats')`;
+const ALLTIME_PENDING_IN_RANGE = `EXISTS (SELECT 1 FROM plays q
+   WHERE q.id > ${ALLTIME_THROUGH}
+     AND (q.context_type IS NULL OR q.context_type <> 'backfill')
+     AND (q.skipped IS NULL OR q.listened_ms IS NULL))`;
+const ALLTIME_DIRTY_UNLESS_ADVANCE_STMT: InStatement = {
+  sql: `INSERT INTO meta (key, value)
+        SELECT 'alltime_dirty', '1' WHERE ${ALLTIME_THROUGH} IS NULL OR ${ALLTIME_PENDING_IN_RANGE}
+        ON CONFLICT(key) DO UPDATE SET value = '1'`,
+  args: [],
+};
+const ALLTIME_ADVANCE_STMT: InStatement = {
+  sql: `UPDATE meta SET value = (
+          SELECT json_object(
+            'plays', json_extract(meta.value, '$.plays') + COUNT(c.id),
+            'uniqueTracks', json_extract(meta.value, '$.uniqueTracks') + COUNT(DISTINCT CASE WHEN NOT EXISTS (
+                SELECT 1 FROM plays o
+                WHERE o.track_id = c.track_id AND o.id <= json_extract(meta.value, '$.throughId')
+                  AND (o.context_type IS NULL OR o.context_type <> 'backfill') AND o.skipped = 0)
+              THEN c.track_id END),
+            'durationMs', json_extract(meta.value, '$.durationMs') + COALESCE(SUM(c.listened_ms), 0),
+            'since', CASE
+              WHEN MIN(c.played_at) IS NULL THEN json_extract(meta.value, '$.since')
+              WHEN json_extract(meta.value, '$.since') IS NULL
+                OR MIN(c.played_at) < json_extract(meta.value, '$.since') THEN MIN(c.played_at)
+              ELSE json_extract(meta.value, '$.since') END,
+            'throughId', (SELECT MAX(x.id) FROM plays x))
+          FROM plays c
+          WHERE c.id > json_extract(meta.value, '$.throughId')
+            AND (c.context_type IS NULL OR c.context_type <> 'backfill') AND c.skipped = 0)
+        WHERE key = 'alltime_stats'
+          AND ${ALLTIME_THROUGH} IS NOT NULL
+          AND EXISTS (SELECT 1 FROM plays n WHERE n.id > ${ALLTIME_THROUGH})
+          AND NOT ${ALLTIME_PENDING_IN_RANGE}`,
+  args: [],
+};
+
+// The recompute from the stored columns: one scan of `plays` and no `tracks` probe, since
+// listened_ms already holds each play's run (the value the chain walk computes). throughId is
+// MAX(id) over every plays row, so the next advance starts after every row this scan saw.
+const ALLTIME_RECOMPUTE_SQL = `INSERT INTO meta (key, value)
+  SELECT 'alltime_stats', json_object(
+    'plays', COUNT(CASE WHEN (context_type IS NULL OR context_type <> 'backfill') AND skipped = 0 THEN 1 END),
+    'uniqueTracks', COUNT(DISTINCT CASE WHEN (context_type IS NULL OR context_type <> 'backfill') AND skipped = 0
+                                   THEN track_id END),
+    'durationMs', COALESCE(SUM(CASE WHEN (context_type IS NULL OR context_type <> 'backfill') AND skipped = 0
+                                    THEN listened_ms END), 0),
+    'since', MIN(CASE WHEN (context_type IS NULL OR context_type <> 'backfill') AND skipped = 0 THEN played_at END),
+    'throughId', COALESCE(MAX(id), 0))
+  FROM plays WHERE 1
+  ON CONFLICT(key) DO UPDATE SET value = excluded.value`;
+
 // After the re-rule, refresh the cached all-time totals and Home's payload, which embeds them:
 // a flipped verdict and the new duration both move the totals, and outside the library sync
 // (the playlist page, the tracks route, the actions, the clean task) nothing else refreshes them
@@ -990,12 +1058,29 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // Every incoming play is at least as recent as the batch's oldest, so one indexed range
   // read covers all the (track, played_at) pairs that could already exist.
   const minAt = plays.reduce((m, p) => (p.playedAt < m ? p.playedAt : m), plays[0].playedAt);
-  const existingRes = await client.execute({
-    sql: `SELECT track_id AS trackId, played_at AS playedAt, skipped, listened_ms AS listenedMs,
-                 context_type AS contextType
-          FROM plays WHERE played_at >= ?`,
-    args: [minAt],
-  });
+  // In the same read batch: the newest stored real play, the predecessor of a tail append (P2,
+  // PLAN §8.3: one indexed read), and the all-time dirty flag, so a tick finds it.
+  const [existingRes, newestRes, dirtyRes] = await client.batch(
+    [
+      {
+        sql: `SELECT track_id AS trackId, played_at AS playedAt, skipped, listened_ms AS listenedMs,
+                     context_type AS contextType
+              FROM plays WHERE played_at >= ?`,
+        args: [minAt],
+      },
+      {
+        sql: `SELECT p.played_at AS playedAt, p.track_id AS trackId FROM plays p
+              WHERE ${NOT_BACKFILL} ORDER BY p.played_at DESC, p.track_id DESC LIMIT 1`,
+        args: [],
+      },
+      { sql: "SELECT value FROM meta WHERE key = 'alltime_dirty'", args: [] },
+    ],
+    "read",
+  );
+  const newest = newestRes.rows[0]
+    ? { playedAt: String(newestRes.rows[0].playedAt), trackId: String(newestRes.rows[0].trackId) }
+    : null;
+  const dirtyAtRead = dirtyRes.rows.length > 0;
   const existingRows = plainRows(existingRes.rows) as unknown as {
     trackId: string;
     playedAt: string;
@@ -1013,25 +1098,86 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
     (r) => (r.skipped === null || r.listenedMs === null) && r.contextType !== "backfill",
   );
 
-  const stmts: InStatement[] = tracksNeedingWrite(tracks, cached).map(trackUpsertStmt);
+  const toWrite = tracksNeedingWrite(tracks, cached);
+  const stmts: InStatement[] = toWrite.map(trackUpsertStmt);
   const renamed = identityChanges(tracks, cached);
   const arrived = durationArrivals(tracks, cached);
   stmts.push(...reopenVerdictStmts(arrived));
-  const insertResultIdx: number[] = [];
+  // A TAIL APPEND (P2, PLAN §8.3) is a new real play after every stored real play in the chain
+  // order (played_at, track_id). Its `skipped` and `listened_ms` are computed here from its
+  // predecessor, the newest stored real play read above or the tail append before it in this
+  // batch (so they go in in chain order), and written with the insert. The insert writes them
+  // only if, at commit, that predecessor is still the newest real play before it and the song's
+  // `tracks` row holds the duration they were computed from (a concurrent harvest may have landed
+  // a play in between, or a duration); otherwise it writes NULLs and the skip pass rules them.
+  // Every other new play goes in with NULLs, as before.
+  const durAtCommit = new Map(toWrite.map((t) => [t.id, t.durationMs ?? null]));
+  const durationOf = (id: string): number | null =>
+    durAtCommit.has(id) ? (durAtCommit.get(id) ?? null) : (cached.get(id)?.durationMs ?? null);
+  const afterNewest = (r: PlayRecord) =>
+    newest === null ||
+    r.playedAt > newest.playedAt ||
+    (r.playedAt === newest.playedAt && r.trackId > newest.trackId);
+  const others: PlayRecord[] = [];
+  const tail: PlayRecord[] = [];
+  const tailKeys = new Set<string>();
   for (const r of newPlays(plays, existing)) {
+    if (r.contextType === "backfill" || !afterNewest(r)) others.push(r);
+    else if (!tailKeys.has(playKey(r))) {
+      tailKeys.add(playKey(r));
+      tail.push(r);
+    }
+  }
+  tail.sort((a, b) =>
+    a.playedAt !== b.playedAt ? (a.playedAt < b.playedAt ? -1 : 1) : a.trackId < b.trackId ? -1 : a.trackId > b.trackId ? 1 : 0,
+  );
+  type Ruled = { prevKey: string | null; durationMs: number | null; skipped: 0 | 1; listenedMs: number };
+  const ruledTail: [PlayRecord, Ruled][] = [];
+  let prev = newest;
+  for (const r of tail) {
+    const durationMs = durationOf(r.trackId);
+    const prevAt = prev?.playedAt ?? null;
+    ruledTail.push([
+      r,
+      {
+        prevKey: prev ? `${prev.playedAt} ${prev.trackId}` : null,
+        durationMs,
+        skipped: isSkip(prevAt, r.playedAt, durationMs),
+        listenedMs: listenedMs(prevAt, r.playedAt, durationMs),
+      },
+    ]);
+    prev = { playedAt: r.playedAt, trackId: r.trackId };
+  }
+  const insertResultIdx: number[] = [];
+  for (const [r, ruled] of [...others.map((r) => [r, null] as const), ...ruledTail]) {
     insertResultIdx.push(stmts.length);
     // Keep OR IGNORE as a race guard — a concurrent sync may have inserted the same play
     // between our read and this write.
-    stmts.push({
-      sql: `INSERT OR IGNORE INTO plays (track_id, played_at, context_type, context_uri)
-            VALUES (:trackId, :playedAt, :contextType, :contextUri)`,
-      args: {
-        trackId: r.trackId,
-        playedAt: r.playedAt,
-        contextType: r.contextType,
-        contextUri: r.contextUri,
-      },
-    });
+    const cols = {
+      trackId: r.trackId,
+      playedAt: r.playedAt,
+      contextType: r.contextType,
+      contextUri: r.contextUri,
+    };
+    stmts.push(
+      ruled === null
+        ? {
+            sql: `INSERT OR IGNORE INTO plays (track_id, played_at, context_type, context_uri)
+                  VALUES (:trackId, :playedAt, :contextType, :contextUri)`,
+            args: cols,
+          }
+        : {
+            sql: `INSERT OR IGNORE INTO plays (track_id, played_at, context_type, context_uri, skipped, listened_ms)
+                  SELECT :trackId, :playedAt, :contextType, :contextUri,
+                         CASE WHEN g.ok THEN :skipped END, CASE WHEN g.ok THEN :listenedMs END
+                  FROM (SELECT ((SELECT p.played_at || ' ' || p.track_id FROM plays p
+                                 WHERE ${NOT_BACKFILL}
+                                   AND (p.played_at < :playedAt OR (p.played_at = :playedAt AND p.track_id < :trackId))
+                                 ORDER BY p.played_at DESC, p.track_id DESC LIMIT 1) IS :prevKey
+                                AND (SELECT t.duration_ms FROM tracks t WHERE t.id = :trackId) IS :durationMs) AS ok) g`,
+            args: { ...cols, ...ruled },
+          },
+    );
     // An out-of-order insert (a gap-fill landing BETWEEN existing plays) makes the row
     // immediately AFTER it wrong: a verdict is measured from the previous play's end
     // (played_at is an END stamp, C1), and that row's previous play just changed. Re-open
@@ -1047,15 +1193,16 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
     // become its tie-mate's predecessor, so the same three rows must not count differently
     // depending on delivery order (wave-3 independent adversarial suite, F2/F3).
     // listened_ms is measured from the same predecessor, so it re-opens with the verdict (P2).
+    // A tail append's own row carries its values, so the tie clause leaves that row alone (P2).
     stmts.push({
       sql: `UPDATE plays SET skipped = NULL, listened_ms = NULL
             WHERE (skipped IS NOT NULL OR listened_ms IS NOT NULL) AND (
-                  (played_at = :at AND (context_type IS NULL OR context_type <> 'backfill'))
+                  (played_at = :at AND (context_type IS NULL OR context_type <> 'backfill')${ruled ? " AND track_id <> :self" : ""})
                OR id = (
                 SELECT p.id FROM plays p
                 WHERE p.played_at > :at AND ${NOT_BACKFILL}
                 ORDER BY p.played_at ASC, p.track_id ASC LIMIT 1))`,
-      args: { at: r.playedAt },
+      args: ruled ? { at: r.playedAt, self: r.trackId } : { at: r.playedAt },
     });
   }
   // A renamed song can move the verdict of older plays, from any playlist. In the batch, after
@@ -1069,6 +1216,9 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   if (changed) stmts.push(writeSeqStmt());
   // Stamp last_sync atomically with the plays.
   stmts.push(lastSyncStmt());
+  // The all-time totals, last in the batch (P2, PLAN §8.3): the advance over the rowid range of
+  // new plays, or the dirty flag when it cannot advance. Lane 71483's count step goes before them.
+  if (insertResultIdx.length > 0) stmts.push(ALLTIME_DIRTY_UNLESS_ADVANCE_STMT, ALLTIME_ADVANCE_STMT);
   const results = await client.batch(stmts, "write");
   // A no-change tick (the steady-state cron every couple of minutes) wrote only last_sync —
   // nothing a cached read serves — so skip the orphan recompute (~0.2s UPDATE over zero rows)
@@ -1086,21 +1236,20 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   if (changed) dropWriteSeqCache(u);
   let added = 0;
   for (const i of insertResultIdx) added += Number(results[i].rowsAffected);
-  // New plays landed → refresh the cached all-time totals so Home reads them instantly
-  // (instead of running the expensive gap scan on render). Only on a real change, and at
-  // most every 10 min (30 in economy and freeze, src/lib/budget/modes.ts): the recompute is
-  // a full plays scan (~14K rows), and during a listening session plays land on many
-  // consecutive ticks. The card can lag
-  // the newest plays by ≤10 min mid-session; the end-of-session tail is healed by the
-  // daily cron's unconditional recompute (/api/cron/daily).
-  if (added > 0) await maybeRecomputeAllTimeStats(u);
+  // The batch advanced the all-time totals by the plays it inserted (P2). When they may be wrong
+  // (meta.alltime_dirty: found at the read, set by the batch because the new range held a pending
+  // play, or by the skip pass that just filled one), recompute them from the stored columns now,
+  // which clears the flag. A steady tick that finds no flag reads nothing more.
+  if (dirtyAtRead || inserted || pending) await maybeRecomputeAllTimeStats(u);
   return added;
 }
 
+/** The all-time recompute, only when meta.alltime_dirty says the stored totals may be wrong
+ *  (P2, PLAN §8.3). It replaced a 10-minute gate (ALLTIME_GATE_MS) on a recompute that ran
+ *  after every landed play: the totals now advance in recordPlays' batch, so a recompute is
+ *  needed only after the events that set the flag. */
 async function maybeRecomputeAllTimeStats(u: UserDb): Promise<void> {
-  const v = await getMeta(u, "alltime_at");
-  const gateMs = ALLTIME_GATE_MS[(await getBudgetMode().catch(() => null)) ?? "normal"];
-  if (v && Date.now() - (Number(v) || 0) < gateMs) return;
+  if ((await getMeta(u, "alltime_dirty")) === null) return;
   await recomputeAllTimeStats(u);
 }
 
@@ -1471,38 +1620,10 @@ const SELECT_TRACK = `
 // Computed in JS, not SQL, as a style choice: the equivalent `LAG() OVER (ORDER BY
 // played_at)` is NOT pathological — against a local SQLite copy it was ~1.5× a plain ordered
 // fetch (15.0 vs 10.4ms median, n=9, 2026-08-01), and an earlier "~3s" figure here was a
-// single-shot timing that did not reproduce. What matters is that this read is a FULL PLAYS
-// SCAN, so nothing on a render path may call it: it is reached only from
-// recomputeAllTimeStats, on the write path.
-//
-// Wrapped in React cache(): recomputeAllTimeStats is its only caller, and cache() dedupes the
-// fetch to once per request if a request reaches that recompute twice.
-// Keyed by (uid, db_name), so two users in one request can never share the scan.
-const orderedRealPlaysFor = cache(async (uid: Uid, dbName: string) => {
-  const u = userDb(uid, dbName);
-  const client = await u.client();
-  const res = await client.execute(
-    `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs,
-            p.skipped AS skipped
-     FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
-     WHERE ${NOT_BACKFILL}
-     ORDER BY p.played_at ASC, p.track_id ASC`,
-  );
-  // Charged here, inside the cached read, so every caller of the recompute pays it once per
-  // scan, and a gated or deduped call that never reached the scan pays nothing (finding
-  // 70146-6). The rows returned are a floor for the plays rows the scan read.
-  const returned = res.rows.length;
-  ledgerAddLinear(u, "alltime_recompute", (plays) => allTimeRecomputeRows(Math.max(plays, returned)));
-  return plainRows(res.rows) as unknown as {
-    playedAt: string;
-    trackId: string;
-    durationMs: number | null;
-    skipped: number | null;
-  }[];
-});
-function orderedRealPlays(u: UserDb) {
-  return orderedRealPlaysFor(u.uid, u.dbName);
-}
+// single-shot timing that did not reproduce. Since P2 each play's value is stored in
+// plays.listened_ms (recomputeSkipFlags and recordPlays' tail appends), and the all-time
+// recompute sums that column instead of walking the chain (lane 71482 removed orderedRealPlays,
+// its full plays scan with a `tracks` probe a row).
 
 // One row per individual play (no GROUP BY): each listen keeps its own timestamp and the
 // context it was played from. `lastPlayed` carries that single play's time; `plays` is 1.
@@ -1656,13 +1777,14 @@ async function getAllTimeStats(u: UserDb): Promise<{
   durationMs: number;
   since: string | null; // earliest recorded play (ISO), null if none
 }> {
-  // Read the cached value: the all-time listened total needs a gap scan over EVERY play,
-  // which is multi-second against a remote store and shouldn't run on render. It's refreshed on write
-  // (recordPlays, when new plays land). Cold (never cached) → compute once and cache.
+  // Read the cached value: recomputing it is a scan over EVERY play, which is multi-second
+  // against a remote store and shouldn't run on render. recordPlays advances it in its write
+  // batch (P2). Cold (never cached) → compute once and cache. The stored row also carries
+  // `throughId`, the accumulator's bookmark, which no reader is handed.
   const v = await getMeta(u, "alltime_stats");
   if (v) {
     try {
-      return JSON.parse(v) as AllTimeStats;
+      return pickAllTimeStats(JSON.parse(v));
     } catch {
       /* fall through and recompute */
     }
@@ -1670,14 +1792,58 @@ async function getAllTimeStats(u: UserDb): Promise<{
   return recomputeAllTimeStats(u);
 }
 
-/** Recompute and cache the all-time totals (the expensive gap scan over every play). Called
- *  on write when new plays are recorded, not on render. */
-async function recomputeAllTimeStats(u: UserDb): Promise<AllTimeStats> {
-  const stats = allTimeStats(await orderedRealPlays(u));
-  await setMeta(u, "alltime_stats", JSON.stringify(stats));
-  // The throttle stamp for maybeRecomputeAllTimeStats — set here so every compute path
-  // (write-triggered, cold-cache, daily heal) resets the window.
-  await setMeta(u, "alltime_at", String(Date.now()));
+/** The four AllTimeStats fields of a stored or recomputed `alltime_stats` value. */
+function pickAllTimeStats(o: Record<string, unknown>): AllTimeStats {
+  return {
+    plays: Number(o.plays),
+    uniqueTracks: Number(o.uniqueTracks),
+    durationMs: Number(o.durationMs),
+    since: o.since == null ? null : String(o.since),
+  };
+}
+const ALLTIME_FIELDS = ["plays", "uniqueTracks", "durationMs", "since"] as const;
+
+/** Recompute and cache the all-time totals from the stored columns (P2, PLAN §8.3): rule any
+ *  pending play first, then one statement scans `plays` (ALLTIME_RECOMPUTE_SQL) and writes the
+ *  totals with `throughId`, in the batch that clears meta.alltime_dirty. Runs when a tick finds
+ *  the flag (maybeRecomputeAllTimeStats), on a cold read, after a duration arrival, and as the
+ *  daily heal. `heal` (the daily route only) compares the totals stored before with the
+ *  recomputed ones, inside the same batch, and when a field differs while the flag was clear,
+ *  records meta.alltime_drift and logs one `[alltime] drift` line. */
+async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): Promise<AllTimeStats> {
+  await recomputeSkipFlags(u);
+  const client = await u.client();
+  const [before, , , after] = await client.batch(
+    [
+      "SELECT key, value FROM meta WHERE key IN ('alltime_stats', 'alltime_dirty')",
+      ALLTIME_RECOMPUTE_SQL,
+      "DELETE FROM meta WHERE key = 'alltime_dirty'",
+      "SELECT value FROM meta WHERE key = 'alltime_stats'",
+    ],
+    "write",
+  );
+  const recomputed = JSON.parse(String(after.rows[0].value)) as Record<string, unknown>;
+  const stats = pickAllTimeStats(recomputed);
+  // One scan of every plays row (the counted plays are a floor for it, as the returned rows
+  // were for the chain scan this replaced, finding 70146-6).
+  ledgerAddLinear(u, "alltime_recompute", (plays) => allTimeRecomputeRows(Math.max(plays, stats.plays)));
+  if (opts.heal) {
+    const prior = (k: string) => before.rows.find((r) => String(r.key) === k)?.value;
+    const storedRaw = prior("alltime_stats");
+    if (storedRaw != null && prior("alltime_dirty") == null) {
+      let stored: Record<string, unknown> | null = null;
+      try {
+        stored = JSON.parse(String(storedRaw)) as Record<string, unknown>;
+      } catch {
+        stored = null;
+      }
+      if (!stored || ALLTIME_FIELDS.some((k) => (stored[k] ?? null) !== (recomputed[k] ?? null))) {
+        const drift = JSON.stringify({ at: new Date().toISOString(), stored: stored ?? String(storedRaw), recomputed });
+        console.warn("[alltime] drift", drift);
+        await setMeta(u, "alltime_drift", drift);
+      }
+    }
+  }
   return stats;
 }
 
@@ -1741,7 +1907,7 @@ async function readDailyStats(u: UserDb, offsetMin = 0, days = 14): Promise<DayS
   // Only fetch the recent window we actually display (a couple extra days of buffer for the
   // tz day-edge), so this stays cheap as total history grows — not a full-table scan. Uses
   // idx_plays_played_at. Listened ms = the run from the previous play, capped at song length,
-  // computed in JS (see orderedRealPlays for why the window function isn't used). The fetch
+  // computed in JS (see the note above SELECT_PLAY for why the window function isn't used). The fetch
   // reaches back to the last play before the cutoff, so the window's first play has its
   // predecessor; that play itself is not counted. The window starts at the local midnight of
   // the day `days + 2` days back, so its oldest day is counted whole, as readPlaysByDay counts

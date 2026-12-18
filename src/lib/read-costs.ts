@@ -75,19 +75,22 @@ export const STEADY_SYNC_TICK_ROWS = 159;
  *  on its own. */
 export const ORPHAN_NEW_ONLY_ROWS = 50;
 
-/** `recomputeAllTimeStats` → `orderedRealPlays`: an ordered full scan of `plays` with a
- *  `tracks` probe per row. ~14.4K at the calibration store — the figure the sibling sweep
- *  names. Grows linearly with history, which is why it is throttled to once per 10 minutes
- *  and why the queued lever is an incremental accumulator. Charged inside the read, as
- *  `alltime_recompute`, by every caller that runs it (finding 70146-6, lane 70200): the
- *  landed sync tick, the daily heal, a duration arrival, the library sync, a cold card. */
+/** `recomputeAllTimeStats` from the stored columns (P2, lane 71482): one scan of `plays`
+ *  summing `listened_ms`, with no `tracks` probe, so one row per plays row (~7.2K at the
+ *  calibration store). It was an ordered full scan with a `tracks` probe per row
+ *  (`orderedRealPlays`, 2 per row, ~14.4K) throttled to once per 10 minutes; the incremental
+ *  accumulator in recordPlays' batch replaced that throttle, and the recompute now runs only
+ *  when `meta.alltime_dirty` is set, on a cold card, after a duration arrival and in the daily
+ *  heal. Charged as `alltime_recompute` by every caller that runs it (finding 70146-6, lane
+ *  70200). */
 export function allTimeRecomputeRows(plays: number = CALIBRATION.plays): number {
-  return SCAN_PLUS_PROBE * plays;
+  return plays;
 }
 
 /** One sync call that lands at least one play: the steady cost and the bounded orphan
  *  recompute. The all-time recompute such a tick may run is charged by its own read, under
- *  `alltime_recompute`, only when its gate opens (lane 70200). With it, ~14.6K modeled at
+ *  `alltime_recompute`, only when it runs (lane 70200; since lane 71482 only when
+ *  `meta.alltime_dirty` is set, the 10-minute gate gone). With the old chain scan, ~14.6K modeled at
  *  the calibration store against ~14.8K measured for a landed-play tick on 2026-08-07 — the
  *  closest agreement in this file.
  *
