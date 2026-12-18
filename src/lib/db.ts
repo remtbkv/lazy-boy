@@ -3680,7 +3680,7 @@ async function storeSavedTracks(
   stmts.push(metaStmt("liked_total", String(sig.total)));
   stmts.push(metaStmt("liked_top_added_at", sig.topAddedAt ?? ""));
   stmts.push(metaStmt("saved_synced_at", new Date().toISOString()));
-  const results = await client.batch(stmts, "write");
+  await client.batch(stmts, "write");
   // A song's duration landed: re-rule the verdicts the batch re-opened.
   if (arrived.length > 0) {
     await recomputeSkipFlags(u);
