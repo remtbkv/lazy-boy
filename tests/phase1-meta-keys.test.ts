@@ -60,8 +60,12 @@ afterAll(() => {
 });
 
 describe("phase1-meta-keys.mjs", () => {
-  it("its schema version is the app's", () => {
-    expect(SCHEMA_VERSION).toBe(USER_SCHEMA_VERSION);
+  // Lane 71480: the app's schema moved to 2 (an additive step, plays.listened_ms). The script still
+  // checks for and writes schema 1, what a pre-Phase-1 store has; the app's open applies the later
+  // additive steps itself (it does on a local file, and production may, db.ts mayApplySchema).
+  it("its schema version is 1, at or below the app's", () => {
+    expect(SCHEMA_VERSION).toBe(1);
+    expect(SCHEMA_VERSION).toBeLessThanOrEqual(USER_SCHEMA_VERSION);
   });
 
   it("a dry run reports the four keys it would write and writes none", async () => {
@@ -79,13 +83,14 @@ describe("phase1-meta-keys.mjs", () => {
     const r = run("apply", "--user", ownerUid(), "--apply");
     expect(r.status, r.stderr).toBe(0);
     const k = await keys("apply");
-    expect(k).toMatchObject({ owner_uid: ownerUid(), schema_version: String(USER_SCHEMA_VERSION), min_reader: "1" });
+    expect(k).toMatchObject({ owner_uid: ownerUid(), schema_version: String(SCHEMA_VERSION), min_reader: "1" });
     expect(k.store_epoch).toMatch(/^[a-z2-7]{12}$/);
     expect(await forUserAt(ownerUid(), "apply").storeEpoch()).toBe(k.store_epoch);
     const again = run("apply", "--user", ownerUid(), "--apply");
     expect(again.status, again.stderr).toBe(0);
     expect(JSON.parse(again.stdout).write).toEqual({});
-    expect(await keys("apply")).toEqual(k);
+    // The app's open raised schema_version by its additive steps (lane 71480); nothing else moved.
+    expect(await keys("apply")).toEqual({ ...k, schema_version: String(USER_SCHEMA_VERSION) });
   });
 
   it("a database that names another owner is refused and left as it was", async () => {

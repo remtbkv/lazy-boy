@@ -19,7 +19,8 @@ import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
 import { scriptUserOrExit, withoutUser } from "./script-user.mjs";
 
-// Must equal USER_SCHEMA_VERSION in src/lib/db.ts (pinned by tests/phase1-meta-keys.test.ts).
+// Schema 1, at or below USER_SCHEMA_VERSION in src/lib/db.ts (pinned by tests/phase1-meta-keys.test.ts);
+// the app's open applies the later additive steps (2: plays.listened_ms) itself.
 export const SCHEMA_VERSION = 1;
 const MIN_READER = 1;
 

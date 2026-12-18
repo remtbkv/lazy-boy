@@ -308,8 +308,8 @@ export class StoreRefusedError extends Error {
  *  every database had before versions existed: CORE_SCHEMA and migrateCore, all idempotent
  *  and additive. A new additive step appends here with the next version; a rebuild also
  *  raises MIN_READER_WRITTEN, so the previous build refuses the database instead of
- *  misreading it (PLAN §4.5 item 6). */
-export const USER_SCHEMA_VERSION = 1;
+ *  misreading it (PLAN §4.5 item 6). Version 2 adds plays.listened_ms (P2, migrateListenedMs). */
+export const USER_SCHEMA_VERSION = 2;
 const MIN_READER_WRITTEN = 1;
 const USER_SCHEMA: { version: number; kind: "additive" | "rebuild"; apply(c: Client): Promise<void> }[] = [
   {
@@ -319,6 +319,11 @@ const USER_SCHEMA: { version: number; kind: "additive" | "rebuild"; apply(c: Cli
       await c.executeMultiple(CORE_SCHEMA);
       await migrateCore(c);
     },
+  },
+  {
+    version: 2,
+    kind: "additive",
+    apply: (c) => migrateListenedMs(c),
   },
 ];
 
@@ -699,6 +704,22 @@ async function migrateCore(client: Client): Promise<void> {
   );
 }
 
+// plays.listened_ms (P2, docs/multi-user/PLAN.md §8.3): the ms each play was listened
+// (skip-rule.ts listenedMs), ruled by recomputeSkipFlags from the same predecessor as `skipped`.
+// NULL = pending, never zero: a row this step adds the column to, or one a writer that does not
+// know the column inserts (an older build, an import script), is filled by the next skip pass.
+// Catalog rows (context_type 'backfill') keep NULL and are never counted. Idempotent: the fill
+// script (§11.3) may add the column before the deploy that runs this step.
+async function migrateListenedMs(client: Client): Promise<void> {
+  const playsInfo = await client.execute("PRAGMA table_info(plays)");
+  if (!playsInfo.rows.some((r) => String(r.name) === "listened_ms")) {
+    await client.execute("ALTER TABLE plays ADD COLUMN listened_ms INTEGER");
+  }
+  await client.execute(
+    "CREATE INDEX IF NOT EXISTS idx_plays_listened_null ON plays (played_at) WHERE listened_ms IS NULL AND (context_type IS NULL OR context_type <> 'backfill')",
+  );
+}
+
 async function migrateTelemetry(client: Client): Promise<void> {
   // Which traffic source made each Spotify call (cron-sync, now-playing, an action…) —
   // added 2026-08-16 so a 429 is attributable to its CALLER, not just its endpoint.
@@ -891,20 +912,34 @@ function trackUpsertStmt(t: TrackFields): InStatement {
 // "not skipped" from the unknown duration (skip-rule.ts isSkip), e.g. a song first seen in the
 // extended-history import. Re-open those verdicts in the same batch as the track write, and the
 // writer then runs recomputeSkipFlags. Only that song's plays: a verdict reads the play's own
-// duration and its predecessor's stamp (finding 8095-1).
+// duration and its predecessor's stamp (finding 8095-1). listened_ms re-opens with it (P2's
+// pairing rule: every statement that sets `skipped = NULL` sets `listened_ms = NULL`), and the
+// new duration moves the totals, so the statements mark them dirty.
 function reopenVerdictStmts(ids: string[]): InStatement[] {
   const out: InStatement[] = [];
   for (let i = 0; i < ids.length; i += 500) {
     const chunk = ids.slice(i, i + 500);
     out.push({
-      sql: `UPDATE plays SET skipped = NULL
-            WHERE track_id IN (${chunk.map(() => "?").join(",")}) AND skipped IS NOT NULL
+      sql: `UPDATE plays SET skipped = NULL, listened_ms = NULL
+            WHERE track_id IN (${chunk.map(() => "?").join(",")})
+              AND (skipped IS NOT NULL OR listened_ms IS NOT NULL)
               AND (context_type IS NULL OR context_type <> 'backfill')`,
       args: chunk,
     });
   }
+  if (out.length > 0) out.push(ALLTIME_DIRTY_STMT);
   return out;
 }
+
+// meta.alltime_dirty = '1' while the stored all-time totals may be wrong (P2, PLAN §8.3). Set by
+// the skip pass whenever it fills a pending verdict, by a duration arrival's re-open
+// (reopenVerdictStmts) and by the import scripts (scripts/import-tail.mjs importTailStmts, the
+// same SQL); cleared only by the recompute from the stored columns.
+const ALLTIME_DIRTY_STMT: InStatement = {
+  sql: `INSERT INTO meta (key, value) VALUES ('alltime_dirty', '1')
+        ON CONFLICT(key) DO UPDATE SET value = '1'`,
+  args: [],
+};
 
 // After the re-rule, refresh the cached all-time totals and Home's payload, which embeds them:
 // a flipped verdict and the new duration both move the totals, and outside the library sync
@@ -956,7 +991,8 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // read covers all the (track, played_at) pairs that could already exist.
   const minAt = plays.reduce((m, p) => (p.playedAt < m ? p.playedAt : m), plays[0].playedAt);
   const existingRes = await client.execute({
-    sql: `SELECT track_id AS trackId, played_at AS playedAt, skipped, context_type AS contextType
+    sql: `SELECT track_id AS trackId, played_at AS playedAt, skipped, listened_ms AS listenedMs,
+                 context_type AS contextType
           FROM plays WHERE played_at >= ?`,
     args: [minAt],
   });
@@ -964,14 +1000,18 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
     trackId: string;
     playedAt: string;
     skipped: number | null;
+    listenedMs: number | null;
     contextType: string | null;
   }[];
   const existing = new Set(existingRows.map(playKey));
   // A real play still unruled in the window: a call cut off in the passes after its batch left
   // its new play and that play's reset successor NULL, and its rerun of the same harvest
   // inserts nothing, so the passes run on this instead (finding 8600-1). A completed pass
-  // leaves no real play NULL, so a steady tick still runs neither.
-  const pending = existingRows.some((r) => r.skipped === null && r.contextType !== "backfill");
+  // leaves no real play NULL, so a steady tick still runs neither. A NULL listened_ms is pending
+  // too (P2): a play an older build or an import wrote, or one from before the column.
+  const pending = existingRows.some(
+    (r) => (r.skipped === null || r.listenedMs === null) && r.contextType !== "backfill",
+  );
 
   const stmts: InStatement[] = tracksNeedingWrite(tracks, cached).map(trackUpsertStmt);
   const renamed = identityChanges(tracks, cached);
@@ -1001,14 +1041,15 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
     // It runs inside the batch, right after its INSERT, so it is decided against the store at
     // commit: a harvest that committed a newer play since our read is seen (finding 70114-3),
     // and a call cut off after the batch leaves nothing undone for its rerun, which inserts
-    // nothing (70114-2). A tail append has no successor, and `skipped IS NOT NULL` keeps the
-    // just-inserted play's NULL from counting as a written row.
+    // nothing (70114-2). A tail append has no successor, and the NOT NULL test keeps the
+    // just-inserted play's NULLs from counting as a written row.
     // The reset covers TIE-MATES too: a play landing AT a timestamp already in the store can
     // become its tie-mate's predecessor, so the same three rows must not count differently
     // depending on delivery order (wave-3 independent adversarial suite, F2/F3).
+    // listened_ms is measured from the same predecessor, so it re-opens with the verdict (P2).
     stmts.push({
-      sql: `UPDATE plays SET skipped = NULL
-            WHERE skipped IS NOT NULL AND (
+      sql: `UPDATE plays SET skipped = NULL, listened_ms = NULL
+            WHERE (skipped IS NOT NULL OR listened_ms IS NOT NULL) AND (
                   (played_at = :at AND (context_type IS NULL OR context_type <> 'backfill'))
                OR id = (
                 SELECT p.id FROM plays p
@@ -1324,7 +1365,7 @@ const NOT_BACKFILL = `(p.context_type IS NULL OR p.context_type <> 'backfill')`;
 // it is), and every list and counter filters on it.
 const NOT_SKIPPED = `(p.skipped IS NULL OR p.skipped = 0)`;
 
-/** Rule on every pending (skipped IS NULL) real play from its PREDECESSOR: ran =
+/** Rule on every pending (skipped or listened_ms NULL) real play from its PREDECESSOR: ran =
  *  min(gap from the previous play, duration); skipped = ran < 40% of duration. No
  *  predecessor, unknown duration or a clock-weird negative gap counts as not-skipped (be
  *  permissive); when the duration lands later, the track write re-opens that song's plays
@@ -1336,18 +1377,31 @@ const NOT_SKIPPED = `(p.skipped IS NULL OR p.skipped = 0)`;
  *  TIES (two plays sharing one played_at) break on track_id, everywhere a gap chain is
  *  ordered — a verdict is a fact about the TIMELINE, and the rowid tie-break made it an
  *  arrival artifact: which of the pair got skipped depended on delivery order (wave-3
- *  independent adversarial suite, F1-F3). */
+ *  independent adversarial suite, F1-F3).
+ *
+ *  It rules plays.listened_ms (P2) in the same walk, from the same predecessor (skip-rule.ts
+ *  listenedMs). A play is pending when either column is NULL, and the pass writes only the
+ *  columns it read as NULL: a stored verdict stays as it is when only listened_ms was missing (a
+ *  row from before the column, or one an older build wrote). A batch that fills anything sets
+ *  meta.alltime_dirty. */
 async function recomputeSkipFlags(u: UserDb): Promise<void> {
   const client = await u.client();
   // The window starts at the last real play BEFORE the oldest pending one, so that pending
   // play has its predecessor in hand (all its tie-mates come along; they're skipped below).
+  // One MIN per pending column, each through its partial index (idx_plays_skip_null,
+  // idx_plays_listened_null).
   const res = await client.execute(`
     WITH firstPending AS (
-      SELECT MIN(p2.played_at) AS at FROM plays p2
-      WHERE p2.skipped IS NULL
-        AND (p2.context_type IS NULL OR p2.context_type <> 'backfill'))
+      SELECT MIN(at) AS at FROM (
+        SELECT MIN(p2.played_at) AS at FROM plays p2
+        WHERE p2.skipped IS NULL
+          AND (p2.context_type IS NULL OR p2.context_type <> 'backfill')
+        UNION ALL
+        SELECT MIN(p4.played_at) AS at FROM plays p4
+        WHERE p4.listened_ms IS NULL
+          AND (p4.context_type IS NULL OR p4.context_type <> 'backfill')))
     SELECT p.id AS id, p.played_at AS playedAt, p.skipped AS skipped,
-           t.duration_ms AS durationMs
+           p.listened_ms AS listenedMs, t.duration_ms AS durationMs
     FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
     WHERE ${NOT_BACKFILL}
       AND p.played_at >= COALESCE(
@@ -1361,16 +1415,28 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
     id: number;
     playedAt: string;
     skipped: number | null;
+    listenedMs: number | null;
     durationMs: number | null;
   }[];
   const updates: InStatement[] = [];
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
-    if (r.skipped !== null) continue;
-    const skipped = isSkip(i > 0 ? rows[i - 1].playedAt : null, r.playedAt, r.durationMs);
-    updates.push({ sql: "UPDATE plays SET skipped = ? WHERE id = ?", args: [skipped, r.id] });
+    if (r.skipped !== null && r.listenedMs !== null) continue;
+    const prevAt = i > 0 ? rows[i - 1].playedAt : null;
+    const sets: string[] = [];
+    const args: (number | string)[] = [];
+    if (r.skipped === null) {
+      sets.push("skipped = ?");
+      args.push(isSkip(prevAt, r.playedAt, r.durationMs));
+    }
+    if (r.listenedMs === null) {
+      sets.push("listened_ms = ?");
+      args.push(listenedMs(prevAt, r.playedAt, r.durationMs));
+    }
+    updates.push({ sql: `UPDATE plays SET ${sets.join(", ")} WHERE id = ?`, args: [...args, r.id] });
   }
   if (updates.length > 0) {
+    updates.push(ALLTIME_DIRTY_STMT);
     await client.batch(updates, "write");
     // Same rule recomputeOrphanFlags follows: this ran AFTER the caller's batch already
     // bumped, and skipped is filtered by cached reads (day lists, counters, the history

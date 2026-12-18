@@ -2,9 +2,11 @@
 // rebuild step "also raises MIN_READER_WRITTEN, so the previous build refuses the database instead
 // of misreading it", and PLAN.md §4.5 items 3, 5 and 6 say a database behind by a rebuild refuses
 // that user until the migrate script runs. No rebuild step exists yet, so this file builds one the
-// way the note says: it copies db.ts with USER_SCHEMA_VERSION 2, MIN_READER_WRITTEN 2 and a
-// version-2 step of kind "rebuild" (it creates a marker table) into a temp dir and imports that
+// way the note says: it copies db.ts with USER_SCHEMA_VERSION 3, MIN_READER_WRITTEN 3 and a
+// version-3 step of kind "rebuild" (it creates a marker table) into a temp dir and imports that
 // copy. A local file keeps applying a rebuild itself (whether it should is Rem's call).
+// (Lane 71480 moved the recipe from version 2 to 3: db.ts's own step 2 is additive, plays.listened_ms.
+// A version-1 database is then behind by step 2, additive, and step 3, the rebuild.)
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -22,12 +24,12 @@ beforeAll(async () => {
   dir = useUserFiles();
   let src = readFileSync(path.join(__dirname, "../src/lib/db.ts"), "utf8");
   const edits: [string, string][] = [
-    ["export const USER_SCHEMA_VERSION = 1;", "export const USER_SCHEMA_VERSION = 2;"],
-    ["const MIN_READER_WRITTEN = 1;", "const MIN_READER_WRITTEN = 2;"],
+    ["export const USER_SCHEMA_VERSION = 2;", "export const USER_SCHEMA_VERSION = 3;"],
+    ["const MIN_READER_WRITTEN = 1;", "const MIN_READER_WRITTEN = 3;"],
     [
-      "      await migrateCore(c);\n    },\n  },\n];",
-      "      await migrateCore(c);\n    },\n  },\n" +
-        '  {\n    version: 2,\n    kind: "rebuild",\n' +
+      "    apply: (c) => migrateListenedMs(c),\n  },\n];",
+      "    apply: (c) => migrateListenedMs(c),\n  },\n" +
+        '  {\n    version: 3,\n    kind: "rebuild",\n' +
         '    apply: async (c) => {\n      await c.execute("CREATE TABLE IF NOT EXISTS rebuild_marker (n INTEGER)");\n    },\n  },\n];',
     ],
   ];
@@ -41,7 +43,7 @@ beforeAll(async () => {
   // A fresh module graph for the copy: user-cache.ts refuses a cache name registered twice.
   vi.resetModules();
   recipe = (await import(file)) as Db;
-  expect(recipe.USER_SCHEMA_VERSION).toBe(2);
+  expect(recipe.USER_SCHEMA_VERSION).toBe(3);
 });
 // Remove the recipe's dir after this file's tests (finding 71003-1); useUserFiles removes its own.
 afterAll(() => {
@@ -79,9 +81,9 @@ describe("70113-1: a database behind by a rebuild step", () => {
 
     await recipe.forUserAt(A, "v1").getLastSync();
     const keys = await openKeys("v1");
-    expect(keys.schema_version).toBe("2");
-    expect(keys.min_reader).toBe("2");
-    const previousBuild = recipe.openVerdict(keys, A, { local: false, mayApply: false, codeVersion: 1 });
+    expect(keys.schema_version).toBe("3");
+    expect(keys.min_reader).toBe("3");
+    const previousBuild = recipe.openVerdict(keys, A, { local: false, mayApply: false, codeVersion: 2 });
     expect(previousBuild).toMatchObject({ kind: "refuse", code: "too-new" });
   });
 });
@@ -90,7 +92,7 @@ describe("controls the fix leaves as they were", () => {
   it("a remote database behind by an additive step only is still applied by production code", () => {
     const behind = { ...v1, schema_version: "0" };
     expect(main.openVerdict(behind, A, { local: false, mayApply: true })).toEqual({ kind: "apply", from: 0 });
-    expect(recipe.openVerdict({ ...v1, schema_version: "2", min_reader: "2" }, A, { local: false, mayApply: true })).toMatchObject({
+    expect(recipe.openVerdict({ ...v1, schema_version: "3", min_reader: "3" }, A, { local: false, mayApply: true })).toMatchObject({
       kind: "open",
     });
   });

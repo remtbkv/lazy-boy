@@ -44,6 +44,10 @@ async function keys(db: string): Promise<Record<string, string>> {
 // The tables schema 1 is made of (db.ts CORE_SCHEMA); their columns and indexes are read from
 // a store the app made, not from the script.
 const SCHEMA1_TABLES = ["tracks", "plays", "contexts", "meta", "playlists", "playlist_tracks", "saved_tracks"];
+// What the app's later additive steps add on those tables, which schema 1 (the script's check)
+// does not have: step 2, plays.listened_ms and its index (lane 71480).
+const AFTER_SCHEMA1_COLS = ["plays.listened_ms"];
+const AFTER_SCHEMA1_INDEXES = ["idx_plays_listened_null"];
 
 /** A store as it is before Phase 1, made once by the app: the whole schema, none of the four keys. */
 async function makeSource(): Promise<void> {
@@ -70,7 +74,9 @@ describe("phase1-meta-keys.mjs: the schema-1 check covers every column and index
     const cols: [string, string][] = [];
     for (const t of SCHEMA1_TABLES) {
       const info = await c.execute(`PRAGMA table_info(${t})`);
-      for (const r of info.rows) cols.push([t, String(r.name)]);
+      for (const r of info.rows) {
+        if (!AFTER_SCHEMA1_COLS.includes(`${t}.${String(r.name)}`)) cols.push([t, String(r.name)]);
+      }
     }
     c.close();
     expect(cols.length).toBeGreaterThan(20);
@@ -92,7 +98,7 @@ describe("phase1-meta-keys.mjs: the schema-1 check covers every column and index
        AND tbl_name IN (${SCHEMA1_TABLES.map((t) => `'${t}'`).join(", ")})`,
     );
     c.close();
-    const names = idx.rows.map((r) => String(r.name));
+    const names = idx.rows.map((r) => String(r.name)).filter((n) => !AFTER_SCHEMA1_INDEXES.includes(n));
     expect(names.length).toBe(8);
     const passed: string[] = [];
     for (const name of names) {

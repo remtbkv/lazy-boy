@@ -9,7 +9,9 @@
 // edges border stored plays. The rule judges a play by its PREDECESSOR (played_at is an END
 // stamp, C1), so the stored play after the run is the one whose verdict moved; the stored play
 // before it is re-opened too, which re-rules to the same verdict and costs one row.
-// recomputeSkipFlags re-rules every NULL on the next sync that lands a play.
+// recomputeSkipFlags re-rules every NULL on the next sync that lands a play. listened_ms is
+// measured from the same predecessor, so it re-opens with the verdict (P2's pairing rule,
+// docs/multi-user/PLAN.md §8.3); the importers insert it NULL, which is pending too.
 //
 // Re-opening only the oldest captured item's predecessor (the backstop script's first cut)
 // missed every window but the first, because the recorder dump spans its whole history
@@ -52,11 +54,13 @@ export function insertedRuns(existing, inserted) {
  *  script cannot call. The cached all-time totals (meta.alltime_stats) are dropped for the
  *  same reason: db.ts getAllTimeStats recomputes and caches them on the next read, so the
  *  All-time card and verify-derived count the imported plays at once (finding 8095-2).
+ *  meta.alltime_dirty is set as well (P2, PLAN §8.3; the same SQL as db.ts ALLTIME_DIRTY_STMT),
+ *  so the recompute from the stored columns runs once the next pass has ruled the new plays.
  *  Run after the inserts, in the same batch. */
 export function importTailStmts(runs) {
   return [
     ...runs.map((r) => ({
-      sql: `UPDATE plays SET skipped = NULL
+      sql: `UPDATE plays SET skipped = NULL, listened_ms = NULL
             WHERE (played_at IN (?, ?) AND ${NOT_BACKFILL})
                OR id = (SELECT id FROM plays WHERE played_at < ? AND ${NOT_BACKFILL}
                         ORDER BY played_at DESC, track_id DESC LIMIT 1)
@@ -71,5 +75,10 @@ export function importTailStmts(runs) {
     },
     { sql: "DELETE FROM meta WHERE key = 'home_payload'", args: [] },
     { sql: "DELETE FROM meta WHERE key = 'alltime_stats'", args: [] },
+    {
+      sql: `INSERT INTO meta (key, value) VALUES ('alltime_dirty', '1')
+            ON CONFLICT(key) DO UPDATE SET value = '1'`,
+      args: [],
+    },
   ];
 }
