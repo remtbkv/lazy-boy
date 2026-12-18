@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
   name: "Rem Turatbekov" as string | null,
   cooldownUntil: 0,
   payload: (async () => null) as () => Promise<unknown>,
+  // Lane 71486: the segment manifest read beside the payload.
+  manifest: (async () => ({ epoch: "e1", segments: [] })) as () => Promise<unknown>,
   daily: [] as { day: string }[],
   calls: [] as string[],
 }));
@@ -34,6 +36,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/db")>();
   const store = {
     getHomePayload: () => state.payload(),
+    getHistoryManifest: () => state.manifest(),
     getCaptureHealth: async () => ({ ok: false, staleForMs: 3_600_000, reason: "stale" }),
     getDailyStats: async (tz: number, days: number) => {
       state.calls.push(`getDailyStats(${tz}, ${days})`);
@@ -133,6 +136,19 @@ describe("70173: Home's loader", () => {
     expect(den?.props.initialDay).toBe("2026-12-05");
     expect(den?.props.daily).toBe(payload.daily);
     expect(den?.props.allTime).toEqual(payload.allTime);
+  });
+
+  it("lane 71486: the segment manifest rides the page to DenHome; a failed read hands null and the page still renders", async () => {
+    const manifest = { epoch: "e1", segments: [["2026-12", 4, 9], ["catalog", 1, 3]] };
+    state.manifest = async () => manifest;
+    expect(named(await home(), "DenHome")?.props.manifest).toBe(manifest);
+    state.manifest = async () => {
+      throw new Error("store down");
+    };
+    const den = named(await home(), "DenHome");
+    expect(den?.props.manifest).toBeNull();
+    expect(den?.props.initialDay).toBeTruthy();
+    state.manifest = async () => ({ epoch: "e1", segments: [] });
   });
 
   it("the greeting uses the first name (H7)", async () => {

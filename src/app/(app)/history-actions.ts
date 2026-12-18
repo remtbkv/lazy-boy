@@ -6,6 +6,7 @@ import { requireActionUser, RetryableAuthError } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
 import { syncRecentPlays } from "@/lib/sync/history";
 import { forUser, ledgerAdd, type DayStats, type StoredPlaylist, type TrackStats, type UserStore } from "@/lib/db";
+import type { HistoryManifest } from "@/lib/history-segments";
 import { currentMode } from "@/lib/budget/mode";
 import { SYNC_ON_LOAD } from "@/lib/budget/modes";
 import { tzOffsetMinutes } from "@/lib/tz";
@@ -101,6 +102,11 @@ export type HistoryRefresh = {
   /** More plays are newer than the client's held minute than one refresh carries
    *  (HISTORY_DELTA_MAX): `newPlays` is null and the client refetches the history payload. */
   historyBehind?: boolean;
+  /** Home's segment manifest, read after the delta (so every play the delta carries is inside the versions it
+   *  names), when the client asks for it (a tab catching up) and whenever `historyBehind`: Home replaces the
+   *  segments whose version or count moved, which the minute patch cannot reconcile (a late insert below the held
+   *  head, a play ruled skipped, a renamed track; lane 71486, Codex review item 12). */
+  manifest?: HistoryManifest;
 };
 
 // The most plays one refresh hands back as a delta. The minute it counts from comes from the
@@ -143,6 +149,8 @@ export async function refreshHistoryAction(
   // a play the cron tick synced seconds earlier is just as missing from the client's index
   // as one we insert here, and `added` alone would skip it.
   sinceMinute: number | null = null,
+  // Whether to answer with the segment manifest too (HistoryRefresh.manifest).
+  wantManifest = false,
 ): Promise<HistoryRefresh> {
   // getSpotify() throws a login REDIRECT when there's no token. Returning empty instead
   // keeps a signed-out caller from being bounced mid-render — no session, nothing to sync.
@@ -209,11 +217,18 @@ export async function refreshHistoryAction(
       return fresh.length > 0 ? fresh : null;
     })();
     void newPlaysRead.then(charge, charge);
+    // After the delta's reads, so the versions cover every play it carries. A failed read answers no manifest:
+    // Home keeps the one it has.
+    const manifestRead = newPlaysRead
+      .catch(() => null)
+      .then(() => (wantManifest || historyBehind ? store.getHistoryManifest() : undefined))
+      .catch(() => undefined);
     const tz = await tzOffsetMinutes(store);
-    const [daily, allTime, newPlays] = await Promise.all([
+    const [daily, allTime, newPlays, manifest] = await Promise.all([
       store.getDailyStats(tz, Math.max(14, Math.min(days, 100000))),
       store.getAllTimeStats(),
       newPlaysRead,
+      manifestRead,
     ]);
     const day =
       want === "latest"
@@ -227,7 +242,7 @@ export async function refreshHistoryAction(
         : day
           ? await store.getPlaysByDay(day, tz)
           : null;
-    return { ok: true, added, daily, allTime, day, tracks, newPlays, historyBehind };
+    return { ok: true, added, daily, allTime, day, tracks, newPlays, historyBehind, ...(manifest ? { manifest } : {}) };
   } catch (e) {
     // A missing/expired session throws a redirect — let it through rather than reporting it
     // as a failed sync.

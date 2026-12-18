@@ -66,8 +66,11 @@ describe("lane 7643 F3: a refresh patching the history half mid-pair keeps the p
     await flush();
 
     expect(p).not.toBe("refetch");
-    expect(settles).toHaveLength(1);
-    const { s, h } = settles[0];
+    // Lane 71486: the history half, landing first, settles on its own (history-ready no longer waits for the
+    // library), then the pair settles on both; the pair's settle is the second.
+    expect(settles).toHaveLength(2);
+    expect(settles[0].h?.plays).toEqual([5]);
+    const { s, h } = settles[1];
     expect(s.build).toBe(true);
     // The stored copy stands in for the failed library half: never-played songs stay findable.
     expect(s.lib).toBe(storedLib);
@@ -100,11 +103,12 @@ describe("lane 7643 F3: a refresh patching the history half mid-pair keeps the p
     await patching;
     await flush();
 
-    expect(settles).toHaveLength(1);
-    expect(settles[0].s.lib).toBe(netLib);
-    expect(settles[0].s.hist?.plays).toEqual([99, 5]);
-    expect(settles[0].h?.plays).toEqual([99, 5]);
-    expect(settles[0].s.playsKnown).toBe(true);
+    // Lane 71486: the history-first settle, then the pair's.
+    expect(settles).toHaveLength(2);
+    expect(settles[1].s.lib).toBe(netLib);
+    expect(settles[1].s.hist?.plays).toEqual([99, 5]);
+    expect(settles[1].h?.plays).toEqual([99, 5]);
+    expect(settles[1].s.playsKnown).toBe(true);
     expect(patchCalls).toBe(1);
     // Settled and healthy: loadIndex stays idempotent.
     pair.load();
@@ -118,11 +122,12 @@ describe("lane 7643 F3: a refresh patching the history half mid-pair keeps the p
     histFetches[0].resolve({ tracks: ["a"], plays: [5] });
     libFetches[0].resolve({ tracks: ["b"] });
     await flush();
-    expect(settles).toHaveLength(1);
+    // Lane 71486: the history half landed first, so it settled on its own before the pair did.
+    expect(settles).toHaveLength(2);
     const p = await pair.patchHistory(addPlay);
     await flush();
     expect(p).toMatchObject({ hist: { plays: [99, 5] } });
-    expect(settles).toHaveLength(1);
+    expect(settles).toHaveLength(2);
   });
 
   it("the drop-and-refetch path still supersedes the old pair", async () => {

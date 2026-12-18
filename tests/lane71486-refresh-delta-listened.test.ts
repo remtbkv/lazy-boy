@@ -66,7 +66,8 @@ describe("71486: the refresh delta and the patched play", () => {
     expect(plain.manifest).toBeUndefined();
     const asked = await refreshHistoryAction(null, 14, MIN("2026-11-01T00:00:30Z"), true);
     expect(asked.manifest).toEqual(await store.getHistoryManifest());
-    expect(asked.manifest?.segments.map(([s]) => s)).toEqual(["2026-11", "catalog"]);
+    // The catalog row above went in by raw SQL, past every writer's count step, so only 2026-11 is listed yet.
+    expect(asked.manifest?.segments.map(([s]) => s)).toEqual(["2026-11"]);
   });
 
   it("historyBehind brings the manifest without being asked", async () => {

@@ -54,9 +54,10 @@ describe("lane 7950: two refresh patches waiting on one in-flight history reques
     // What the pair holds for the rest of the visit (the next refresh's sinceMinute and patch base).
     const held = await pair.held();
     expect(held?.plays).toEqual(expect.arrayContaining([10, 20, 1]));
-    // The pair's settle builds the search set and setHistory from this.
-    expect(settles).toHaveLength(1);
-    expect(settles[0].h?.plays).toEqual(expect.arrayContaining([10, 20, 1]));
+    // The pair's settle builds the search set and setHistory from this. Lane 71486: the history half, resolved
+    // first, settled on its own before the patches ran; the pair's settle is the second.
+    expect(settles).toHaveLength(2);
+    expect(settles[1].h?.plays).toEqual(expect.arrayContaining([10, 20, 1]));
     // den-home applies each patch's answer in order; the last one is what stays on screen.
     const last = [pa, pb].filter((p) => p && p !== "refetch").pop() as { hist: H };
     expect(last.hist.plays).toEqual(expect.arrayContaining([10, 20, 1]));
@@ -83,8 +84,9 @@ describe("lane 7950: two refresh patches waiting on one in-flight history reques
     await flush();
     expect(pa).toEqual({ lib: { tracks: ["l"] }, hist: { tracks: ["t"], plays: [10, 1] } });
     expect((await pair.held())?.plays).toEqual([10, 1]);
-    expect(settles).toHaveLength(1);
-    expect(settles[0].h?.plays).toEqual([10, 1]);
+    // Lane 71486: the history-first settle, then the pair's, on the patched body.
+    expect(settles).toHaveLength(2);
+    expect(settles[1].h?.plays).toEqual([10, 1]);
   });
 
   it("control: one patch that adds nothing answers null and leaves the payload alone", async () => {

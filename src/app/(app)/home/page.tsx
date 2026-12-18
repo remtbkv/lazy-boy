@@ -75,11 +75,15 @@ export default async function HomePage() {
   // crash the render into the error boundary (Rem's stale-tab morning refresh, 2026-08-15).
   // auth() again costs no store read: the identity check and the token read are per-request
   // boxes the gate's call already filled; it is here for the greeting's name.
-  const [session, payload, cooldownUntil, captureHealth] = await Promise.all([
+  // The history segments' manifest rides the page (multi-user PLAN §9.1, P3; lane 71486): one meta read beside the
+  // payload's, so Home knows at mount which segments its browser copy lacks. A failed read never takes the page
+  // down: Home then loads the single history body as before.
+  const [session, payload, cooldownUntil, captureHealth, manifest] = await Promise.all([
     auth(),
     store.getHomePayload().catch(() => null),
     getSpotifyCooldownUntil().catch(() => 0),
     store.getCaptureHealth().catch(() => null),
+    store.getHistoryManifest().catch(() => null),
   ]);
   const name = session?.user?.name ?? "You";
   const { daily, allTime, initialDay, initialTracks } = payload ?? (await readHomeInline(store));
@@ -126,6 +130,7 @@ export default async function HomePage() {
             allTime={{ plays: allTime.plays, durationMs: allTime.durationMs, since: allTime.since }}
             initialDay={initialDay}
             initialTracks={initialTracks}
+            manifest={manifest}
           />
         </div>
       </main>

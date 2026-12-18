@@ -12,7 +12,9 @@
 //            It is stamped on the record too. A key with any other user in it clears the whole
 //            store; a record stamped with another user is dropped, and so is a body whose `u`
 //            is not this user (PLAN §6.2 layer 6, T7).
-//   epoch    the store epoch (multi-user PLAN §4.5). "0" until that exists.
+//   epoch    the store epoch (multi-user PLAN §4.5): a history segment's is the manifest's (lane 71486,
+//            Codex review item 10), so a restored store's records are deleted on the next read; the
+//            single bodies' stays "0", which Home has no epoch for when the manifest read fails.
 //   segment  "all": one body per kind today. P3's monthly history segments are the reason the
 //            dimension is here, so that change needs no second migration of browser data.
 //            A history segment (history-segments.ts) is a `YYYY-MM` month or `catalog`, one record
@@ -36,7 +38,7 @@
 // (both in one: 22 ms at 4x, over a 60 Hz frame). Putting the parsed history object instead cost
 // about the same (4.8 ms), so text is a simplicity choice, not a speed one. Every storage failure (private mode, quota, no IndexedDB) reads as a
 // miss and is otherwise silent: the page then behaves exactly as it did before this existed.
-import { isSegmentKey, type HistoryManifest } from "@/lib/history-segments";
+import { isSegmentKey, segmentOfMinute, SEGMENT_CATALOG, type HistoryManifest } from "@/lib/history-segments";
 import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
 import { bodyIsFor, clearIfSignedOut, userStorageName } from "@/lib/user-storage";
 
@@ -52,8 +54,9 @@ export interface SearchKV {
   clear(): Promise<void>;
 }
 
-// `etag` is absent on a record written before lane 7659, and when the route sent none.
-type Stored = { u: string; text: string; etag?: string };
+// `etag` is absent on a record written before lane 7659, and when the route sent none. `n` is a
+// history segment's play count (HistorySegment.n), so the mount can plan without parsing the text.
+type Stored = { u: string; text: string; etag?: string; n?: number };
 
 /** A slot's body and the ETag the route served it with (null: none known). */
 export type Copy<T> = { body: T; etag: string | null };
@@ -61,11 +64,11 @@ export type Copy<T> = { body: T; etag: string | null };
 const STORE_EPOCH = "0";
 const SEGMENT = "all";
 
-/** A kind's slot: the single body ("all"), or one history segment. */
-export function slotFor(userKey: string, kind: Kind, segment: string = SEGMENT): Slot {
+/** A kind's slot: the single body ("all"), or one history segment (under the manifest's epoch). */
+export function slotFor(userKey: string, kind: Kind, segment: string = SEGMENT, epoch: string = STORE_EPOCH): Slot {
   return {
     userKey,
-    epoch: STORE_EPOCH,
+    epoch,
     kind,
     segment,
     shape:
@@ -112,6 +115,53 @@ export const segmentOk = (d: unknown): boolean => {
     (!p.plays.length || (p.plays[0] as unknown[])?.length === 4)
   );
 };
+
+/** The version number of a segment `v` (`<epoch>.<version>`) when its epoch is `epoch`, else null. */
+export function segmentVersion(v: string, epoch: string): number | null {
+  const dot = v.lastIndexOf(".");
+  if (dot < 0 || v.slice(0, dot) !== epoch || !/^\d+$/.test(v.slice(dot + 1))) return null;
+  return Number(v.slice(dot + 1));
+}
+
+/** A segment body this page may store or merge (lane 71486, Codex review item 10): segmentOk, this user's,
+ *  the segment asked for, the manifest's epoch at version `minVersion` or newer, and every tuple reference inside
+ *  its own tables (a month's plays inside that month). A body that fails is no body, as in fetchPayload. */
+export function segmentBodyOk(d: unknown, uid: string, seg: string, epoch: string, minVersion: number): boolean {
+  if (!segmentOk(d) || !bodyIsFor(d, uid)) return false;
+  const b = d as {
+    seg: string; v: string; n: number; images: string[]; albums: string[]; sources: string[];
+    tracks: unknown[][]; plays: unknown[][];
+  };
+  const ver = segmentVersion(b.v, epoch);
+  if (b.seg !== seg || ver === null || ver < minVersion) return false;
+  const strings = (a: unknown) => Array.isArray(a) && a.every((x) => typeof x === "string");
+  if (!strings(b.images) || !strings(b.albums) || !strings(b.sources)) return false;
+  if (!Number.isInteger(b.n) || b.n < b.plays.length) return false;
+  const idx = (i: unknown, len: number) => Number.isInteger(i) && (i as number) >= -1 && (i as number) < len;
+  const tracksOk = b.tracks.every(
+    (t) =>
+      t.length === 5 &&
+      typeof t[0] === "string" &&
+      typeof t[1] === "string" &&
+      idx(t[2], b.images.length) &&
+      idx(t[3], b.albums.length) &&
+      typeof t[4] === "number",
+  );
+  if (!tracksOk) return false;
+  const month = seg !== SEGMENT_CATALOG;
+  return b.plays.every(
+    (p) =>
+      p.length === 4 &&
+      Number.isInteger(p[0]) &&
+      (p[0] as number) >= 0 &&
+      (p[0] as number) < b.tracks.length &&
+      Number.isInteger(p[1]) &&
+      idx(p[2], b.sources.length) &&
+      Number.isInteger(p[3]) &&
+      (p[3] as number) >= 0 &&
+      (!month || segmentOfMinute(p[1] as number) === seg),
+  );
+}
 
 /** The slot's last good body, or null. Clears the store when it holds another user's key. */
 export async function readStored<T>(kv: SearchKV, slot: Slot, ok: (d: unknown) => boolean): Promise<T | null> {
@@ -168,6 +218,7 @@ export async function writeStored(
   version: string | null,
   text: string,
   etag: string | null = null,
+  n?: number,
 ): Promise<void> {
   if (ended) return;
   try {
@@ -179,7 +230,7 @@ export async function writeStored(
       return k !== key && t?.[0] === slot.userKey && t[1] === slot.epoch && t[2] === slot.kind && t[3] === slot.segment;
     });
     if (others.length) await kv.del(others);
-    await kv.put(key, { u: slot.userKey, text, ...(etag ? { etag } : {}) } satisfies Stored);
+    await kv.put(key, { u: slot.userKey, text, ...(etag ? { etag } : {}), ...(n !== undefined ? { n } : {}) } satisfies Stored);
   } catch {
     /* quota / private mode: the next visit downloads, as before phase E */
   }
@@ -197,6 +248,50 @@ export async function dropUnlistedSegments(kv: SearchKV, userKey: string, manife
     if (gone.length) await kv.del(gone);
   } catch {
     /* nothing reachable: the records stay until the next visit */
+  }
+}
+
+/** A stored history segment as the mount plans with it: the key's version, the record's `n`, the unparsed text. */
+export type StoredSegmentText = { seg: string; v: string; n: number; text: string };
+
+/** Home's mount read of the history segments (lane 71486): one keys() call. A key naming another user clears the
+ *  store (as readStoredCopy). This user's single history body is deleted (Home reads segments while a manifest
+ *  rides the page), and so are segment records of another epoch or shape or a segment the manifest does not list;
+ *  every other segment record is returned with its version and `n`, its text left for the idle parse. A record
+ *  stamped with another user, or without `n`, is deleted. The library and anything unreadable stay as they are. */
+export async function readStoredSegments(
+  kv: SearchKV,
+  userKey: string,
+  manifest: HistoryManifest,
+): Promise<StoredSegmentText[]> {
+  try {
+    const decoded = (await kv.keys()).map((k) => [k, decode(k)] as const);
+    if (decoded.some(([, t]) => !t || t[0] !== userKey)) {
+      await kv.clear();
+      return [];
+    }
+    const listed = new Set(manifest.segments.map(([s]) => s));
+    const drop: string[] = [];
+    const keep = new Map<string, [string, Tuple]>();
+    for (const [k, t] of decoded) {
+      if (t![2] !== "history") continue;
+      if (t![3] === SEGMENT) drop.push(k);
+      else if (!isSegmentKey(t![3])) continue;
+      else if (t![1] !== manifest.epoch || t![5] !== HISTORY_SEGMENT_SHAPE || !listed.has(t![3]) || keep.has(t![3]))
+        drop.push(k);
+      else keep.set(t![3], [k, t!]);
+    }
+    if (drop.length) await kv.del(drop);
+    const out: StoredSegmentText[] = [];
+    for (const [k, t] of keep.values()) {
+      const rec = (await kv.get(k)) as Stored | undefined;
+      if (rec?.u === userKey && typeof rec.text === "string" && typeof rec.n === "number")
+        out.push({ seg: t[3], v: t[4], n: rec.n, text: rec.text });
+      else await kv.del([k]);
+    }
+    return out;
+  } catch {
+    return [];
   }
 }
 
@@ -232,6 +327,9 @@ export async function fetchPayload<T>(
   ok: (d: unknown) => boolean,
   held: Copy<T> | null,
   keep: (text: string, d: T, etag: string | null) => void,
+  // When given, the parse waits for it (Home's idle callback: a request started at mount must not parse
+  // during hydration, multi-user PLAN §9.2).
+  idle?: (cb: () => void) => void,
 ): Promise<T | null> {
   try {
     const r = await fetch(url, held?.etag ? { headers: { "If-None-Match": held.etag } } : undefined);
@@ -239,6 +337,7 @@ export async function fetchPayload<T>(
     if (r.status === 304 && held?.etag) return held.body;
     if (!r.ok) throw new Error(String(r.status));
     const text = await r.text();
+    if (idle) await new Promise<void>((done) => idle(done));
     const d: unknown = JSON.parse(text);
     if (!bodyIsFor(d, uid)) throw new Error(`${url}: a payload for another user`);
     if (!ok(d)) throw new Error(`${url}: unrecognised payload shape`);
@@ -272,14 +371,21 @@ export class PayloadCopy<T> {
 
   /** The route's payload. Waits for the stored read, so a slow IndexedDB still gets its validator
    *  sent; the read is issued at mount, before the idle fetch, so the wait is usually nothing. */
-  async fetch(url: string, uid: string): Promise<T | null> {
+  async fetch(url: string, uid: string, idle?: (cb: () => void) => void): Promise<T | null> {
     const held = await this.copy();
-    return fetchPayload<T>(url, uid, this.ok, held, (text, d, etag) => {
-      this.held = Promise.resolve({ body: d, etag });
-      // Every route body carries its version as `v` (api/search/*/route.ts).
-      const v = (d as { v?: string | null }).v ?? null;
-      void writeStored(this.kv, this.slot, v, text, etag);
-    });
+    return fetchPayload<T>(
+      url,
+      uid,
+      this.ok,
+      held,
+      (text, d, etag) => {
+        this.held = Promise.resolve({ body: d, etag });
+        // Every route body carries its version as `v` (api/search/*/route.ts).
+        const v = (d as { v?: string | null }).v ?? null;
+        void writeStored(this.kv, this.slot, v, text, etag);
+      },
+      idle,
+    );
   }
 }
 

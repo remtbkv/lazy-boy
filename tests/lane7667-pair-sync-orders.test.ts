@@ -72,8 +72,9 @@ describe("lane 7667: a listen sync against the search payload pair, every order"
     libFetches[0].resolve(null);
     const p = await patching;
     await flush();
-    expect(settles).toHaveLength(1);
-    expect(settles[0].s.lib).toBe(storedLib);
+    // Lane 71486: the history half landed first and settled on its own; the pair's settle is the second.
+    expect(settles).toHaveLength(2);
+    expect(settles[1].s.lib).toBe(storedLib);
     if (!p || p === "refetch") throw new Error("expected a patched payload");
     expect(p.lib).toBe(storedLib);
     expect(p.hist.plays).toEqual([99, 5]);

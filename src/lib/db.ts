@@ -150,6 +150,9 @@ export type TrackStats = {
   lastPlayed: string;
   firstPlayed: string;
   source: string | null; // where it was played from on the MOST RECENT play
+  /** plays.listened_ms, on searchHistory's empty-query rows only (the refresh delta, lane 71486); null while the
+   *  play is not yet ruled. */
+  listenedMs?: number | null;
 };
 
 export type DayStats = {
@@ -1898,23 +1901,28 @@ const SELECT_TRACK = `
 
 // One row per individual play (no GROUP BY): each listen keeps its own timestamp and the
 // context it was played from. `lastPlayed` carries that single play's time; `plays` is 1.
-const SELECT_PLAY = `
+const selectPlay = (extra = "") => `
   SELECT t.id, t.name, t.artist, t.uri, t.album, t.album_image AS albumImage,
     t.duration_ms AS durationMs, 1 AS plays,
     p.played_at AS lastPlayed, p.played_at AS firstPlayed,
-    ${sourceExpr("p", "c")} AS source
+    ${sourceExpr("p", "c")} AS source${extra}
   FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
     LEFT JOIN contexts c ON c.uri = p.context_uri`;
+const SELECT_PLAY = selectPlay();
 
 /** Search history by track name or artist; "" returns most recently played. Returns each
  *  play as its own row (not collapsed into a per-song count), newest first, so you see the
- *  actual time of every listen. */
+ *  actual time of every listen. The "" rows are the refresh delta Home patches its history
+ *  with (lane 71486, Codex review item 12): real plays only, each with its listened_ms, so a
+ *  patched play is [t, m, s, 0, listenedS] like a merged month play, and a catalog row stamped
+ *  inside the window is not taken for a new play. */
 async function searchHistory(u: UserDb, query: string, limit = 300): Promise<TrackStats[]> {
   const client = await u.client();
   const q = query.trim();
   if (!q) {
     const res = await client.execute({
-      sql: `${SELECT_PLAY} WHERE ${NOT_SKIPPED} ORDER BY p.played_at DESC LIMIT ?`,
+      sql: `${selectPlay(", p.listened_ms AS listenedMs")} WHERE ${NOT_SKIPPED} AND ${NOT_BACKFILL}
+            ORDER BY p.played_at DESC LIMIT ?`,
       args: [limit],
     });
     return plainRows(res.rows) as unknown as TrackStats[];
