@@ -231,6 +231,7 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/budget/request-meter.ts: open": "WeakMap keyed by Next's per-request scope: one in-flight request's counts, gone with it",
     "src/lib/budget/request-meter.ts: shared": "the process's meter (see g): its cold-start flag, CPU booked and in-flight set",
     "src/lib/budget/sync-interval.ts: current": BROWSER,
+    "src/lib/budget/sync-interval.ts: libraryKickHeld": BROWSER,
     "src/lib/db.ts: storeSizeMemo": "Map keyed by (uid, db_name)",
     "src/lib/db.ts: uniqueRecomputeKickedAt": "Map keyed by (uid, db_name)",
     "src/lib/db.ts: apiLogWrites": "the telemetry store's prune counter: one log for the app, no user data",
