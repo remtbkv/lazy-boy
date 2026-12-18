@@ -28,7 +28,7 @@ test("classifier: a JOIN list, a parenthesized name after a list comma, an ON co
   ]) assert.equal(namesCoreTable(s), "plays", `should fence: ${s}`);
 });
 
-test("classifier: the list scan stops at RETURNING and at a parenthesis (meter-proxy.mjs:48)", () => {
+test("classifier: the list scan stops at RETURNING and at a parenthesis (meter-proxy.mjs:52-53)", () => {
   for (const s of [
     // M08: a RETURNING column list is not a FROM list
     "DELETE FROM api_log RETURNING ts, meta",
@@ -107,7 +107,7 @@ const executeOk = (rr, rw = 0) => ({ type: "ok", response: { type: "execute", re
 const close = { type: "ok", response: { type: "close" } };
 
 test("proxy: an execute after a batch in one pipeline is metered with its own SQL", async () => {
-  // M12 (meter-proxy.mjs:192 si += steps.length)
+  // M12 (meter-proxy.mjs:197 si += steps.length)
   const body = {
     baton: null,
     requests: [
@@ -132,7 +132,7 @@ test("proxy: an execute after a batch in one pipeline is metered with its own SQ
 });
 
 test("proxy: an execute after a sequence in one pipeline is metered with its own SQL", async () => {
-  // M13 (meter-proxy.mjs:194, the other request types' si++)
+  // M13 (meter-proxy.mjs:199, the other request types' si++)
   const body = {
     baton: null,
     requests: [{ type: "sequence", sql: "CREATE TABLE IF NOT EXISTS api_log (ts TEXT);" }, { type: "execute", stmt: { sql: TEL2 } }, { type: "close" }],
@@ -146,7 +146,7 @@ test("proxy: an execute after a sequence in one pipeline is metered with its own
 });
 
 test("proxy: an unreachable sqld answers 502 and leaves one query-log line with a meterError", async () => {
-  // M14 (meter-proxy.mjs:297; the comment at :241-242 "One query-log line per request, however it ends: ... or no response at all")
+  // M14 (meter-proxy.mjs:302; the comment at :246-247 "One query-log line per request, however it ends: ... or no response at all")
   await withProxy(
     async ({ post, logLines }) => {
       const r = await post("/v2/pipeline", { baton: null, requests: [{ type: "execute", stmt: { sql: TEL } }] });
