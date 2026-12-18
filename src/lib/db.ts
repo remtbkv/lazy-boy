@@ -3070,13 +3070,10 @@ async function readHistorySegment(u: UserDb, segment: string): Promise<HistorySe
     return [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), sources.put(r.source), listenedS];
   });
   // A month reads its range (its n rows, skipped ones included, plus any catalog row dated in
-  // it) and probes tracks and contexts per returned row; the catalog scans every plays row.
+  // it) and probes tracks and contexts per returned row; the catalog reads its n rows through
+  // idx_plays_catalog (finding 71525-1).
   const returned = res.rows.length;
-  if (segment === SEGMENT_CATALOG) {
-    ledgerAddLinear(u, "history_segment", (all) => historySegmentRebuildRows(Math.max(all, returned), returned));
-  } else {
-    afterResponse(() => ledgerAdd("history_segment", historySegmentRebuildRows(Math.max(seq.n, returned), returned)));
-  }
+  afterResponse(() => ledgerAdd("history_segment", historySegmentRebuildRows(Math.max(seq.n, returned), returned)));
   return { v: `${epoch}.${seq.v}`, u: u.uid, seg: segment, n: seq.n, images: images.values, albums: albums.values, sources: sources.values, tracks, plays };
 }
 
