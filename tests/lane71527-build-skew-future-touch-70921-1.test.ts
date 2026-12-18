@@ -169,15 +169,18 @@ describe("70921-1: a touch stamped after now does not hold a build-skew reload f
     expect(ms!).toBeLessThanOrEqual(MISMATCH_GRACE_MS + 2 * POLL);
   });
 
-  it("a touch just before a 5 s step back still holds the reload 60 s of real time (never yank the page)", async () => {
+  // The step (30 s) outlasts the poll gap, so the touch is still ahead at the next check. Read
+  // as idle (the rejected option) the tab would reload ~48 s after the click; unclamped, ~90 s.
+  it("a touch just before a 30 s step back holds the reload 60 s of real time, not longer (never yank the page)", async () => {
     await mount();
     await vi.advanceTimersByTimeAsync(30_000);
     deployed = "new";
     await vi.advanceTimersByTimeAsync(MISMATCH_GRACE_MS - 12_000); // the streak is nearly due
     expect(reload).not.toHaveBeenCalled();
     fireWindow("pointerdown");
-    vi.setSystemTime(Date.now() - 5_000);
+    vi.setSystemTime(Date.now() - 30_000);
     const ms = await realMsUntilReload(10 * MIN);
+    console.log(`[70921-1 guard] reload came ${ms} ms of real time after the touch`);
     expect(ms).not.toBeNull();
     expect(ms!).toBeGreaterThanOrEqual(INTERACTION_IDLE_MS);
     expect(ms!).toBeLessThanOrEqual(INTERACTION_IDLE_MS + 2 * POLL);
