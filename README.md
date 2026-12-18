@@ -34,12 +34,15 @@ closed. A hosted instance adds a persistent DB + a scheduler.
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/remtbkv/lazy-boy&env=AUTH_SECRET,OWNER_UID,SPOTIFY_OWNER_ID,SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET,AUTH_URL,TURSO_DATABASE_URL,TURSO_AUTH_TOKEN,CRON_SECRET&envDescription=See%20.env.example%20for%20what%20each%20value%20is)
 
-1. **Database** — deploying onto a new, empty Turso database is not supported yet: the app
-   refuses a remote database with no `meta` table (`src/lib/db.ts`, code `unprovisioned`), and
-   no script in the repo provisions one. A seed script is planned. The variables it will need:
-   create a [Turso](https://turso.tech) (libSQL) DB and set `TURSO_DATABASE_URL`
+1. **Database** — create a [Turso](https://turso.tech) (libSQL) DB and set `TURSO_DATABASE_URL`
    (`turso db show <name> --url`; use the URL's `https://` form, since `libsql://` means
    websockets, which skip the store fetch — `.env.example`) and `TURSO_AUTH_TOKEN` (`turso db tokens create <name>`). Get the CLI to run these comands or just find it somewhere in the site.
+   Then provision the new, empty database once, since the app refuses a remote database without
+   its schema and `meta` keys (`src/lib/db.ts`, code `unprovisioned`):
+   `TURSO_AUTH_TOKEN=<token> node --env-file=.env.local scripts/provision-store.mjs --user <OWNER_UID> --db <TURSO_DATABASE_URL> --apply`
+   (`OWNER_UID` is the one `npm run setup` wrote into `.env.local`, the same value step 2 puts
+   in Vercel; `--dry-run` in place of `--apply` shows what it would write). It refuses a
+   database that already holds data, and a second run changes nothing.
 2. **Vercel env** — set `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `AUTH_SECRET`, `OWNER_UID` (the value `npm run setup` wrote into `.env.local`, or a new one from the one-liner in `.env.example`; without it every sign-in is refused), `SPOTIFY_OWNER_ID` (your Spotify user id, as in local step 2; without it every sign-in on a new install is refused), the two Turso vars, `CRON_SECRET`
    (`openssl rand -base64 32`), and `AUTH_URL` = your deployed origin (e.g.
    `https://<project-name>.vercel.app`).
