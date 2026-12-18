@@ -1815,6 +1815,9 @@ const ALLTIME_FIELDS = ["plays", "uniqueTracks", "durationMs", "since"] as const
  *  records meta.alltime_drift and logs one `[alltime] drift` line. */
 async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): Promise<AllTimeStats> {
   await recomputeSkipFlags(u);
+  // One scan of every plays row, charged as the scan starts (the store size it is sized from is
+  // read before this batch rewrites alltime_stats, as the chain scan's charge was).
+  ledgerAddLinear(u, "alltime_recompute", allTimeRecomputeRows);
   const client = await u.client();
   const [before, , , after] = await client.batch(
     [
@@ -1827,9 +1830,6 @@ async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): 
   );
   const recomputed = JSON.parse(String(after.rows[0].value)) as Record<string, unknown>;
   const stats = pickAllTimeStats(recomputed);
-  // One scan of every plays row (the counted plays are a floor for it, as the returned rows
-  // were for the chain scan this replaced, finding 70146-6).
-  ledgerAddLinear(u, "alltime_recompute", (plays) => allTimeRecomputeRows(Math.max(plays, stats.plays)));
   if (opts.heal) {
     const prior = (k: string) => before.rows.find((r) => String(r.key) === k)?.value;
     const storedRaw = prior("alltime_stats");
