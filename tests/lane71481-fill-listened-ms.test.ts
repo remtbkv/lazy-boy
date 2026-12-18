@@ -230,7 +230,9 @@ describe("lane 71481: fill-listened-ms.mjs on F1", { shuffle: false }, () => {
 });
 
 describe("lane 71481: fill-listened-ms.mjs batches at most 500 statements", () => {
-  it("1,201 plays (alltime_dirty rides the last batch): 3 batches, each value the chain's", async () => {
+  // Lane 71492 (Codex review items 5 and 8): every batch now carries alltime_dirty and its months'
+  // version bump, so 498 UPDATEs a batch: 1,201 UPDATEs plus 3 bumps and 3 flags in 3 batches.
+  it("1,201 plays (alltime_dirty and the version bump ride every batch): 3 batches, each value the chain's", async () => {
     // One track of 200 s played every 100 s: the first play ran in full, every other one 100 s.
     const plays: typeof F1_PLAYS = Array.from({ length: 1201 }, (_, i) => [
       `x${i}`,
@@ -244,7 +246,7 @@ describe("lane 71481: fill-listened-ms.mjs batches at most 500 statements", () =
     const r = fill(url);
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("filled 1201, unchanged 0");
-    expect(r.out).toContain("1202 statements in 3 batches of at most 500");
+    expect(r.out).toContain("1207 statements in 3 batches of at most 500");
     const got = await q(url, "SELECT listened_ms AS ms, COUNT(*) AS n FROM plays GROUP BY listened_ms ORDER BY ms");
     expect(got).toEqual([
       { ms: 100000, n: 1200 },

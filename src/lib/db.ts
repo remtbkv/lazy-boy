@@ -910,7 +910,8 @@ function trackUpsertStmt(t: TrackFields): InStatement {
 
 // The songs whose duration just landed (store-diff.ts durationArrivals) had their plays ruled
 // "not skipped" from the unknown duration (skip-rule.ts isSkip), e.g. a song first seen in the
-// extended-history import. Re-open those verdicts in the same batch as the track write, and the
+// extended-history import; since lane 71492 also a duration corrected to another value or dropped
+// to unknown. Re-open those verdicts in the same batch as the track write, and the
 // writer then runs recomputeSkipFlags. Only that song's plays: a verdict reads the play's own
 // duration and its predecessor's stamp (finding 8095-1). listened_ms re-opens with it (P2's
 // pairing rule: every statement that sets `skipped = NULL` sets `listened_ms = NULL`), and the
@@ -951,24 +952,38 @@ const ALLTIME_DIRTY_STMT: InStatement = {
 // same on a local file and on Turso (PLAN_LANES.md, Departures 1).
 // A counted play is real (not backfill) with skipped = 0, adding its listened_ms; a play is new to
 // uniqueTracks when no counted play of its track lies at or below throughId (idx_plays_track).
-// The advance runs only when every real play in the range is ruled; a pending one (skipped or
-// listened_ms NULL: an out-of-order insert, a failed tail-append guard, an older build's row) or
-// totals without a throughId (no row, or one an older build wrote) set alltime_dirty instead,
-// and the recompute from the stored columns settles them.
+// The advance runs only when every real play in the range is ruled and no real play anywhere has
+// listened_ms NULL (a re-opened successor or tie-mate below throughId, lane 71492); a pending one
+// (skipped or listened_ms NULL: an out-of-order insert, a failed tail-append guard, an older
+// build's row, a re-open) or totals without a throughId (no row, or one an older build wrote) set
+// alltime_dirty instead, and the recompute from the stored columns settles them.
 // Real-play tests are spelled out here: NOT_BACKFILL is declared further down the module.
 const ALLTIME_THROUGH = `(SELECT CASE WHEN json_valid(m.value) THEN
      CASE WHEN json_type(m.value, '$.throughId') = 'integer' THEN json_extract(m.value, '$.throughId') END END
    FROM meta m WHERE m.key = 'alltime_stats')`;
-const ALLTIME_PENDING_IN_RANGE = `EXISTS (SELECT 1 FROM plays q
+// A real play pending anywhere in the store with listened_ms NULL, through idx_plays_listened_null
+// (its WHERE spelled as the index's, so the probe reads only pending rows). This build re-opens a
+// row by setting both columns NULL (the pairing rule), so a successor or tie-mate the batch
+// re-opened below throughId shows here: a concurrent append may already have moved throughId past
+// it, and the totals still hold its old value (Codex review item 2, lane 71492).
+const LISTENED_PENDING_ANY = `EXISTS (SELECT 1 FROM plays l
+   WHERE l.listened_ms IS NULL AND (l.context_type IS NULL OR l.context_type <> 'backfill'))`;
+const ALLTIME_PENDING_IN_RANGE = `(EXISTS (SELECT 1 FROM plays q
    WHERE q.id > ${ALLTIME_THROUGH}
      AND (q.context_type IS NULL OR q.context_type <> 'backfill')
-     AND (q.skipped IS NULL OR q.listened_ms IS NULL))`;
+     AND (q.skipped IS NULL OR q.listened_ms IS NULL)) OR ${LISTENED_PENDING_ANY})`;
 const ALLTIME_DIRTY_UNLESS_ADVANCE_STMT: InStatement = {
   sql: `INSERT INTO meta (key, value)
         SELECT 'alltime_dirty', '1' WHERE ${ALLTIME_THROUGH} IS NULL OR ${ALLTIME_PENDING_IN_RANGE}
         ON CONFLICT(key) DO UPDATE SET value = '1'`,
   args: [],
 };
+// Every real play pending, either column, each probe through its partial index (idx_plays_skip_null
+// reads the catalog's NULL verdicts too, which the context test then drops). The recompute clears
+// meta.alltime_dirty only when this is false in its own batch, so a play a writer landed pending
+// after the recompute's skip pass keeps the flag set for the next tick (lane 71492).
+const ANY_REAL_PENDING = `(EXISTS (SELECT 1 FROM plays s
+   WHERE s.skipped IS NULL AND (s.context_type IS NULL OR s.context_type <> 'backfill')) OR ${LISTENED_PENDING_ANY})`;
 const ALLTIME_ADVANCE_STMT: InStatement = {
   sql: `UPDATE meta SET value = (
           SELECT json_object(
@@ -1163,8 +1178,9 @@ async function getHistoryManifest(u: UserDb): Promise<HistoryManifest> {
 // a flipped verdict and the new duration both move the totals, and outside the library sync
 // (the playlist page, the tracks route, the actions, the clean task) nothing else refreshes them
 // before the next landed play or the daily heal. Unthrottled, since a cache stamped within the
-// gate would skip it; durationArrivals lists a song once in its life, so this runs once per
-// song's arrival, never on a write that lands no new duration (finding 8133-1). The library sync
+// gate would skip it; durationArrivals lists a song once per duration change (its arrival, and
+// since lane 71492 a correction or a drop to unknown), so this runs once per change, never on a
+// write that lands no new duration (finding 8133-1). The library sync
 // passes `deferRefresh` to the two track writers and runs this once at its end instead of once
 // per changed playlist (finding 8150-2).
 async function refreshAfterDurationArrivals(u: UserDb): Promise<void> {
@@ -1187,8 +1203,15 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // An empty list is still a successful read of recently-played, so it is a harvest and
   // stamps last_sync; returning before the stamp read as "History capture stopped" for an
   // account with no recent plays (lane 7650). A failed read never gets here.
+  // It reads meta.alltime_dirty with the stamp: a flag a cut-off call or a raced recompute left set
+  // is settled here too (the recompute rules every pending play first), not only on a tick that
+  // lands a play (Codex review item 2, lane 71492).
   if (plays.length === 0) {
-    await client.execute(lastSyncStmt());
+    const [, dirty] = await client.batch(
+      [lastSyncStmt(), { sql: "SELECT value FROM meta WHERE key = 'alltime_dirty'", args: [] }],
+      "write",
+    );
+    if (dirty.rows.length > 0) await recomputeAllTimeStats(u);
     return 0;
   }
   // Diff before writing: the sync hands us the same ~50 recently-played rows every couple
@@ -1393,7 +1416,14 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   if (insertResultIdx.length > 0) {
     stmts.push(...SEG_COUNT_STMTS, ALLTIME_DIRTY_UNLESS_ADVANCE_STMT, ALLTIME_ADVANCE_STMT);
   }
+  // Last, read at commit: whether any real play is left with listened_ms NULL (a late insert, its
+  // re-opened successor, a tail append whose guard failed, a duration's re-open). A tail append
+  // ruled with its insert leaves none, and then the skip pass below is not run (Codex review item 4,
+  // lane 71492).
+  const pendingAt = changed ? stmts.length : -1;
+  if (changed) stmts.push({ sql: `SELECT ${LISTENED_PENDING_ANY} AS pending`, args: [] });
   const results = await client.batch(stmts, "write");
+  const pendingAfter = pendingAt >= 0 && Number(results[pendingAt].rows[0].pending) === 1;
   await bumpReturnedSegments(u, results.slice(identityAt, identityAt + identityStmts.length));
   // A no-change tick (the steady-state cron every couple of minutes) wrote only last_sync —
   // nothing a cached read serves — so skip the orphan recompute (~0.2s UPDATE over zero rows)
@@ -1404,8 +1434,9 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   if (inserted || pending) await recomputeOrphanFlags(u, { newOnly: true });
   // …and rule on skips: every pending play — the new ones and the successors the batch
   // re-opened — has its predecessor in the store now. With no new play, a song's duration
-  // that landed also re-opened its plays' verdicts in the batch.
-  if (inserted || pending || arrived.length > 0) await recomputeSkipFlags(u);
+  // that landed also re-opened its plays' verdicts in the batch. Only when the batch's last read
+  // found one pending, or the window held one (a verdict an older build left NULL).
+  if (pendingAfter || pending) await recomputeSkipFlags(u);
   if (!inserted && arrived.length > 0) await refreshAfterDurationArrivals(u);
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   if (changed) dropWriteSeqCache(u);
@@ -1765,7 +1796,7 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
     if (r.skipped !== null && r.listenedMs !== null) continue;
     const prevAt = i > 0 ? rows[i - 1].playedAt : null;
     const sets: string[] = [];
-    const args: (number | string)[] = [];
+    const args: (number | string | null)[] = [];
     if (r.skipped === null) {
       sets.push("skipped = ?");
       args.push(isSkip(prevAt, r.playedAt, r.durationMs));
@@ -1774,7 +1805,20 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
       sets.push("listened_ms = ?");
       args.push(listenedMs(prevAt, r.playedAt, r.durationMs));
     }
-    updates.push({ sql: `UPDATE plays SET ${sets.join(", ")} WHERE id = ?`, args: [...args, r.id] });
+    // Written only if, at commit, the row still holds the NULLs read, its song still has the
+    // duration read, and its predecessor in the chain still ends where the one read did. A writer
+    // that landed a play before it or a new duration after this read has re-ruled it (or will),
+    // and this stale answer must not overwrite that (Codex review item 1, lane 71492).
+    updates.push({
+      sql: `UPDATE plays SET ${sets.join(", ")}
+            WHERE id = ? AND ${sets.map((s) => `${s.split(" ")[0]} IS NULL`).join(" AND ")}
+              AND (SELECT t.duration_ms FROM tracks t WHERE t.id = plays.track_id) IS ?
+              AND (SELECT q.played_at FROM plays q
+                   WHERE (q.context_type IS NULL OR q.context_type <> 'backfill')
+                     AND (q.played_at < plays.played_at OR (q.played_at = plays.played_at AND q.track_id < plays.track_id))
+                   ORDER BY q.played_at DESC, q.track_id DESC LIMIT 1) IS ?`,
+      args: [...args, r.id, r.durationMs, prevAt],
+    });
   }
   if (updates.length > 0) {
     // The months of the rows it writes (every one a real play) move (P3, PLAN §9.1).
@@ -2016,7 +2060,8 @@ async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): 
     [
       "SELECT key, value FROM meta WHERE key IN ('alltime_stats', 'alltime_dirty')",
       ALLTIME_RECOMPUTE_SQL,
-      "DELETE FROM meta WHERE key = 'alltime_dirty'",
+      // Cleared only with no real play pending at this commit (ANY_REAL_PENDING).
+      `DELETE FROM meta WHERE key = 'alltime_dirty' AND NOT ${ANY_REAL_PENDING}`,
       "SELECT value FROM meta WHERE key = 'alltime_stats'",
       // The heal also recounts every history segment's `n` and moves the `v` of any it finds
       // wrong (P3, PLAN §9.1); in the same batch, a second GROUP BY scan of plays.

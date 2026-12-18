@@ -137,20 +137,24 @@ test("identityChanges: a cached row whose name or artist moved yields its old an
   assert.deepEqual(identityChanges([track("a")], cached), []);
 });
 
-test("durationArrivals: only a cached row with no duration that now gets one (8095-1)", () => {
+test("durationArrivals: a cached row whose duration the write changes (8095-1, lane 71492)", () => {
   const cached = new Map([
     ["a", track("a", { durationMs: null })],
     ["b", track("b", { durationMs: 0 })],
     ["c", track("c")],
     ["e", track("e", { durationMs: null })],
+    ["f", track("f", { durationMs: 200_000 })],
+    ["g", track("g", { durationMs: 200_000 })],
   ]);
   const inc = [
     track("a", { durationMs: 200_000 }), // NULL → known
     track("b", { durationMs: 200_000 }), // 0 → known (isSkip reads 0 as unknown too)
-    track("c", { durationMs: 2000 }), // known → other known: not an arrival
+    track("c", { durationMs: 2000 }), // known → other known: the verdict can move (lane 71492, Codex item 4)
     track("a", { durationMs: 200_000 }), // repeat id
     track("d", { durationMs: 200_000 }), // not cached: its plays land pending in the same batch
     track("e", { durationMs: null }), // still unknown
+    track("f", { durationMs: null }), // known → unknown: the 10-minute fallback rules it now
+    track("g", { durationMs: 200_000 }), // unchanged
   ];
-  assert.deepEqual(durationArrivals(inc, cached), ["a", "b"]);
+  assert.deepEqual(durationArrivals(inc, cached), ["a", "b", "c", "f"]);
 });
