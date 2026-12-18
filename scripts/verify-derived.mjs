@@ -35,7 +35,7 @@ const RACE_RECHECK_MS = 2000;
 // These must match the store, or the comparison is meaningless. The skip verdict and the
 // listened-time math are imported from the module db.ts itself uses (Node strips the types),
 // so they cannot drift; the SQL below is copied and names its source.
-import { allTimeStats, isSkip } from "../src/lib/skip-rule.ts";
+import { allTimeStats, isSkip, listenedMs } from "../src/lib/skip-rule.ts";
 
 // db.ts orderedRealPlays() — the ordered plays⋈tracks fetch the gap math runs over.
 // Backfill rows are excluded in the WHERE and skips are excluded AFTER the gap chain, both
@@ -202,11 +202,83 @@ async function checkSkipped() {
     : { name: "skipped", status: "OK", detail: `${all.length} plays agree ${nullNote}` };
 }
 
+// plays.listened_ms (multi-user PLAN §8.3, P2): every real play's stored value against
+// skip-rule.ts listenedMs over the chain checkSkipped walks. Unlike a skip verdict, a NULL here
+// is a FAIL: P2's fill (scripts/fill-listened-ms.mjs, PLAN §11.3) must leave none, and a pending
+// row is one the stored totals leave out. A database without the column is P2's fill not yet run.
+async function hasListenedColumn() {
+  const info = await client.execute("PRAGMA table_info(plays)");
+  return info.rows.some((r) => String(r.name) === "listened_ms");
+}
+
+const NO_COLUMN = "no listened_ms column (P2's fill has not run: scripts/fill-listened-ms.mjs)";
+
+async function checkListenedMs() {
+  if (!(await hasListenedColumn())) return { name: "listened_ms", status: "NOT-CACHED", detail: NO_COLUMN };
+  const res = await client.execute(`
+    SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs, p.listened_ms AS stored
+    FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
+    WHERE (p.context_type IS NULL OR p.context_type <> 'backfill')
+    ORDER BY p.played_at ASC, p.track_id ASC`);
+  const all = rows(res);
+  let pending = 0;
+  const bad = [];
+  for (let i = 0; i < all.length; i++) {
+    const r = all[i];
+    if (r.stored === null) {
+      pending++;
+      continue;
+    }
+    const live = listenedMs(i > 0 ? all[i - 1].playedAt : null, r.playedAt, r.durationMs);
+    if (Number(r.stored) !== live) bad.push({ at: r.playedAt, track: r.trackId, stored: Number(r.stored), live });
+  }
+  const shown = bad
+    .slice(0, 5)
+    .map((b) => `played_at=${b.at} track=${b.track} stored=${b.stored} live=${b.live}`)
+    .join(", ");
+  const parts = [];
+  if (bad.length) parts.push(`${bad.length} of ${all.length} plays disagree with the chain; examples: ${shown}`);
+  if (pending) parts.push(`${pending} pending (NULL) of ${all.length} plays`);
+  return parts.length
+    ? { name: "listened_ms", status: "FAIL", detail: parts.join(" | ") }
+    : { name: "listened_ms", status: "OK", detail: `${all.length} plays agree` };
+}
+
+// SUM(listened_ms) over counted plays (real, skipped = 0) against meta.alltime_stats.durationMs
+// (PLAN §11.3 step 5). No alltime_stats row is the cold state checkAllTimeStats names too.
+async function checkListenedSum() {
+  if (!(await hasListenedColumn())) return { name: "listened_ms_sum", status: "NOT-CACHED", detail: NO_COLUMN };
+  const res = await client.execute(`
+    SELECT coalesce(SUM(listened_ms), 0) AS s, COUNT(*) AS n, COUNT(listened_ms) AS ruled FROM plays
+    WHERE (context_type IS NULL OR context_type <> 'backfill') AND skipped = 0`);
+  const sum = Number(res.rows[0].s);
+  const counted = `over ${Number(res.rows[0].n)} counted plays (${Number(res.rows[0].n) - Number(res.rows[0].ruled)} NULL)`;
+  const stored = await getMeta("alltime_stats");
+  if (stored === null) {
+    return { name: "listened_ms_sum", status: "NOT-CACHED", detail: `no alltime_stats row; SUM(listened_ms)=${sum} ${counted}` };
+  }
+  let durationMs;
+  try {
+    durationMs = JSON.parse(stored).durationMs ?? null;
+  } catch {
+    return { name: "listened_ms_sum", status: "FAIL", detail: `alltime_stats is not JSON: ${stored}` };
+  }
+  return sum === durationMs
+    ? { name: "listened_ms_sum", status: "OK", detail: `SUM(listened_ms)=${sum} = alltime_stats.durationMs ${counted}` }
+    : {
+        name: "listened_ms_sum",
+        status: "FAIL",
+        detail: `SUM(listened_ms)=${sum} ${counted} | alltime_stats.durationMs stored=${durationMs}`,
+      };
+}
+
 const CHECKS = {
   alltime_stats: () => checkAllTimeStats(),
   unique_song_count: () => checkUniqueSongCount(),
   ctx_orphan: () => checkCtxOrphan(),
   skipped: () => checkSkipped(),
+  listened_ms: () => checkListenedMs(),
+  listened_ms_sum: () => checkListenedSum(),
 };
 
 /** Run the named checks (all of them by default) and print one line each.
