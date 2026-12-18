@@ -4,7 +4,10 @@
 // against the primary; a landed play, though, is an APPEND, and the client already holds
 // the whole index in memory — so freshness costs the delta, not a rebuild. The next cold
 // load gets the reconciled server payload; mid-visit, payload + patches are the complete
-// picture.
+// picture, except for a play that lands in a minute OLDER than the payload's newest held
+// minute (a late sync or the backstop replay, below): the delta carries only plays at or
+// after that minute (history-actions.ts, `minuteOf(r) >= sinceMinute`), so such a play
+// reaches the page at the next cold load (finding 70880-1).
 //
 // Shapes are structural mirrors of den-home's HistoryPayload wire tuples and the
 // TrackStats fields the patch consumes — no imports, so this stays a pure function a

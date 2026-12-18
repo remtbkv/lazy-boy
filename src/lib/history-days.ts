@@ -43,6 +43,9 @@ export function buildDays(
   // use. Defaults to the runtime's current offset; tests inject a fixed one.
   offsetMin: number = -new Date().getTimezoneOffset(),
 ): MemoryDays {
+  // Domain: local days in the years 0000-9999 (stored minutes are Date.parse of Spotify's played_at). Outside
+  // it toISOString writes an expanded year, so the key is "+YYYYYY-MM" or "-YYYYYY-MM", a month, and keys stop
+  // sorting as dates (finding 71011-1).
   const localDay = localDayOf(offsetMin);
   // The memo buildDay reads, so a later buildDay on this payload does not walk every play again (Codex review
   // item 14: one source lookup per merged generation).
