@@ -625,7 +625,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action dockDataAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:30`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:31`.
 - Does, when allowed: reads every stored playlist, me_id, the clean-backup preference and the sync stamp.
 - Calls (from the source): store `forUser`; via `requireActionUser`.
 - `anon`: D — gatedRead(): requireActionUser refused → an empty answer before any read
@@ -638,7 +638,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action dayTracksAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:30`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:31`.
 - Does, when allowed: reads one day's plays.
 - Calls (from the source): store `forUser`; via `requireActionUser`, `tzOffsetMinutes`.
 - `anon`: D — gatedRead(): requireActionUser refused → an empty answer before any read
@@ -651,7 +651,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action dailyStatsAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:30`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:31`.
 - Does, when allowed: reads per-day play counts for up to 100,000 days.
 - Calls (from the source): store `forUser`; via `requireActionUser`, `tzOffsetMinutes`.
 - `anon`: D — gatedRead(): requireActionUser refused → an empty answer before any read
@@ -664,7 +664,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action allTimePlaysAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:30`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:31`.
 - Does, when allowed: reads the 300 most-played tracks.
 - Calls (from the source): store `forUser`; via `requireActionUser`.
 - `anon`: D — gatedRead(): requireActionUser refused → an empty answer before any read
@@ -677,7 +677,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action searchPlaysAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:30`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:31`.
 - Does, when allowed: LIKE-searches every play by name or artist.
 - Calls (from the source): store `forUser`; via `requireActionUser`.
 - `anon`: D — gatedRead(): requireActionUser refused → an empty answer before any read
@@ -690,7 +690,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action refreshHistoryAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:20`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:21`.
 - Does, when allowed: harvests recently-played with Rem's grant, then re-reads the strip, all-time totals and the visible day.
 - Calls (from the source): store `forUser`, `ledgerAdd (w)`; via `afterResponse`, `requireActionUser`, `getSpotify`, `syncRecentPlays`, `currentMode`, `tzOffsetMinutes`.
 - `anon`: D — gated(): requireActionUser refused → NO_REFRESH before any read
