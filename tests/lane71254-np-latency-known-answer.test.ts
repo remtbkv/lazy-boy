@@ -101,7 +101,8 @@ describe("lane 71254: np-latency's report on a hand-made store", { shuffle: fals
     await plant(CORE, U, { metrics: true, plays: true });
     await plant(TEL, U, { metrics: true, plays: false });
     await plant(FOREIGN, V, { metrics: false, plays: true });
-  });
+    // 71318-1, lane 71348: three stores planted; 37-200 ms alone at load 137-139, timed out at the 10 s hook default in a full run (61c8d440).
+  }, 60_000);
 
   const EXPECTED = [
     `np-change since ${SINCE}: 12 rows`,
