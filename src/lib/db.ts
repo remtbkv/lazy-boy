@@ -40,6 +40,7 @@ import {
 import { captureHealth, type CaptureHealth } from "@/lib/capture-health";
 import { makeStoreFetch } from "@/lib/store-fetch";
 import { HISTORY_INDEX_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
+import { SEGMENT_CATALOG, type HistoryManifest } from "@/lib/history-segments";
 import { isMode, type Mode } from "@/lib/budget/modes";
 import type { MeterSample } from "@/lib/budget/meter";
 import {
@@ -1017,7 +1018,7 @@ const ALLTIME_RECOMPUTE_SQL = `INSERT INTO meta (key, value)
 // shows (a verdict, listened_ms, an orphan flag, a context's name, a played track's fields) bumps
 // that segment's `v` (segBumpStmts and the SQL forms below), so the browser's stored copy of the
 // segment is refetched. scripts/import-tail.mjs carries a copy of the count step's SQL.
-const SEGMENT_CATALOG = "catalog";
+// SEGMENT_CATALOG and HistoryManifest come from history-segments.ts (the wire types, lane 71484).
 /** The segment of the plays row `p` (an alias, or "" for unqualified columns). */
 function segOf(p: string): string {
   const c = p ? `${p}.` : "";
@@ -1123,12 +1124,10 @@ async function ensureSegmentSeqs(u: UserDb): Promise<void> {
   await (await u.client()).batch(segRecountStmts(true), "write");
 }
 
-/** Home's segment manifest (PLAN §9.1): each segment's version and play count and the store's
- *  epoch, months newest first, `catalog` last. */
-export type HistoryManifest = { epoch: string; segments: [segment: string, v: number, n: number][] };
-
-/** The manifest, read with one `meta` statement (a seg_seq range read plus store_epoch and the
- *  bookmark). A database without the bookmark is seeded first, once. */
+/** Home's segment manifest (PLAN §9.1, HistoryManifest): each segment's version and play count
+ *  and the store's epoch, months newest first, `catalog` last, read with one `meta` statement (a
+ *  seg_seq range read plus store_epoch and the bookmark). A database without the bookmark is
+ *  seeded first, once. */
 async function getHistoryManifest(u: UserDb): Promise<HistoryManifest> {
   const client = await u.client();
   const read = () =>
