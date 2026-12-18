@@ -43,8 +43,9 @@ export const HARD_LIMITS: Record<Dimension, number> = {
 
 /** Normal while the projection is at or under this share of the hard limit (the "room" rule). */
 export const ROOM = 0.5;
-/** Economy past this share, freeze past the next; between ROOM and ECONOMY_ABOVE a dimension
- *  keeps what it was, so it does not flap at a boundary (back to normal only at ROOM). */
+/** Economy past this share, freeze past the next; between ROOM and ECONOMY_ABOVE a normal
+ *  dimension stays normal and an economy or freeze one is economy, so it does not flap at a
+ *  boundary (back to normal only at ROOM; finding 70942-1). */
 export const ECONOMY_ABOVE = 0.6;
 export const FREEZE_ABOVE = 0.8;
 
