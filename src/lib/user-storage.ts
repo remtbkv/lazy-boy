@@ -99,7 +99,8 @@ export async function clearUserDatabases(idb: Databases, pageUid: string): Promi
 /** Set by clearThisBrowser: the page's user is signed out on this browser for the rest of this
  *  page load (signing in again is a full navigation), so a poll still in flight at the sign-out
  *  submit must not put their now-playing copy back (search-cache.ts `ended` is the same guard
- *  for the search payloads). */
+ *  for the search payloads, and search-cache.ts reads this flag beside it, so the signed-out 401
+ *  and leaveForAnotherUser end the search copy too; finding 8349-2). */
 let cleared = false;
 
 /** True once clearThisBrowser ran in this page load. */

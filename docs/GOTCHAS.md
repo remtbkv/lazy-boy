@@ -670,7 +670,9 @@ are easy to break:
   the bare `lb-search` and the page user's by name, other users' only where
   `indexedDB.databases()` can list them (not Firefox before 126, nor when that call fails), and
   the form's `clearStored` also ends storing for the page load: a
-  payload still in flight lands after it and would put the copy back. The form calls `clearStored`
+  payload still in flight lands after it and would put the copy back. `clearThisBrowser` ends it
+  too (search-cache.ts reads `browserCleared()` beside `ended`), so a payload 200 landing after the
+  signed-out 401 or `leaveForAnotherUser` is not written back either (finding 8349-2). The form calls `clearStored`
   before `clearThisBrowser`: its clear opens `lb-search@<uid>`, and IndexedDB runs one name's opens
   and deletes in the order they were made, so an open after the delete re-creates the database
   (finding 8319-1). For the same reason, once `ended` is set `openDb` refuses every open but that

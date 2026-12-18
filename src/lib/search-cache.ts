@@ -40,7 +40,7 @@
 // miss and is otherwise silent: the page then behaves exactly as it did before this existed.
 import { isSegmentKey, segmentOfMinute, SEGMENT_CATALOG, type HistoryManifest } from "@/lib/history-segments";
 import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
-import { bodyIsFor, clearIfSignedOut, userStorageName } from "@/lib/user-storage";
+import { bodyIsFor, browserCleared, clearIfSignedOut, userStorageName } from "@/lib/user-storage";
 
 export type Kind = "library" | "history";
 export type Slot = { userKey: string; epoch: string; kind: Kind; segment: string; shape: string };
@@ -211,6 +211,10 @@ export async function readStoredCopy<T>(kv: SearchKV, slot: Slot, ok: (d: unknow
  *  otherwise open the database after clearThisBrowser's delete and create it again (finding 8349-1). */
 let ended = false;
 
+/** `ended`, or clearThisBrowser ran in this page load: the signed-out 401 and a tab leaving for another user
+ *  end the copy as the form does, so a payload landing after them is not written back (finding 8349-2). */
+const isEnded = () => ended || browserCleared();
+
 /** Store a validated body as the slot's last good copy, replacing any other version of it.
  *  `etag` is the one the route served it with, the copy's validator (null: it sent none). */
 export async function writeStored(
@@ -221,7 +225,7 @@ export async function writeStored(
   etag: string | null = null,
   n?: number,
 ): Promise<void> {
-  if (ended) return;
+  if (isEnded()) return;
   try {
     const key = encode(slot, version);
     // List, delete and put in one transaction, so a failure at any step leaves the previous copy, and
@@ -398,7 +402,7 @@ const OBJECTS = "payloads";
 
 function openDb(uid: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    if (ended) return reject(new Error("search copy ended by sign-out"));
+    if (isEnded()) return reject(new Error("search copy ended by sign-out"));
     const req = indexedDB.open(userStorageName(uid, "lb-search"), 1);
     req.onupgradeneeded = () => req.result.createObjectStore(OBJECTS);
     req.onsuccess = () => resolve(req.result);
