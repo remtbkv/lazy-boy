@@ -7,7 +7,7 @@ import { exactTimeShort, formatDuration, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/search-perf";
 import { patchHistoryPayload } from "@/lib/history-patch";
-import { buildDays, iso, type HistoryPayload } from "@/lib/history-days";
+import { iso, type HistoryPayload } from "@/lib/history-days";
 import {
   foldHandoff,
   handoffBeaconMeta,
@@ -45,7 +45,7 @@ import {
   searchPlaysAction,
 } from "../history-actions";
 import { DayCards } from "./day-cards";
-import { buildAllTime, refreshWant, rowsFromMemory, shownRows } from "./memory-rows";
+import { buildAllTime, lazyDays, refreshWant, rowsFromMemory, shownRows } from "./memory-rows";
 
 import { SearchIsland } from "../search-island";
 
@@ -159,6 +159,23 @@ type LibraryPayload = {
 // dropped is reported under the list rather than silently truncated.
 const MAX_RESULTS = 400;
 const SEARCH_DEBOUNCE_MS = 120;
+
+// Of those, the rows painted at first, and how many more each time the sentinel under the list
+// scrolls into view (multi-user PLAN §9.2): a keystroke mounts 50 rows, not up to 400.
+export const RESULT_PAGE = 50;
+/** The painted window of one result list, keyed by what produced it (mode, query, day scope). */
+export type ResultWindow = { key: string; painted: number };
+
+/** The rows of `groups` to paint: the window's count while its key is `key`, else the first page. */
+export function shownResults<T>(groups: T[], w: ResultWindow, key: string): T[] {
+  return groups.slice(0, w.key === key ? w.painted : RESULT_PAGE);
+}
+
+/** The window once the sentinel has scrolled into view: one page more, at most `count`. */
+export function growWindow(w: ResultWindow, key: string, count: number): ResultWindow {
+  const painted = w.key === key ? w.painted : RESULT_PAGE;
+  return { key, painted: Math.min(count, painted + RESULT_PAGE) };
+}
 // A row the handoff added for a play within ±1.5 s of the skip bar (optimistic-play.ts).
 const isPending = (t: object): boolean => "pending" in t && t.pending === true;
 
@@ -332,12 +349,13 @@ export function DenHome({
   // not `selected` while a click is still loading (8040-1).
   const shownDay = useRef(initialDay);
 
-  // The history payload once it has landed, and every local day derived from it (buildDays
-  // above). One fetch answers both halves of this page: the search box matches against it and
-  // the day list is grouped out of it, so after the first second on the page neither one is
-  // waiting on the store.
+  // The history payload once it has landed, and the local days derived from it. One fetch
+  // answers both halves of this page: the search box matches against it and the day list is
+  // grouped out of it, so after the first second on the page neither one is waiting on the
+  // store. A day is grouped only when it is shown or warmed (memory-rows.ts lazyDays, buildDay
+  // per day), not every day of the history on each payload or patch (multi-user PLAN §9.2).
   const [history, setHistory] = useState<HistoryPayload | null>(null);
-  const memoryDays = useMemo(() => (history ? buildDays(history) : null), [history]);
+  const memoryDays = useMemo(() => (history ? lazyDays(history) : null), [history]);
   // All time out of the same payload, so its first click is no fetch either (70992-5).
   const memoryAllTime = useMemo(() => (history ? buildAllTime(history) : null), [history]);
   /** A day's rows (or All time's) out of memory, or null when the payload cannot answer for
@@ -1229,6 +1247,28 @@ export function DenHome({
     return { groups: artists.slice(0, MAX_RESULTS), total: artists.length };
   }, [entries, fallbackEntries, mode, query, scopeDay]);
 
+  // The rows painted of `groups` (RESULT_PAGE at a time). A new query, mode or day scope starts
+  // again at the first page; a payload or patch under the same query keeps the window.
+  const resultKey = `${mode}\n${query.trim()}\n${scopeDay ?? ""}`;
+  const [resultWin, setResultWin] = useState<ResultWindow>({ key: "", painted: RESULT_PAGE });
+  const shown = shownResults(groups, resultWin, resultKey);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || shown.length >= groups.length) return;
+    // Observed against the viewport, which clips by every scrolling ancestor: the phone's
+    // results box or the desktop page. Re-made after each page, so a sentinel still in view
+    // once the page has painted asks for the next one.
+    const io = new IntersectionObserver(
+      (seen) => {
+        if (seen.some((e) => e.isIntersecting)) setResultWin((w) => growWindow(w, resultKey, groups.length));
+      },
+      { rootMargin: "0px 0px 600px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shown.length, groups.length, resultKey]);
+
   // ---- Right-click menu (search rows + day rows — identity-resolved) ----
   const [ctxMenu, setCtxMenu] = useState<{
     name: string;
@@ -1354,7 +1394,7 @@ export function DenHome({
               // from the ones still on screen from the previous keystroke.
               data-search-results=""
               data-query={query.trim()}
-              data-rows={groups.length}
+              data-rows={shown.length}
               // "1" the rows are complete · "x" the attempt failed, nothing is coming · "0"
               // waiting on the server fallback. On the payload path a row is never partial, so
               // this is "1" from the first frame.
@@ -1384,7 +1424,7 @@ export function DenHome({
               ) : (
                 <>
                   <ul className="divide-y divide-border/50">
-                    {groups.map((g, i) =>
+                    {shown.map((g, i) =>
                       g.kind === "song" ? (
                         <SongResult
                           key={g.entry.key}
@@ -1409,7 +1449,10 @@ export function DenHome({
                       ),
                     )}
                   </ul>
-                  {total > groups.length ? (
+                  {shown.length < groups.length ? (
+                    // Under the painted rows: scrolling it into view paints the next page.
+                    <div ref={sentinelRef} aria-hidden className="h-px" />
+                  ) : total > groups.length ? (
                     // Never truncate silently: a capped list that says nothing reads as the whole
                     // answer. Typing one more character is the fix, and the count says so.
                     <p className="py-3 text-center text-xs text-muted-foreground/70">

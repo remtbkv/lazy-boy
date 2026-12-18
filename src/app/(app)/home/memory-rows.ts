@@ -4,7 +4,43 @@
 // is instant: no route change, no fetch").
 
 import type { TrackStats } from "@/lib/db";
-import { iso, type HistoryPayload, type MemoryDays } from "@/lib/history-days";
+import { buildDay, iso, type HistoryPayload } from "@/lib/history-days";
+
+/** The days as den-home reads them: one day's grouped rows and per-play rows (undefined for a day with no
+ *  plays) and the payload's newest local day. buildDays' MemoryDays is one; lazyDays below is the one Home uses. */
+export type DayLookup = {
+  rows: { get(day: string): TrackStats[] | undefined };
+  playRows: { get(day: string): TrackStats[] | undefined };
+  newest: string | null;
+};
+
+/** buildDays' answers, built one day at a time and only when asked (multi-user PLAN §9.2, lazy days): a day is
+ *  buildDay's run of that day's plays, kept once built. Same answers as buildDays(hist, offsetMin), so callers of
+ *  rowsFromMemory keep theirs. The offset is fixed when the lookup is made, as buildDays fixes it for every day
+ *  at once. */
+export function lazyDays(
+  hist: HistoryPayload,
+  offsetMin: number = -new Date().getTimezoneOffset(),
+): DayLookup {
+  const built = new Map<string, { rows: TrackStats[]; playRows: TrackStats[] } | null>();
+  const day = (d: string) => {
+    let hit = built.get(d);
+    if (hit === undefined) {
+      const got = buildDay(hist, d, offsetMin);
+      // A day with no plays is absent from buildDays' maps, so den-home falls back to the server's rows.
+      hit = got.playRows.length > 0 ? got : null;
+      built.set(d, hit);
+    }
+    return hit;
+  };
+  // buildDays' `newest`: the first play whose track resolves, catalog plays left out.
+  const first = hist.plays.find(([t, , , catalog]) => hist.tracks[t] && catalog !== 1);
+  return {
+    rows: { get: (d) => day(d)?.rows },
+    playRows: { get: (d) => day(d)?.playRows },
+    newest: first ? new Date((first[1] + offsetMin) * 60000).toISOString().slice(0, 10) : null,
+  };
+}
 
 /** The cap allTimePlaysAction passes to getAllTimePlays (history-actions.ts), so the derived
  *  list and the server's hold the same number of songs. */
@@ -72,7 +108,7 @@ export function buildAllTime(hist: HistoryPayload, limit: number = ALL_TIME_LIMI
  *  is in: the server's list rides the slow marker too (db.ts getAllTimePlays), so it is never
  *  fresher than the payload, which the refresh patches as plays land. */
 export function rowsFromMemory(
-  mem: MemoryDays | null,
+  mem: DayLookup | null,
   allTime: TrackStats[] | null,
   day: string,
 ): TrackStats[] | null {
