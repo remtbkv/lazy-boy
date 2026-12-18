@@ -40,7 +40,10 @@ function memoryKV(): SearchKV {
   return {
     keys: async () => [...map.keys()],
     get: async (k) => map.get(k),
-    put: async (k, v) => void map.set(k, v),
+    replace: async (k, v, drop) => {
+      [...map.keys()].filter(drop).forEach((x) => map.delete(x));
+      map.set(k, v);
+    },
     del: async (ks) => ks.forEach((k) => map.delete(k)),
     clear: async () => map.clear(),
   };

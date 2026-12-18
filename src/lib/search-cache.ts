@@ -49,7 +49,8 @@ export type Slot = { userKey: string; epoch: string; kind: Kind; segment: string
 export interface SearchKV {
   keys(): Promise<string[]>;
   get(key: string): Promise<unknown>;
-  put(key: string, value: unknown): Promise<void>;
+  /** In one readwrite transaction: list the keys, delete each one `drop` selects, put `value` at `key`. */
+  replace(key: string, value: unknown, drop: (key: string) => boolean): Promise<void>;
   del(keys: string[]): Promise<void>;
   clear(): Promise<void>;
 }
@@ -223,14 +224,14 @@ export async function writeStored(
   if (ended) return;
   try {
     const key = encode(slot, version);
-    // Delete before the put, so a failure at any call leaves the previous copy or a miss, never
-    // two versions in the slot (a read answers the first one keys() lists; finding 70954-1).
-    const others = (await kv.keys()).filter((k) => {
+    // List, delete and put in one transaction, so a failure at any step leaves the previous copy, and
+    // two writes to the slot run one after the other, never two versions in the slot (a read answers
+    // the first one keys() lists; findings 70954-1, 70990-1).
+    const record = { u: slot.userKey, text, ...(etag ? { etag } : {}), ...(n !== undefined ? { n } : {}) } satisfies Stored;
+    await kv.replace(key, record, (k) => {
       const t = decode(k);
       return k !== key && t?.[0] === slot.userKey && t[1] === slot.epoch && t[2] === slot.kind && t[3] === slot.segment;
     });
-    if (others.length) await kv.del(others);
-    await kv.put(key, { u: slot.userKey, text, ...(etag ? { etag } : {}), ...(n !== undefined ? { n } : {}) } satisfies Stored);
   } catch {
     /* quota / private mode: the next visit downloads, as before phase E */
   }
@@ -436,7 +437,15 @@ export function idbKV(uid: string): SearchKV {
   return {
     keys: () => run(uid, "readonly", (s) => s.getAllKeys()).then((ks) => ks.map(String)),
     get: (key) => run(uid, "readonly", (s) => s.get(key)),
-    put: (key, value) => run(uid, "readwrite", (s) => void s.put(value, key)),
+    // The put waits for the key list inside the same transaction, so no other write lands in between.
+    replace: (key, value, drop) =>
+      run(uid, "readwrite", (s) => {
+        const listed = s.getAllKeys();
+        listed.onsuccess = () => {
+          listed.result.map(String).filter(drop).forEach((k) => s.delete(k));
+          s.put(value, key);
+        };
+      }),
     del: (keys) => run(uid, "readwrite", (s) => keys.forEach((k) => s.delete(k))),
     clear: () => run(uid, "readwrite", (s) => void s.clear()),
   };

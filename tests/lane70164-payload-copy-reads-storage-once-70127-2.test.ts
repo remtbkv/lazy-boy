@@ -28,8 +28,9 @@ function countingKV() {
       return [...map.keys()];
     },
     get: async (k: string) => map.get(k),
-    put: async (k: string, v: unknown) => {
+    replace: async (k: string, v: unknown, drop: (k: string) => boolean) => {
       if (kv.full) throw new Error("QuotaExceededError");
+      [...map.keys()].filter(drop).forEach((x) => map.delete(x));
       map.set(k, v);
     },
     del: async (ks: string[]) => ks.forEach((k) => map.delete(k)),

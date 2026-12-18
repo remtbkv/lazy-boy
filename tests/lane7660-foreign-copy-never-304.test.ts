@@ -12,7 +12,10 @@ function memoryKV(): SearchKV & { map: Map<string, unknown> } {
     map,
     keys: async () => [...map.keys()],
     get: async (k) => map.get(k),
-    put: async (k, v) => void map.set(k, v),
+    replace: async (k, v, drop) => {
+      [...map.keys()].filter(drop).forEach((x) => map.delete(x));
+      map.set(k, v);
+    },
     del: async (ks) => ks.forEach((k) => map.delete(k)),
     clear: async () => map.clear(),
   };
@@ -50,7 +53,7 @@ describe("F2 review: only this user's current-shape copy is ever revalidated", (
   it("a record under this user's key whose body names another user: no If-None-Match", async () => {
     const kv = memoryKV();
     const key = JSON.stringify([A, "0", "library", "all", "41", LIBRARY_INDEX_SHAPE]);
-    await kv.put(key, { u: A, text: JSON.stringify(body(B)), etag: tag(A) });
+    kv.map.set(key, { u: A, text: JSON.stringify(body(B)), etag: tag(A) });
     const copy = new PayloadCopy(kv, slotFor(A, "library"), libraryOk);
     const seen = always304(tag(A));
     expect(await copy.fetch(URL_LIB, A)).toBeNull();

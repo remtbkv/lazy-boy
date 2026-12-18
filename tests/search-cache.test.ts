@@ -19,7 +19,10 @@ function memoryKV(): SearchKV & { map: Map<string, unknown> } {
     map,
     keys: async () => [...map.keys()],
     get: async (k) => map.get(k),
-    put: async (k, v) => void map.set(k, v),
+    replace: async (k, v, drop) => {
+      [...map.keys()].filter(drop).forEach((x) => map.delete(x));
+      map.set(k, v);
+    },
     del: async (ks) => ks.forEach((k) => map.delete(k)),
     clear: async () => map.clear(),
   };
@@ -28,7 +31,7 @@ function memoryKV(): SearchKV & { map: Map<string, unknown> } {
 const failingKV: SearchKV = {
   keys: () => Promise.reject(new Error("private mode")),
   get: () => Promise.reject(new Error("private mode")),
-  put: () => Promise.reject(new Error("QuotaExceededError")),
+  replace: () => Promise.reject(new Error("QuotaExceededError")),
   del: () => Promise.reject(new Error("private mode")),
   clear: () => Promise.reject(new Error("private mode")),
 };
