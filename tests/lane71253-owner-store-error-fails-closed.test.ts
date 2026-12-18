@@ -33,11 +33,11 @@ describe("isOwnerSignIn with OWNER_UID set, SPOTIFY_OWNER_ID unset", () => {
     expect(st.reads).toBe(1);
   });
 
-  it("control: a stored me_id admits its owner alone, an empty store admits the first login", async () => {
+  it("control: a stored me_id admits its owner alone, an empty store refuses (70429-12)", async () => {
     st.store = "rem";
     expect(await isOwnerSignIn("rem")).toBe(true);
     expect(await isOwnerSignIn("friend")).toBe(false);
     st.store = null;
-    expect(await isOwnerSignIn("anyone")).toBe(true);
+    expect(await isOwnerSignIn("anyone")).toBe(false);
   });
 });

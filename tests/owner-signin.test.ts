@@ -46,8 +46,8 @@ describe("isOwnerSignIn", () => {
     expect(await isOwnerSignIn("friend")).toBe(false);
   });
 
-  it("env unset and an empty store: the first login is let through", async () => {
-    expect(await isOwnerSignIn("anyone")).toBe(true);
+  it("env unset and an empty store: refused, there is no owner to match (70429-12)", async () => {
+    expect(await isOwnerSignIn("anyone")).toBe(false);
   });
 
   it("an owner is known but the profile carries no id: refused", async () => {

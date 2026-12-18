@@ -7,13 +7,14 @@ import { forUser } from "@/lib/db";
 import { phase1Owner } from "@/lib/identity";
 
 // The owner is SPOTIFY_OWNER_ID (set in prod and .env.local). Unset, the stored `me_id` stands
-// in; with neither, this is the first login on an empty store and it is let through. A store
-// error throws, which Auth.js turns into AccessDenied — fail closed. With OWNER_UID unset there
-// is no store to ask, so it refuses (auth.ts refuses before asking).
+// in; with neither there is no owner to match, so every sign-in is refused — fail closed (Rem,
+// Dec 18, 2026, finding 70429-12). A store error throws, which Auth.js turns into AccessDenied —
+// fail closed. With OWNER_UID unset there is no store to ask, so it refuses (auth.ts refuses
+// before asking).
 export async function isOwnerSignIn(profileId: string | undefined): Promise<boolean> {
   const admin = phase1Owner();
   if (!process.env.SPOTIFY_OWNER_ID && !admin) return false;
   const owner = process.env.SPOTIFY_OWNER_ID || (admin ? await forUser(admin).getMeId() : null);
-  if (!owner) return true;
+  if (!owner) return false;
   return profileId === owner;
 }
