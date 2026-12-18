@@ -15,6 +15,9 @@
 //   epoch    the store epoch (multi-user PLAN §4.5). "0" until that exists.
 //   segment  "all": one body per kind today. P3's monthly history segments are the reason the
 //            dimension is here, so that change needs no second migration of browser data.
+//            A history segment (history-segments.ts) is a `YYYY-MM` month or `catalog`, one record
+//            each, version `<epoch>.<version>`, shape HISTORY_SEGMENT_SHAPE; dropUnlistedSegments
+//            deletes the records of segments the manifest no longer lists.
 //   version  the body's own `v` (the server's content version), "" when it had none.
 //   shape    the payload format THIS build reads (search-shape.ts). An older build's record is a
 //            miss and is deleted, the same rule the Data Cache key and the ETag follow (GOTCHAS:
@@ -33,7 +36,8 @@
 // (both in one: 22 ms at 4x, over a 60 Hz frame). Putting the parsed history object instead cost
 // about the same (4.8 ms), so text is a simplicity choice, not a speed one. Every storage failure (private mode, quota, no IndexedDB) reads as a
 // miss and is otherwise silent: the page then behaves exactly as it did before this existed.
-import { HISTORY_INDEX_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
+import { isSegmentKey, type HistoryManifest } from "@/lib/history-segments";
+import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
 import { bodyIsFor, clearIfSignedOut, userStorageName } from "@/lib/user-storage";
 
 export type Kind = "library" | "history";
@@ -57,13 +61,15 @@ export type Copy<T> = { body: T; etag: string | null };
 const STORE_EPOCH = "0";
 const SEGMENT = "all";
 
-export function slotFor(userKey: string, kind: Kind): Slot {
+/** A kind's slot: the single body ("all"), or one history segment. */
+export function slotFor(userKey: string, kind: Kind, segment: string = SEGMENT): Slot {
   return {
     userKey,
     epoch: STORE_EPOCH,
     kind,
-    segment: SEGMENT,
-    shape: kind === "library" ? LIBRARY_INDEX_SHAPE : HISTORY_INDEX_SHAPE,
+    segment,
+    shape:
+      kind === "library" ? LIBRARY_INDEX_SHAPE : segment === SEGMENT ? HISTORY_INDEX_SHAPE : HISTORY_SEGMENT_SHAPE,
   };
 }
 
@@ -93,6 +99,18 @@ export const libraryOk = (d: unknown): boolean => {
 export const historyOk = (d: unknown): boolean => {
   const p = d as Shaped;
   return Array.isArray(p?.tracks) && Array.isArray(p?.plays) && fiveSlot(p.tracks);
+};
+// A history segment (HistorySegment): its key, version and count, five-slot tracks, and four-slot plays
+// (the listened seconds in the fourth), so a single body or another shape is no segment.
+export const segmentOk = (d: unknown): boolean => {
+  if (!historyOk(d)) return false;
+  const p = d as { seg?: unknown; v?: unknown; n?: unknown; plays: unknown[] };
+  return (
+    typeof p.seg === "string" &&
+    typeof p.v === "string" &&
+    typeof p.n === "number" &&
+    (!p.plays.length || (p.plays[0] as unknown[])?.length === 4)
+  );
 };
 
 /** The slot's last good body, or null. Clears the store when it holds another user's key. */
@@ -164,6 +182,21 @@ export async function writeStored(
     await kv.put(key, { u: slot.userKey, text, ...(etag ? { etag } : {}) } satisfies Stored);
   } catch {
     /* quota / private mode: the next visit downloads, as before phase E */
+  }
+}
+
+/** Delete this user's history segment records whose segment the manifest no longer lists (a month
+ *  emptied, a restore). The single bodies ("all") and the library are not segments and stay. */
+export async function dropUnlistedSegments(kv: SearchKV, userKey: string, manifest: HistoryManifest): Promise<void> {
+  try {
+    const listed = new Set(manifest.segments.map(([seg]) => seg));
+    const gone = (await kv.keys()).filter((k) => {
+      const t = decode(k);
+      return t?.[0] === userKey && t[2] === "history" && isSegmentKey(t[3]) && !listed.has(t[3]);
+    });
+    if (gone.length) await kv.del(gone);
+  } catch {
+    /* nothing reachable: the records stay until the next visit */
   }
 }
 

@@ -15,7 +15,9 @@ export type HistoryPayloadShape = {
   albums: string[];
   sources: string[];
   tracks: [string, string, number, number, number][];
-  plays: [number, number, number, 1?][];
+  // Widened with history-days.ts's play (lane 71484, P3): a play merged from the segments is
+  // [t, m, s, 0, listenedS].
+  plays: [number, number, number, (0 | 1)?, number?][];
 };
 
 export type NewPlayRow = {
