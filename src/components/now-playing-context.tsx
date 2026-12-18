@@ -222,6 +222,9 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       /* storage unavailable */
     }
     const now = Date.now();
+    // A touch stamped after now means the wall clock stepped back since: count it as a touch
+    // just now, or the deferral holds until the clock catches up, the whole step (70921-1).
+    if (lastInteractionRef.current !== null && lastInteractionRef.current > now) lastInteractionRef.current = now;
     const decision = evaluateSkew({
       clientBuild: BUILD_ID,
       serverBuild,
