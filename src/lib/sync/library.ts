@@ -86,7 +86,12 @@ export async function syncLibrary(
       // `head` only when the client did not report that page.
       let pageHead: typeof head | null = null;
       const liked = await sp.savedTracks(undefined, (h) => { pageHead = h; });
-      if (await store.storeSavedTracks(liked, { deferRefresh: true, signals: pageHead ?? head })) arrived = true;
+      // A song read twice means a like or unlike shifted the pages mid-read, so another may have
+      // been skipped, and a like and its undo leave the total and the top as they were: stamp a
+      // total no probe returns, so the next sync re-pages (finding 71058-2).
+      const signals = pageHead ?? head;
+      const shifted = new Set(liked.map((t) => t.id)).size !== liked.length;
+      if (await store.storeSavedTracks(liked, { deferRefresh: true, signals: shifted ? { ...signals, total: -1 } : signals })) arrived = true;
       changed = true;
     }
     processed += head.total;
