@@ -23,7 +23,6 @@
 // five days (daily-4a.ts, expireUserCache below).
 import "server-only";
 import { revalidateTag, unstable_cache } from "next/cache";
-import { afterResponse } from "@/lib/after-response";
 import { mintUid, type Uid } from "@/lib/identity";
 import { reportIsolation } from "@/lib/isolation";
 
@@ -68,8 +67,8 @@ export function userCache<A extends unknown[], R>(
     });
     const got = await cached(uid, ...args);
     if (got?.o === uid) return got.v;
-    // The row rides afterResponse(), never awaited: the telemetry host can stall (70128-6).
-    afterResponse(() => reportIsolation("cache-stamp", uid));
+    // The events row is awaited; its telemetry row rides afterResponse() inside (70128-6).
+    await reportIsolation("cache-stamp", uid);
     return fn(uid, ...args);
   };
 }
