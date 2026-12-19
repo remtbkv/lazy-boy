@@ -514,10 +514,13 @@ export function DenHome({
     setDayPending(true);
     // A failed fetch puts the highlight back on the day whose rows are still on screen —
     // it used to leave the new card lit over the old rows with no message (U1).
+    // Except All time in phone search mode: there the strip is the search's scope, and putting a day back would
+    // answer every query for that day alone, a day the user did not pick (finding 71783-F5). The scope stays global.
+    const keepScope = day === "all" && searchMode;
     const apply = (r: DaySettle<TrackStats[]>) => {
       if (r.kind === "show") setTracks(r.rows);
       if (r.kind === "restore") {
-        setSelected(r.selected);
+        if (!keepScope) setSelected(r.selected);
         toast.error("Couldn't load that day");
       }
     };
