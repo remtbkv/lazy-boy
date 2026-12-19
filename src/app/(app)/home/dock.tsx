@@ -730,8 +730,13 @@ function SelectionBadge({
   }
   const isBase = baseIdx >= 0;
   const n = (isBase ? baseIdx : otherIdx) + 1;
+  // Subtract's B and S badges name their group for a screen reader: the row's aria-pressed says
+  // only on or off, the same for both (lane 71787, finding 10).
+  const spoken = action === "subtract" ? (isBase ? "Base" : `Subtract ${n}`) : undefined;
   return (
     <span
+      role={spoken ? "img" : undefined}
+      aria-label={spoken}
       className={cn(
         "flex size-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums",
         isBase
