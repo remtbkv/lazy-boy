@@ -3,7 +3,8 @@
 // blocked dashboard, a full list, duplicate replies, a crash at each step then a rerun, the lock,
 // the dry run, and that no log line carries a friend's name or e-mail.
 //
-// APPROVER_UNDER_TEST points the suite at another copy of approver.mjs (the lane's mutants).
+// APPROVER_UNDER_TEST and FAKES_UNDER_TEST point the suite at other copies of approver.mjs and
+// fakes/ (the lane's mutants).
 
 import fs from "node:fs";
 import os from "node:os";
@@ -13,6 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const DIR = path.resolve(__dirname, "../ops/zenbook-approver");
 const TARGET = process.env.APPROVER_UNDER_TEST ?? path.join(DIR, "approver.mjs");
+const FAKES = process.env.FAKES_UNDER_TEST ?? path.join(DIR, "fakes");
 
 // Typed loosely on purpose: the modules are plain .mjs, loaded by path so a mutant can stand in.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -21,9 +23,9 @@ type Any = any;
 async function load(): Promise<{ approver: Any; fakeApi: Any; fakeMail: Any; fakeDriver: Any }> {
   return {
     approver: await import(/* @vite-ignore */ TARGET),
-    fakeApi: await import(/* @vite-ignore */ path.join(DIR, "fakes/api.mjs")),
-    fakeMail: await import(/* @vite-ignore */ path.join(DIR, "fakes/mail.mjs")),
-    fakeDriver: await import(/* @vite-ignore */ path.join(DIR, "fakes/spotify-allowlist.mjs")),
+    fakeApi: await import(/* @vite-ignore */ path.join(FAKES, "api.mjs")),
+    fakeMail: await import(/* @vite-ignore */ path.join(FAKES, "mail.mjs")),
+    fakeDriver: await import(/* @vite-ignore */ path.join(FAKES, "spotify-allowlist.mjs")),
   };
 }
 
@@ -484,6 +486,32 @@ describe("approver: API, lock and state file", () => {
     expect(errors.join("\n")).toContain("APP_URL, APPROVER_SECRET");
     expect(errors.join("\n")).not.toContain("hunter2");
     expect(fs.existsSync(path.join(home, "approver.lock"))).toBe(false);
+  });
+});
+
+describe("the fake API answers as the app's request-states.ts does", () => {
+  it("same states, same table, and every state x action pair moves, repeats or is refused as nextRequestState says", async () => {
+    const { fakeApi } = await load();
+    const real: Any = await import("@/lib/request-states");
+    expect(fakeApi.STATES).toEqual([...real.REQUEST_STATES]);
+    expect(fakeApi.TRANSITIONS).toEqual(real.TRANSITIONS);
+    const rows = real.REQUEST_STATES.map((s: string, i: number) => ({ id: `s${i}`, name: "N", email: `s${i}@example.invalid`, state: s }));
+    for (const action of real.REQUEST_ACTIONS) {
+      const server = await fakeApi.startFakeApi({ requests: rows });
+      closers.push(() => server.close());
+      for (const row of rows) {
+        const res = await fetch(`${server.url}/api/admin/requests/${row.id}`, {
+          method: "POST",
+          headers: { "x-approver-secret": server.secret, "content-type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        const body = await res.json();
+        const m = real.nextRequestState(row.state, action);
+        const want = m.kind === "illegal" ? [409, row.state] : [200, m.to];
+        expect([res.status, body.state], `${row.state} + ${action}`).toEqual(want);
+        if (m.kind !== "illegal") expect(body.changed).toBe(m.kind === "move");
+      }
+    }
   });
 });
 
