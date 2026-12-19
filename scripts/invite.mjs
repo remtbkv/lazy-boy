@@ -147,6 +147,12 @@ async function revoke(deps, uid) {
   const plat = platform(deps);
   const app = await openApp(deps, plat);
   try {
+    // A request id (what --list shows first) or a mistyped uid names no row: say so instead of
+    // "withdrew", which withdrawInvite's `done` for a missing row would print (lane 71724 F7).
+    if (!(await app.execute({ sql: "SELECT 1 FROM users WHERE uid = ?", args: [uid] })).rows.length) {
+      deps.log(`no user ${uid} (a pending request is removed with --decline <request id>)`);
+      return 1;
+    }
     const noTelemetry = {
       deleteUser: async () => {
         throw new Error("unused");
