@@ -18,6 +18,7 @@ import { createClient } from "@libsql/client";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { segCountStmts } from "./import-tail.mjs";
 import { checkScriptDb, scriptUserOrExit } from "./script-user.mjs";
 
 const USER = scriptUserOrExit(process.argv.slice(2));
@@ -111,4 +112,7 @@ await db.execute(
   "UPDATE meta SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT) WHERE key = 'write_seq'",
 );
 await db.execute("DELETE FROM meta WHERE key = 'home_payload'");
+// The history segments' count step (P3, PLAN §9.1): the rows inserted above count into the
+// `catalog` segment and bump its version, so the browser's stored copy of it is refetched.
+await db.batch(segCountStmts(), "write");
 console.log(`Inserted ${inserted} backfill plays at ${SENTINEL}; write_seq bumped, payload dropped.`);
