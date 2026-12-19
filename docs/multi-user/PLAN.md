@@ -405,6 +405,7 @@ CREATE TABLE events (            -- what the server detected and a person must s
 CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT);
 -- keys: schema_version, min_reader; cooldown:<bucket>; played_at_convention;
 --       lock:spotify_refresh:<uid>; tick_at (the tick's compare-and-set stamp, §7.2);
+--       claim_at (the last tick whose claim answered, the open tab's fallback, §7.6);
 --       daily_at and lock:daily (the daily chores, §7.11)
 ```
 
@@ -1183,9 +1184,11 @@ his ~150 calls a day out of everyone else's share, so the brake trips earlier fo
   runs the same per-user step under the same claim, so an open tab and the cron never harvest one
   user twice in a minute. On a load or a return to the tab it also harvests once if the probe saw a
   track change since the last harvest, at least 60 s apart (B's H4), which is the catch-up for
-  listening the probe could not see. When no tick has stamped `app_meta.tick_at` in 5 minutes (both
-  pingers down, or every tick failing at its claim), the tab's own 2-minute timer makes the user due,
-  so an open app keeps capturing on its own (C §6.3). Today the route harvests whenever the last
+  listening the probe could not see. When no tick's claim has answered in 5 minutes (both pingers
+  down, or every tick failing at its claim), the tab's own 2-minute timer makes the user due,
+  so an open app keeps capturing on its own (C §6.3). The tab reads `app_meta.claim_at`, which a
+  tick writes after its claim answers; `tick_at` is stamped before the claim, and ticks failing at
+  their claim kept it fresh (lane 71739 finding 6, fixed by lane 71773). Today the route harvests whenever the last
   harvest is over a minute old, playing or not (`src/app/api/sync/route.ts:28-31`); a friend with Home
   visible through an 8-hour workday would spend ~240 scarce calls a day that way (C §6.3). The
   browser's zone is written only when it changes (today on every call, `:24-27`).

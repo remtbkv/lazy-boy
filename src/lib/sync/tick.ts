@@ -10,7 +10,8 @@
 //      response bodies, where per-user outcomes would record when each friend listens.
 //   1. The stamp: one tick per window (45 s in Phase 3, 90 s for the interim pinger, §7.9).
 //   2. The claim, one attempt and 5 s: every due active user leased, joined to their token row and
-//      database name. If it fails the tick ends.
+//      database name. If it fails the tick ends. One that answers stamps `claim_at` (the open
+//      tab's fallback reads it, §7.6).
 //   3. Steps under Promise.allSettled, 15 s each (step.ts), each released from its outcome.
 //   4. At most one library rescan, after the harvests, with at least 10 s of the 20 left.
 //   5. The reply within 20 s; whatever has not finished goes to after(). cron-job.org's caller
@@ -472,6 +473,10 @@ async function tick(deps: TickDeps, zenbook: boolean, after: (work: Promise<unkn
   const served = toServe(deps, claim);
   const extra: { rescan?: string } = {};
   const work = (async () => {
+    // The open tab's fallback reads this stamp, not `tick_at`: a tick whose claim fails has
+    // stamped already, so tabs reading the stamp never took over (71739 finding 6). Written
+    // beside the steps, so a slow write delays none of them.
+    const marked = deps.queue.setAppMeta("claim_at", String(now)).catch((e) => console.error(`[tick] claim_at: ${String(e)}`));
     await serve(deps, claim, served, tick, now, clock, false);
     if (replyAt - Date.now() >= deps.config.rescanMinLeftMs) {
       const uid = await maybeRescan(deps, claim, served, now, replyAt).catch((e) => {
@@ -485,6 +490,7 @@ async function tick(deps: TickDeps, zenbook: boolean, after: (work: Promise<unkn
       harvests: served.filter((s) => s.outcome?.trigger).length,
       rescans: extra.rescan ? 1 : 0,
     });
+    await marked;
   })();
   const done = await withDeadline(work.then(() => true), replyAt, () => false);
   if (!done) after(work);
@@ -503,8 +509,9 @@ async function tick(deps: TickDeps, zenbook: boolean, after: (work: Promise<unkn
 
 /** `/api/sync` (§7.6): the same step under the same lease, for the signed-in user only. A load or a
  *  return to the tab (`load`) harvests a change the brake held back, at least 60 s after the last
- *  harvest; the tab's own 2-minute timer runs a step only when no tick has stamped in 5 minutes, so
- *  an open app keeps capturing when both pingers are down. */
+ *  harvest; the tab's own 2-minute timer runs a step only when no tick's claim has answered in 5
+ *  minutes (`claim_at`), so an open app keeps capturing when both pingers are down or every tick
+ *  fails at its claim. */
 export async function runOpenApp(
   deps: TickDeps,
   o: { uid: Uid; load: boolean },
@@ -515,7 +522,7 @@ export async function runOpenApp(
   // (harvest-policy.ts WATCHED_MS). A failed stamp only batches them, so it does not fail the ping.
   await deps.queue.stampTab(o.uid, now).catch((e) => console.error("[sync] tab stamp failed", e));
   if (!o.load) {
-    const at = Number(await deps.queue.getAppMeta("tick_at")) || 0;
+    const at = Number(await deps.queue.getAppMeta("claim_at")) || 0;
     if (now - at < TAB_TAKES_OVER_MS) return { ran: false, reason: "cron" };
   }
   const tick = `tab:${randomUUID()}`;

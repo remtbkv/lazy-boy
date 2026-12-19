@@ -651,6 +651,7 @@ const GLOBAL_KEYS = [
   /^played_at_convention$/,
   /^lock:spotify_refresh:[a-z2-7]{12}$/,
   /^tick_at$/,
+  /^claim_at$/, // the last tick whose claim answered; the open tab's fallback reads it (sync/tick.ts)
   /^daily_at$/,
   /^lock:daily$/,
   /^budget_mode$/, // the app-wide budget mode the daily chores record (src/lib/budget/, CAPACITY §6)
@@ -964,9 +965,9 @@ export async function claimDueUsers(o: { tick: string; now: number; signups: "ow
 
 /** One user's claim, for the open app (§7.6): the same lease, so an open tab and the cron never
  *  harvest one user at once, and the same view. `dueOnly` for the tab's own timer, which makes a
- *  user due only when no tick has run in 5 minutes; a load or a return to the tab leases whether
- *  or not they are due. `users` is empty when the user is leased, paused, not due, or not
- *  `active` (or not the admin under `SIGNUPS=owner`). */
+ *  user due only when no tick's claim has answered in 5 minutes (`claim_at`, sync/tick.ts); a
+ *  load or a return to the tab leases whether or not they are due. `users` is empty when the user
+ *  is leased, paused, not due, or not `active` (or not the admin under `SIGNUPS=owner`). */
 export async function claimUser(o: {
   uid: Uid;
   tick: string;
