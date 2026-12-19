@@ -15,6 +15,9 @@ export async function isOwnerSignIn(profileId: string | undefined): Promise<bool
   const admin = phase1Owner();
   if (!process.env.SPOTIFY_OWNER_ID && !admin) return false;
   const owner = process.env.SPOTIFY_OWNER_ID || (admin ? await forUser(admin).getMeId() : null);
-  if (!owner) return false;
+  if (!owner) {
+    console.error("[auth] SPOTIFY_OWNER_ID is unset and no me_id is stored: refusing sign-in");
+    return false;
+  }
   return profileId === owner;
 }
