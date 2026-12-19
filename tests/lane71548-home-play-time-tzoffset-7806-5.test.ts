@@ -54,16 +54,17 @@ const track: TrackStats = {
 
 function serverHome(tz: number): string {
   return html(
-    createElement(UserProvider, {
-      uid: "ownerownerow",
-      children: createElement(DenHome, {
+    createElement(
+      UserProvider,
+      { uid: "ownerownerow" } as Parameters<typeof UserProvider>[0],
+      createElement(DenHome, {
         daily: [{ day: "2026-12-18", plays: 1, uniqueTracks: 1, durationMs: 200_000 }],
         allTime: { plays: 1, durationMs: 200_000, since: PLAYED },
         initialDay: "2026-12-18",
         initialTracks: [track],
         tz,
       } as Parameters<typeof DenHome>[0]),
-    }),
+    ),
   );
 }
 

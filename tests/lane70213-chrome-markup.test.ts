@@ -22,7 +22,7 @@ async function render(pathname: string, playing: null | { isPlaying: boolean } =
   const { DenChrome } = await import("@/app/(app)/chrome");
   const { UserProvider } = await import("@/components/user-context");
   return renderToStaticMarkup(
-    createElement(UserProvider, { uid: "u70213aaaaaa", children: createElement(DenChrome, { name: "Rem", image: null }) }),
+    createElement(UserProvider, { uid: "u70213aaaaaa" } as Parameters<typeof UserProvider>[0], createElement(DenChrome, { name: "Rem", image: null })),
   );
 }
 
