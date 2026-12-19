@@ -52,6 +52,20 @@ vi.mock("@/lib/spotify", () => ({
 }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (k: string) => (k === "tzoffset" ? { value: state.tz } : undefined) }),
+  headers: async () => new Headers(),
+}));
+// Lane 71710: production's route runs the cron's step (runOpenApp) behind requireRouteUser; both
+// stubbed, the step counted as a harvest.
+vi.mock("@/lib/require-user", async () => {
+  const { mintUid } = await import("@/lib/identity");
+  return { requireRouteUser: async () => ({ uid: mintUid(process.env.OWNER_UID as string), admin: true }) };
+});
+vi.mock("@/lib/sync/tick-deps", () => ({ liveTickDeps: () => ({}) }));
+vi.mock("@/lib/sync/tick", () => ({
+  runOpenApp: async () => {
+    state.harvests++;
+    return { ran: true };
+  },
 }));
 vi.mock("@/lib/sync/history", () => ({
   // A harvest stamps last_sync, as the real one does, so the route's 60 s debounce answers the
@@ -182,6 +196,7 @@ describe("70155-8: /api/sync writes user_tz_offset only when it changes", () => 
       const r = await POST();
       const b = (await r.json()) as { skipped?: unknown };
       answers.push(b.skipped === true ? "debounced" : "synced");
+      await new Promise((res) => setTimeout(res, 20)); // the route writes the offset without awaiting it
       vi.setSystemTime(Date.now() + 30_000);
     }
     return answers;
@@ -199,6 +214,10 @@ describe("70155-8: /api/sync writes user_tz_offset only when it changes", () => 
       CREATE TRIGGER IF NOT EXISTS lane70205_tz_upd AFTER UPDATE ON meta WHEN NEW.key = 'user_tz_offset'
         BEGIN UPDATE lane70205_tz_writes SET n = n + 1; END;
     `);
+    // Lane 71710: production's forUser serves only a uid an identity read named in this process.
+    const { forUserAt } = await import("@/lib/db");
+    const { mintUid } = await import("@/lib/identity");
+    forUserAt(mintUid(process.env.OWNER_UID as string), "lazyboy");
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-10T15:00:00Z"));
     state.tz = "-300";
@@ -212,7 +231,9 @@ describe("70155-8: /api/sync writes user_tz_offset only when it changes", () => 
     console.log(
       `70155-8: answers ${answers.join(",")}; user_tz_offset writes = ${n}, harvests = ${state.harvests} (want 1)`,
     );
-    expect(answers).toEqual(["synced", "debounced", "synced", "debounced", "synced", "debounced"]);
+    // Lane 71710: production's route has no 60 s debounce (the step's lease and policy decide), so
+    // every POST runs it; the offset is still written once.
+    expect(answers).toEqual(["synced", "synced", "synced", "synced", "synced", "synced"]);
     expect(n).toBe(1);
     expect(await stored()).toBe("-300");
   });
@@ -224,6 +245,7 @@ describe("70155-8: /api/sync writes user_tz_offset only when it changes", () => 
     state.tz = "-240";
     const { POST } = await import("@/app/api/sync/route");
     expect((await POST()).status).toBe(200);
+    await new Promise((res) => setTimeout(res, 20));
     const n = (await writes()) - before;
     console.log(`70155-8 control: writes for one POST after the offset changed to -240 = ${n} (want 1)`);
     expect(n).toBe(1);

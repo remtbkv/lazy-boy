@@ -1,57 +1,44 @@
 // Lane 70162 (hand mutants over src/app/api/): what /api/sync (the open tab's history sync)
 // promises in its own comments and no test held. Red on one mutant of src/app/api/sync/route.ts each:
-//   M61  the tzoffset cookie is clamped to [-720, 840] minutes before it is stored (:37);
-//   M62  a harvest skipped on the cooldown is not ledgered as the tab's burn (:61-63);
-//   M63  a Spotify 429 answers 200 `skipped: "rate-limited"`, never a 500 to the background poll (:66-68).
-// Stubs as in tests/budget-routes.test.ts.
+//   M61  the tzoffset cookie is clamped to [-720, 840] minutes before it is stored;
+//   M62  a harvest skipped on the cooldown is not ledgered as the tab's burn;
+//   M63  a Spotify 429 answers 200 `skipped: "rate-limited"`, never a 500 to the background poll.
+//
+// Lane 71710 (converge/final): production's route runs the cron's own step (sync/tick.ts
+// runOpenApp) and harvests nothing itself, so the stubs are its dependencies now: the gate, the
+// budget mode, the user's store, the cookie jar and runOpenApp. M61 and the 500 control hold as
+// written. M62 and M63 moved with the harvest: the step books the call only when it harvests
+// (tick-deps.ts) and classifies a 429 as the step's "rate-limited" outcome (step.ts), which the
+// route answers with a 200; the 429 case here pins that answer at the route.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   tzCookie: undefined as string | undefined,
   tzWrites: [] as number[],
-  ledger: [] as string[],
-  harvest: "added" as "added" | "cooldown" | "429" | "500",
-  SpotifyError: class SpotifyError extends Error {
-    constructor(
-      public status: number,
-      message: string,
-    ) {
-      super(message);
-    }
-  },
+  step: "ran" as "ran" | "rate-limited" | "throw",
 }));
 
-vi.mock("@/lib/auth", () => ({
-  auth: async () => ({ user: {}, uid: "aaaaaaaaaaaa", admin: true }),
-  spotifyAccessTokenFor: async () => "tok",
+vi.mock("@/lib/require-user", () => ({
+  requireRouteUser: async () => ({ uid: "aaaaaaaaaaaa", admin: true }),
 }));
-vi.mock("@/lib/spotify", () => ({
-  SpotifyError: state.SpotifyError,
-  spotifyCooldownMs: () => 0,
-  spotifyClient: () => ({}),
-}));
+vi.mock("@/lib/budget/mode", () => ({ currentMode: async () => "normal" }));
 vi.mock("@/lib/db", () => ({
-  getBudgetMode: async () => "normal",
   forUser: () => ({
     setUserTzOffset: async (m: number) => {
       state.tzWrites.push(m);
     },
-    getLastSync: async () => null,
-    ledgerSyncCall: async (kind: string) => {
-      state.ledger.push(kind);
-    },
-    acquireLock: async () => "owner",
+    setUserTz: async () => {},
   }),
 }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (n: string) => (n === "tzoffset" && state.tzCookie !== undefined ? { value: state.tzCookie } : undefined) }),
+  headers: async () => new Headers(),
 }));
-vi.mock("@/lib/sync/history", () => ({
-  syncRecentPlays: async () => {
-    if (state.harvest === "cooldown") return { added: 0, skipped: "cooldown" };
-    if (state.harvest === "429") throw new state.SpotifyError(429, "Spotify is rate-limiting — try again shortly.");
-    if (state.harvest === "500") throw new state.SpotifyError(500, "Spotify 500");
-    return { added: 1 };
+vi.mock("@/lib/sync/tick-deps", () => ({ liveTickDeps: () => ({}) }));
+vi.mock("@/lib/sync/tick", () => ({
+  runOpenApp: async () => {
+    if (state.step === "throw") throw new Error("store blip");
+    return { ran: true, outcome: state.step === "rate-limited" ? "rate-limited" : "harvested", trigger: null };
   },
 }));
 
@@ -62,8 +49,7 @@ describe("/api/sync (lane 70162)", () => {
   beforeEach(() => {
     state.tzCookie = undefined;
     state.tzWrites = [];
-    state.ledger = [];
-    state.harvest = "added";
+    state.step = "ran";
   });
 
   it("M61: a tzoffset cookie outside [-720, 840] is stored clamped", async () => {
@@ -75,26 +61,17 @@ describe("/api/sync (lane 70162)", () => {
     expect(state.tzWrites).toEqual([840, -720, 300]);
   });
 
-  it("M62: a harvest skipped on the cooldown is not ledgered; one that ran is", async () => {
-    state.harvest = "cooldown";
-    expect(await (await sync()).json()).toMatchObject({ ok: true, added: 0, skipped: "cooldown" });
-    state.harvest = "added";
-    await sync();
-    await settle();
-    expect(state.ledger).toEqual(["sync_onload"]);
-  });
-
-  it("M63: a Spotify 429 answers 200 skipped rate-limited, never a 500", async () => {
-    state.harvest = "429";
+  it("M63: a step whose harvest met a 429 answers 200 with its outcome, never a 500", async () => {
+    state.step = "rate-limited";
     const res = await sync();
     expect({ status: res.status, body: await res.json() }).toMatchObject({
       status: 200,
-      body: { ok: true, skipped: "rate-limited" },
+      body: { ok: true, ran: true, outcome: "rate-limited" },
     });
   });
 
-  it("control: another Spotify failure is a 500", async () => {
-    state.harvest = "500";
+  it("control: a step that throws is a 500", async () => {
+    state.step = "throw";
     expect((await sync()).status).toBe(500);
   });
 });
