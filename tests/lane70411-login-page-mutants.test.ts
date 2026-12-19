@@ -69,26 +69,28 @@ describe("70411: /login's error text", () => {
     authMock.mockResolvedValue(null);
     const t = alertText(await render({ error: "SpotifyNotRegistered" }));
     console.log(`70411 SpotifyNotRegistered alert: ${t}`);
-    expect(t).toContain("Spotify didn't let this account in.");
+    // 71732 L1 (lane 71715 section 2): the invite-only line.
+    expect(t).toContain("Lazy Boy is invite-only, and Spotify doesn't know this account yet. Ask to join first.");
     expect(t).not.toContain("SpotifyNotRegistered");
   });
 
-  it("an errored session with ?error=AccessDenied shows the no-place-yet message (production's invite text, lane 71710; main said single-user)", async () => {
+  it("an errored session with ?error=AccessDenied shows the no-invite-in-this-browser message (71732 L1; production's invite text before it, lane 71710)", async () => {
     authMock.mockResolvedValue({ ...LIVE, error: "RefreshAccessTokenError" });
     const t = alertText(await render({ error: "AccessDenied" }));
-    expect(t).toBe("This Spotify account has no place on Lazy Boy yet. Ask Rem for one with the request form at /join.");
+    expect(t).toBe("This browser doesn't have your invite. Open the link Rem sent you on this device, then connect again. Lost it? Ask Rem for a new one.");
   });
 
   it("a repeated ?error= shows the first value's message", async () => {
     authMock.mockResolvedValue(null);
     const t = alertText(await render({ error: ["AccessDenied", "Configuration"] }));
     console.log(`70411 repeated error alert: ${t}`);
-    expect(t).toBe("This Spotify account has no place on Lazy Boy yet. Ask Rem for one with the request form at /join.");
+    expect(t).toBe("This browser doesn't have your invite. Open the link Rem sent you on this device, then connect again. Lost it? Ask Rem for a new one.");
   });
 
   it("an unknown code is named in the fallback", async () => {
     authMock.mockResolvedValue(null);
     const t = alertText(await render({ error: "OAuthCallbackError" }));
-    expect(t).toBe("Sign-in didn't complete (OAuthCallbackError). Try again.");
+    // 71732 L1: the generic line, then the code apart in small muted text.
+    expect(t).toBe("Sign-in didn't finish. Try again.OAuthCallbackError");
   });
 });

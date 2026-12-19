@@ -4,7 +4,8 @@ import { auth } from "@/lib/auth";
 import { login } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { ClearUserStorage } from "@/components/clear-user-storage";
-import { loginErrorMessage } from "@/lib/login-error";
+import { signupsMode } from "@/lib/identity";
+import { loginErrorCode, loginErrorMessage } from "@/lib/login-error";
 
 export default async function LoginPage({
   searchParams,
@@ -16,6 +17,10 @@ export default async function LoginPage({
   const { error, on } = await searchParams;
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const failed = loginErrorMessage(first(error), first(on));
+  const failedCode = loginErrorCode(first(error), first(on));
+  // The way in for a friend, only while the door is open (SIGNUPS=invite); shut, /join only
+  // says it isn't taking requests.
+  const open = signupsMode() === "invite";
 
   return (
     <main className="flex flex-1 items-center justify-center p-6">
@@ -41,6 +46,7 @@ export default async function LoginPage({
         {failed && (
           <p role="alert" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">
             {failed}
+            {failedCode && <span className="mt-1 block text-xs text-muted-foreground">{failedCode}</span>}
           </p>
         )}
         <form action={login}>
@@ -52,6 +58,11 @@ export default async function LoginPage({
             and the <Link href="/privacy">Privacy Policy</Link>.
           </p>
         </form>
+        {open && (
+          <p className="text-sm text-muted-foreground [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4">
+            New here? <Link href="/join">Ask to join</Link>.
+          </p>
+        )}
       </div>
     </main>
   );

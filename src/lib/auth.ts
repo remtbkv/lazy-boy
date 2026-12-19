@@ -7,7 +7,7 @@ import { cookies } from "next/headers";
 import { cache } from "react";
 import { mintUid, ownerUid, type IdentityVerdict, type Uid } from "@/lib/identity";
 import { stopDeadGrant } from "@/lib/app-db";
-import { readIdentity, resolveSignIn, signedInUser, signInRedirect } from "@/lib/identity-read";
+import { readIdentity, resolveSignIn, signedInUser, signInRedirect, type SignInProfile } from "@/lib/identity-read";
 import { REQUEST_COOKIE, verifyRequestCookie } from "@/lib/request-cookie";
 import { spotifyScopes } from "@/lib/scopes";
 import { gateJwt, sessionFields, signInClaims } from "@/lib/session-gate";
@@ -127,6 +127,20 @@ export function tokenForTick(uid: Uid): Promise<UserTokens | null> {
   return core.tokenForTick(uid);
 }
 
+/** The signIn callback's answer: true, or where a refused sign-in lands. The request cookie is
+ *  read first, so a friend whose account Spotify's allowlist refuses (/v1/me's 403) and who holds
+ *  a request lands back on /join, where that request stands; without one, /login. The 403 returns
+ *  before resolveSignIn, so the invite stays unclaimed and the same link connects once Rem adds
+ *  the account in Spotify's User Management. */
+export async function signInDecision(profile: SignInProfile | undefined): Promise<string | boolean> {
+  // Phase 4a: the request this sign-in may claim, from the signed cookie /join left.
+  const rid = verifyRequestCookie((await cookies()).get(REQUEST_COOKIE)?.value, Date.now());
+  if (profile?.id === SPOTIFY_NOT_REGISTERED) return rid ? "/join?error=spotify" : "/login?error=SpotifyNotRegistered";
+  if (profile?.id === SPOTIFY_UNAVAILABLE) return "/login?error=SpotifyUnavailable";
+  const o = await resolveSignIn(profile ?? {}, Date.now(), rid);
+  return o.kind === "allowed" ? true : signInRedirect(o);
+}
+
 export const { handlers, signIn, signOut, auth } = NextAuth({
   // We serve on the loopback IP (127.0.0.1) and wrap the route handler, a non-standard
   // host setup. Trust it explicitly so Auth.js never refuses the host with a generic
@@ -181,15 +195,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     // Runs before jwt, so a refused account never reaches the token write below. The app
     // database decides by Spotify's account_id (identity-read.ts), under SIGNUPS: the admin's
     // row, or from Phase 4a an invite the request cookie names; a refusal is AccessDenied or a
-    // named case on /login.
-    async signIn({ profile }) {
-      if (profile?.id === SPOTIFY_NOT_REGISTERED) return "/login?error=SpotifyNotRegistered";
-      if (profile?.id === SPOTIFY_UNAVAILABLE) return "/login?error=SpotifyUnavailable";
-      // Phase 4a: the request this sign-in may claim, from the signed cookie /join left.
-      const rid = verifyRequestCookie((await cookies()).get(REQUEST_COOKIE)?.value, Date.now());
-      const o = await resolveSignIn(profile ?? {}, Date.now(), rid);
-      return o.kind === "allowed" ? true : signInRedirect(o);
-    },
+    // named case on /login (Spotify's 403 with a request cookie: /join, signInDecision above).
+    signIn: ({ profile }) => signInDecision(profile),
     async jwt({ token, account, profile }) {
       const t = token as SpotifyToken;
       // Initial sign-in: name the user on the cookie (uid, session epoch, auth_time, from the

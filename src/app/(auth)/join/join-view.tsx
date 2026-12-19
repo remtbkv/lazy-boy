@@ -12,9 +12,21 @@ const ERRORS: Record<string, string> = {
   busy: "Too many requests just now. Try again in an hour.",
   waiting: "Too many requests are waiting for Rem just now. Try again in a few days.",
   full: "Lazy Boy is full: Spotify lets it have five people, Rem included.",
-  link: "That link has expired or was already used. Ask Rem for a new one.",
+  link: "That link has expired or was already used. If you've connected before, sign in. Otherwise ask Rem for a new one.",
   unavailable: "Something went wrong on our side. Try again in a minute.",
 };
+
+// `spotify`: Spotify's 403 at sign-in for a browser holding a request cookie (auth.ts
+// signInDecision), worded by where that request stands. A cookie whose request is gone gets
+// /login's no-request line, above the form.
+function spotifyRefusal(state: RequestState): string {
+  if (state === "pending") return "Rem hasn't added you yet. He'll send a link when you're in.";
+  if (state === null) return "Lazy Boy is invite-only, and Spotify doesn't know this account yet. Ask to join first.";
+  return (
+    "Spotify didn't let this account in yet. Either Rem hasn't finished adding you, or the Spotify account open in " +
+    "this browser uses a different e-mail than the one you gave. Check spotify.com/account, then try again or tell Rem."
+  );
+}
 
 function Consent() {
   return (
@@ -69,7 +81,8 @@ export function JoinView({
   closed?: boolean;
   held?: number | null;
 }) {
-  const failed = closed && state === null ? ERRORS.closed : error ? (ERRORS[error] ?? null) : null;
+  const failed =
+    closed && state === null ? ERRORS.closed : error === "spotify" ? spotifyRefusal(state) : error ? (ERRORS[error] ?? null) : null;
   return (
     <main className="flex flex-1 items-center justify-center p-6">
       {/* A friend's sign-in starts here: this browser forgets every user's stored data first, as /login
