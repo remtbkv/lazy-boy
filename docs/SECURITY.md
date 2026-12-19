@@ -293,6 +293,12 @@ every friend with one redeploy.
    during the withdrawal claims nothing, and one that landed first keeps the account and the
    withdrawal refuses (lane 71712 finding 6; lane 71760, 71724 F5). A failed destroy puts the row
    back as it was, and the next withdrawal holds it again.
+   [Lane 71770: each command also takes `--env <file>`, the file `vercel env pull
+   --environment=production <file>` writes; its `TURSO_PLATFORM_TOKEN` replaces the Keychain's
+   when it has a value. The script refuses a file inside the repo (R8 in
+   docs/multi-user/review-security.md), and a pull of any other environment. The pulled file holds
+   every production variable Vercel lets the CLI read, so delete it after use. `--dry-run` prints
+   what `--approve`, `--revoke` or `--decline` would change and writes nothing.]
 5. The friend connects, from the browser that filled in the form or through the link; their
    sign-in claims the invite once, by compare-and-set (`claimInvite`; T9,
    `tests/isolation/claim-signin.test.ts`). An unclaimed invite expires on its 14th day.

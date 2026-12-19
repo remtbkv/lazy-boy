@@ -118,8 +118,11 @@ src/app/(auth)/join/     the request form (Phase 4a): /join, POST /api/join, /ap
 src/lib/deletion.ts      the deletion job (PLAN §12.3), statements as data so scripts/user.mjs runs
                          the same SQL; deletion-runtime.ts binds it in the runtime; account.ts is
                          Log out and Disconnect; daily-4a.ts the chores 4a adds
-scripts/invite.mjs       --list / --approve / --revoke / --decline (Rem runs it: e-mails);
-scripts/user.mjs         --disable / --enable / --remove; both via turso-mac.mjs (Keychain token)
+scripts/invite.mjs       --list / --approve / --revoke / --decline (Rem runs it: e-mails); Node
+                         built-ins only, so any branch runs it without node_modules; --env <the
+                         `vercel env pull` file, outside the repo> or the Keychain token; --dry-run;
+                         refuses an app database at another schema (lane 71770)
+scripts/user.mjs         --disable / --enable / --remove; via turso-mac.mjs (Keychain token)
 src/lib/identity.ts      the uid, the branded Uid, the identity check, phase1Owner() (the owner
                          for the session-less paths); identity-read.ts reads it (and sign-in's
                          account_id link) from the app database, naming the user's database

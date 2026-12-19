@@ -93,6 +93,13 @@ Up to four friends (Spotify's development mode allows five accounts, yours inclu
    e-mail.
 4. **You approve**: `node scripts/invite.mjs --approve <request id>`. It creates their database and
    prints a join link (good for 14 days) to send them.
+
+`invite.mjs` uses only Node's built-ins, so it runs from this repo on any branch, without
+`npm ci`. It finds the Turso platform token in the macOS Keychain item `lazyboy-turso-platform`,
+or in production's variables pulled to a file outside the repo:
+`vercel env pull --environment=production ~/.lazyboy-prod.env`, then add
+`--env ~/.lazyboy-prod.env` to each command and delete the file afterward. `--dry-run` shows
+what `--approve`, `--revoke` or `--decline` would change without changing it.
 5. **They connect** with Spotify, from the browser they requested in or through the link.
 
 A friend leaves with Disconnect, or `node scripts/user.mjs --remove <uid>`; `SIGNUPS=owner` and a

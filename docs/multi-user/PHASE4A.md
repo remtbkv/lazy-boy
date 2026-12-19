@@ -52,6 +52,13 @@ Numbered as the brief's items.
    Management reminder; on an approved request, a new link), `--revoke <uid>`, `--decline <request>`. A crash
    leaves a `provisioning` row that `--approve` resumes and `--revoke` removes. Platform token from the Keychain
    item `lazyboy-turso-platform` (`scripts/turso-mac.mjs`), never printed. The 14-day expiry is a daily chore.
+   [Lane 71770, Dec 19, 2026: `invite.mjs` no longer imports `turso-mac.mjs` or anything in `src/`. It carries
+   copies of the user schema, the join-token hash and the withdrawal's statements, which
+   `tests/lane71770-invite-standalone.test.ts` holds equal to `src/lib/user-schema.ts`, `request-cookie.ts` and `deletion.ts`,
+   and it refuses an app database whose `schema_version` is not the one its SQL is written for (2). It talks
+   to Turso through `@libsql/client` when the checkout has it and through its own Hrana HTTP client when it does
+   not. `--env <file>` takes the platform token from a `vercel env pull --environment=production` file outside
+   the repo, the Keychain's when the file has none; `--dry-run` writes nothing.]
 3. **The claim.** `app-db.ts claimInvite`: PLAN §5.1's compare-and-set, keyed on the request the signed cookie
    names: `invited`, no `account_id`, not the admin, under 14 days, request `approved`; binds `account_id` and the
    real Spotify id, copies the terms accepted, marks the request `claimed`, in one transaction.
