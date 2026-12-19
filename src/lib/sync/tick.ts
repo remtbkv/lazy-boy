@@ -35,6 +35,7 @@ import {
   IDLE_PROBE_EVERY_MS,
   PROBE_EVERY_MS,
   backoffMs,
+  dormant,
   nextDue,
   syncStateFor,
   type HarvestTrigger,
@@ -189,13 +190,26 @@ function boundToken(user: ClaimedUser, read: TickDeps["tokenFor"], fromClaim?: T
 }
 
 /** What the queue keeps after a step. A user claimed early (an open tab's load) keeps their due
- *  time unless it was a backoff's; a due one moves two minutes on (five when idle), or into backoff. */
-function releaseFor(u: ClaimedUser, o: StepOutcome, now: number): Release {
+ *  time unless it was a backoff's; a due one moves two minutes on (five when idle), or into backoff.
+ *  A dormant friend's next step is the next backstop (lane 71769, 71740 For Rem 4). */
+function releaseFor(u: ClaimedUser, o: StepOutcome, now: number, backstopMs: number, asleep: boolean): Release {
   const early = u.nextProbeAt > now + EARLY_MS;
   // A step that worked ends a backoff: the user rejoins at their phase as one who fell behind,
   // not at the backoff's end, up to 60 minutes away (71739 finding 4).
   const ended = early && u.state === "backoff";
   const keepsDue = early && !ended;
+  // A dormant friend's next step is the next backstop: 2 hours after the last harvest.
+  if (asleep && (o.code === "ok" || o.code === "quota" || o.code === "rate-limited" || o.code === "no-token")) {
+    const last = o.harvestedAt ?? u.lastHarvestAt ?? now;
+    return {
+      state: "idle", // unprobed, so never known to be playing
+      nextProbeAt: Math.max(last + backstopMs, nextDue(u.uid, u.nextProbeAt, now)),
+      failures: 0,
+      lastError: o.code === "ok" ? null : o.code,
+      lastOkAt: o.code === "ok" ? now : null,
+      lastHarvestAt: o.harvestedAt,
+    };
+  }
   switch (o.code) {
     case "ok":
     case "quota":
@@ -263,6 +277,8 @@ async function serve(
     openApp,
     takeHarvest: claim.rpProbation ? () => !harvestTaken && (harvestTaken = true) : null,
   };
+  // An open tab's step is never dormant: the friend is using the app.
+  const asleep = (u: ClaimedUser) => !openApp && dormant(u, now);
 
   const settle = async (s: Served, o: StepOutcome) => {
     if (o.cooldown) {
@@ -271,7 +287,7 @@ async function serve(
     // A blob or key the deployment cannot read: nothing about the user is written (§5.3), and
     // the lease lapses on its own.
     if (o.code === "decrypt") return;
-    const released = await queue.releaseLease(s.user.uid, tick, clock(), releaseFor(s.user, o, now));
+    const released = await queue.releaseLease(s.user.uid, tick, clock(), releaseFor(s.user, o, now, config.backstopMs, asleep(s.user)));
     if (o.code === "invalid-grant" && released) {
       // §5.4 step 1: stop at once and keep the data. Only once the release has landed, so a step
       // that outlived its lease writes nothing. The request path's one batch (status by
@@ -298,6 +314,7 @@ async function serve(
               token: s.token,
               deadline,
               queue: { lastHarvestAt: u.lastHarvestAt, quotaDay: u.quotaDay, rpCalls: u.rpCalls, tabAt: u.tabAt, countRpCall: (day) => queue.countRpCall(u.uid, day) },
+              dormant: asleep(u),
             },
             view,
           ),
@@ -330,7 +347,7 @@ async function serve(
         u.lastError === "not-registered" &&
         (okNow.some((uid) => uid !== u.uid) || claim.okRecent.some((o) => o.uid !== u.uid && o.at > refusedAt));
       if (alone && !u.isAdmin && (await queue.moveStatus(u.uid, "active", "removed", now).catch(() => false))) {
-        await queue.releaseLease(s.user.uid, tick, clock(), { ...releaseFor(s.user, s.outcome!, now), state: "idle" }).catch(() => {});
+        await queue.releaseLease(s.user.uid, tick, clock(), { ...releaseFor(s.user, s.outcome!, now, config.backstopMs, asleep(s.user)), state: "idle" }).catch(() => {});
       } else {
         await settle(s, s.outcome!).catch(() => {});
       }
@@ -357,8 +374,9 @@ async function maybeRescan(deps: TickDeps, claim: Claim, served: Served[], now: 
   const mode = await deps.budgetMode();
   const floorMs = LIBRARY_RESCAN_MS[mode];
   if (floorMs === null) return null;
+  // A dormant friend gets none (harvest-policy.ts dormant); the tick's rescan is never an open tab's.
   const due = served
-    .filter((s) => s.outcome?.code === "ok" && s.store && (s.user.nextRescanAt === null || s.user.nextRescanAt <= now))
+    .filter((s) => s.outcome?.code === "ok" && s.store && !dormant(s.user, now) && (s.user.nextRescanAt === null || s.user.nextRescanAt <= now))
     .sort((a, b) => (a.user.nextRescanAt ?? 0) - (b.user.nextRescanAt ?? 0));
   const s = due[0];
   if (!s || !(await deps.queue.claimRescan(s.user.uid, now, now + RESCAN_RETRY_MS))) return null;

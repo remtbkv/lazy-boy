@@ -125,7 +125,18 @@ export type HarvestInput = {
   openApp: boolean;
   /** When the user's tab last pinged /api/sync (`sync_state.tab_at`); null or absent when never. */
   tabAt?: number | null;
+  /** A friend with no sign-in for 30 days (`dormant`): the backstop alone fires. */
+  dormant?: boolean;
 };
+
+/** No sign-in for this long and a friend drops to the 2-hour backstop alone: no probe, no library
+ *  rescan, next step 2 hours on (lane 71769, 71740 For Rem 4, pending Rem). The admin never does,
+ *  nor a user with no stamp, nor a step an open tab runs. */
+export const DORMANT_AFTER_MS = 30 * 86_400_000;
+
+export function dormant(u: { isAdmin: boolean; lastSignIn: number | null }, now: number): boolean {
+  return !u.isAdmin && u.lastSignIn !== null && now - u.lastSignIn >= DORMANT_AFTER_MS;
+}
 
 /** Which trigger fires, or null. Ordered so a harvest the cron would make anyway is tagged as
  *  the cron's, and `open-app` marks only the catch-ups opening the app added. */
@@ -133,6 +144,7 @@ export function decideHarvest(i: HarvestInput): HarvestTrigger | null {
   if (i.now < i.cooldownUntil) return null;
   const since = i.lastHarvestAt === null ? Infinity : i.now - i.lastHarvestAt;
   if (since < MIN_GAP_MS) return null;
+  if (i.dormant) return since >= i.backstopMs ? "backstop" : null;
   const p = i.probe;
   // Past the app's budget (`all`) the tail, its retry and opening the app wait for the 30-minute
   // batch too, or they alone carry a heavy day past the ban line (lane 71750, 71735 row 1).

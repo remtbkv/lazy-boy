@@ -56,6 +56,8 @@ export type StepContext = {
   /** Epoch ms: no Spotify call starts after it. */
   deadline: number;
   queue: StepQueue;
+  /** No sign-in for 30 days (harvest-policy.ts dormant): no probe, the backstop alone. */
+  dormant?: boolean;
 };
 
 /** The tick's view, the same for every step: app-wide scalars, no user's data. */
@@ -172,7 +174,7 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   let probeFailed: StepCode | null = null;
   let obs: PlayerObservation = null;
   let cooldown: StepOutcome["cooldown"] = null;
-  if (now >= (view.cooldowns.player ?? 0)) {
+  if (!ctx.dormant && now >= (view.cooldowns.player ?? 0)) {
     try {
       obs = await spotifyClient(ctx.uid, ctx.token, false, "cron-probe").resources.playerState();
       probeOk = true;
@@ -218,6 +220,7 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
     cooldownUntil: view.cooldowns["recently-played"] ?? 0,
     openApp: view.openApp,
     tabAt: ctx.queue.tabAt,
+    dormant: ctx.dormant,
   });
   if (!trigger || Date.now() >= ctx.deadline) return outcome(settled(), { probe, cooldown });
   if (view.takeHarvest && !view.takeHarvest()) return outcome(settled(), { probe, cooldown });

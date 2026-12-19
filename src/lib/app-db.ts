@@ -205,6 +205,12 @@ export async function recordSignIn(uid: string, spotifyId: string, now: number):
     sql: "UPDATE users SET last_sign_in = :now, spotify_id = :sid WHERE uid = :uid",
     args: { uid, sid: spotifyId, now },
   });
+  // A friend back from 30 days without a sign-in sits up to 2 hours from their next step
+  // (harvest-policy.ts dormant): the sign-in brings it to now. A backoff keeps its time.
+  await one({
+    sql: "UPDATE sync_state SET next_probe_at = :now WHERE uid = :uid AND next_probe_at > :now AND state != 'backoff'",
+    args: { uid, now },
+  });
 }
 
 /** The one writer of `users.status` (PLAN.md §4.2): a compare-and-set from the status the
@@ -827,6 +833,9 @@ export type ClaimedUser = {
   rpCalls: number;
   /** When their tab last pinged /api/sync (`tab_at`, stampTab); null when never. */
   tabAt: number | null;
+  /** `users.last_sign_in`: 30 days without one and a friend drops to the backstop alone
+   *  (harvest-policy.ts dormant). */
+  lastSignIn: number | null;
 };
 
 /** The claim's answer: the leased users and what the tick needs once for everyone. */
@@ -851,7 +860,7 @@ export type Claim = {
 
 const ACTIVE_LEASABLE = `u.status = 'active' AND (:signups = 'invite' OR u.is_admin = 1)`;
 const CLAIMED_COLS = `s.uid, u.db_name, u.spotify_id, u.is_admin, t.blob, t.expires_at, s.state, s.next_probe_at, s.next_rescan_at,
-                      s.failures, s.last_error, s.last_harvest_at, s.quota_day, s.rp_calls, s.tab_at`;
+                      s.failures, s.last_error, s.last_harvest_at, s.quota_day, s.rp_calls, s.tab_at, u.last_sign_in`;
 const toClaimed = (r: Record<string, unknown>): ClaimedUser => ({
   uid: mintUid(String(r.uid)),
   dbName: String(r.db_name),
@@ -868,6 +877,7 @@ const toClaimed = (r: Record<string, unknown>): ClaimedUser => ({
   quotaDay: r.quota_day == null ? null : String(r.quota_day),
   rpCalls: Number(r.rp_calls),
   tabAt: numOrNull(r.tab_at),
+  lastSignIn: numOrNull(r.last_sign_in),
 });
 
 type ClaimArgs = { tick: string; now: number; signups: "owner" | "invite"; until: number; day: string; recent: number };
