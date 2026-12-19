@@ -102,6 +102,12 @@ export const DELETION_SQL = {
   clearStalled: `DELETE FROM events WHERE ${STALLED} AND ${IF_DELETING}`,
   withdraw: `DELETE FROM users WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
   withdrawRequest: `DELETE FROM requests WHERE uid = :uid AND status IN ('pending', 'approved')`,
+  // A withdrawal takes an invite out of the claimable state before it destroys anything, so a claim
+  // landing mid-withdrawal finds no `invited` row (claimInvite) and no active user is left without a
+  // database (lane 71724 F5). A destroy that fails puts the invite back as it was (releaseInvite); a
+  // withdrawal cut off between the two resumes on the `provisioning` row.
+  holdInvite: `UPDATE users SET status = 'provisioning' WHERE uid = :uid AND status = 'invited' AND account_id IS NULL AND is_admin = 0`,
+  releaseInvite: `UPDATE users SET status = 'invited' WHERE uid = :uid AND status = 'provisioning' AND account_id IS NULL AND is_admin = 0`,
 } as const;
 
 // The telemetry store's statements (§4.1, §12.3 step 3, §12.5). Every table with a `user_id`
@@ -268,8 +274,17 @@ export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<D
   try {
     g = await guard(deps, uid, row);
     if ("refused" in g) return { kind: "refused", reason: g.refused };
+  } catch {
+    return { kind: "pending", step: "destroy" };
+  }
+  if (row.status === "invited") {
+    const [held] = await deps.exec([s(DELETION_SQL.holdInvite, { uid })]);
+    if (held.rowsAffected !== 1) return { kind: "refused", reason: "status" };
+  }
+  try {
     for (const name of g.existing) await deps.destroy(name);
   } catch {
+    if (row.status === "invited") await deps.exec([s(DELETION_SQL.releaseInvite, { uid })]).catch(() => {});
     return { kind: "pending", step: "destroy" };
   }
   await deps.exec([s(DELETION_SQL.withdrawRequest, { uid }), s(DELETION_SQL.withdraw, { uid })]);
