@@ -3,9 +3,11 @@
 // (TURSO_DATABASE_URL = the scratch file, HOME = the helpers' scratch folder, so the backups land
 // there), on a Scan folder of exactly 70 playlists plus two that must not match. The control runs
 // on the empty store: the script must stop at its 70-playlist check before any insert.
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ownerStore } from "./owner-store";
-import { play, q, runScript } from "./lane8112-helpers";
+import { play, q, runScript, scratch } from "./lane8112-helpers";
 
 const owner = ownerStore();
 
@@ -57,8 +59,16 @@ describe("backfill-scan (lane 70240)", () => {
     // The dry run leaves meta alone too: the payload stays and write_seq does not move (finding 70408-2).
     expect(await q("SELECT key FROM meta WHERE key = 'home_payload'")).toHaveLength(1);
     expect(Number((await q("SELECT value FROM meta WHERE key = 'write_seq'"))[0].value)).toBe(seq);
+    // The backup, written on the dry run too (finding 71401-2, lane 71642): one file per Scan
+    // playlist plus MANIFEST.txt, under the child's HOME (the helpers' scratch folder).
+    const backup = path.join(scratch, "Downloads", "lazyboy-scan-backup");
+    expect(readdirSync(backup)).toHaveLength(71);
+    expect(readFileSync(path.join(backup, "Cleaned_ Mix 0.txt"), "utf8")).toBe("Song a\tArtist\ta\nSong b\tArtist\tb\n");
+    const manifest = readFileSync(path.join(backup, "MANIFEST.txt"), "utf8");
+    expect(manifest).toContain("\n2\tCleaned: Mix 0\n");
+    expect(manifest).toContain("\n2 unique tracks across 70 playlists\n");
 
-    const run = runScript("backfill-scan.mjs", ["--run"], { db: false });
+    const run =runScript("backfill-scan.mjs", ["--run"], { db: false });
     expect(run.status, run.out).toBe(0);
     expect(run.out).toContain("Inserted 1 backfill plays");
     expect(
