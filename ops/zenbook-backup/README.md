@@ -96,10 +96,21 @@ ssh ubuntu 'chmod 700 ~/lazyboy-backup/backup.py'
 Two new variables in `~/lazyboy-backup/env`: `LAZYBOY_APP_URL` (`https://lazyboy-app-<org>.turso.io`)
 and `LAZYBOY_APP_RO_TOKEN`, a read-only token for `lazyboy-app` minted inside the pipe that writes it,
 never printed (`turso db tokens create lazyboy-app --read-only`). Then one run by hand,
-`ssh ubuntu systemctl --user start lazyboy-backup.service`, and `tail -10 ~/lazyboy-backup/backup.log` (one line per step, ten in all):
-`prune friends`, `ok turso:lazyboy`, `ok turso:lazyboy-app … users=1 …`, `ok zenbook`, `ok backstop`,
+`ssh ubuntu systemctl --user start lazyboy-backup.service`, and `tail -11 ~/lazyboy-backup/backup.log` (one line per step, eleven in all
+since lane 71755 added the leftover sweep; ten before):
+`prune friends`, `raw leftovers`, `ok turso:lazyboy`, `ok turso:lazyboy-app … users=1 …`, `ok zenbook`, `ok backstop`,
 `check ok`. Rollback: `cp -p ~/lazyboy-backup/backup.py.pre-4a ~/lazyboy-backup/backup.py` (it backs up
-no friend only while no friend exists).
+no friend only while no friend exists), until the door opens.
+
+**At door-open (before `SIGNUPS=invite`, lane 71737 F8):** delete the pre-4a copy, so no rollback can
+restore a script that dumps `lazyboy-app` and the telemetry file with no row filter:
+
+```bash
+ssh ubuntu 'rm ~/lazyboy-backup/backup.py.pre-4a'
+```
+
+From then on, roll back only to an earlier commit of this file, which keeps the filter:
+`git show <commit>:ops/zenbook-backup/backup.py > <file>`, then the `scp` and `chmod` above.
 
 ## Installing this version over Phase 4a's (lane 71531's merge, not installed as of Dec 18, 2026)
 
