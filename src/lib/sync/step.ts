@@ -76,7 +76,18 @@ export type StepView = {
    *  refusal (Claim.rpProbation): true for the first step that asks, false for the rest, whose
    *  triggers stay pending for a later tick. */
   takeHarvest: (() => boolean) | null;
+  /** The tick's turns at a bucket whose stored cooldown lapsed lately (tick.ts reprobeTurns);
+   *  absent, every step calls when it likes. */
+  turn?: (bucket: TurnBucket) => Promise<Turn>;
 };
+
+export type TurnBucket = "player" | "recently-played";
+/** A step's turn at a bucket. `go` false: the tick's first call to it drew a 429, so this step
+ *  leaves the bucket alone, as it would a cooling one. `run` sends the call; `pass` is for a step
+ *  that took the first turn and sends nothing, so the others need not wait for it. */
+export type Turn = { go: boolean; run<T>(call: () => Promise<T>): Promise<T>; pass(): void };
+export const OPEN_TURN: Turn = { go: true, run: (call) => call(), pass: () => {} };
+const turnAt = (view: StepView, bucket: TurnBucket): Promise<Turn> => (view.turn ? view.turn(bucket) : Promise.resolve(OPEN_TURN));
 
 export class NoTokenError extends Error {
   constructor() {
@@ -174,9 +185,10 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   let probeFailed: StepCode | null = null;
   let obs: PlayerObservation = null;
   let cooldown: StepOutcome["cooldown"] = null;
-  if (!ctx.dormant && now >= (view.cooldowns.player ?? 0)) {
+  const playerTurn = !ctx.dormant && now >= (view.cooldowns.player ?? 0) ? await turnAt(view, "player") : null;
+  if (playerTurn?.go) {
     try {
-      obs = await spotifyClient(ctx.uid, ctx.token, false, "cron-probe").resources.playerState();
+      obs = await playerTurn.run(() => spotifyClient(ctx.uid, ctx.token, false, "cron-probe").resources.playerState());
       probeOk = true;
     } catch (e) {
       const code = spotifyFailure(e) ?? tokenFailure(e);
@@ -223,18 +235,26 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
     dormant: ctx.dormant,
   });
   if (!trigger || Date.now() >= ctx.deadline) return outcome(settled(), { probe, cooldown });
+  // A step the probation tick does not give its one harvest leaves the bucket alone and takes no turn.
   if (view.takeHarvest && !view.takeHarvest()) return outcome(settled(), { probe, cooldown });
+  // Before the count, so a step that waits and then leaves the bucket alone counts no call.
+  const rpTurn = await turnAt(view, "recently-played");
+  if (!rpTurn.go || Date.now() >= ctx.deadline) {
+    rpTurn.pass();
+    return outcome(settled(), { probe, cooldown });
+  }
 
   // The count first, awaited, so a lost write cannot undercount (§7.5 item 1).
   try {
     await ctx.queue.countRpCall(day);
   } catch {
+    rpTurn.pass();
     return outcome("store-error", { probe, cooldown });
   }
   const sp = spotifyClient(ctx.uid, ctx.token, false, `harvest:${trigger}`);
   let plays: RecentPlay[];
   try {
-    plays = await sp.recentlyPlayed(50);
+    plays = await rpTurn.run(() => sp.recentlyPlayed(50));
   } catch (e) {
     const code = spotifyFailure(e) ?? tokenFailure(e);
     if (code === "quota") {

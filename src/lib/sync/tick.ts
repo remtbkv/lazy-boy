@@ -42,10 +42,10 @@ import {
   type HarvestTrigger,
 } from "@/lib/harvest-policy";
 import type { Uid } from "@/lib/identity";
-import { spotifyClient, type OwnedToken } from "@/lib/spotify";
+import { SpotifyError, spotifyClient, type OwnedToken } from "@/lib/spotify";
 import { LIBRARY_SCAN_PACE_MS } from "@/lib/sync/library";
-import { NoTokenError, runStep, type StepCode, type StepOutcome, type StepStore, type StepView } from "@/lib/sync/step";
-import type { UserTokens } from "@/lib/token-core";
+import { NoTokenError, OPEN_TURN, runStep, type StepCode, type StepOutcome, type StepStore, type StepView, type Turn, type TurnBucket } from "@/lib/sync/step";
+import { RefreshError, type UserTokens } from "@/lib/token-core";
 
 /** The app-database statements the tick runs (app-db.ts in production). */
 export type TickQueue = Pick<
@@ -277,6 +277,7 @@ async function serve(
     cooldowns: claim.cooldowns,
     openApp,
     takeHarvest: claim.rpProbation ? () => !harvestTaken && (harvestTaken = true) : null,
+    turn: reprobeTurns(claim.cooldowns, now),
   };
   // An open tab's step is never dormant: the friend is using the app.
   const asleep = (u: ClaimedUser) => !openApp && dormant(u, now);
@@ -540,4 +541,45 @@ export async function runOpenApp(
   const served = toServe(deps, claim);
   await serve(deps, claim, served, tick, now, () => now + (Date.now() - started), o.load);
   return { ran: true, outcome: served[0].outcome?.code, trigger: served[0].outcome?.trigger ?? null };
+}
+
+/** How long after a bucket's stored cooldown runs out its calls still take turns. The client caps
+ *  a ban's cooldown at 30 minutes (client.ts PERSIST_COOLDOWN_CAP_MS), so a lapse may come with
+ *  the ban still on. */
+const REPROBE_MS = 30 * 60_000;
+const CLOSED_TURN: Turn = { go: false, run: (call) => call(), pass: () => {} };
+
+/** One call at a time at a bucket whose cooldown lapsed in the last REPROBE_MS (71739 finding 7).
+ *  Every step reads the claim's one snapshot and they run together, and the client's in-process
+ *  ban stops only the sends that start after the first 429 has come back, so each claimed step
+ *  drew a refusal. Now the first step to reach the bucket sends alone; the rest wait for its
+ *  answer, leave the bucket alone for this tick if it was a 429 (as the next tick's view would),
+ *  and call if it was anything else. Only that one bit passes between the steps. */
+function reprobeTurns(cooldowns: Record<string, number>, now: number): StepView["turn"] {
+  const lapsed = (b: TurnBucket) => {
+    const until = cooldowns[b];
+    return until !== undefined && until <= now && now - until < REPROBE_MS;
+  };
+  const first = new Map<TurnBucket, Promise<boolean>>();
+  return async (bucket) => {
+    if (!lapsed(bucket)) return OPEN_TURN;
+    const ahead = first.get(bucket);
+    if (ahead) return (await ahead) ? OPEN_TURN : CLOSED_TURN;
+    let answered!: (callsGo: boolean) => void;
+    first.set(bucket, new Promise<boolean>((r) => (answered = r)));
+    return {
+      go: true,
+      run: async (call) => {
+        try {
+          const v = await call();
+          answered(true);
+          return v;
+        } catch (e) {
+          answered(!(e instanceof SpotifyError && e.status === 429));
+          throw e;
+        }
+      },
+      pass: () => answered(true),
+    };
+  };
 }
