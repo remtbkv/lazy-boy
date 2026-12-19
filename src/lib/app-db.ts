@@ -770,6 +770,10 @@ export type Claim = {
    *  removes a friend only when someone else's calls worked after that friend's previous refusal
    *  (§7.8), whichever tick served them. */
   okRecent: { uid: Uid; at: number }[];
+  /** A `cooldown:recently-played` is stored and no user's `last_harvest_at` is at or past it: the
+   *  bucket was refused and nothing has landed since, so once it lapses a tick sends one harvest,
+   *  not one per pending user (lane 71750, 71735 row 2; PLAN §7.8). */
+  rpProbation: boolean;
 };
 
 const ACTIVE_LEASABLE = `u.status = 'active' AND (:signups = 'invite' OR u.is_admin = 1)`;
@@ -810,7 +814,9 @@ const viewStatements = ({ day, signups, recent }: ClaimArgs): InStatement[] => [
     sql: `SELECT
             (SELECT COALESCE(SUM(rp_calls), 0) FROM sync_state WHERE quota_day = :day) AS rp_total,
             (SELECT count(*) FROM users u WHERE ${ACTIVE_LEASABLE}) AS active_users,
-            (SELECT value FROM app_meta WHERE key = 'daily_at') AS daily_at`,
+            (SELECT value FROM app_meta WHERE key = 'daily_at') AS daily_at,
+            (SELECT NOT EXISTS (SELECT 1 FROM sync_state h WHERE h.last_harvest_at >= CAST(c.value AS INTEGER))
+               FROM app_meta c WHERE c.key = 'cooldown:recently-played') AS rp_probation`,
     args: { day, signups },
   },
   "SELECT key, value FROM app_meta WHERE key LIKE 'cooldown:%'",
@@ -826,6 +832,7 @@ function toClaim(leased: ResultSet, [view, cooldowns, ok]: ResultSet[]): Claim {
     dailyAt: numOrNull(v.daily_at),
     cooldowns: Object.fromEntries(cooldowns.rows.map((r) => [String(r.key).slice("cooldown:".length), Number(r.value)])),
     okRecent: ok.rows.map((r) => ({ uid: mintUid(String(r.uid)), at: Number(r.last_ok_at) })),
+    rpProbation: Number(v.rp_probation) === 1,
   };
 }
 

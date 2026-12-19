@@ -206,6 +206,9 @@ async function serve(
   openApp: boolean,
 ): Promise<void> {
   const { config, queue } = deps;
+  // After a recently-played refusal, until a harvest lands: one per tick, so the users the ban held
+  // back do not all send at the lapse, each into a ban one call can test (71735 finding 3).
+  let harvestTaken = false;
   const view: StepView = {
     now,
     rpTotal: claim.rpTotal,
@@ -214,6 +217,7 @@ async function serve(
     backstopMs: config.backstopMs,
     cooldowns: claim.cooldowns,
     openApp,
+    takeHarvest: claim.rpProbation ? () => !harvestTaken && (harvestTaken = true) : null,
   };
 
   const settle = async (s: Served, o: StepOutcome) => {

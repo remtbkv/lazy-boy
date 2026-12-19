@@ -66,6 +66,10 @@ export type StepView = {
   cooldowns: Record<string, number>;
   /** A load or a return to the tab (§7.6). */
   openApp: boolean;
+  /** Null: every step may harvest. Otherwise the tick's one harvest after a recently-played
+   *  refusal (Claim.rpProbation): true for the first step that asks, false for the rest, whose
+   *  triggers stay pending for a later tick. */
+  takeHarvest: (() => boolean) | null;
 };
 
 export class NoTokenError extends Error {
@@ -204,6 +208,7 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
     openApp: view.openApp,
   });
   if (!trigger || Date.now() >= ctx.deadline) return outcome(settled(), { probe, cooldown });
+  if (view.takeHarvest && !view.takeHarvest()) return outcome(settled(), { probe, cooldown });
 
   // The count first, awaited, so a lost write cannot undercount (§7.5 item 1).
   try {
