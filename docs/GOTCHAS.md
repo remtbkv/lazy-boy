@@ -464,6 +464,14 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   rollback moves it too, because a build without P3 bumps nothing: a lane 71491 probe had such a
   build rename a song in a month with no new row, and that month's version stayed put. The route
   answers a tab still on the old token with 409.
+- **What a cached callback throws goes to the server log, so it carries no user data.** On a
+  stale entry Next answers the stale value and reruns the callback in the background; if that
+  throws it logs `revalidating cache with key: <key>` and the error (next 16.2.6
+  `unstable-cache.js`, the isStale branch), and Node prints the error's own properties. The
+  history segment's "moved" error once carried the body it read, so a month's album, art and
+  context names reached the function log (finding 71761 F2). Pass what a caller's catch needs
+  outside the error: `db.ts` `movedSegments` is a WeakMap keyed by the error. The key itself
+  (uid, db name, epoch, segment, version) is in that line and cannot be kept out.
 - **A client must never treat "HTTP 200" as "a payload I can read", and never let a failed
   request leave a spinner up.** Same incident, second half: the search box hung on "Searching…"
   indefinitely, which was NOT the stale shape (that degrades to the server fallback) but a
