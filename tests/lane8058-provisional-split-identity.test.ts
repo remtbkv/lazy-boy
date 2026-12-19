@@ -27,7 +27,7 @@ const NOW = Date.parse("2026-12-03T15:05:00.000Z");
 
 describe("8040-2: provisional confirmation with one song on two track-id rows", () => {
   it("control: one row per song, the count going up confirms", () => {
-    const prov: Provisional = { row: row("single", 1), at: NOW - 60_000, day: "2026-12-03", basePlays: 3 };
+    const prov: Provisional = { row: row("single", 1), at: NOW - 60_000, day: "2026-12-03", basePlays: 3, runMs: 0 };
     const server = [row("single", 4)];
     const out = reconcilePlays(server, [prov], NOW);
     expect(out.remaining).toEqual([]);
@@ -42,6 +42,7 @@ describe("8040-2: provisional confirmation with one song on two track-id rows", 
       at: NOW - 60_000,
       day: "2026-12-03",
       basePlays: 3,
+      runMs: 0,
     };
     const server = [row("single", 3), row("album", 2, { lastPlayed: "2026-12-03T15:04:00.000Z" })];
     const out = reconcilePlays(server, [prov], NOW);
@@ -66,7 +67,7 @@ describe("8040-2: provisional confirmation with one song on two track-id rows", 
     // View at mint: single x3, album x1, so basePlays = 4. The sync lands before the store has
     // the play: the rows are unchanged, 4 is not more than 4, so the play is re-added.
     const view = [row("single", 3), row("album", 1)];
-    const prov: Provisional = { row: row("album", 1), at: NOW - 60_000, day: "2026-12-03", basePlays: songPlays(view, "Song", "Artist") };
+    const prov: Provisional = { row: row("album", 1), at: NOW - 60_000, day: "2026-12-03", basePlays: songPlays(view, "Song", "Artist"), runMs: 0 };
     const out = reconcilePlays(view, [prov], NOW);
     expect(out.remaining).toEqual([prov]);
     // Then the store records it on the album row (1 -> 2): confirmed.

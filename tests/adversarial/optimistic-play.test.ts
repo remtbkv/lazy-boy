@@ -37,6 +37,7 @@ const prov = (
   at,
   day,
   basePlays,
+  runMs: 0,
 });
 
 const NOW = Date.parse("2026-08-20T12:00:00.000Z");
@@ -215,6 +216,7 @@ describe("a pending provisional waits for the store", () => {
     at: T,
     day: "2026-10-21",
     basePlays: 0,
+    runMs: 0,
   };
 
   it("a new song's row from a pending play is marked pending", () => {

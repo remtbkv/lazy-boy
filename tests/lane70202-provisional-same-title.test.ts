@@ -35,7 +35,7 @@ describe("a provisional play keeps to its own artist's song", () => {
   });
 
   it("the other artist's new play does not confirm the provisional", () => {
-    const prov: Provisional = { row: row("M83", 1, "2026-10-14T17:59:00Z"), at: NOW - 10_000, day: "2026-10-14", basePlays: 0 };
+    const prov: Provisional = { row: row("M83", 1, "2026-10-14T17:59:00Z"), at: NOW - 10_000, day: "2026-10-14", basePlays: 0, runMs: 0 };
     const server = [row("The xx", 3, "2026-10-14T17:58:00Z")];
     const { rows, remaining } = reconcilePlays(server, [prov], NOW);
     expect(remaining).toHaveLength(1);

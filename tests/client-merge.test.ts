@@ -27,6 +27,7 @@ const prov = (name: string, at: number, day = "2026-08-10", basePlays = 0): Prov
   at,
   day,
   basePlays,
+  runMs: 0,
 });
 
 describe("reconcilePlays", () => {
