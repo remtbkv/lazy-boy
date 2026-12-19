@@ -90,6 +90,8 @@ src/app/api/cron/daily/  the daily chores (lib/daily-chores.ts; Vercel cron, 09:
                          (lib/token-rekey.ts), then Phase 4a's (daily-4a.ts:
                          deletion retries, day 4 of revoked, invite expiry, sweeps, the
                          cron-job.org jobs). Each isolated; answers 200; notifies nobody
+                         itself: the failed chores' names go to app_meta.daily_failed, which
+                         the health check reads (71806-F4)
 src/app/api/cron/probe/  the planted probe (CRON_SECRET only): one forged cache entry, read back,
                          exactly one isolation event (PHASE4A.md §5)
 src/app/api/admin/requests/  the Zenbook approver's API (lane 71775; APPROVER_SECRET in the
@@ -109,7 +111,10 @@ src/app/api/cron/store-bench/  store round-trip timings from a production functi
 src/app/api/cron/health/ the hourly health check (cron-job.org, failure e-mail): the owner's
                          capture, isolation events (lazyboy-app's `events`, each reported once),
                          the daily stamp, Turso's pace, the budget mode, a quiet CPU meter,
-                         token blobs under a key other than TOKEN_KEYS' first (lib/health.ts)
+                         token blobs under a key other than TOKEN_KEYS' first (lib/health.ts);
+                         since lane 71807 also a friend with no successful step for 2 h, a chore
+                         the last daily run failed, the telemetry store failing for 50 min, and a
+                         pace mark over 50 h old
 src/app/api/cron/lease/  the tick worker's lease (lib/tick-lease.ts): TICK_SECRET alone opens it
                          (no cron secret does); a 2 h Turso group token, the telemetry token and
                          the asked active users' current access tokens, never a refresh token or
