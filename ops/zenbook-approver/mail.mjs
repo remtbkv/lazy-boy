@@ -13,7 +13,9 @@
 //   - the topmost Authentication-Results header (the one Rem's reply gained last, at the
 //     bot mailbox's own provider; a sender cannot put a header above it) shows dkim=pass for
 //     REM_ADDR's domain (header.d, or header.i's domain) or spf=pass with smtp.mailfrom in that
-//     domain. AUTHSERV_ID, when set in the env file, must name that header's server;
+//     domain [lane 71796, M1 of lane 71780's section 7: spf=pass alone no longer counts, since SPF
+//     covers the envelope sender and for gmail.com passes for mail from any Gmail user; dkim=pass
+//     only]. AUTHSERV_ID, when set in the env file, must name that header's server;
 //   - it is not an auto-reply (an Auto-Submitted header other than "no");
 //   - the first line that is neither blank nor quoted (">") is ok/okay/yes/y or no/n, any case,
 //     trailing "." or "!" allowed.
@@ -300,7 +302,7 @@ function domainOf(v) {
   return s.includes("@") ? s.slice(s.lastIndexOf("@") + 1) : s;
 }
 
-/** Whether the topmost Authentication-Results header shows dkim=pass or spf=pass for `domain`.
+/** Whether the topmost Authentication-Results header shows dkim=pass for `domain` (lane 71796: SPF alone no longer).
  *  Returns a reason string when it does not. */
 export function authVerdict(headers, domain, authservId = null) {
   const top = headers.find((h) => h.name === "authentication-results");
@@ -311,7 +313,7 @@ export function authVerdict(headers, domain, authservId = null) {
   for (const r of ar.results) {
     if (r.result !== "pass") continue;
     if (r.method === "dkim" && (domainOf(r.props["header.d"]) === d || (r.props["header.i"] && domainOf(r.props["header.i"]) === d))) return null;
-    if (r.method === "spf" && r.props["smtp.mailfrom"] && domainOf(r.props["smtp.mailfrom"]) === d) return null;
+    // Lane 71796 (M1): no spf=pass alone; SPF for gmail.com passes for any Gmail sender.
   }
   return "auth-not-pass";
 }

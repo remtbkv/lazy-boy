@@ -304,10 +304,11 @@ describe("Authentication-Results parsing", () => {
     expect(ar.results[1].props["smtp.mailfrom"]).toBe("rem@gmail.com");
   });
 
-  it("accepts spf=pass alone with mailfrom in Rem's domain, and dkim header.d alone", () => {
+  // Lane 71796 (M1): spf=pass alone, which gmail.com gives any Gmail sender, is refused.
+  it("refuses spf=pass alone with mailfrom in Rem's domain; accepts dkim header.d alone", () => {
     const h = (v: string) => headerList(`Authentication-Results: ${v}\r\n\r\n`);
-    expect(authVerdict(h("mx.example; spf=pass smtp.mailfrom=rem@gmail.com"), "gmail.com")).toBeNull();
-    expect(authVerdict(h("mx.example; spf=pass smtp.mailfrom=gmail.com"), "gmail.com")).toBeNull();
+    expect(authVerdict(h("mx.example; spf=pass smtp.mailfrom=rem@gmail.com"), "gmail.com")).toBe("auth-not-pass");
+    expect(authVerdict(h("mx.example; spf=pass smtp.mailfrom=gmail.com"), "gmail.com")).toBe("auth-not-pass");
     expect(authVerdict(h("mx.example; dkim=pass header.d=gmail.com"), "gmail.com")).toBeNull();
     expect(authVerdict(h("mx.example; dkim = pass (good) header.d = GMAIL.COM"), "gmail.com")).toBeNull();
     expect(authVerdict(h("mx.example; dkim=pass header.d=mail.gmail.com"), "gmail.com")).toBe("auth-not-pass");
