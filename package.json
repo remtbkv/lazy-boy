@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "s=0; vitest run || s=1; node --test src/lib/store-diff.test.ts || s=1; node scripts/test-build-skew.mjs || s=1; node scripts/test-ledger.mjs || s=1; node scripts/test-playlist-sync.mjs || s=1; node --test ops/zenbook-meter/meter-proxy.test.mjs || s=1; node --test ops/zenbook-meter/meter-proxy-70212.test.mjs || s=1; node --test ops/zenbook-meter/meter-proxy-70690.test.mjs || s=1; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/zenbook-backup || s=1; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/zenbook-meter || s=1; exit $s"
+    "test": "s=0; tsc --noEmit -p tsconfig.tests.json || s=1; vitest run || s=1; node --test src/lib/store-diff.test.ts || s=1; node scripts/test-build-skew.mjs || s=1; node scripts/test-ledger.mjs || s=1; node scripts/test-playlist-sync.mjs || s=1; node --test ops/zenbook-meter/meter-proxy.test.mjs || s=1; node --test ops/zenbook-meter/meter-proxy-70212.test.mjs || s=1; node --test ops/zenbook-meter/meter-proxy-70690.test.mjs || s=1; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/zenbook-backup || s=1; PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s ops/zenbook-meter || s=1; exit $s"
   },
   "dependencies": {
     "@base-ui/react": "^1.5.0",

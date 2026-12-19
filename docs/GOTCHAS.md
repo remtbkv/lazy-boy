@@ -28,7 +28,8 @@ instead of re-investigating. (Pairs with `CLAUDE.md`, `AGENTS.md`, and the other
   so the dev server starts returning 500s / `ERR_INCOMPLETE_CHUNKED_ENCODING` and
   client navigation (`router.push`) silently fails. Symptom: arrow-key/link nav
   "doesn't work" even though the code is fine. Fix: stop dev, build (or not), then
-  restart dev clean. To just typecheck without disturbing dev, prefer `npx tsc --noEmit`.
+  restart dev clean. To just typecheck without disturbing dev, prefer `npx tsc --noEmit`
+  (the app; it skips *.test.ts) and `npx tsc --noEmit -p tsconfig.tests.json` (the tests).
 - **Session is a 30-day persistent JWT** (`src/lib/auth.ts`); the cookie just marks
   who's logged in. **Spotify tokens live in the DB** (`meta.spotify_tokens`), which
   is the source of truth, NOT the cookie. This exists because Spotify's PKCE refresh
