@@ -704,7 +704,9 @@ are easy to break:
   the form's `clearStored` also ends storing for the page load: a
   payload still in flight lands after it and would put the copy back. `clearThisBrowser` ends it
   too (search-cache.ts reads `browserCleared()` beside `ended`), so a payload 200 landing after the
-  signed-out 401 or `leaveForAnotherUser` is not written back either (finding 8349-2). The form calls `clearStored`
+  signed-out 401 or `leaveForAnotherUser` is not written back either (finding 8349-2). The signed-out 401 can answer one history segment
+  while the months that answered 200 before it, and the library body, wait for the idle parse, which
+  would store them after the clear (finding 71761 F1). The form calls `clearStored`
   before `clearThisBrowser`: its clear opens `lb-search@<uid>`, and IndexedDB runs one name's opens
   and deletes in the order they were made, so an open after the delete re-creates the database
   (finding 8319-1). For the same reason, once `ended` is set `openDb` refuses every open but that
