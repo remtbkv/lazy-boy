@@ -188,8 +188,10 @@ export class HttpClient {
       }
       // Outside the try: a token that names someone else is not a network error to retry.
       const bearer = await this.bearer();
-      // A token getter takes real time: another request's 429 may have opened a window meanwhile.
-      if (cooldownUntil > Date.now()) continue;
+      // A token getter takes real time: another request's 429 may have opened a window meanwhile,
+      // the shared one or a long ban on this request's bucket (70972-1, its bucket half since the
+      // converge: a long ban no longer sets the shared window). The loop's top answers either.
+      if (cooldownUntil > Date.now() || (bucketUntil.get(bucketOf(path)) ?? 0) > Date.now()) continue;
       if (counted !== null && (sends > 0 || !path.includes("recently-played"))) {
         await countRpCall(counted, quotaDay(Date.now())).catch((e) => console.error(`[spotify] brake count: ${String(e)}`));
       }
