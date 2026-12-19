@@ -30,12 +30,14 @@ const { refreshHistoryAction } = await import("@/app/(app)/history-actions");
 const { setBudgetMode } = await import("@/lib/db");
 
 describe("Home's history refresh follows the budget mode", () => {
-  it("normal mode: the refresh harvests (control)", async () => {
+  // Lane 71710: production's refresh makes no recently-played call in any mode (the cron's step
+  // captures, PLAN §7.6), so the normal-mode control answers ok with none.
+  it("normal mode: the refresh answers ok and makes no recently-played call", async () => {
     await setBudgetMode("normal");
     state.recentCalls = 0;
     const r = await refreshHistoryAction("latest", 14, null);
     expect(r.ok).toBe(true);
-    expect(state.recentCalls).toBe(1);
+    expect(state.recentCalls).toBe(0);
   });
 
   it("freeze: the refresh makes no recently-played call (only the cron tick captures)", async () => {

@@ -2,7 +2,7 @@
 // gate answered (`forUser(user.uid)`), never a fixed one. In Phase 1 the gate admits only
 // OWNER_UID, so no real caller tells `forUser(user.uid)` from `forUser(OWNER_UID)`; this test
 // admits a second uid at the gate (as Phase 2's will) and holds that the action then fails on
-// that uid's missing database (forUser: "no database is mapped to user") instead of answering
+// that uid's missing database (forUser: "no database is named for user") instead of answering
 // Rem's rows. Real history-actions and db.ts over the throwaway local store holding Rem's plays;
 // the gate is a stand-in.
 import { describe, expect, it, vi } from "vitest";
@@ -34,8 +34,8 @@ describe("70178: the history actions read the gated uid's store", () => {
         },
       ]),
     ).toBe(1);
-    await expect(dayTracksAction("2026-12-01")).rejects.toThrow(/no database is mapped/);
-    await expect(allTimePlaysAction()).rejects.toThrow(/no database is mapped/);
-    await expect(refreshHistoryAction("all", 14, null)).rejects.toThrow(/no database is mapped/);
+    await expect(dayTracksAction("2026-12-01")).rejects.toThrow(/no database is named/);
+    await expect(allTimePlaysAction()).rejects.toThrow(/no database is named/);
+    await expect(refreshHistoryAction("all", 14, null)).rejects.toThrow(/no database is named/);
   });
 });

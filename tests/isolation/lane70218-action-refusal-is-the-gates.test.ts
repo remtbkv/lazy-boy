@@ -4,7 +4,7 @@
 // unavailable gate returned) still passed every cell: the caller falls through with `user.uid`
 // undefined, and forUser / getSpotify throw on it, which fail() turns into `{ ok: false, error:
 // <that message> }`. No data is reached in Phase 1, but the refused caller sees the internal error
-// text ("no database is mapped to user undefined") in place of the gate's answer, and the next
+// text ("no database is named for user undefined") in place of the gate's answer, and the next
 // phase's mapping is all that stands between that fall-through and a read. This pins that a
 // refused caller gets the gate's own refusal, byte for byte, from every non-auth action in
 // actions.ts. The control does the same for an unavailable gate (the retry answer), which a check

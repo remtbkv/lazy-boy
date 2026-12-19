@@ -30,5 +30,13 @@ delete process.env.TELEMETRY_AUTH_TOKEN;
 // above. A test about an unset or different owner sets its own; the per-user template is
 // unset unless a test provisions its own files (tests/isolation/).
 process.env.OWNER_UID = "ownerownerow";
+// Lane 71710: production's forUser serves only a uid an identity read or a claim has named in this
+// process (db.ts userDbNames). Main's suites reach the owner's store through pages, actions and
+// routes with no identity read, so the owner's database is named here, as Phase 1 named it: Rem's
+// `lazyboy`, the file above. Every other uid still has to be named first.
+{
+  const g = globalThis as unknown as { __lbUserDbNames?: Map<string, string> };
+  (g.__lbUserDbNames ??= new Map()).set("ownerownerow", "lazyboy");
+}
 delete process.env.STORE_URL_TEMPLATE;
 delete process.env.VERCEL_ENV;

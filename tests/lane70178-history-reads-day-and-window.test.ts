@@ -77,7 +77,9 @@ describe("70178: the day, window and cap of Home's history reads", { shuffle: fa
 
   it("dailyStatsAction reads past 14 days when the strip asks for more", async () => {
     expect(await ownerStore().recordPlays([rec("far", noon(150))])).toBe(1);
-    const all = await dailyStatsAction(200);
+    // Lane 71710: production serves only the width Home sends (DAILY_STATS_DAYS, PLAN §6.6).
+    const { DAILY_STATS_DAYS } = await import("@/lib/history-days");
+    const all = await dailyStatsAction(DAILY_STATS_DAYS);
     expect(all.map((d) => d.day)).toContain(localDay(150));
   });
 

@@ -3,7 +3,7 @@
 // (playlists/page.tsx:21, playlists/[id]/page.tsx:30). With the gate kept but the store taken
 // from Phase 1's owner (D8, G2: `(await requirePageUser()) && forUser(phase1Owner()!)`) every
 // existing test passes, because each mocks the gate as the owner. This pins the uid the page reads:
-// a gated uid that is not the owner's gets forUser's refusal ("no database is mapped to user"),
+// a gated uid that is not the owner's gets forUser's refusal ("no database is named for user"),
 // never the owner's playlists. Unreachable end to end in Phase 1 (ownerOnlyLookup admits
 // OWNER_UID alone), so the case holds the page's own line, the second fence behind the gate.
 //
@@ -50,7 +50,7 @@ describe("70706: the Playlists pages read the store of the uid their gate return
       (e: Error) => e.message,
     );
     console.log(`[70706 G2] friend -> ${r}`);
-    expect(r).toMatch(/no database is mapped to user/);
+    expect(r).toMatch(/no database is named for user/);
   });
 
   it("the detail page, gated as a friend: forUser refuses, the owner's cached tracks are never read (D8)", async () => {
@@ -60,7 +60,7 @@ describe("70706: the Playlists pages read the store of the uid their gate return
       (e: Error) => e.message,
     );
     console.log(`[70706 D8] friend -> ${r}`);
-    expect(r).toMatch(/no database is mapped to user/);
+    expect(r).toMatch(/no database is named for user/);
   });
 
   it("control: gated as the owner, both pages render", async () => {
