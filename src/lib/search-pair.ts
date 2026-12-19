@@ -140,11 +140,14 @@ export class SearchPair<L extends Payload, H extends Payload> {
   /** doRefresh's patch: `patch` returns the patched payload, or null when nothing changed.
    *  "refetch": no payload in memory, so the history half is dropped and fetched again, by the
    *  first load() after the retry window when one is armed. A payload refetchHistory held during
-   *  the window is in memory, so it is patched.
+   *  the window is in memory, so it is patched. Once the window has ended, that held refetch starts
+   *  first and the fresh body is patched: den-home's load() runs only at mount, on a query and on
+   *  search focus, so nothing else would start it (71631-1).
    *  Otherwise the patched payload and the library half to build the set from. */
   async patchHistory(
     patch: (h: H) => H | null,
   ): Promise<"refetch" | null | { lib: L | null; hist: H }> {
+    if (this.histRefetchHeld && this.now() >= this.retryAt) this.load();
     // Patch what `hist` holds once the wait ends, not the body of the request awaited: two
     // refreshes whose answers land while one request is in flight both wait on it, and the second
     // must build on the first's patch, or its plays are dropped for the visit (7742-1, lane 7950).
