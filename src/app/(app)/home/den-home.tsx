@@ -204,7 +204,7 @@ const fetchPayload = <T,>(
 /** Merge the two payloads into the searchable set. Either may be missing — each payload is
  *  self-contained, so the library alone gives songs with no play data and the history alone
  *  gives exactly what this box used to search. */
-function buildEntries(lib: LibraryPayload | null, hist: HistoryPayload | null): Entry[] {
+export function buildEntries(lib: LibraryPayload | null, hist: HistoryPayload | null): Entry[] {
   const entries: Entry[] = [];
   const at = new Map<string, number>();
   const add = (name: string, artist: string, image: string | null, album: string | null) => {
