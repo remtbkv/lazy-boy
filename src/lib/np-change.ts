@@ -6,7 +6,12 @@
 // Clocks: the change happened p_new ms before Spotify sampled (the new song's own progress, a
 // duration on Spotify's side), and the sample lies inside the request, so
 //   latency ≤ p_new + (reply received − request sent) + (render − received),
-// every term on the browser's clock. Nothing subtracts a stamp from another machine's clock;
+// every term on the browser's clock. Premise: the new song played without a pause or seek from
+// the change to the sample. A pause (resumed by the sample) or a seek back on it leaves p_new
+// short by the pause or seek, so the value reads below the latency and the row is still filed
+// natural/skip/in-app (B current at 1,033,000, paused 10 s, sampled at 1,057,400: value 14,632
+// against 24,400, kind natural; finding 70923-3). One answer cannot tell this apart, and the
+// rows are left as they are (a still-paused answer is kind=paused, below). Nothing subtracts a stamp from another machine's clock;
 // `ts_delta` (the change estimate minus Spotify's playback-state `timestamp`) is a cross-check.
 
 type Answer = { track: { id: string }; isPlaying: boolean; progressMs: number; durationMs: number; timestamp?: number };
