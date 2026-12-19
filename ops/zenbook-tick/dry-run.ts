@@ -1,5 +1,5 @@
 // The worker against fakes (lane 71797): `node worker.mjs --dry-run` on the Zenbook, and
-// tests/lane71797-worker-dry-run.test.ts on the Mac. Two users, an admin and a friend; the bundle's
+// tests/lane71797-worker.test.ts on the Mac. Two users, an admin and a friend; the bundle's
 // real runTick, handoff.ts's worker queue and the lease client, over an app database in memory,
 // stores in memory, a fake lease answering the /api/cron/lease protocol and a fake Spotify
 // answering per bearer. No network, no file, no credential: every token is a made-up string.
@@ -199,9 +199,32 @@ export function fakeLease(now: () => number, o: { refuse?: boolean } = {}) {
   return { asked, fetch: f };
 }
 
+/** The telemetry store in memory, seated in db.ts's process memo (`globalThis.__lbTelemetry`, the
+ *  seam tests/telemetry-schema-guard.test.ts clears). Without it the Spotify client's log write
+ *  opens db.ts's file fallback, which makes `data/` in the working directory. */
+export function memoryTelemetry() {
+  const statements: string[] = [];
+  const result = { rows: [], columns: [], columnTypes: [], rowsAffected: 1, lastInsertRowid: undefined };
+  const sqlOf = (s: unknown) => (typeof s === "string" ? s : String((s as { sql?: string }).sql ?? ""));
+  const client = {
+    execute: async (s: unknown) => (statements.push(sqlOf(s)), result),
+    batch: async (ss: unknown[]) => ss.map((s) => (statements.push(sqlOf(s)), result)),
+    executeMultiple: async () => {},
+    close: () => {},
+  };
+  const g = globalThis as { __lbTelemetry?: Map<"telemetry", Promise<unknown>> };
+  const prev = g.__lbTelemetry;
+  return {
+    statements,
+    seat: () => void (g.__lbTelemetry = new Map([["telemetry", Promise.resolve(client)]])),
+    restore: () => void (prev ? (g.__lbTelemetry = prev) : delete g.__lbTelemetry),
+  };
+}
+
 export type DryRunResult = { pass: boolean; checks: Record<string, boolean>; ticks: unknown[] };
 
-/** Two ticks a minute apart, then the checks. Restores the global fetch it replaced. */
+/** Two ticks a minute apart, then the checks. Restores the global fetch and telemetry memo it
+ *  replaced. */
 export async function runDryRun(): Promise<DryRunResult> {
   const admin = mintUid("aaaaaaaaaaaa");
   const friend = mintUid("bbbbbbbbbbbb");
@@ -221,6 +244,8 @@ export async function runDryRun(): Promise<DryRunResult> {
   const net = new WorkerNet(() => lease.lastFailAt);
   const realFetch = globalThis.fetch;
   globalThis.fetch = net.wrap(spotify.fetch) as typeof fetch;
+  const telemetry = memoryTelemetry();
+  telemetry.seat();
   let chores = 0;
   const worker = new TickWorker({
     lease,
@@ -244,6 +269,7 @@ export async function runDryRun(): Promise<DryRunResult> {
     ticks.push(await worker.once());
   } finally {
     globalThis.fetch = realFetch;
+    telemetry.restore();
   }
   const first = ticks[0] as { ran: boolean; status?: number; codes?: Record<string, number> };
   const bearersOf = (uid: string) => [...new Set(spotify.calls.filter((c) => c.path.startsWith("/v1/me/player")).map((c) => c.bearer).filter((b) => b?.endsWith(uid)))];
@@ -255,6 +281,7 @@ export async function runDryRun(): Promise<DryRunResult> {
     "worker_at stamped and the standby reads it alive": workerAlive(Number(mq.meta.get(WORKER_AT)), clock),
     "the daily chores never ran on the worker": chores === 0,
     "both users released two minutes on": [...mq.rows.values()].every((r) => r.leaseOwner === null && r.nextProbeAt > clock - 61_000 + 60_000),
+    "each Spotify call logged to the telemetry stand-in": telemetry.statements.filter((s) => s.includes("INSERT INTO api_log")).length === spotify.calls.length,
   };
   return { pass: Object.values(checks).every(Boolean), checks, ticks };
 }

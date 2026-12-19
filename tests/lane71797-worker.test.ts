@@ -9,7 +9,7 @@
 //   - the bundle: build.mjs builds dist/worker.mjs with no Next, Auth.js, auth.ts or native
 //     libsql in it, and that file's --dry-run passes in a plain Node process.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -131,5 +131,8 @@ describe("the bundle", () => {
     const run = spawnSync(process.execPath, [out, "--dry-run"], { cwd: path.dirname(out), encoding: "utf8", env: { PATH: process.env.PATH ?? "" } });
     expect(run.status, run.stdout + run.stderr).toBe(0);
     expect(JSON.parse(run.stdout).pass).toBe(true);
+    // Hermetic: the dry run leaves nothing in its working directory. The Spotify client's log
+    // write once fell back to db.ts's file store and made `data/` there (lane 71797, on the Zenbook).
+    expect(readdirSync(path.dirname(out))).toEqual(["worker.mjs"]);
   });
 });
