@@ -2,7 +2,7 @@
 
 Generated from `tests/isolation/authz-registry.ts` and the code by `tests/isolation/authz-doc.ts`; do not edit by hand. `npm test` fails when this file is stale; `AUTHZ_WRITE=1 npx vitest run tests/isolation/authz-map.test.ts` rewrites it. Every cell below is a test (`tests/isolation/authz-{route,auth,action,page}.test.ts`) that runs the entry point through the real Auth.js (a real cookie, src/lib/auth.ts's own callbacks) against a throwaway store seeded with Rem's rows and the scripted Spotify.
 
-78 entry points × 12 principals = 936 cells: 357 allow, 499 deny, 80 isolated. 0 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 26 red-team checks (0 pinned).
+79 entry points × 12 principals = 948 cells: 357 allow, 511 deny, 80 isolated. 0 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 26 red-team checks (0 pinned).
 
 `AUTHZ_TARGET=1 npx vitest run tests/isolation/authz-` runs every pinned cell and check against its target instead: what fails is what the phases still owe.
 
@@ -46,6 +46,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 | POST /api/admin/requests/[id] | D | D | D | D | D | D | D | D | D | D | D | D |
 | GET /api/cron/store-bench | D | D | D | D | D | A | A | D | D | D | D | D |
 | GET /api/cron/health | D | D | D | D | D | A | A | D | A | D | D | D |
+| POST /api/cron/lease | D | D | D | D | D | D | D | D | D | D | D | D |
 | POST /api/cron/probe | D | D | D | D | D | A | A | D | D | D | D | D |
 | POST /api/join | A | A | A | A | A | A | A | A | A | A | A | A |
 | GET /api/join/link | A | A | A | A | A | A | A | A | A | A | A | A |
@@ -309,6 +310,18 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 - `vercelCron`, `zenbookPinger`: A — cronCaller(): Bearer $CRON_SECRET (src/lib/cron-auth.ts)
 - `zenbookRecorder`: D — cronCaller() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $CRON_SECRET` (the Zenbook) or `Bearer $CRON_SECRET_EXT` (cron-job.org), timing-safe, an unset secret matching nobody; a cookie is not a secret; a Spotify bearer is not the secret → 401
 - `cronjobOrg`: A — cronCaller(): Bearer $CRON_SECRET_EXT opens this route and /api/cron/sync only (PLAN §5.5)
+
+### POST /api/cron/lease
+
+- File: `src/app/api/cron/lease/route.ts`. Gate today: `src/lib/tick-lease.ts:77`.
+- Does, when allowed: the Zenbook tick worker's credential lease (lane 71797): a 2-hour store token and the asked users' current access tokens, never a refresh token; only users the claim's rule leases; every call logged.
+- Calls (from the source): via `runLease`, `mintGroupToken`.
+- `anon`: D — leaseAuthorized() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $TICK_SECRET`, timing-safe, unset or equal to a cron secret matching nobody; no header → 401
+- `rem`: D — leaseAuthorized() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $TICK_SECRET`, timing-safe, unset or equal to a cron secret matching nobody; Rem's cookie → 401
+- `friendA`, `friendB`, `revoked`, `staleSecret`, `staleLogout`, `forged`: D — leaseAuthorized() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $TICK_SECRET`, timing-safe, unset or equal to a cron secret matching nobody; a cookie → 401
+- `vercelCron`, `zenbookPinger`: D — leaseAuthorized(): CRON_SECRET never opens the lease → 401
+- `zenbookRecorder`: D — leaseAuthorized() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $TICK_SECRET`, timing-safe, unset or equal to a cron secret matching nobody; a Spotify bearer is not the secret → 401
+- `cronjobOrg`: D — leaseAuthorized(): CRON_SECRET_EXT never opens the lease → 401
 
 ### POST /api/cron/probe
 

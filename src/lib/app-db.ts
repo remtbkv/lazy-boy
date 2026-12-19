@@ -878,6 +878,34 @@ export async function clearDeletionStalled(uid: string): Promise<void> {
   await one({ sql: "DELETE FROM events WHERE uid = :uid AND code = 'deletion-stalled'", args: { uid } });
 }
 
+/** The tick lease's log (/api/cron/lease, lane 71797): one `lease` row per user whose access token
+ *  a lease handed out, and one `lease-store` row with no user when it minted a store token. Written
+ *  `alarmed = 1`, so the health check, which reports unreported events, never mails them. One
+ *  batch, one round trip. */
+export async function recordLeases(at: number, uids: string[], store: boolean): Promise<void> {
+  const stmts: InStatement[] = uids.map((uid) => ({
+    sql: "INSERT INTO events (at, uid, code, alarmed) VALUES (:at, :uid, 'lease', 1)",
+    args: { at, uid },
+  }));
+  if (store) stmts.push({ sql: "INSERT INTO events (at, uid, code, alarmed) VALUES (:at, NULL, 'lease-store', 1)", args: { at } });
+  if (stmts.length) await (await appClient()).batch(stmts, "write");
+}
+
+/** Which of `uids` the tick may lease a token for, minted from the users rows read: `active`, and
+ *  the admin alone under `SIGNUPS=owner`, the claim's own rule. A removed, revoked or reconnecting
+ *  user, or a uid with no row, is absent. */
+export async function leasableUids(uids: string[], signups: "owner" | "invite"): Promise<Uid[]> {
+  if (uids.length === 0) return [];
+  const names = uids.map((_, i) => `:u${i}`);
+  const args: Record<string, string> = { signups };
+  uids.forEach((u, i) => (args[`u${i}`] = u));
+  const r = await one({
+    sql: `SELECT u.uid FROM users u WHERE u.uid IN (${names.join(", ")}) AND ${ACTIVE_LEASABLE}`,
+    args,
+  });
+  return r.rows.map((row) => mintUid(String(row.uid)));
+}
+
 // ── the sync queue (Phase 3, PLAN.md §7.2, §7.5-7.8) ──────────────────────────────────────
 // `sync_state` holds times, counters and leases only (§4.2); what the probe saw lives in each
 // user's own database. The statements that read or write every user's row (the claim, the owner

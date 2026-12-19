@@ -73,6 +73,7 @@ const REGISTRY: Record<string, Status> = {
   "src/app/api/cron/probe/route.ts": { exempt: "the planted probe: CRON_SECRET only, never CRON_SECRET_EXT (planted-probe.test.ts)" },
   "src/app/api/admin/requests/route.ts": { exempt: "the approver's list: APPROVER_SECRET only, request rows only (lane71775-approver-api.test.ts)" },
   "src/app/api/admin/requests/[id]/route.ts": { exempt: "the approver's move on one request: APPROVER_SECRET only (lane71775-approver-api.test.ts)" },
+  "src/app/api/cron/lease/route.ts": { exempt: "TICK_SECRET only, never a cron secret; users the claim leases (lane71797-lease.test.ts)" },
 
 };
 

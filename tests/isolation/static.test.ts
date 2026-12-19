@@ -306,6 +306,10 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "tokenUidsOffKey (function)",
     // The budget's daily reading per database: uids and database names, no data (lane71767-db-reading.test.ts).
     "usageDatabases (function)",
+    // The tick worker's lease (lane 71797, lane71797-lease.test.ts): which asked uids the claim's
+    // rule leases, minted from their users rows; and the lease's log, uids and times only.
+    "leasableUids (function)",
+    "recordLeases (function)",
   ];
 
   it("lists every export", () => {

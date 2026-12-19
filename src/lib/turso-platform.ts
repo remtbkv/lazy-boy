@@ -70,6 +70,16 @@ export async function ensureUserDatabase(dbName: string): Promise<void> {
   if (made.status !== 200) throw new Error(`platform: create ${dbName} answered ${made.status}`);
 }
 
+/** The tick worker's store lease (/api/cron/lease, lane 71797): a full-access token for every
+ *  database in the group (`default`, TURSO_GROUP to override), expiring after `expiration`. Turso
+ *  cannot revoke one group token, so its expiry is the only end of it. */
+export async function mintGroupToken(expiration = "2h"): Promise<string> {
+  const group = encodeURIComponent(process.env.TURSO_GROUP || "default");
+  const r = await call("POST", `/groups/${group}/auth/tokens?expiration=${encodeURIComponent(expiration)}&authorization=full-access`);
+  if (r.status !== 200 || typeof r.json.jwt !== "string") throw new Error(`platform: group token answered ${r.status}`);
+  return r.json.jwt;
+}
+
 /** Destroy a user database (§12.3 step 2): `lb-u-<uid>` or a restore's `lb-u-<uid>-r<N>` (§12.5).
  *  Already gone counts as done. */
 export async function destroyUserDatabase(dbName: string): Promise<void> {

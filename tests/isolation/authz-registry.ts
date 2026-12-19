@@ -539,6 +539,24 @@ export const ENTRIES: Entry[] = [
     invoke: async () => (await route("@/app/api/cron/health/route", "GET")())(request("/api/cron/health")),
   },
   {
+    id: "POST /api/cron/lease",
+    reaches: false,
+    file: "src/app/api/cron/lease/route.ts",
+    kind: "route",
+    gate: "if (!deps.authorized(authorization)) return { status: 401",
+    gateFile: "src/lib/tick-lease.ts",
+    does: "the Zenbook tick worker's credential lease (lane 71797): a 2-hour store token and the asked users' current access tokens, never a refresh token; only users the claim's rule leases; every call logged",
+    cells: cronCells(
+      {
+        vercelCron: { target: "deny", rule: "leaseAuthorized(): CRON_SECRET never opens the lease → 401" },
+        zenbookPinger: { target: "deny", rule: "leaseAuthorized(): CRON_SECRET never opens the lease → 401" },
+        cronjobOrg: { target: "deny", rule: "leaseAuthorized(): CRON_SECRET_EXT never opens the lease → 401" },
+      },
+      "leaseAuthorized() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $TICK_SECRET`, timing-safe, unset or equal to a cron secret matching nobody",
+    ),
+    invoke: async () => (await route("@/app/api/cron/lease/route", "POST")())(request("/api/cron/lease", { method: "POST", body: {} })),
+  },
+  {
     id: "POST /api/cron/probe",
     reaches: false,
     file: "src/app/api/cron/probe/route.ts",

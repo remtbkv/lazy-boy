@@ -36,3 +36,14 @@ export function cronCaller(authorization: string | null): CronCaller | null {
   if (ext && safeEqual(got, `Bearer ${ext}`)) return "ext";
   return null;
 }
+
+/** The tick worker's lease, /api/cron/lease (lane 71797): `Authorization: Bearer $TICK_SECRET`,
+ *  which the Zenbook's worker alone holds. Neither cron secret opens it and TICK_SECRET opens no
+ *  other route, so rotating it on Vercel cuts the worker off and nothing else. Unset, or equal to
+ *  a cron secret (a copy would let a pinger lease tokens), nobody. Metered as the cron routes are. */
+export function leaseAuthorized(authorization: string | null): boolean {
+  meterRequest(meterStart(), null);
+  const tick = process.env.TICK_SECRET;
+  if (!tick || tick === process.env.CRON_SECRET || tick === process.env.CRON_SECRET_EXT) return false;
+  return safeEqual(authorization ?? "", `Bearer ${tick}`);
+}
