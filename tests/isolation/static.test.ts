@@ -370,6 +370,8 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/budget/sync-interval.ts: libraryKickHeld": BROWSER,
     "src/lib/budget/sync-interval.ts: replyListeners": BROWSER,
     "src/lib/db.ts: storeSizeMemo": "Map keyed by (uid, db_name)",
+    // Lane 71771, finding 71761 F2: the moved body leaves the thrown error, which Next logs on a stale rebuild.
+    "src/lib/db.ts: movedSegments": "WeakMap keyed by the error one history-segment rebuild throws: that rebuild's own body, read by its own caller's catch, gone with the error",
     "src/lib/db.ts: uniqueRecomputeKickedAt": "Map keyed by (uid, db_name)",
     "src/lib/db.ts: apiLogWrites": "the telemetry store's prune counter: one log for the app, no user data",
     "src/app/api/cron/store-bench/route.ts: warm": "whether this instance served a request yet; no user data",

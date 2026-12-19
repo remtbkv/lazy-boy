@@ -3186,6 +3186,14 @@ async function readHistorySegment(u: UserDb, segment: string): Promise<HistorySe
   return { v: `${epoch}.${seq.v}`, u: u.uid, seg: segment, n: seq.n, images: images.values, albums: albums.values, sources: sources.values, tracks, plays };
 }
 
+// The body a rebuild read when the store had moved past the version it was asked for, keyed by
+// the error that rebuild throws, so getHistorySegment's catch answers it. Not on the error (lane
+// 71771, finding 71761 F2): on a stale entry Next rebuilds in the background and logs what the
+// callback throws (next 16.2.6 unstable-cache.js, `revalidating cache with key: ...`, err), and
+// Node prints an Error's own properties, which put the user's album, art and context names in the
+// function log. An entry goes with its error.
+const movedSegments = new WeakMap<Error, HistorySegment | null>();
+
 // Keyed by uid and epoch (userCache's key parts), the segment, its version and the shape token
 // (key parts and arguments, as getLibraryIndex's note says). The epoch is an argument too: the
 // builder checks its snapshot against the key it will be stored under.
@@ -3194,7 +3202,11 @@ const historySegmentCached = userCache(
   async (uid: Uid, dbName: string, epoch: string, segment: string, version: number, _shape: string) => {
     const body = await readHistorySegment(userDb(uid, dbName), segment);
     // Thrown, not returned: unstable_cache keeps whatever the callback returns.
-    if (body?.v !== `${epoch}.${version}`) throw Object.assign(new Error("history segment moved"), { segmentMoved: true, body });
+    if (body?.v !== `${epoch}.${version}`) {
+      const moved = new Error("history segment moved");
+      movedSegments.set(moved, body);
+      throw moved;
+    }
     return body;
   },
   [HISTORY_SEGMENT_SHAPE],
@@ -3211,8 +3223,7 @@ async function getHistorySegment(u: UserDb, segment: string, version: number): P
   try {
     return await historySegmentCached(u.uid, epoch, u.dbName, epoch, segment, version, HISTORY_SEGMENT_SHAPE);
   } catch (e) {
-    const moved = e as { segmentMoved?: boolean; body?: HistorySegment | null };
-    if (moved.segmentMoved) return moved.body ?? null;
+    if (e instanceof Error && movedSegments.has(e)) return movedSegments.get(e) ?? null;
     throw e;
   }
 }
