@@ -32,8 +32,8 @@ export async function closeBrowser(b) {
 }
 
 /** A browser profile on `srv`. `profile.who` names the person the Spotify stand-in signs in. */
-export async function newProfile(b, srv, blocked = []) {
-  const ctx = await b.browser.newContext({ baseURL: srv.origin, acceptDownloads: true });
+export async function newProfile(b, srv, blocked = [], ctxOptions = {}) {
+  const ctx = await b.browser.newContext({ baseURL: srv.origin, acceptDownloads: true, ...ctxOptions });
   const profile = { ctx, who: null, srv };
   await ctx.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, async (route) => {
     const u = new URL(route.request().url());
