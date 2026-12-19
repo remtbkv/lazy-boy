@@ -123,6 +123,8 @@ export const spotify = {
   rateLimited: new Map<Person, number>(),
   /** A delay before the token endpoint answers a code exchange (the race scenario). */
   codeDelayMs: 0,
+  /** Everyone's player answers a track, whatever their day says (the now-playing reads). */
+  forcePlaying: false,
   issued: 0,
 };
 
@@ -159,6 +161,7 @@ export function playsEndedBy(p: Person, t: number): [number, number][] {
 }
 
 function nowPlaying(p: Person, t: number): { n: number; progress: number } | null {
+  if (spotify.forcePlaying) return { n: 1, progress: 1_000 };
   for (const [start, mins] of SESSIONS[p]) {
     const s0 = spotify.dayStart + start * 60_000;
     const count = Math.floor((mins * 60_000) / TRACK_MS);
