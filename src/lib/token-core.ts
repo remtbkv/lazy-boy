@@ -319,5 +319,3 @@ export function createTokenCore(store: TokenStore) {
     assertTokenOwner,
   };
 }
-
-export type TokenCore = ReturnType<typeof createTokenCore>;

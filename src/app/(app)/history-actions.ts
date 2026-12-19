@@ -10,6 +10,7 @@ import type { HistoryManifest } from "@/lib/history-segments";
 import { currentMode } from "@/lib/budget/mode";
 import { SYNC_ON_LOAD } from "@/lib/budget/modes";
 import { tzOffsetMinutes } from "@/lib/tz";
+import { ALL_TIME_LIMIT } from "@/app/(app)/home/memory-rows";
 
 // Listen-history data actions for Home — DB reads only, except refreshHistoryAction (below),
 // which is the one that talks to Spotify. Every one of them returns personal data, so each
@@ -83,7 +84,7 @@ export async function dailyStatsAction(days: number): Promise<DayStats[]> {
 export async function allTimePlaysAction(): Promise<TrackStats[]> {
   const store = await gatedRead();
   if (!store) return [];
-  return store.getAllTimePlays(300);
+  return store.getAllTimePlays(ALL_TIME_LIMIT);
 }
 
 export type HistoryRefresh = {
@@ -238,7 +239,7 @@ export async function refreshHistoryAction(
           : null;
     const tracks =
       day === "all"
-        ? await store.getAllTimePlays(300)
+        ? await store.getAllTimePlays(ALL_TIME_LIMIT)
         : day
           ? await store.getPlaysByDay(day, tz)
           : null;

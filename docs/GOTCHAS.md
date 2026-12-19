@@ -107,13 +107,14 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
 - **Controlled `Checkbox` / `Input` `onChange` does not propagate** in this
   React 19 setup — the controlled value snaps back / never updates. `ui/input.tsx`
   was rewritten to a **native** `<input>`, and `ui/checkbox.tsx` to a visual-only
-  `<span aria-hidden>` driven by `checked`.
+  `<span aria-hidden>` driven by `checked`. Nothing imported either rewrite, so lane
+  71616 (finding 70528-2) deleted both files.
   Do **not** reintroduce Base UI controlled form inputs.
 - **A native `<input>` nested in a `<label>` double-fires `onChange`** here (one
   click → two toggles → net zero). For clickable rows, put a single `onClick` on
   the row and keep the checkbox **visual-only** (`ui/checkbox.tsx`). The rows that
-  did this left with the Clean, Merge and Subtract panels in b96a2ffb; nothing
-  imports `ui/checkbox` today.
+  did this left with the Clean, Merge and Subtract panels in b96a2ffb, and
+  `ui/checkbox.tsx` itself was deleted in lane 71616 (finding 70528-2).
 - **`DropdownMenuLabel` must sit inside a `Menu.Group`** or Base UI throws
   `MenuGroupContext is missing` (crashed the profile menu → "page couldn't
   load"). It's a plain `<div>` now.
