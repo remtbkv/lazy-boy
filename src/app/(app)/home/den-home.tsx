@@ -345,6 +345,10 @@ export function DenHome({
   // The day whose rows are on screen, where a failed day fetch puts the highlight back. It is
   // not `selected` while a click is still loading (8040-1).
   const shownDay = useRef(initialDay);
+  /** A refresh moved the strip without the newest day's rows (the effect after doRefresh, finding 71783-F2). */
+  const latestRowsBehind = useRef(false);
+  /** select() showed the newest day's rows from `cache` while they were behind: refresh once it has rendered. */
+  const refreshShown = useRef(false);
 
   // The history payload once it has landed, and the local days derived from it. One fetch
   // answers both halves of this page: the search box matches against it and the day list is
@@ -501,6 +505,9 @@ export function DenHome({
       setDayPending(false);
       setTracks(hit);
       shownDay.current = day;
+      // The newest day's cached rows are as of the last refresh that ran on it; a refresh since has moved its
+      // card without them (finding 71783-F2). One refresh once this selection has rendered brings them up to date.
+      if (day === daily[0]?.day && latestRowsBehind.current) refreshShown.current = true;
       return;
     }
     const req = ++dayReq.current;
@@ -980,6 +987,8 @@ export function DenHome({
       // landed while this refresh was in flight keeps its cards too.
       setDaily((cur) => keepOlderCards(strip, cur));
       setAllTime(r.allTime);
+      // The strip moved; the newest day's rows in `cache` moved with it only when this answer carried them.
+      latestRowsBehind.current = !(r.tracks && r.day && r.day === r.daily[0]?.day);
       if (!r.day || !r.tracks) return;
       const rows = r.day === r.daily[0]?.day ? bump.rows : r.tracks;
       cache.current.set(r.day, rows);
@@ -990,6 +999,16 @@ export function DenHome({
       shownDay.current = r.day;
     };
   });
+
+  // A refresh asks for the rows of the view on screen only, so one that ran on another day, on All time or during a
+  // search moved the Today card and left Today's rows in `cache` behind it (latestRowsBehind). select() sets
+  // refreshShown when it shows those rows; the refresh runs here, after the doRefresh above has been re-made for the
+  // new selection, so it asks for the latest rows (finding 71783-F2).
+  useEffect(() => {
+    if (!refreshShown.current) return;
+    refreshShown.current = false;
+    void doRefresh.current(true);
+  }, [selected]);
 
   // Visible tabs only: the now-playing state is broadcast to every tab (one leader polls,
   // the rest listen), so without this gate N open Home tabs would each run the sync round
