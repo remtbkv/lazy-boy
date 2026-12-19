@@ -35,11 +35,24 @@ export function parseMeta(meta) {
   return out;
 }
 
-/** np-change rows → [{ path, kind, n, p50, p95, max }], sorted by path then kind. */
+/** np-change rows → [{ path, kind, n, p50, p95, max }], sorted by path then kind. A row whose
+ *  ts_delta lies over 1 s from its tab session's median ts_delta is left out (NOW_PLAYING_2S
+ *  §4.1's rule, run on the median-subtracted delta so a browser's clock skew on the poll path
+ *  does not drop its every row; finding 70146-9). A row with no ts_delta is kept. */
 export function summarize(rows) {
+  const deltas = new Map();
+  for (const r of rows) {
+    const d = parseMeta(r.meta).ts_delta;
+    if (d === undefined || d === "" || !Number.isFinite(Number(d))) continue;
+    if (!deltas.has(r.session)) deltas.set(r.session, []);
+    deltas.get(r.session).push(Number(d));
+  }
+  const medians = new Map([...deltas].map(([s, v]) => [s, percentile(v, 0.5)]));
   const groups = new Map();
   for (const r of rows) {
     const m = parseMeta(r.meta);
+    const d = m.ts_delta === undefined || m.ts_delta === "" ? NaN : Number(m.ts_delta);
+    if (Number.isFinite(d) && Math.abs(d - medians.get(r.session)) > 1000) continue;
     const key = `${m.path ?? "?"}\n${m.kind ?? "?"}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(Number(r.value));
