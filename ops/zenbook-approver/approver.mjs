@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // The Zenbook's approver: one pass over the friends' join requests per run, under a lock file.
-// lazyboy-approver.timer runs it every 2 minutes (README.md here).
+// [Lane 71796: no timer of its own any more. ~/lazyboy-cron/ping.sh hands the tick's reply to
+// on-ping.sh, which starts lazyboy-approver.service when the reply counts robot work. Under the
+// default push channel the mail steps below do not run; see runPass.] (README.md here).
 //
 //   pending, no approval mail sent yet   -> mail Rem once (mail.mjs sendApprovalRequest), the
 //                                           messageId kept in ~/lazyboy-approver/state.json
@@ -33,7 +35,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+
+/** Written by `--verified` once Rem has seen `--list` return his list (lane 71796, the selector gate). */
+export const VERIFIED_FILE = "allowlist-verified";
 
 export const SWEEP_MS = 30 * 60 * 1000; // rem_ok / allowlisted / allowlist_blocked / revoked re-read
 export const LOCK_STALE_MS = 10 * 60 * 1000; // the unit's TimeoutStartSec is 5 min
@@ -272,8 +278,25 @@ export function appFullNotice(row) {
 // ({list, add, remove}), state (loadState), persist() (saves state), spotifyStateMtimeMs() (or null),
 // log(level, msg), dryRun, now(). Returns what it did; errors are collected, not thrown, except a
 // failed read of the pending list, which ends the pass.
+//
+// Lane 71796 (lane 71780's section 7; Rem, Dec 19, 2:43 AM): three more fields.
+//   channel       "push" (the default): Rem decides on the app's /admin/requests, so steps 1 and 2
+//                 (his approval mails and replies) do not run, the pending list is never read, and
+//                 a block or a full app reaches him as notify(text), a push with no name or e-mail.
+//                 "email": lane 71777's mail channel, as before.
+//   mode          "robot" (the default) or "manual". Manual adds nobody: every rem_ok request falls
+//                 back to allowlist_blocked, which Rem finishes with "Added" on /admin/requests.
+//   listVerified  false until Rem has seen one list() with the saved login return his list (the
+//                 dashboard selectors are unchecked guesses, lane 71775): no driver call, and rem_ok
+//                 requests fall back as under manual.
+// While the robot cannot add (a block, manual, unverified), each rem_ok request is moved to
+// allowlist_blocked at once, so the admin page shows it as Rem's to add by hand.
 export async function runPass(ctx) {
   const { api, mail, driver, state, log, dryRun = false } = ctx;
+  const channel = ctx.channel ?? "push";
+  const mode = ctx.mode ?? "robot";
+  const listVerified = ctx.listVerified ?? false;
+  const notify = ctx.notify ?? (async () => {});
   const now = ctx.now ?? (() => Date.now());
   const persist = dryRun ? () => {} : ctx.persist;
   const at = () => new Date(now()).toISOString();
@@ -302,7 +325,9 @@ export async function runPass(ctx) {
       }
     }
   }
-  let driverStopped = Boolean(state.fence);
+  // Why the robot adds nobody this pass (null: it may).
+  const robotOff = mode !== "robot" ? "ALLOWLIST_MODE is manual" : !listVerified ? "the dashboard selectors are not verified yet" : null;
+  let driverStopped = Boolean(state.fence) || robotOff !== null;
 
   const setFence = async (kind, reason, row) => {
     driverStopped = true;
@@ -312,6 +337,21 @@ export async function runPass(ctx) {
   };
   const mailFence = async (row) => {
     if (!state.fence || state.fence.mailed) return;
+    if (channel !== "email") {
+      // The push names no one: the admin page holds the request.
+      const text =
+        state.fence.kind === "full"
+          ? "Lazy Boy: Spotify's user list is full. Remove someone in User Management, then add them by hand."
+          : "Lazy Boy: Spotify asked for a sign-in, so the robot stopped. Add them by hand.";
+      try {
+        await notify(text);
+        state.fence.mailed = true;
+        persist();
+      } catch (e) {
+        fail("block push", e);
+      }
+      return;
+    }
     if (typeof mail.sendNotice !== "function") {
       fail("block mail", new Error("mail.mjs has no sendNotice; Rem not told"));
       return;
@@ -325,8 +365,9 @@ export async function runPass(ctx) {
     }
   };
 
-  // 1. pending requests: one approval mail each.
-  const pending = await api.list("pending");
+  // 1. pending requests: one approval mail each (the e-mail channel only; under push the secret
+  // cannot list them, A2).
+  const pending = channel === "email" ? await api.list("pending") : [];
   if (pending === null) throw new ApiError("the API does not know state pending", 400);
   const pendingById = new Map(pending.map((r) => [String(r.id), r]));
   for (const r of pending) {
@@ -421,7 +462,9 @@ export async function runPass(ctx) {
   const sweepDue = !state.lastSweepAt || now() - Date.parse(state.lastSweepAt) >= SWEEP_MS;
   const inflightIds = Object.keys(state.inflight);
   const canMove = inflightIds.some((id) => !state.fence || state.inflight[id].step === "added");
-  if (sweepDue || fenceCleared || canMove) {
+  // Under push, ping.sh starts a pass only when the tick's reply counts robot work, so each pass
+  // advances; a rem_ok decided this pass while the robot cannot add falls back at once.
+  if (channel === "push" || sweepDue || fenceCleared || canMove || (driverStopped && out.remOk.length > 0)) {
     const seenIds = new Set();
     try {
       const allowlisted = (await api.list("allowlisted")) ?? [];
@@ -493,7 +536,12 @@ export async function runPass(ctx) {
 
   async function allowlistThenApprove(row) {
     const id = String(row.id);
-    if (driverStopped) return;
+    if (driverStopped) {
+      // The robot cannot add: Rem's own add is the fallback (lane 71796). An add that already
+      // happened (inflight "added") is left for its allowlisted POST.
+      if (row.state === "rem_ok" && state.inflight[id]?.step !== "added") await fallBack(row);
+      return;
+    }
     if (dryRun) {
       would(`add request ${id} to the allowlist, then POST allowlisted and approve`);
       return;
@@ -547,7 +595,29 @@ export async function runPass(ctx) {
     await approve(row);
   }
 
+  async function fallBack(row) {
+    const id = String(row.id);
+    const reason = robotOff ?? `the robot is stopped: ${state.fence?.reason ?? "blocked"}`;
+    if (dryRun) {
+      would(`POST allowlist_blocked for request ${id} (${reason}), for Rem to add by hand`);
+      return;
+    }
+    try {
+      const r = await api.post(id, "allowlist_blocked", reason);
+      if (r.conflict) log("info", `POST allowlist_blocked for request ${id} refused (409)`);
+      else {
+        out.blocked.push(id);
+        log("info", `request ${id}: left for Rem to add by hand (${reason})`);
+      }
+    } catch (e) {
+      fail(`POST allowlist_blocked for request ${id}`, e);
+    }
+    delete state.inflight[id];
+    persist();
+  }
+
   async function removeRevoked() {
+    if (robotOff) return; // manual or unverified: no driver call at all
     const revoked = await api.list("revoked");
     if (revoked === null) return; // this deployment's API has no revoked state yet
     for (const row of revoked) {
@@ -594,17 +664,41 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   const dryRun = argv.includes("--dry-run");
   const fake = argv.includes("--fake");
   const unblock = argv.includes("--unblock");
-  const unknown = argv.filter((a) => !["--dry-run", "--fake", "--unblock"].includes(a));
+  const listOnly = argv.includes("--list");
+  const verified = argv.includes("--verified");
+  const unknown = argv.filter((a) => !["--dry-run", "--fake", "--unblock", "--list", "--verified"].includes(a));
   if (unknown.length) {
-    logLine("error", `unknown argument ${unknown[0]}; use --dry-run, --fake or --unblock`);
+    logLine("error", `unknown argument ${unknown[0]}; use --dry-run, --fake, --unblock, --list or --verified`);
     return 2;
+  }
+  // Lane 71796, the selector gate: the robot adds nobody until Rem has run --list with the saved
+  // login, seen his own User Management list, and run --verified.
+  if (listOnly || verified) {
+    const home = approverHome(env);
+    if (verified) {
+      fs.writeFileSync(path.join(home, VERIFIED_FILE), `${new Date().toISOString()}\n`, { mode: 0o600 });
+      logLine("info", `${VERIFIED_FILE} written: the robot may add from the next pass`);
+      return 0;
+    }
+    try {
+      const driver = await import(new URL("./spotify-allowlist.mjs", import.meta.url));
+      const entries = await driver.list();
+      // Rem's own terminal, not the service's log: the list he compares with the dashboard.
+      console.log(`${entries.length} on the list:`);
+      for (const e of entries) console.log(`  ${e.name} <${e.email}>`);
+      console.log(`If that is your list, run: node ${fileURLToPath(import.meta.url)} --verified`);
+      return 0;
+    } catch (e) {
+      logLine("error", `list failed: ${e?.name ?? "Error"}: ${e?.message ?? e}`);
+      return 1;
+    }
   }
 
   let home = approverHome(env);
   let fakeRig = null;
   if (fake) {
     const { startFakeRig } = await import("./fakes/rig.mjs");
-    fakeRig = await startFakeRig();
+    fakeRig = await startFakeRig({ channel: env.APPROVAL_CHANNEL?.trim() === "email" ? "email" : "push" });
     home = fakeRig.home;
   }
   try {
@@ -633,19 +727,24 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       let api;
       let mail;
       let driver;
+      let conf = env;
       if (fakeRig) {
         ({ api, mail, driver } = fakeRig);
       } else {
-        const conf = readEnvFile(path.join(home, "env"));
+        conf = { ...env, ...readEnvFile(path.join(home, "env")) };
         const missing = ["APP_URL", "APPROVER_SECRET"].filter((k) => !conf[k]);
         if (missing.length) {
           logLine("error", `${path.join(home, "env")} lacks ${missing.join(", ")}`);
           return 2;
         }
         api = apiClient({ appUrl: conf.APP_URL, secret: conf.APPROVER_SECRET });
-        mail = await import(new URL("./mail.mjs", import.meta.url));
+        // The mail packages load only for the e-mail channel; the push channel never opens mail.
+        mail = conf.APPROVAL_CHANNEL?.trim() === "email" ? await import(new URL("./mail.mjs", import.meta.url)) : {};
         driver = await import(new URL("./spotify-allowlist.mjs", import.meta.url));
       }
+      const channel = conf.APPROVAL_CHANNEL?.trim() === "email" ? "email" : "push";
+      const mode = conf.ALLOWLIST_MODE?.trim() === "manual" ? "manual" : "robot";
+      const notifySh = fileURLToPath(new URL("./notify.sh", import.meta.url));
       const out = await runPass({
         api,
         mail,
@@ -655,6 +754,15 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
         spotifyStateMtimeMs: () => mtimeOrNull(path.join(home, "spotify-state.json")),
         log: logLine,
         dryRun,
+        channel,
+        mode,
+        listVerified: Boolean(fakeRig) || fs.existsSync(path.join(home, VERIFIED_FILE)),
+        notify: fakeRig
+          ? async (text) => logLine("info", `push: ${text}`)
+          : async (text) => {
+              const r = spawnSync("bash", [notifySh, "say", text], { encoding: "utf8", timeout: 20_000, env: { ...env, APPROVER_HOME: home } });
+              if (r.status !== 0) throw new Error(`notify.sh exited ${r.status}: ${(r.stderr ?? "").trim().slice(0, 200)}`);
+            },
       });
       const counts = Object.entries(out)
         .filter(([k, v]) => k !== "errors" && v.length)

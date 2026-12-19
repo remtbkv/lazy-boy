@@ -27,7 +27,9 @@ export const TRANSITIONS = {
 // opts.revoked: true to answer state=revoked (rows with state "revoked"), a state the app may add;
 // opts.seatsFull: approve answers 409 full; opts.hook(call) runs before each call is served and
 // may throw to make the server answer 500.
-export async function startFakeApi({ requests = [], secret = "fake-secret", revoked = false, seatsFull = false, hook } = {}) {
+// opts.channel (lane 71796): "push" answers as the app does by default (A2): 403 for a GET of a state
+// Rem has not approved and for a POST of rem_ok or reject; "email" (the default here) as before.
+export async function startFakeApi({ requests = [], secret = "fake-secret", revoked = false, seatsFull = false, hook, channel = "email" } = {}) {
   const rows = new Map(
     requests.map((r) => [String(r.id), { createdAt: "2026-12-19T00:00:00.000Z", ...r, id: r.id }]),
   );
@@ -54,6 +56,7 @@ export async function startFakeApi({ requests = [], secret = "fake-secret", revo
         const state = url.searchParams.get("state");
         const known = STATES.includes(state) || (revoked && state === "revoked");
         if (!known) return send(400, { error: "unknown state" });
+        if (channel === "push" && !["rem_ok", "allowlisted", "allowlist_blocked", "revoked"].includes(state)) return send(403, { error: "Rem decides on /admin/requests" });
         return send(
           200,
           [...rows.values()]
@@ -67,6 +70,7 @@ export async function startFakeApi({ requests = [], secret = "fake-secret", revo
         if (!row) return send(404, { error: "no such request" });
         const t = TRANSITIONS[body?.action];
         if (!t) return send(400, { error: "unknown action" });
+        if (channel === "push" && (body.action === "rem_ok" || body.action === "reject")) return send(403, { error: "Rem decides on /admin/requests" });
         if (row.state === t.to) return send(200, { id: row.id, state: row.state, changed: false });
         if (!t.from.includes(row.state)) return send(409, { error: "illegal transition", id: row.id, state: row.state, action: body.action });
         if (body.action === "approve" && api.seatsFull) return send(409, { error: "full", id: row.id, state: row.state, action: body.action });

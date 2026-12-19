@@ -4,6 +4,30 @@ A friend asks to join on /join with their name and the e-mail of their Spotify a
 approver, a systemd user timer on the Zenbook, takes the request from there to the friend's Connect
 button. Rem's only part is replying "ok" or "no" to one e-mail.
 
+**[Lane 71796, Dec 19: the default flow changed; the text below this note describes the e-mail
+channel, which stays built and runs only under `APPROVAL_CHANNEL=email`.]** By default (lane 71780's
+design section 7, Rem's rulings of 2:43 AM):
+
+1. A friend asks on /join. The tick's reply to `~/lazyboy-cron/ping.sh` carries `"join":N` (requests
+   waiting on Rem: pending, and allowlist_blocked) and `"robot":N` (rem_ok, allowlisted). ping.sh
+   passes the reply to `on-ping.sh`, which runs `notify.sh count N` and, under `ALLOWLIST_MODE` robot,
+   starts `lazyboy-approver.service`. No timer of its own and no poll of the app.
+2. `notify.sh` posts "Lazy Boy: N request(s) to join" to `https://ntfy.sh/<~/lazyboy-approver/ntfy_topic>`
+   when N rises, and once a day while it stays above zero; the push opens `<APP_URL>/admin/requests`.
+   It carries no name and no e-mail.
+3. Rem taps Approve on /admin/requests (or Added, after his own add in User Management, or Decline).
+4. The approver adds an approved request in User Management (the driver lists before the add and
+   waits for the row after it), then POSTs allowlisted and approve. Whenever the robot cannot add
+   (a login or captcha page, a full list, `ALLOWLIST_MODE=manual`, or no `approver.mjs --verified`
+   yet), each approved request moves to allowlist_blocked at once and Rem gets one push; the admin
+   page then shows it for his own add and "Added".
+
+The selector gate: the dashboard selectors are unchecked guesses (lane 71775), so the robot adds
+nobody until Rem runs `node ~/lazyboy-approver/app/approver.mjs --list` with the saved login, sees
+his current list, and runs `--verified` (writes `~/lazyboy-approver/allowlist-verified`).
+`~/lazyboy-approver/` is never read by `ops/zenbook-backup/backup.py`, so `spotify-state.json` reaches
+no backup. Tests: `tests/lane71796-approver-push.test.ts`.
+
 | file | what | lane |
 |---|---|---|
 | `approver.mjs` | one pass per run, under a lock file (the flow below) | 71778 |

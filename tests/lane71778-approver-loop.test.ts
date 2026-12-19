@@ -104,6 +104,10 @@ async function rig(opts: { requests?: Any[]; decisions?: Any[]; entries?: Any[];
       log: (level: string, msg: string) => logs.push(`${level}: ${msg}`),
       dryRun,
       now: () => clock,
+      // Lane 71796: this suite pins the e-mail channel with a verified robot; the push channel's
+      // pass is lane71796-approver-push.test.ts.
+      channel: "email",
+      listVerified: true,
     });
     return out;
   }
@@ -279,14 +283,15 @@ describe("approver pass: a blocked dashboard", () => {
     expect(r.driver.calls).toEqual(["add"]);
     expect(r.state().fence).toMatchObject({ kind: "blocked", requestId: "r1", mailed: true });
 
-    // Rem okays a second friend while blocked: rem_ok lands, no browser, no second mail.
+    // Rem okays a second friend while blocked: rem_ok lands, no browser, no second mail, and (lane
+    // 71796) it falls back to allowlist_blocked at once, for Rem to add by hand or the retry below.
     r.mail.decisions.push(ok("r2"));
     await r.pass();
     for (let i = 0; i < 3; i++) {
       r.advance(31 * 60 * 1000);
       await r.pass();
     }
-    expect(r.server.posts()).toEqual(["r1:rem_ok", "r1:allowlist_blocked", "r2:rem_ok"]);
+    expect(r.server.posts()).toEqual(["r1:rem_ok", "r1:allowlist_blocked", "r2:rem_ok", "r2:allowlist_blocked"]);
     expect(r.driver.calls).toEqual(["add"]);
     expect(r.mail.notices).toHaveLength(1);
 
@@ -551,7 +556,7 @@ describe("the fake API answers as the app's request-states.ts does", () => {
 
 describe("approver CLI against the fakes", () => {
   const run = (args: string[]) =>
-    spawnSync(process.execPath, [TARGET, ...args], { encoding: "utf8", env: { ...process.env }, timeout: 30_000 });
+    spawnSync(process.execPath, [TARGET, ...args], { encoding: "utf8", env: { ...process.env, APPROVAL_CHANNEL: "email" }, timeout: 30_000 });
 
   it("--fake --dry-run says what it would do and changes nothing", () => {
     const res = run(["--fake", "--dry-run"]);

@@ -17,9 +17,9 @@ export const SEED = [
   { id: "f5", name: "Fake Friend Five", email: "f5@example.invalid", state: "allowlisted" }, // died before approve
 ];
 
-export async function startFakeRig() {
+export async function startFakeRig({ channel = "email" } = {}) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "lazyboy-approver-fake-"));
-  const server = await startFakeApi({ requests: SEED, revoked: true });
+  const server = await startFakeApi({ requests: SEED, revoked: true, channel });
   const mail = createFakeMail({
     decisions: [
       { id: "f2", decision: "ok", messageId: "<reply-f2@fake>" },
