@@ -25,9 +25,14 @@ it("two owned playlists of 3 and 4 songs, one followed playlist and 2 liked song
     savedTracksHead: async () => head,
     playlistTracks: async () => [],
     savedTracks: async () => [],
+    savedTracksPage: async () => ({ tracks: [], total: 0, topAddedAt: null, next: null }),
   } as unknown as FakeSp;
   const store = {
     storePlaylists: async () => {},
+    getMeId: async () => null,
+    getPlaylistSnapshots: async () => new Map(playlists.map((p) => [p.id, p.cached ?? null])),
+    readSavedRows: async () => [],
+    storeSavedDiff: async () => 0,
     getPlaylistSnapshot: async () => "old",
     storePlaylistTracks: async () => false,
     getLikedSignals: async () => head,

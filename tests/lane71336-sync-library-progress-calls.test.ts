@@ -25,9 +25,14 @@ describe("71336-1 library.ts: the progress reports", () => {
       savedTracksHead: async () => head,
       playlistTracks: async () => [],
       savedTracks: async () => [],
+      savedTracksPage: async () => ({ tracks: [], total: 0, topAddedAt: null, next: null }),
     } as unknown as FakeSp;
     const store = {
       storePlaylists: async () => {},
+      getMeId: async () => null,
+      getPlaylistSnapshots: async () => new Map(playlists.map((p) => [p.id, p.cached ?? null])),
+      readSavedRows: async () => [],
+      storeSavedDiff: async () => 0,
       getPlaylistSnapshot: async () => null,
       storePlaylistTracks: async () => false,
       getLikedSignals: async () => ({ total: 0, topAddedAt: null }),

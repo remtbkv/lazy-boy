@@ -34,19 +34,30 @@ function harness(opts: {
       calls.fetchedAt.push(Date.now());
       return [];
     },
-    savedTracks: async () => {
+    savedTracks: async () => [],
+    // Lane 71710: production's syncLiked starts every Liked read with its newest page (liked-diff.ts)
+    // and pages the whole list (savedTracks) only when the stored rows cannot match it, so a read
+    // of Liked is counted here.
+    savedTracksPage: async () => {
       calls.liked++;
-      return [];
+      const tracks = Array.from({ length: head.total }, (_, i) => ({ id: `liked${i}`, addedAt: head.topAddedAt }));
+      return { tracks, total: head.total, topAddedAt: head.topAddedAt, next: null };
     },
   } as unknown as FakeSp;
   const saved = opts.savedAgoMs === undefined ? HOUR : opts.savedAgoMs;
   const store = {
     storePlaylists: async () => {},
     getPlaylistSnapshot: async (id: string) => playlists.find((p) => p.id === id)?.cached ?? null,
+    // Lane 71710: what production's syncLibrary also reads (the stored me_id, every snapshot in
+    // one read, the stored Liked rows) and writes (the Liked diff).
+    getMeId: async () => null,
+    getPlaylistSnapshots: async () => new Map(playlists.map((p) => [p.id, p.cached ?? null])),
+    readSavedRows: async () => [],
+    storeSavedDiff: async (ups: unknown[]) => ups.length,
     storePlaylistTracks: async () => false,
     getLikedSignals: async () => opts.signals ?? head,
     getSavedSyncedAt: async () => (saved === null ? null : new Date(Date.now() - saved).toISOString()),
-    storeSavedTracks: async () => false,
+    storeSavedTracks: async () => 1, // lane 71710: production returns the rows written
     refreshAfterDurationArrivals: async () => {},
     recomputeUniqueSongCount: async () => {
       calls.unique++;
