@@ -62,3 +62,7 @@ export function liveTickDeps(dailyChores: TickDeps["dailyChores"] = async () => 
     config: { ...PHASE3_TICK, signups: signupsMode() },
   };
 }
+
+/** A claimed user's store, as liveTickDeps opens it: the Zenbook's tick worker's lookup
+ *  (ops/zenbook-tick/deps.ts), so the worker opens stores by the same rule from the same code. */
+export const storeForClaimed: TickDeps["storeFor"] = (u) => stepStoreOf(forUserAt(u.uid, u.dbName), u.spotifyId);

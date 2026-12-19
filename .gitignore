@@ -19,6 +19,8 @@
 
 # production
 /build
+# the tick worker's bundle (ops/zenbook-tick/build.mjs)
+/ops/zenbook-tick/dist/
 
 # misc
 .DS_Store

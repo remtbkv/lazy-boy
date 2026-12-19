@@ -35,7 +35,9 @@ export function appDatabaseUrl(env: Env = process.env): string {
   const url = env.APP_DATABASE_URL?.trim();
   if (url) {
     if (url.startsWith("https://")) {
-      if (env.VERCEL_ENV !== "production") {
+      // The Zenbook's tick worker (ops/zenbook-tick) reads and writes production's app database
+      // on a leased token; it is not VERCEL_ENV=production, so it never applies a schema step.
+      if (env.VERCEL_ENV !== "production" && env.LB_TICK_WORKER !== "1") {
         throw new Error("APP_DATABASE_URL: a remote app database is production's; dev runs its own file");
       }
       return url;

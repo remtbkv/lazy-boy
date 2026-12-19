@@ -408,6 +408,8 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/db.ts: uniqueRecomputeKickedAt": "Map keyed by (uid, db_name)",
     "src/lib/db.ts: apiLogWrites": "the telemetry store's prune counter: one log for the app, no user data",
     "src/app/api/cron/store-bench/route.ts: warm": "whether this instance served a request yet; no user data",
+    "src/lib/store-fetch.ts: authHook":
+      "the Zenbook tick worker's store bearer reader (lane 71797): set once by that process, never on Vercel; holds a function, no user data",
   };
   // PENDING: none left; an entry here is single-user state still waiting for its key.
   const PENDING: Record<string, string> = {};
