@@ -64,7 +64,7 @@ describe("userCache and a frozen telemetry host, lane 70193 (70128-6)", () => {
     expect(await forgedRead("history-row-lands")).toBe("B-only-history");
     await drainAfter();
     expect(vi.mocked(recordClientMetrics).mock.calls.map((c) => [c[0][0].meta, c[1]])).toEqual([
-      [`cache-stamp|${B}`, B],
+      ["cache-stamp", undefined], // no uid in the row (lane 71551)
     ]);
   });
 });

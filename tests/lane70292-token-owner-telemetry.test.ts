@@ -70,7 +70,7 @@ describe("a refused token and a frozen telemetry host, lane 70292 (70201-1)", ()
     await drainAfter();
     expect(sent).toEqual([]);
     expect(vi.mocked(recordClientMetrics).mock.calls.map((c) => [c[0][0].meta, c[1]])).toEqual([
-      [`token-owner|${A}`, A],
+      ["token-owner", undefined], // no uid in the row (lane 71551)
     ]);
   });
 });

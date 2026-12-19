@@ -54,7 +54,7 @@ async function expectForgedEntryRefused(
   await drainAfter();
   const c = await rawClient();
   const r = await c.execute("SELECT meta FROM client_metrics WHERE event = 'isolation'");
-  expect(r.rows.map((x) => String(x.meta))).toEqual([`cache-stamp|${B}`]);
+  expect(r.rows.map((x) => String(x.meta))).toEqual(["cache-stamp"]); // no uid (lane 71551)
 }
 
 /** userCache built over a given next/cache implementation (a fresh module graph each time). */

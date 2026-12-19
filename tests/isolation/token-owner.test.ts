@@ -46,7 +46,7 @@ describe("the Spotify client and its owner", () => {
     await expect(spotifyClient(A, async () => ({ uid: B, accessToken: "at-b" })).me()).rejects.toBeInstanceOf(TokenOwnerError);
     expect(sent).toEqual([]);
     const events = await telemetry("SELECT meta FROM client_metrics WHERE event = 'isolation'");
-    expect(events).toEqual([{ meta: `token-owner|${A}` }, { meta: `token-owner|${A}` }]);
+    expect(events).toEqual([{ meta: "token-owner" }, { meta: "token-owner" }]); // no uid (lane 71551)
   });
 
   it("a bare string, which names no one, is refused for a user's client", async () => {

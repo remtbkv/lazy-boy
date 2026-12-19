@@ -72,7 +72,7 @@ describe("userCache", () => {
     __cache.forge(bKey, { o: A, v: "A-only-history" });
     expect(await read(B, EPOCH)).toBe("B-only-history");
     await drainAfter();
-    expect(await reported()).toEqual([{ code: "cache-stamp", uid: B }]);
+    expect(await reported()).toEqual([{ code: "cache-stamp", uid: undefined }]); // no uid (lane 71551)
   });
 
   it("two wrappers with the same key parts cannot share a name", () => {

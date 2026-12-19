@@ -118,12 +118,13 @@ describe("T2: the cached reads with equal counters", () => {
       const bKey = __cache.keys().find((k) => k.includes(`u,${name},${B},`));
       expect(bKey).toBeTruthy();
       __cache.forge(bKey!, { o: A, v: aValue });
-      const before = (await isolationEvents()).filter((m) => m === `cache-stamp|${B}`).length;
+      // The row carries the code only, no uid (lane 71551).
+      const before = (await isolationEvents()).filter((m) => m === "cache-stamp").length;
       const served = JSON.stringify(await read(b));
       expect(served).toBe(honest);
       expect(served).not.toContain("A-only");
       await drainAfter();
-      expect((await isolationEvents()).filter((m) => m === `cache-stamp|${B}`).length).toBe(before + 1);
+      expect((await isolationEvents()).filter((m) => m === "cache-stamp").length).toBe(before + 1);
     });
   }
 });
