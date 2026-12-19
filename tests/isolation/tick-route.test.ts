@@ -243,7 +243,9 @@ describe("T4 through the route", () => {
     }
     // No /me call: the claim carried each user's Spotify id (PLAN §7.7).
     expect(w.calls.filter((c) => c.path === "/v1/me")).toEqual([]);
-  });
+    // 30 s: two real rescans, each call 500 ms after the last (sync/library.ts LIBRARY_SCAN_PACE_MS,
+    // lane 71750), took 12.8 s alone at a load average near 100, against the 15 s default.
+  }, 30_000);
 });
 
 describe("T13 through the route", () => {
