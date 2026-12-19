@@ -6,7 +6,7 @@ import type { DayStats, TrackStats } from "@/lib/db";
 import { clockTime, exactTimeShort, formatDuration, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/search-perf";
-import { patchHistoryPayload } from "@/lib/history-patch";
+import { DELTA_ROWS, patchHistoryPayload } from "@/lib/history-patch";
 import { DAILY_STATS_DAYS, iso, type HistoryPayload } from "@/lib/history-days";
 import {
   foldHandoff,
@@ -935,8 +935,12 @@ export function DenHome({
       // ≤10-min-stale copy beats none.
       if (r.newPlays?.length) {
         const newPlays = r.newPlays;
+        // A delta shorter than DELTA_ROWS lists every real play at minutes >= since, so a held play there that it no
+        // longer lists was ruled skipped after an earlier delta delivered it: the patch drops it from the payload
+        // `since` came from (finding 71783-F7).
+        const covered = since !== null && newPlays.length < DELTA_ROWS ? since : undefined;
         const p = await pairRef.current?.patchHistory((hist) => {
-          const patched = patchHistoryPayload(hist, newPlays);
+          const patched = patchHistoryPayload(hist, newPlays, hist === held ? covered : undefined);
           // The delta can re-deliver the boundary minute (the server filters `>=` now);
           // when everything deduped away, `plays` is the same reference — skip the
           // re-render entirely.

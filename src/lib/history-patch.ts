@@ -37,22 +37,31 @@ export type NewPlayRow = {
   listenedMs?: number | null;
 };
 
+/** The most rows the refresh's delta carries (history-actions.ts refreshHistoryAction, searchHistory("", DELTA_ROWS)).
+ *  A shorter delta is every real play at minutes >= the `since` it answered (finding 71783-F7). */
+export const DELTA_ROWS = 50;
+
 /** Returns a NEW payload with `newPlays` (newest-first, as searchHistory returns them)
  *  merged in, newest first; plays already present — matched on (track identity, epoch minute),
  *  counted per key so a second play of a song in the same minute still lands — are not
  *  added again: a minute something lands in is rebuilt from the delta's rows of the keys it
  *  re-delivers (finding 70826-1), and a delta that lands nothing returns the same `plays`, so
- *  re-applying an overlapping delta is idempotent. */
+ *  re-applying an overlapping delta is idempotent.
+ *
+ *  `coveredFrom`, when given, says the delta lists every real play at minutes >= it: a held real play there that the
+ *  delta does not list is no longer one (the store ruled it skipped after an earlier delta delivered it pending), so
+ *  it is dropped (finding 71783-F7). Leave it out when the delta may have been cut at DELTA_ROWS. */
 export function patchHistoryPayload(
   hist: HistoryPayloadShape,
   newPlays: NewPlayRow[],
+  coveredFrom?: number,
 ): HistoryPayloadShape {
   const out: HistoryPayloadShape = {
     images: [...hist.images],
     albums: [...hist.albums],
     sources: [...hist.sources],
     tracks: [...hist.tracks],
-    plays: hist.plays, // replaced below only if something new lands
+    plays: hist.plays, // replaced below only if something new lands or a held play is dropped
   };
   const intern = (table: string[], v: string | null): number => {
     if (v == null || v === "") return -1;
@@ -131,11 +140,23 @@ export function patchHistoryPayload(
     if (at) at.push(i);
     else heldAt.set(id, [i]);
   });
+  // The delta lists every real play at minutes >= coveredFrom (finding 71783-F7): a held real play there that it does
+  // not list was ruled skipped after an earlier delta delivered it pending, so it is dropped. Catalog plays and plays
+  // below coveredFrom never are.
+  const gone = new Set<number>();
+  if (coveredFrom !== undefined) {
+    hist.plays.forEach(([t, m, , catalog], i) => {
+      if (m >= coveredFrom && catalog !== 1 && !deltaCount.has(`${idxKey[t] ?? t}:${m}`)) gone.add(i);
+    });
+  }
   const landing = new Set<number>();
   for (const [id, n] of deltaCount) {
     if (n > (heldAt.get(id)?.length ?? 0)) landing.add(Number(id.slice(id.lastIndexOf(":") + 1)));
   }
-  if (landing.size === 0) return out;
+  if (landing.size === 0) {
+    if (gone.size > 0) out.plays = hist.plays.filter((_, i) => !gone.has(i));
+    return out;
+  }
   const rebuilt = (id: string, minute: number) =>
     landing.has(minute) && (deltaCount.get(id) ?? 0) >= (heldAt.get(id)?.length ?? 0);
   // Each rebuilt row's held play (a plays position), keyed by its index in `rows`.
@@ -208,7 +229,7 @@ export function patchHistoryPayload(
   // of the held plays a rebuild kept.
   const merged: HistoryPayloadShape["plays"] = [...fresh];
   hist.plays.forEach((play, i) => {
-    if (!dropped.has(i)) merged.push(play);
+    if (!dropped.has(i) && !gone.has(i)) merged.push(play);
   });
   for (let i = 1; i < merged.length; i++) {
     if (merged[i][1] > merged[i - 1][1]) {

@@ -5,6 +5,7 @@ import { afterResponse } from "@/lib/after-response";
 import { requireActionUser, RetryableAuthError } from "@/lib/require-user";
 import { forUser, ledgerAdd, type DayStats, type StoredPlaylist, type TrackStats, type UserStore } from "@/lib/db";
 import { DAILY_STATS_DAYS } from "@/lib/history-days";
+import { DELTA_ROWS } from "@/lib/history-patch";
 import type { HistoryManifest } from "@/lib/history-segments";
 import { tzOffsetMinutes } from "@/lib/tz";
 import { ALL_TIME_LIMIT } from "@/app/(app)/home/memory-rows";
@@ -191,13 +192,15 @@ export async function refreshHistoryAction(
       // patch dedupes on (identity, minute), so re-delivering the boundary is free; it
       // counts per key, so a replay of the same song in that minute still lands (8026-3).
       if (newest == null || newest < sinceMinute) return null;
-      let rows = await readNewest(50);
+      // DELTA_ROWS: Home reads a delta shorter than it as every play at minutes >= since (history-patch.ts,
+      // 71783-F7).
+      let rows = await readNewest(DELTA_ROWS);
       // A full 50 whose oldest row is still at or after the held minute may have cut off
       // older plays the client lacks: a Home tab hidden for hours catches up with ONE
       // refresh, then holds the patched payload's newest minute, so plays below the 50 were
       // never asked for again (finding 8026-4, lane 8057). Read on to the ceiling; past it,
       // tell the client to refetch the payload instead.
-      if (rows.length === 50 && minuteOf(rows[49]) >= sinceMinute) {
+      if (rows.length === DELTA_ROWS && minuteOf(rows[DELTA_ROWS - 1]) >= sinceMinute) {
         rows = await readNewest(HISTORY_DELTA_MAX);
         if (rows.length === HISTORY_DELTA_MAX && minuteOf(rows[rows.length - 1]) >= sinceMinute) {
           historyBehind = true;
