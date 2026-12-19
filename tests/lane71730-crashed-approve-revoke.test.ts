@@ -8,7 +8,7 @@
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createClient, type Client } from "@libsql/client";
+import { createClient, type Client, type InStatement } from "@libsql/client";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJoinRequest, execDeletionStatements } from "@/lib/app-db";
@@ -65,7 +65,7 @@ function deps() {
     open: (url: string) => {
       const c = createClient({ url: url.startsWith("file:") ? url : fileFor(url.replace("https://", "")), intMode: "number" });
       const execute = c.execute.bind(c);
-      c.execute = (async (s: Parameters<Client["execute"]>[0]) => {
+      c.execute = (async (s: InStatement) => {
         const sql = typeof s === "string" ? s : s.sql;
         if (/^\s*INSERT INTO meta/.test(sql) && failMeta-- > 0) throw new Error("meta insert: boom");
         return execute(s);
