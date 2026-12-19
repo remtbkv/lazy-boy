@@ -195,8 +195,12 @@ def drop_raw_leftovers():
 def prune(name, local_dir, remote, keep_days):
     os.makedirs(local_dir, exist_ok=True)
     cutoff, gone = now() - KEEP_LOCAL_DAYS * 86400, 0
-    for p in glob.glob(os.path.join(local_dir, "*.db.gz")):
-        if os.path.getmtime(p) < cutoff:
+    # Age alone would delete the last good copies of a target whose copy has failed for the whole
+    # retention (lane 71802 finding 2): aged copies go only while a copy inside the retention exists.
+    copies = glob.glob(os.path.join(local_dir, "*.db.gz"))
+    fresh = any(os.path.getmtime(p) >= cutoff for p in copies)
+    for p in copies:
+        if fresh and os.path.getmtime(p) < cutoff:
             os.remove(p)
             gone += 1
     # sqlite leaves -wal/-shm beside a WAL-mode copy opened read-only; none should survive a run.
@@ -210,9 +214,15 @@ def prune(name, local_dir, remote, keep_days):
               + glob.glob(os.path.join(local_dir, "*.check"))):
         os.remove(p)
         gone += 1
+    held = "" if fresh or not copies else " (local kept: no copy newer than %dd)" % KEEP_LOCAL_DAYS
+    r = rclone("lsf", "--files-only", "--max-age", "%dd" % keep_days, remote)
+    if r.returncode != 0 or not r.stdout.strip():
+        log("prune %s: %d local file(s) removed%s, remote kept: no copy newer than %dd (lsf rc=%d) %s"
+            % (name, gone, held, keep_days, r.returncode, r.stderr.strip()[:200]))
+        return
     r = rclone("delete", remote, "--min-age", "%dd" % keep_days)
-    log("prune %s: %d local file(s) removed, remote --min-age %dd rc=%d %s"
-        % (name, gone, keep_days, r.returncode, r.stderr.strip()[:200]))
+    log("prune %s: %d local file(s) removed%s, remote --min-age %dd rc=%d %s"
+        % (name, gone, held, keep_days, r.returncode, r.stderr.strip()[:200]))
 
 
 def tables(conn):

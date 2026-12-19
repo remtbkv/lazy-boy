@@ -78,6 +78,14 @@ elif cmd == "lsf":
         for n in sorted(os.listdir(d)):
             if os.path.isdir(os.path.join(d, n)):
                 print(n + "/")
+    elif "--max-age" in args:
+        # files younger than the age, on backup.py's clock like `delete --min-age` above
+        days = int(args[args.index("--max-age") + 1].rstrip("d"))
+        now = float(os.environ.get("LAZYBOY_BACKUP_NOW") or time.time())
+        for n in sorted(os.listdir(d)):
+            p = os.path.join(d, n)
+            if os.path.isfile(p) and now - os.path.getmtime(p) < days * 86400:
+                print(n)
     elif "-R" in args:
         for dirpath, dirs, files in os.walk(d):
             rel = os.path.relpath(dirpath, d)

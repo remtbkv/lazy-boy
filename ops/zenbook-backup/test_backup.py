@@ -323,6 +323,31 @@ class Filter(unittest.TestCase):
                '    CREATE INDEX IF NOT EXISTS idx_plays_played_at ON plays(played_at);\n')
         self.assertEqual(created_tables(src), {"tracks", "shared_picks", "friend_links"})
 
+    # ── lane 71803, finding 71802-2: a failing copy keeps its last good copies ───────────────
+    def test_a_copy_failing_past_the_retention_keeps_its_last_good_copies(self):
+        self.assertEqual(self.run_backup(), 0, self.log)
+        remote_dir = os.path.join(self.remote, "onedrive-backup/lazyboy-turso/lazyboy")
+        local_dir = os.path.join(self.home, "lazyboy-backup/turso/lazyboy")
+        good = sorted(os.listdir(remote_dir))
+        self.assertEqual(len(good), 1, good)
+        # 61 days on, with Rem's database unreachable every night since.
+        self.turso.down.add("lazyboy")
+        self.assertEqual(self.run_backup(LAZYBOY_BACKUP_NOW=str(time.time() + 61 * 86400)), 1, self.log)
+        left_remote = sorted(os.listdir(remote_dir)) if os.path.isdir(remote_dir) else []
+        left_local = sorted(n for n in os.listdir(local_dir) if n.endswith(".db.gz"))
+        self.assertEqual((left_remote, len(left_local)), (good, 1), self.log)
+        self.assertIn("remote kept: no copy newer than 60d", self.log)
+
+    def test_aged_copies_still_go_once_a_copy_inside_the_retention_exists(self):
+        remote = os.path.join(self.remote, "onedrive-backup/lazyboy-turso/lazyboy")
+        local = os.path.join(self.home, "lazyboy-backup/turso/lazyboy")
+        aged = [self.plant(os.path.join(remote, "lazyboy-20260801-0840.db.gz"), 70),
+                self.plant(os.path.join(local, "lazyboy-20260801-0840.db.gz"), 70)]
+        kept = [self.plant(os.path.join(remote, "lazyboy-20261201-0840.db.gz"), 18),
+                self.plant(os.path.join(local, "lazyboy-20261210-0840.db.gz"), 9)]
+        self.assertEqual(self.run_backup(), 0, self.log)
+        self.assertEqual(([p for p in aged if os.path.exists(p)], [p for p in kept if not os.path.exists(p)]), ([], []))
+
 
 if __name__ == "__main__":
     unittest.main()
