@@ -31,7 +31,7 @@ describe("/join's form screen (§1.2)", () => {
     const intro = at("Lazy Boy keeps your Spotify listening history and tidies your playlists. It's Rem's app, with room for four friends.");
     const email = at("Your Spotify e-mail");
     const button = at("Ask to join");
-    const counter = at("2 of 5 spots taken");
+    const counter = at("2 of 6 spots taken");
     const detail = at("What works:");
     expect(intro).toBeLessThan(email);
     expect(email).toBeLessThan(button);

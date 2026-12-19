@@ -185,6 +185,14 @@ function cronCells(over: Partial<Record<Principal, Cell>> = {}, check: string = 
   return { ...cells, ...over };
 }
 
+const APPROVER_TEST_SECRET = "authz-approver-secret-0123456789abcdef";
+
+function approverCells(): Record<Principal, Cell> {
+  const rule =
+    "approverRefusal() (src/lib/approver-auth.ts) reads only `x-approver-secret`, compared with APPROVER_SECRET in constant time; no principal here carries it, and a cookie or a cron bearer is not it → 401";
+  return Object.fromEntries(PRINCIPALS.map((p) => [p, { target: "deny", rule } as Cell])) as Record<Principal, Cell>;
+}
+
 const EXT_TRIPWIRE: Cell = {
   target: "deny",
   rule: "CRON_SECRET_EXT is unknown to cronAuthorized() → 401; PLAN §5.5 keeps it out of every cron route but sync and health",
@@ -465,6 +473,39 @@ export const ENTRIES: Entry[] = [
       cronjobOrg: EXT_TRIPWIRE,
     }),
     invoke: async () => (await route("@/app/api/cron/daily/route", "GET")())(request("/api/cron/daily")),
+  },
+  // The approver (lane 71775): the Zenbook's approver holds APPROVER_SECRET, which no principal
+  // here carries; `before` sets it so each call meets the header check (401), not the unset 503.
+  // The right-secret path, the 503 and what the answer holds: lane71775-approver-api.test.ts.
+  {
+    id: "GET /api/admin/requests",
+    reaches: false,
+    file: "src/app/api/admin/requests/route.ts",
+    kind: "route",
+    gate: "const refused = approverRefusal(req);",
+    does: "the approver's list: the join requests in one state, as their id, name, e-mail, time and state; no users, token or listening row",
+    cells: approverCells(),
+    before: async () => {
+      process.env.APPROVER_SECRET = APPROVER_TEST_SECRET;
+    },
+    invoke: async () => (await route("@/app/api/admin/requests/route", "GET")())(request("/api/admin/requests?state=pending")),
+  },
+  {
+    id: "POST /api/admin/requests/[id]",
+    reaches: false,
+    file: "src/app/api/admin/requests/[id]/route.ts",
+    kind: "route",
+    gate: "const refused = approverRefusal(req);",
+    does: "the approver's move on one join request (rem_ok, reject, allowlisted, allowlist_blocked, approve, which provisions the friend's database); answers the request's id and state",
+    cells: approverCells(),
+    before: async () => {
+      process.env.APPROVER_SECRET = APPROVER_TEST_SECRET;
+    },
+    invoke: async () =>
+      (await route("@/app/api/admin/requests/[id]/route", "POST")())(
+        request("/api/admin/requests/aaaaaaaaaaaa", { method: "POST", body: { action: "rem_ok" } }),
+        params({ id: "aaaaaaaaaaaa" }),
+      ),
   },
   {
     id: "GET /api/cron/store-bench",

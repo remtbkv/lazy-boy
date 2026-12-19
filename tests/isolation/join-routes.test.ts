@@ -124,12 +124,12 @@ describe("/join", () => {
     expect(await view("claimed")).toContain("Sign in");
     expect(await view(null, "full")).toContain("five people");
   });
-  it("beside the form, how many of the five places are taken; nothing when the count is unknown or there is no form", async () => {
+  it("beside the form, how many of the six places are taken; nothing when the count is unknown or there is no form", async () => {
     const { JoinView } = await import("@/app/(auth)/join/join-view");
     const html = (p: Record<string, unknown>) =>
       renderToStaticMarkup(createElement(JoinView, { state: null, ...p } as never)).replace(/<[^>]+>/g, "");
-    expect(html({ held: 1 })).toContain("1 of 5 spots taken");
-    expect(html({ held: 4 })).toContain("4 of 5 spots taken");
+    expect(html({ held: 1 })).toContain("1 of 6 spots taken");
+    expect(html({ held: 4 })).toContain("4 of 6 spots taken");
     expect(html({})).not.toContain("spots taken");
     expect(html({ held: null })).not.toContain("spots taken");
     expect(html({ held: 1, closed: true })).not.toContain("spots taken");
@@ -138,7 +138,7 @@ describe("/join", () => {
   it("the page counts the places only while the door is open", async () => {
     const page = async () => renderToStaticMarkup(await (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) }));
     await seedUser(db.raw(), { uid: "bbbbbbbbbbbb", status: "active" });
-    expect(await page()).toContain("2 of 5 spots taken");
+    expect(await page()).toContain("2 of 6 spots taken");
     vi.stubEnv("SIGNUPS", "owner");
     expect(await page()).not.toContain("spots taken");
   });
@@ -172,7 +172,7 @@ describe("/join", () => {
     const r = await post("email=x%40example.com&agree=on");
     const error = new URLSearchParams(r.headers.get("location")!.split("?")[1]).get("error")!;
     const html = renderToStaticMarkup(await (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({ error }) })).replace(/<[^>]+>/g, "");
-    expect(html).toContain("1 of 5 spots taken");
+    expect(html).toContain("1 of 6 spots taken");
     expect(html).not.toMatch(/full/i);
     expect(html).toContain("Try again in a few days");
   });

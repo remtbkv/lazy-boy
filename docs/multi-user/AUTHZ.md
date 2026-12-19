@@ -2,7 +2,7 @@
 
 Generated from `tests/isolation/authz-registry.ts` and the code by `tests/isolation/authz-doc.ts`; do not edit by hand. `npm test` fails when this file is stale; `AUTHZ_WRITE=1 npx vitest run tests/isolation/authz-map.test.ts` rewrites it. Every cell below is a test (`tests/isolation/authz-{route,auth,action,page}.test.ts`) that runs the entry point through the real Auth.js (a real cookie, src/lib/auth.ts's own callbacks) against a throwaway store seeded with Rem's rows and the scripted Spotify.
 
-73 entry points × 12 principals = 876 cells: 354 allow, 442 deny, 80 isolated. 0 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 26 red-team checks (0 pinned).
+75 entry points × 12 principals = 900 cells: 354 allow, 466 deny, 80 isolated. 0 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 26 red-team checks (0 pinned).
 
 `AUTHZ_TARGET=1 npx vitest run tests/isolation/authz-` runs every pinned cell and check against its target instead: what fails is what the phases still owe.
 
@@ -42,6 +42,8 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 | GET /api/cron/sync | D | D | D | D | D | A | A | D | A | D | D | D |
 | GET /api/cron/usage-check | D | D | D | D | D | A | A | D | D | D | D | D |
 | GET /api/cron/daily | D | D | D | D | D | A | A | D | D | D | D | D |
+| GET /api/admin/requests | D | D | D | D | D | D | D | D | D | D | D | D |
+| POST /api/admin/requests/[id] | D | D | D | D | D | D | D | D | D | D | D | D |
 | GET /api/cron/store-bench | D | D | D | D | D | A | A | D | D | D | D | D |
 | GET /api/cron/health | D | D | D | D | D | A | A | D | A | D | D | D |
 | POST /api/cron/probe | D | D | D | D | D | A | A | D | D | D | D | D |
@@ -266,6 +268,20 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 - `zenbookPinger`: A — Bearer $CRON_SECRET
 - `zenbookRecorder`: D — cronAuthorized() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $CRON_SECRET`, timing-safe, an unset secret matching nobody; a cookie is not a secret; a Spotify bearer is not the secret → 401
 - `cronjobOrg`: D — CRON_SECRET_EXT is unknown to cronAuthorized() → 401; PLAN §5.5 keeps it out of every cron route but sync and health [F7]
+
+### GET /api/admin/requests
+
+- File: `src/app/api/admin/requests/route.ts`. Gate today: `src/app/api/admin/requests/route.ts:14`.
+- Does, when allowed: the approver's list: the join requests in one state, as their id, name, e-mail, time and state; no users, token or listening row.
+- Calls (from the source): via `listRequests`, `approverRefusal`, `isRequestState`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: D — approverRefusal() (src/lib/approver-auth.ts) reads only `x-approver-secret`, compared with APPROVER_SECRET in constant time; no principal here carries it, and a cookie or a cron bearer is not it → 401
+
+### POST /api/admin/requests/[id]
+
+- File: `src/app/api/admin/requests/[id]/route.ts`. Gate today: `src/app/api/admin/requests/[id]/route.ts:27`.
+- Does, when allowed: the approver's move on one join request (rem_ok, reject, allowlisted, allowlist_blocked, approve, which provisions the friend's database); answers the request's id and state.
+- Calls (from the source): via `moveRequest`, `approverRefusal`, `approveRequest`, `isRequestAction`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: D — approverRefusal() (src/lib/approver-auth.ts) reads only `x-approver-secret`, compared with APPROVER_SECRET in constant time; no principal here carries it, and a cookie or a cron bearer is not it → 401
 
 ### GET /api/cron/store-bench
 

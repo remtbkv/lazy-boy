@@ -1,5 +1,6 @@
 // Turso's Platform API in the runtime (docs/multi-user/PLAN.md §5.5, §12.3; decision 24): the
-// deletion job's list of databases, its look at a user database's owner and its destroy.
+// deletion job's list of databases, its look at a user database's owner and its destroy, and the
+// approver's create of a friend's database (lane 71775, approve-request.ts).
 // TURSO_PLATFORM_TOKEN is Production only and read here and nowhere else in src/; unset (dev,
 // Preview, tests), every call throws, so a deletion waits as `pending` and the daily chores retry
 // it where the token exists.
@@ -19,10 +20,11 @@ function platformToken(): string {
 
 const org = () => process.env.TURSO_ORG || "remtbkv";
 
-async function call(method: "GET" | "DELETE", p: string): Promise<{ status: number; json: Record<string, unknown> }> {
+async function call(method: "GET" | "DELETE" | "POST", p: string, body?: unknown): Promise<{ status: number; json: Record<string, unknown> }> {
   const res = await fetch(`${API}/organizations/${org()}${p}`, {
     method,
-    headers: { Authorization: `Bearer ${platformToken()}` },
+    headers: { Authorization: `Bearer ${platformToken()}`, ...(body ? { "content-type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
     signal: AbortSignal.timeout(10_000),
   });
@@ -55,6 +57,17 @@ export async function userDatabaseOwner(dbName: string): Promise<string | null> 
   } finally {
     c.close();
   }
+}
+
+/** Create a friend's database in group `default` unless it exists (the approver's approval,
+ *  approve-request.ts, as `invite.mjs --approve` does on the Mac). Only an `lb-u-<uid>` name. */
+export async function ensureUserDatabase(dbName: string): Promise<void> {
+  if (!/^lb-u-[a-z2-7]{12}$/.test(dbName)) throw new Error("platform: only a friend's lb-u-<uid> database is ever created");
+  const got = await call("GET", `/databases/${encodeURIComponent(dbName)}`);
+  if (got.status === 200) return;
+  if (got.status !== 404) throw new Error(`platform: GET ${dbName} answered ${got.status}`);
+  const made = await call("POST", "/databases", { name: dbName, group: "default" });
+  if (made.status !== 200) throw new Error(`platform: create ${dbName} answered ${made.status}`);
 }
 
 /** Destroy a user database (§12.3 step 2): `lb-u-<uid>` or a restore's `lb-u-<uid>-r<N>` (§12.5).

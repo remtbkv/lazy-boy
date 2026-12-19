@@ -87,14 +87,15 @@ describe("the request form's storage", () => {
     for (let i = 0; i < JOIN_PENDING_CAP; i++) {
       expect((await ask(`p${i}@example.com`, { now: NOW + i * HOUR })).ok, String(i)).toBe(true);
     }
-    // Its own reason: with places still free, "full" would contradict /join's "1 of 5 spots taken".
+    // Its own reason: with places still free, "full" would contradict /join's "1 of 6 spots taken".
     expect(await ask("one-more@example.com", { now: NOW + 99 * HOUR })).toEqual({ ok: false, reason: "waiting" });
     expect(await q("SELECT count(*) AS n FROM requests")).toEqual([{ n: JOIN_PENDING_CAP }]);
   });
 
-  it(`closes once ${SEATS} people hold places (Rem and four friends, Spotify's User Management cap)`, async () => {
-    for (const [i, status] of ["active", "invited", "needs_reconnect", "disabled"].entries()) {
-      await seedUser(db.raw(), { uid: `${"bcde"[i]}`.repeat(12), status });
+  // Lane 71775: six places, Rem and five friends (User Management's five, the owner not counted).
+  it(`closes once ${SEATS} people hold places (Rem and five friends, Spotify's User Management cap)`, async () => {
+    for (const [i, status] of ["active", "invited", "needs_reconnect", "disabled", "provisioning"].entries()) {
+      await seedUser(db.raw(), { uid: `${"bcdef"[i]}`.repeat(12), status });
     }
     expect(await ask("x@example.com")).toEqual({ ok: false, reason: "full" });
     await q("UPDATE users SET status = 'deleted' WHERE uid = 'bbbbbbbbbbbb'");
@@ -105,8 +106,8 @@ describe("the request form's storage", () => {
     expect(await seatsHeld()).toBe(1);
     expect((await ask("x@example.com")).ok).toBe(true);
     expect(await seatsHeld()).toBe(1); // a pending request holds no place
-    for (const [i, status] of ["active", "invited", "needs_reconnect", "disabled"].entries()) {
-      await seedUser(db.raw(), { uid: `${"bcde"[i]}`.repeat(12), status });
+    for (const [i, status] of ["active", "invited", "needs_reconnect", "disabled", "provisioning"].entries()) {
+      await seedUser(db.raw(), { uid: `${"bcdef"[i]}`.repeat(12), status });
     }
     expect(await seatsHeld()).toBe(SEATS);
     expect(await ask("y@example.com")).toEqual({ ok: false, reason: "full" });

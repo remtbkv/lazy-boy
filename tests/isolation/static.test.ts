@@ -258,6 +258,16 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "requestState (function)",
     // /join's counter: a count of held places, no row (join-request.test.ts).
     "seatsHeld (function)",
+    // The approver (lane 71775), behind APPROVER_SECRET. Cross-user by design: each takes a request
+    // id or a state and answers only a request's own columns, or reserves and finishes an
+    // approval as invite.mjs --approve does (lane71775-approver-api.test.ts).
+    "ApproverRequest (type)",
+    "RequestMove (type)",
+    "finishApproval (function)",
+    "listRequests (function)",
+    "moveRequest (function)",
+    "readApproval (function)",
+    "reserveApproval (function)",
     // The deletion job's runner: only deletion.ts's listed statements (t11-deletion.test.ts).
     "execDeletionStatements (function)",
     // Log out: one user's epoch and token row, by the gate's uid (logout-disconnect.test.ts).

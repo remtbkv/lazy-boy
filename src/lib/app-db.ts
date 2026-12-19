@@ -21,6 +21,7 @@ import { DELETION_HOLD_PREFIX, DELETION_SQL, type ExecResult as DeletionExecResu
 import { confirmedDeadGrant, GRANT_WIDE_HOLD_MS, type GrantVerdict } from "@/lib/grant-policy";
 import type { AppHealth } from "@/lib/health";
 import { mintUid, newUid, signupsMode, type IdentityRow, type Uid } from "@/lib/identity";
+import { isRequestState, nextRequestState, OPEN_WAITING, type RequestAction, type RequestStatus } from "@/lib/request-states";
 import { makeStoreFetch, type FetchLike } from "@/lib/store-fetch";
 import { TERMS_VERSION } from "@/lib/terms";
 
@@ -230,12 +231,18 @@ export async function moveStatus(uid: string, from: UserStatus, to: UserStatus, 
 // under SIGNUPS=owner, at most JOIN_PER_HOUR new requests an hour app-wide, at most
 // JOIN_PENDING_CAP waiting, none once SEATS people hold places, one open request per address, one
 // waiting request per client (join-client.ts; 71724 F2). It never creates a database;
-// `invite.mjs --approve` provisions on the Mac (§12.1).
+// `invite.mjs --approve` provisions on the Mac (§12.1), and so does the approver's approve
+// (approve-request.ts, lane 71775), behind APPROVER_SECRET.
 
 export const JOIN_PER_HOUR = 5;
 export const JOIN_PENDING_CAP = 8;
-/** Spotify's User Management allows five accounts, Rem's included: four friends at most. */
-export const SEATS = 5;
+/** Spotify's User Management allows five accounts besides the app's owner (its page, read Dec 19,
+ *  2026), so six places: Rem and five friends. */
+export const SEATS = 6;
+// A request still open (request-states.ts): one per address, whatever step it is at.
+const OPEN_SQL = [...OPEN_WAITING, "approved"].map((s) => `'${s}'`).join(", ");
+// A request still waiting for Rem or the approver: a client's one at a time (71724 F2).
+const WAITING_SQL = OPEN_WAITING.map((s) => `'${s}'`).join(", ");
 export const INVITE_TTL_MS = 14 * 86_400_000;
 const NAME_MAX = 80;
 const NAME_FILLER = "A friend";
@@ -280,20 +287,23 @@ export async function createJoinRequest(o: {
         sql: `SELECT (SELECT count(*) FROM users WHERE status <> 'deleted') AS held,
                      (SELECT count(*) FROM requests WHERE status = 'pending') AS pending,
                      (SELECT count(*) FROM requests WHERE created_at > :hour) AS recent,
-                     (SELECT count(*) FROM requests WHERE email = :email AND status IN ('pending', 'approved', 'claimed')) AS dup,
-                     (SELECT count(*) FROM requests WHERE client_key = :ck AND status = 'pending') AS mine`,
+                     (SELECT count(*) FROM requests WHERE email = :email AND status IN (${OPEN_SQL}, 'claimed')) AS dup,
+                     (SELECT count(*) FROM requests WHERE client_key = :ck AND status IN (${WAITING_SQL})) AS mine`,
         args: { hour: args.hour, email, ck: args.ck },
       },
       {
+        // The unique index covers pending and approved alone (app-schema.ts v2); NOT EXISTS keeps
+        // the approver's steps between them to one request per address too.
         sql: `INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version, client_key)
               SELECT :id, :email, :name, 'pending', :now, :now, :tv, :ck
               WHERE (SELECT count(*) FROM users WHERE status <> 'deleted') < :seats
                 AND (SELECT count(*) FROM requests WHERE status = 'pending') < :cap
                 AND (SELECT count(*) FROM requests WHERE created_at > :hour) < :perHour
+                AND NOT EXISTS (SELECT 1 FROM requests WHERE email = :email AND status IN (${OPEN_SQL}))
                 -- A connected friend's address (lane 71737 F7). The unique index covers only open
                 -- requests, and a second one, with no uid, would outlive their deletion by 14 days.
                 AND NOT EXISTS (SELECT 1 FROM requests WHERE email = :email AND status = 'claimed')
-                AND (SELECT count(*) FROM requests WHERE client_key = :ck AND status = 'pending') = 0
+                AND (SELECT count(*) FROM requests WHERE client_key = :ck AND status IN (${WAITING_SQL})) = 0
               ON CONFLICT DO NOTHING`,
         args,
       },
@@ -334,7 +344,10 @@ export type RequestState = "pending" | "approved" | "claimed" | null;
  *  browser that typed it or the one Rem's join link opened. */
 export async function requestState(id: string): Promise<{ state: Exclude<RequestState, null>; email: string } | null> {
   const r = await one({ sql: "SELECT status, email FROM requests WHERE id = :id", args: { id } });
-  const s = r.rows[0]?.status;
+  const raw = r.rows[0]?.status;
+  // The approver's steps before the approval read as waiting; a rejected request as none, as a
+  // declined one (deleted) always has, so the form shows again.
+  const s = typeof raw === "string" && OPEN_WAITING.includes(raw as RequestStatus) ? "pending" : raw;
   return s === "pending" || s === "approved" || s === "claimed" ? { state: s, email: String(r.rows[0].email) } : null;
 }
 
@@ -387,6 +400,123 @@ export async function claimInvite(requestId: string, accountId: string, spotifyI
     "write",
   );
   return claimed.rows[0] ? toUser(claimed.rows[0]) : null;
+}
+
+// ── the approver (lane 71775): the Zenbook's moves on requests, behind APPROVER_SECRET ─────────
+// Cross-user by design: each takes a request id or a state, never a uid from a caller, and returns
+// only a request's own columns (id, name, email, created_at, status), never a users, token or events
+// row (tests/isolation/lane71775-approver-api.test.ts). The states and the legal moves are
+// request-states.ts; the approval's provisioning is approve-request.ts.
+
+export type ApproverRequest = { id: string; name: string; email: string; createdAt: number; state: RequestStatus };
+
+/** The requests in one state, oldest first: the approver's GET. */
+export async function listRequests(state: RequestStatus): Promise<ApproverRequest[]> {
+  const r = await one({
+    sql: "SELECT id, name, email, created_at, status FROM requests WHERE status = :s ORDER BY created_at, id LIMIT 200",
+    args: { s: state },
+  });
+  return r.rows.map((x) => ({
+    id: String(x.id),
+    name: String(x.name),
+    email: String(x.email),
+    createdAt: Number(x.created_at),
+    state: String(x.status) as RequestStatus,
+  }));
+}
+
+export type RequestMove =
+  | { kind: "moved" | "repeat"; state: RequestStatus }
+  | { kind: "missing" }
+  | { kind: "illegal"; state: string }
+  | { kind: "full"; state: RequestStatus };
+
+/** One of the approver's moves other than the approval: a compare-and-set from the status read,
+ *  so two passes racing on one request move it once, and the loser decides again on what the row
+ *  says now (a repeat, or illegal). */
+export async function moveRequest(id: string, action: Exclude<RequestAction, "approve">, now: number): Promise<RequestMove> {
+  for (let tries = 0; tries < 3; tries++) {
+    const cur = await one({ sql: "SELECT status FROM requests WHERE id = :id", args: { id } });
+    if (!cur.rows[0]) return { kind: "missing" };
+    const status = String(cur.rows[0].status);
+    if (!isRequestState(status)) return { kind: "illegal", state: status };
+    const m = nextRequestState(status, action);
+    if (m.kind === "repeat") return { kind: "repeat", state: m.to };
+    if (m.kind === "illegal") return { kind: "illegal", state: status };
+    const r = await one({
+      sql: "UPDATE requests SET status = :to, status_at = :now WHERE id = :id AND status = :from",
+      args: { id, from: m.from, to: m.to, now },
+    });
+    if (r.rowsAffected === 1) return { kind: "moved", state: m.to };
+  }
+  throw new Error(`request ${id} kept changing under the approver`);
+}
+
+/** The approval's read: the request's status, the uid a reservation linked to it, and that users
+ *  row's status (null when there is none). */
+export async function readApproval(id: string): Promise<{ status: string; uid: string | null; userStatus: string | null } | null> {
+  const r = await one({
+    sql: "SELECT r.status, r.uid, u.status AS user_status FROM requests r LEFT JOIN users u ON u.uid = r.uid WHERE r.id = :id",
+    args: { id },
+  });
+  const x = r.rows[0];
+  if (!x) return null;
+  return {
+    status: String(x.status),
+    uid: x.uid == null ? null : String(x.uid),
+    userStatus: x.user_status == null ? null : String(x.user_status),
+  };
+}
+
+/** The approval's reservation, as `invite.mjs --approve` makes it: links a new uid to the
+ *  allowlisted request and inserts its users row as `provisioning` (database `lb-u-<uid>`), in one
+ *  transaction, while fewer than SEATS people hold places (counted in the same statement). "full"
+ *  when they do; "moved" when the request is no longer allowlisted or already holds a uid. */
+export async function reserveApproval(
+  id: string,
+  now: number,
+): Promise<{ kind: "reserved"; uid: string } | { kind: "full" } | { kind: "moved" }> {
+  const uid = newUid();
+  const [held, link, ins] = await (await appClient()).batch(
+    [
+      "SELECT count(*) AS n FROM users WHERE status <> 'deleted'",
+      {
+        sql: `UPDATE requests SET uid = :uid
+              WHERE id = :rid AND status = 'allowlisted' AND uid IS NULL
+                AND (SELECT count(*) FROM users WHERE status <> 'deleted') < :seats`,
+        args: { uid, rid: id, seats: SEATS },
+      },
+      {
+        sql: `INSERT INTO users (uid, account_id, spotify_id, db_name, status, status_at, is_admin, session_epoch, invited_at)
+              SELECT :uid, NULL, :sid, :db, 'provisioning', :now, 0, 0, :now
+              WHERE EXISTS (SELECT 1 FROM requests WHERE id = :rid AND uid = :uid)`,
+        args: { uid, rid: id, sid: `invite:${id}`, db: `lb-u-${uid}`, now },
+      },
+    ],
+    "write",
+  );
+  if (link.rowsAffected === 1 && ins.rowsAffected === 1) return { kind: "reserved", uid };
+  return { kind: Number(held.rows[0].n) >= SEATS ? "full" : "moved" };
+}
+
+/** The approval's last step, once `lb-u-<uid>` holds today's schema and its owner: the users row
+ *  `invited` and the request `approved`, in one transaction; /join then shows Connect. No join
+ *  link: the friend's own browser holds the request cookie, so join_hash stays NULL
+ *  (`invite.mjs --approve` on the request mints one if another browser needs it). */
+export async function finishApproval(id: string, uid: string, now: number): Promise<boolean> {
+  const [, done] = await (await appClient()).batch(
+    [
+      { sql: "UPDATE users SET status = 'invited', status_at = :now WHERE uid = :uid AND status = 'provisioning'", args: { uid, now } },
+      {
+        sql: `UPDATE requests SET status = 'approved', status_at = :now
+              WHERE id = :rid AND uid = :uid AND status = 'allowlisted'
+                AND EXISTS (SELECT 1 FROM users WHERE uid = :uid AND status = 'invited')`,
+        args: { uid, rid: id, now },
+      },
+    ],
+    "write",
+  );
+  return done.rowsAffected === 1;
 }
 
 /** Log out (RULINGS Oct 15 1:33 PM): every browser signed out (session_epoch + 1, so every cookie
@@ -513,7 +643,8 @@ export async function dailyCandidates(
 
 /** The sweeps, one write batch: `deleted` rows older than `deletedRowTtlMs`; token and queue rows (and refresh
  *  locks) whose uid has no users row (security R3); requests still pending after 14 days (they hold
- *  an e-mail); the health check's red records past 30 days; events whose uid has no users row once the
+ *  an e-mail), and the approver's rejected ones once as old, which a decline used to delete at once
+ *  (lane 71775); the health check's red records past 30 days; events whose uid has no users row once the
  *  health check has alarmed them (lane 71737 F2: a deleted friend's uid outlived the account; the
  *  `deleted` event goes after the row's last day, the alarm first). Counts per sweep. */
 export async function dailySweeps(now: number, deletedRowTtlMs: number): Promise<Record<string, number>> {
@@ -525,7 +656,10 @@ export async function dailySweeps(now: number, deletedRowTtlMs: number): Promise
       "DELETE FROM sync_state WHERE uid NOT IN (SELECT uid FROM users)",
       `DELETE FROM app_meta WHERE key LIKE 'lock:spotify_refresh:%'
          AND substr(key, length('lock:spotify_refresh:') + 1) NOT IN (SELECT uid FROM users)`,
-      { sql: "DELETE FROM requests WHERE status = 'pending' AND created_at <= :pending", args: { pending: now - INVITE_TTL_MS } },
+      {
+        sql: "DELETE FROM requests WHERE status IN ('pending', 'rejected') AND created_at <= :pending",
+        args: { pending: now - INVITE_TTL_MS },
+      },
       { sql: "DELETE FROM app_meta WHERE key LIKE 'health_red:%' AND key < :reds", args: { reds: `health_red:${now - 30 * 86_400_000}` } },
       "DELETE FROM events WHERE alarmed = 1 AND uid IS NOT NULL AND uid NOT IN (SELECT uid FROM users)",
     ],
