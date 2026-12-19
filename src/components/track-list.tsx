@@ -184,17 +184,28 @@ export function TrackList({
             <li key={`${t.id}-${i}`} id={`t-${t.id}`} className="scroll-mt-24">
               <div
                 className={
-                  "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 transition-colors md:grid-cols-[1.5rem_2fr_1.4fr_auto]" +
+                  "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:bg-white/[0.06] md:grid-cols-[1.5rem_2fr_1.4fr_auto]" +
                   (selRow === `${t.id}-${i}` ? " den-rowsel" : "") +
                   (isCurrent ? " bg-white/5" : "")
                 }
                 onClick={() => selectRow(`${t.id}-${i}`)}
                 onDoubleClick={() => play(t)}
+                // The keyboard path (lane 71787, finding 7): a row takes focus, Enter plays it as a
+                // double-click does, and the menu key or Shift+F10 (the browser's keyboard
+                // contextmenu, which may carry no pointer position) opens the menu at the row.
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.target !== e.currentTarget) return;
+                  e.preventDefault();
+                  selectRow(`${t.id}-${i}`);
+                  play(t);
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation(); // don't let the menu's own outside-click closer fire
                   selectRow(`${t.id}-${i}`);
-                  setMenu({ x: e.clientX, y: e.clientY, track: t, pos });
+                  const r = e.clientX === 0 && e.clientY === 0 ? e.currentTarget.getBoundingClientRect() : null;
+                  setMenu({ x: r ? r.left + 16 : e.clientX, y: r ? r.bottom : e.clientY, track: t, pos });
                 }}
               >
                 <span className="flex items-center justify-end text-right text-xs tabular-nums text-muted-foreground">
