@@ -39,7 +39,9 @@ vi.mock("@/lib/sync/library", () => ({
   },
 }));
 
-import { setBudgetMode, setSpotifyCooldownUntil } from "@/lib/db";
+import { createClient } from "@libsql/client";
+import { appDatabaseUrl, extendCooldown } from "@/lib/app-db";
+import { setBudgetMode } from "@/lib/db";
 import { startLibrarySync } from "@/lib/playlists-sync";
 import { taskDone } from "@/lib/tasks/registry";
 import { rawClient, resetStore } from "./adversarial/helpers";
@@ -75,14 +77,17 @@ describe("70161-5: startLibrarySync's token, cooldown, freshness, join and pace"
     expect(spy.librarySyncs).toBe(0);
   });
 
+  // Lane 71710 (converge): production persists a long ban per bucket in the app database, and the
+  // scan honors the library bucket's (app_meta cooldown:library).
   it("a persisted Spotify cooldown: the kick answers rate-limited and scans nothing", async () => {
-    await setSpotifyCooldownUntil(Date.now() + 10 * MIN);
+    await extendCooldown("library", Date.now() + 10 * MIN);
     try {
       expect(await kick()).toEqual({ skipped: "rate-limited" });
       expect(spy.librarySyncs).toBe(0);
     } finally {
-      const c = await rawClient();
-      await c.execute("DELETE FROM meta WHERE key = 'spotify_cooldown_until'");
+      const c = createClient({ url: appDatabaseUrl(), intMode: "number" });
+      await c.execute("DELETE FROM app_meta WHERE key = 'cooldown:library'");
+      c.close();
     }
   });
 

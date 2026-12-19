@@ -10,6 +10,12 @@ const db = vi.hoisted(() => ({
   getApiLogSummary: vi.fn(async () => ({ windows: [] as { seconds: number; calls: number }[] })),
 }));
 vi.mock("@/lib/db", () => db);
+// Lane 71710 (converge): production persists a long ban per bucket in the app database.
+const app = vi.hoisted(() => ({
+  extendCooldown: vi.fn(async (_bucket: string, _until: number) => {}),
+  countRpCall: vi.fn(async () => 0),
+}));
+vi.mock("@/lib/app-db", () => app);
 
 import { HttpClient, SpotifyError, spotifyCooldownMs } from "@/lib/spotify/client";
 
@@ -67,6 +73,8 @@ beforeEach(() => {
   fetchCalls.length = 0;
   db.setSpotifyCooldownUntil.mockReset();
   db.setSpotifyCooldownUntil.mockImplementation(async () => {});
+  app.extendCooldown.mockReset();
+  app.extendCooldown.mockImplementation(async () => {});
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -78,16 +86,18 @@ describe("lane 70180: client.ts rate-limit rules (findings 70125-1 to 70125-4)",
     // "Make every other request back off too": the hard ban sets the window to 30 min. A
     // concurrent request's later 429 with Retry-After 1 must not cut it to 1.25 s, or this
     // instance re-sends into the ban and /api/now-playing tells the poller 1 s.
-    scriptByPath({ "/a": [rl("3600", 100)], "/b": [rl("1", 200), ok({ never: true })] });
+    // Lane 71710 (converge): production's long ban cools its bucket alone, and spotifyCooldownMs()
+    // reports the player bucket, so both requests are player paths (main used /a and /b).
+    scriptByPath({ "/me/player/a": [rl("3600", 100)], "/me/player/b": [rl("1", 200), ok({ never: true })] });
     const c = new HttpClient("tok");
-    const a = track(c.get("/a"));
-    const b = track(c.get("/b"));
+    const a = track(c.get("/me/player/a"));
+    const b = track(c.get("/me/player/b"));
     await vi.advanceTimersByTimeAsync(10_000);
     await a.done;
     await b.done;
     expect((a.state.error as SpotifyError).status).toBe(429);
     expect(b.state.error).toBeInstanceOf(SpotifyError);
-    expect(fetchCalls.map((f) => f.url)).toEqual(["/a", "/b"]); // /b is not re-sent into the ban
+    expect(fetchCalls.map((f) => f.url)).toEqual(["/me/player/a", "/me/player/b"]); // b is not re-sent into the ban
     expect(spotifyCooldownMs()).toBeGreaterThan(29 * 60 * 1000);
   });
 
@@ -95,11 +105,11 @@ describe("lane 70180: client.ts rate-limit rules (findings 70125-1 to 70125-4)",
     // "AWAITED: this write is the entire cross-invocation mechanism, and a void'd promise right
     //  before `return` can be frozen with the invocation on Vercel"
     let release!: () => void;
-    db.setSpotifyCooldownUntil.mockImplementation(() => new Promise<void>((r) => (release = r)));
+    app.extendCooldown.mockImplementation(() => new Promise<void>((r) => (release = r)));
     scriptByPath({ "/x": [rl("3600")] });
     const t = track(new HttpClient("tok").get("/x"));
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(db.setSpotifyCooldownUntil).toHaveBeenCalledTimes(1);
+    expect(app.extendCooldown).toHaveBeenCalledTimes(1); // production's per-bucket write (main: setSpotifyCooldownUntil)
     expect(t.state.settled).toBe(false); // still waiting on the persist
     release();
     await t.done;

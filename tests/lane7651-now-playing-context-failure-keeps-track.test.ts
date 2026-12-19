@@ -124,7 +124,11 @@ describe("/api/now-playing: a failed context-name lookup keeps the track", () =>
     expect(body.playing.track.id).toBe("t1");
     expect(body.playing.context).toBeNull();
     expect(await store.getContextName(URI)).toBeUndefined();
-    // The client's shared cooldown is untouched by the route: ~600 s, as Spotify asked.
-    expect(spotifyCooldownMs()).toBeGreaterThan(590_000);
+    // The cooldown is untouched by the route: ~600 s, as Spotify asked. Production makes a Retry-After
+    // past 120 s a long ban on the lookup's bucket (library), persisted as app_meta cooldown:library,
+    // where main set the shared window spotifyCooldownMs() reads (lane 71710).
+    const { getAppMeta } = await import("@/lib/app-db");
+    expect(Number(await getAppMeta("cooldown:library")) - Date.now()).toBeGreaterThan(590_000);
+    expect(spotifyCooldownMs()).toBe(0); // the player bucket and the shared window stay open
   });
 });
