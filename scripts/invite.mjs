@@ -103,6 +103,11 @@ async function approve(deps, rid) {
     if (!(await plat.database(name))) await plat.create(name);
     const user = await openByName(deps, plat, name);
     try {
+      // A database provisioned at an older version (production's schema 1) keeps its plays table
+      // through CREATE TABLE IF NOT EXISTS, so add the column a later version put in it before the
+      // partial index that names it, with db.ts migrateListenedMs's check (71604-1).
+      const plays = (await user.execute("PRAGMA table_info(plays)")).rows.map((r) => String(r.name));
+      if (plays.length && !plays.includes("listened_ms")) await user.execute("ALTER TABLE plays ADD COLUMN listened_ms INTEGER");
       for (const s of USER_SCHEMA_STATEMENTS) await user.execute(s);
       await user.execute(userMetaStatement(uid, deps.randomBytes(16).toString("hex")));
       const owner = (await user.execute("SELECT value FROM meta WHERE key = 'owner_uid'")).rows[0]?.value;
