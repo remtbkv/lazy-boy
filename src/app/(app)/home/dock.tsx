@@ -66,11 +66,14 @@ export function ActionDock({
   backupPref,
   syncedAt,
   loadFailed = false,
+  libraryEmpty = false,
   onRetry,
   onOpen,
   onLibraryChanged,
 }: DockData & {
   loadFailed?: boolean;
+  /** A load answered with no playlists after the library scan ran: the user has none. */
+  libraryEmpty?: boolean;
   onRetry?: () => void;
   /** A sheet is opening: DockLoader asks for the list again when it is missing, empty or stale. */
   onOpen?: () => void;
@@ -172,6 +175,7 @@ export function ActionDock({
           playlists={playlists}
           backupPref={backupPref}
           loadFailed={loadFailed}
+          libraryEmpty={libraryEmpty}
           onRetry={onRetry}
           onClose={() => setOpen(null)}
         />
@@ -308,6 +312,7 @@ function ActionSheet({
   playlists,
   backupPref,
   loadFailed,
+  libraryEmpty,
   onRetry,
   onClose,
 }: {
@@ -316,6 +321,7 @@ function ActionSheet({
   playlists: Playlist[];
   backupPref: boolean;
   loadFailed: boolean;
+  libraryEmpty: boolean;
   onRetry?: () => void;
   onClose: () => void;
 }) {
@@ -602,6 +608,9 @@ function ActionSheet({
                   Retry
                 </button>
               </p>
+            ) : playlists.length === 0 && libraryEmpty ? (
+              // The scan ran and found none: "Loading" here never ended (lane 71787, finding 2).
+              <p className="px-5 py-6 text-sm text-muted-foreground">No playlists yet.</p>
             ) : playlists.length === 0 ? (
               <p className="px-5 py-6 text-sm text-muted-foreground">Loading your playlists…</p>
             ) : null}

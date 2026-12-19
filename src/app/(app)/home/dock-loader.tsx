@@ -71,5 +71,17 @@ export function DockLoader() {
 
   // onLibraryChanged: the cold-start watcher (PlaylistsSync) refreshes the server components as
   // the first scan lands; this list is client state, so it asks again then too.
-  return <ActionDock {...data} loadFailed={failed} onRetry={load} onOpen={onOpen} onLibraryChanged={load} />;
+  // libraryEmpty: an answer with no playlists and a sync stamp is a library with none, not one still
+  // loading (EMPTY, the state before any answer, has no stamp; a typeof check, so an undefined stamp
+  // reads as none too).
+  return (
+    <ActionDock
+      {...data}
+      loadFailed={failed}
+      libraryEmpty={data.playlists.length === 0 && typeof data.syncedAt === "string"}
+      onRetry={load}
+      onOpen={onOpen}
+      onLibraryChanged={load}
+    />
+  );
 }
