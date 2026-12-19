@@ -244,6 +244,10 @@ the hour after is green again.
   `deleted`), one open request per address, and no cookie for a duplicate (a known address must not hand out a
   capability). A stranger can fill the 8 waiting places in about two hours; `--decline` clears them and pending
   requests expire after 14 days.
+  Dec 19, lane 71760 (71724 F2, F3): one waiting request per client network as well (`requests.client_key`,
+  app schema step 3), so filling the 8 places takes 8 networks. A duplicate still gets no cookie for its
+  request, but it now gets a decoy cookie that names no request, so its answer matches a new address's and the
+  form no longer tells a stranger who has asked; the decoy is no capability (the claim finds nothing).
 - **The request cookie lasts two days**; the join link 14 (the invite's life) and can be opened again.
 - **Disconnect's word is "disconnect"**, not the display name PLAN §5.4 suggests: display names can hold
   characters a keyboard does not type easily, and the word's job is to make the act deliberate.

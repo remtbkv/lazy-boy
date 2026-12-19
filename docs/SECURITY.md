@@ -263,6 +263,13 @@ every friend with one redeploy.
    policy and terms accepted. The form stores one request (`app-db.ts createJoinRequest`, capped
    in SQL: 5 an hour, 8 waiting, none once 5 places are held) and leaves a signed request cookie
    for two days. It creates no database and calls nothing outside the app database.
+   Lane 71760 (71724 F1-F4): a cross-site post is refused with 403 before the body is read
+   (Sec-Fetch-Site, else Origin against the host); one client network holds at most one waiting
+   request (`requests.client_key`, an HMAC of the first X-Forwarded-For entry's IPv4 address or
+   IPv6 /64 under a key from AUTH_SECRET, dropped at `--approve`); an address that already has an
+   open request is answered as a new one, with a decoy cookie that names no request, which `/join`
+   shows as a request that is in; under `SIGNUPS=owner` `/join` shows the closed notice to a
+   request cookie's holder too and reads nothing for it.
 2. Rem, in his own terminal (it prints e-mails, so it refuses inside a Claude Code session):
    `node scripts/invite.mjs --list`.
 3. Rem adds the e-mail in the Spotify dashboard's User Management.
