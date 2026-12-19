@@ -231,7 +231,12 @@ every friend with one redeploy.
   days. While that row is kept, every daily run deletes the uid's telemetry rows again (a request or
   task in flight writes after the job) and expires the uid's entries in Vercel's Data Cache (the
   `u:<uid>` tag userCache puts on each). It refuses the admin, any row not naming `lb-u-<uid>`,
-  and any database whose `owner_uid` is someone else's (T11). Backups hold no friend's data to
+  and any database whose `owner_uid` is someone else's (T11). A refusal of the name or the owner
+  records a `deletion-refused` event for the uid, which the health check reports as `event`: the
+  deletion asked for has not run (lane 71730). Day 4 starts only from the status and status_at
+  the daily run's list read, so a friend who signs in while the run works keeps the account.
+  `invite.mjs --revoke` withdraws a `provisioning` row whose database has no `owner_uid` (a
+  crashed `--approve`). Backups hold no friend's data to
   delete (`ops/zenbook-backup`: the nightly job deletes any `lb-u-` copy first and checks that none
   is left). The browser that disconnects clears its copies before the action runs.
 - **Check it finished**: `/api/cron/health` turns red (`deletion`) on a user `revoked` or
