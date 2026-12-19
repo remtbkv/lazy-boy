@@ -27,6 +27,8 @@ beforeEach(async () => {
   vi.stubEnv("SIGNUPS", "invite");
   vi.stubEnv("AUTH_SECRET", "test-auth-secret-0123456789");
   vi.stubEnv("APPROVER_SECRET", SECRET);
+  // Lane 71796: the moves below include Rem's rem_ok, which the secret carries under the e-mail channel only.
+  vi.stubEnv("APPROVAL_CHANNEL", "email");
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });

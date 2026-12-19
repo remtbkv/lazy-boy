@@ -35,6 +35,14 @@ export const TRANSITIONS: Readonly<Record<RequestAction, { from: readonly Reques
   approve: { from: ["allowlisted"], to: "approved" },
 };
 
+/** Rem's own decisions (lane 71796, A2): made on /admin/requests behind his session, and over the
+ *  approver's secret only while APPROVAL_CHANNEL is `email` (signup-mode.ts). */
+export const REM_ACTIONS: readonly RequestAction[] = ["rem_ok", "reject"];
+
+/** What the approver's secret may list: requests Rem has already approved. A waiting stranger's
+ *  name and e-mail (pending) stay off it unless the e-mail channel needs them. */
+export const APPROVER_LISTS: readonly RequestStatus[] = ["rem_ok", "allowlisted", "allowlist_blocked"];
+
 /** Still open, from the friend's side: one per address, and /join shows them as waiting. */
 export const OPEN_WAITING: readonly RequestStatus[] = ["pending", "rem_ok", "allowlisted", "allowlist_blocked"];
 

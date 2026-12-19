@@ -26,6 +26,9 @@ beforeEach(async () => {
   dir = useUserFiles();
   vi.stubEnv("APPROVER_SECRET", SECRET);
   vi.stubEnv("SIGNUPS", "invite");
+  // Lane 71796: every pair below runs under the e-mail channel, where the secret carries Rem's
+  // decision too; the default push channel's refusals are lane71796-approver-secret.test.ts.
+  vi.stubEnv("APPROVAL_CHANNEL", "email");
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   await (await import("@/lib/app-db")).seatsHeld(); // the production open creates the schema

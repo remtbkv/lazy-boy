@@ -7,7 +7,8 @@
 import { moveRequest, type RequestMove } from "@/lib/app-db";
 import { approverRefusal } from "@/lib/approver-auth";
 import { approveRequest } from "@/lib/approve-request";
-import { isRequestAction } from "@/lib/request-states";
+import { REM_ACTIONS, isRequestAction } from "@/lib/request-states";
+import { approvalChannel } from "@/lib/signup-mode";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -39,6 +40,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   const action = body?.action;
   if (!isRequestAction(action)) return reply(400, { error: "unknown action" });
+  // Lane 71796 (A2): approving or declining a stranger is Rem's, on /admin/requests behind his
+  // session; the secret finishes only what he approved, unless his decision travels by e-mail.
+  if (REM_ACTIONS.includes(action) && approvalChannel() !== "email") return reply(403, { error: "Rem decides on /admin/requests" });
 
   let m: RequestMove;
   try {
