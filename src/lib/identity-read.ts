@@ -16,6 +16,7 @@ import {
   activeUserDbs,
   bindAdminAccount,
   claimInvite,
+  clearDeletionStalled,
   findUserByAccountId,
   moveStatus,
   readIdentityRow,
@@ -108,6 +109,7 @@ export async function resolveSignIn(profile: SignInProfile, now = Date.now(), re
       return { kind: "refused", code: "AccessDenied" };
     }
     if (await moveStatus(user.uid, user.status, "active", now)) {
+      if (user.status === "revoked") await clearDeletionStalled(user.uid);
       user = { ...user, status: "active", statusAt: now };
       break;
     }

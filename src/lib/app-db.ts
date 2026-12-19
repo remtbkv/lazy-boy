@@ -629,6 +629,13 @@ export async function recordAppEvent(code: string, uid: string | null, at = Date
   await one({ sql: "INSERT INTO events (at, uid, code) VALUES (:at, :uid, :code)", args: { at, uid, code } });
 }
 
+/** A friend who signed in again from `revoked` cancelled the day-4 deletion: their
+ *  `deletion-stalled` events go, reported or not, so SECURITY.md's runbook no longer lists them
+ *  for `user.mjs --remove` (lane 71712 finding 3). */
+export async function clearDeletionStalled(uid: string): Promise<void> {
+  await one({ sql: "DELETE FROM events WHERE uid = :uid AND code = 'deletion-stalled'", args: { uid } });
+}
+
 // ── the sync queue (Phase 3, PLAN.md §7.2, §7.5-7.8) ──────────────────────────────────────
 // `sync_state` holds times, counters and leases only (§4.2); what the probe saw lives in each
 // user's own database. The statements that read or write every user's row (the claim, the owner

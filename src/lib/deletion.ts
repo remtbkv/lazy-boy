@@ -90,7 +90,9 @@ export const DELETION_SQL = {
   dropLock: `DELETE FROM app_meta WHERE key = :lock AND ${IF_DELETING}`,
   dropRequest: `DELETE FROM requests WHERE uid = :uid AND ${IF_DELETING}`,
   readMark: "SELECT value FROM app_meta WHERE key = :mark",
-  setMark: "INSERT INTO app_meta (key, value) VALUES (:mark, '1') ON CONFLICT(key) DO NOTHING",
+  // Only while the row is `deleting`: a run that overlapped one which already finished and
+  // dropped the mark sets nothing (lane 71712 finding 8).
+  setMark: `INSERT INTO app_meta (key, value) SELECT :mark, '1' WHERE ${IF_DELETING} ON CONFLICT(key) DO NOTHING`,
   remaining: `SELECT (SELECT count(*) FROM user_tokens WHERE uid = :uid)
                    + (SELECT count(*) FROM sync_state WHERE uid = :uid)
                    + (SELECT count(*) FROM app_meta WHERE key = :lock) AS n`,
@@ -100,7 +102,11 @@ export const DELETION_SQL = {
   dropMark: "DELETE FROM app_meta WHERE key = :mark",
   stalled: `INSERT INTO events (at, uid, code) SELECT :now, :uid, 'deletion-stalled' WHERE NOT EXISTS (SELECT 1 FROM events WHERE ${STALLED})`,
   clearStalled: `DELETE FROM events WHERE ${STALLED} AND ${IF_DELETING}`,
-  withdraw: `DELETE FROM users WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
+  holdInvite: `UPDATE users SET status = 'provisioning'
+               WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
+  releaseInvite: `UPDATE users SET status = :from
+                  WHERE uid = :uid AND status = 'provisioning' AND account_id IS NULL AND is_admin = 0`,
+  withdraw:`DELETE FROM users WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
   withdrawRequest: `DELETE FROM requests WHERE uid = :uid AND status IN ('pending', 'approved')`,
   refusedEvent: "INSERT INTO events (at, uid, code) VALUES (:now, :uid, 'deletion-refused')",
 } as const;
@@ -182,19 +188,26 @@ async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refus
     const owner = await deps.ownerOf(name);
     if (owner === null) continue;
     if (byName.includes(name) && !listed.includes(name)) throw new Error(`deletion ${uid}: Turso's list does not name ${name}`);
-    if (owner !== uid && (name === row.db || owner !== "")) return { refused: "owner-mismatch" };
+    // A `provisioning` row's own database may have none: `invite.mjs --approve` stopped after it
+    // created `lb-u-<uid>` for this freshly minted uid and before the `meta` keys (lane 71712 finding 2).
+    const ownless = owner === "" && (name !== row.db || row.status === "provisioning");
+    if (owner !== uid && !ownless) return { refused: "owner-mismatch" };
     existing.push(name);
   }
   return { existing };
 }
 
-/** Delete one user's account and data (§12.3). Resumable: call again until it answers done. */
-export async function runDeletion(uid: string, deps: DeletionDeps): Promise<DeletionOutcome> {
+/** Delete one user's account and data (§12.3). Resumable: call again until it answers done.
+ *  `from`: the status a trigger read when it chose the uid (the day-4 run's `revoked`); a row
+ *  that has moved off it since, and is not already `deleting`, is refused, so a friend who signed
+ *  in again after the list was read keeps their account (lane 71712 finding 1). */
+export async function runDeletion(uid: string, deps: DeletionDeps, from?: string): Promise<DeletionOutcome> {
   let row = await readRow(deps, uid);
   if (!row) return { kind: "refused", reason: "unknown" };
   if (row.admin) return { kind: "refused", reason: "admin" };
   if (row.status === "deleted") return { kind: "done" };
   if (!DELETABLE.includes(row.status)) return { kind: "refused", reason: "status" };
+  if (from !== undefined && row.status !== from && row.status !== "deleting") return { kind: "refused", reason: "status" };
   let g: Awaited<ReturnType<typeof guard>>;
   try {
     g = await guard(deps, uid, row);
@@ -245,7 +258,7 @@ export async function runDeletion(uid: string, deps: DeletionDeps): Promise<Dele
     } catch {
       return { kind: "pending", step: "telemetry" };
     }
-    await deps.exec([s(DELETION_SQL.setMark, { mark })]);
+    await deps.exec([s(DELETION_SQL.setMark, { mark, uid })]);
   }
 
   // Step 5, after the lease window.
@@ -264,7 +277,10 @@ export async function runDeletion(uid: string, deps: DeletionDeps): Promise<Dele
 }
 
 /** An unclaimed invite withdrawn (`invite.mjs --revoke`, the 14-day expiry, §12.1): its databases
- *  destroyed and its row and request gone. The same refusals as a deletion. */
+ *  destroyed and its row and request gone. The same refusals as a deletion. Before any destroy the
+ *  row is moved to `provisioning` by compare-and-set, which a claim (app-db.ts claimInvite, `invited`
+ *  only) cannot take: a claim that landed first makes the withdrawal refuse and destroy nothing, and
+ *  one that comes later finds nothing to claim (lane 71712 finding 6). */
 export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<DeletionOutcome> {
   const row = await readRow(deps, uid);
   if (!row) return { kind: "done" };
@@ -274,8 +290,16 @@ export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<D
   try {
     g = await guard(deps, uid, row);
     if ("refused" in g) return { kind: "refused", reason: g.refused };
+    const [held] = await deps.exec([s(DELETION_SQL.holdInvite, { uid })]);
+    if (held.rowsAffected !== 1) return { kind: "refused", reason: "status" };
+  } catch {
+    return { kind: "pending", step: "destroy" };
+  }
+  try {
     for (const name of g.existing) await deps.destroy(name);
   } catch {
+    // A stopped run leaves the row as it found it; the next run holds it again.
+    await deps.exec([s(DELETION_SQL.releaseInvite, { uid, from: row.status })]).catch(() => {});
     return { kind: "pending", step: "destroy" };
   }
   await deps.exec([s(DELETION_SQL.withdrawRequest, { uid }), s(DELETION_SQL.withdraw, { uid })]);

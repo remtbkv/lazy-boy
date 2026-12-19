@@ -224,6 +224,8 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "claimDueUsers (function)",
     "claimRescan (function)",
     "claimUser (function)",
+    // Lane 71720: one uid's deletion-stalled events, on that uid's own sign-in from revoked.
+    "clearDeletionStalled (function)",
     "countRpCall (function)",
     "extendCooldown (function)",
     "finishGrantConfirm (function)",
