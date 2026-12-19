@@ -2110,7 +2110,8 @@ a disconnect and the daily triggers and from `user.mjs` for a removal.
    A withdrawal believes the first such list and is done.
 3. Delete the user's `api_log` and `client_metrics` rows on the telemetry store, and append a one-line
    record of the deletion there (§12.5 reads it after an app-database restore); if the Zenbook is
-   down, every tick retries until it succeeds (§7.11).
+   down, the daily chores retry it each run until it succeeds (§7.11), and Disconnect's `after()` once (lane 71803:
+   the code has no per-tick retry; daily-4a.ts, actions.ts).
 4. Backups: the nightly job stopped copying this user when they entered `revoked` or `deleting` and
    keeps a friend's copies four days (§12.4), so the last one ages out by day four. The job reads the
    backup log's oldest file for this database on day five, and the health check reports a copy still
@@ -2118,8 +2119,10 @@ a disconnect and the daily triggers and from `user.mjs` for a removal.
 5. After the lease window (50 s), delete the uid's `user_tokens`, `sync_state` and lock rows again and
    assert none remain (security R3); then set the `users` row to `deleted`, keeping only the uid,
    `account_id`, `status` and `status_at`, so a returning sign-in in the next five days is told the
-   account was deleted and when (§5.1) and Rem can restore from Turso's undelete or a backup if the
-   person asks. The daily chores delete the row after those five days.
+   account was deleted and when (§5.1). Nothing can restore the account's data: no backup holds a
+   friend's rows (§12.4) and Turso Free has no undelete, as /disconnect's "this cannot be undone" says
+   (lane 71803 replaced "Rem can restore from Turso's undelete or a backup if the person asks"). The
+   daily chores delete the row after those five days.
 6. The page tells the person to remove Lazy Boy at spotify.com/account/apps, since the app cannot
    revoke a grant, and the browser clears its stores (§6.2 layer 6).
 
