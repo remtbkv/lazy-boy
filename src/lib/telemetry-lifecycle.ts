@@ -11,7 +11,14 @@ import { makeStoreFetch } from "@/lib/store-fetch";
 function open(): Client {
   const url = process.env.TELEMETRY_DATABASE_URL || process.env.TURSO_DATABASE_URL || "file:data/listens.db";
   const authToken = process.env.TELEMETRY_DATABASE_URL ? process.env.TELEMETRY_AUTH_TOKEN : process.env.TURSO_AUTH_TOKEN;
-  return createClient({ url, authToken: url.startsWith("file:") ? undefined : authToken, intMode: "number", fetch: makeStoreFetch() });
+  // One attempt of 4 s, as db.ts gives every telemetry write: the core ladder (3 x 15 s) held a Disconnect and
+  // each day's purge of a kept `deleted` row for 45 s against a down host, and the daily run is the retry.
+  return createClient({
+    url,
+    authToken: url.startsWith("file:") ? undefined : authToken,
+    intMode: "number",
+    fetch: makeStoreFetch(fetch, { attempts: 1, attemptTimeoutMs: 4_000 }),
+  });
 }
 
 async function withClient<T>(run: (c: Client) => Promise<T>): Promise<T> {
