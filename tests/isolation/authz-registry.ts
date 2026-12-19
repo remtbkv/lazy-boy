@@ -690,7 +690,6 @@ export const ENTRIES: Entry[] = [
       ["addToQueueAction", "adds a track to Rem's playback queue", ["spotify:track:rem-t1"]],
       ["playTrackAction", "starts a track on Rem's active device", ["spotify:track:rem-t1"]],
       ["playFromPlaylistAction", "starts a playlist at a track on Rem's device", [REM_PLAYLIST, "spotify:track:rem-t1"]],
-      ["playPlaylistAction", "starts a playlist on Rem's device", [REM_PLAYLIST]],
       ["saveToLikedAction", "saves a track to Rem's Liked Songs", ["rem-t1"]],
       ["removeFromPlaylistAction", "removes a track from one of Rem's playlists; rewrites the cached copy", [REM_PLAYLIST, "spotify:track:rem-t1", 0]],
       ["playerSetPlayingAction", "pauses or resumes Rem's playback", [true]],
@@ -717,15 +716,6 @@ export const ENTRIES: Entry[] = [
     does: "dedupes a playlist into a new one on Rem's account (and a backup); takes a clean:<id> lock; a background reconcile task",
     cells: userCells("requireActionUser: no session → { ok: false } before any read"),
     invoke: async () => action("startCleanAction", REM_PLAYLIST),
-  },
-  {
-    id: "action deletePlaylistAction",
-    file: "src/app/(app)/actions.ts",
-    kind: "action",
-    gate: "const user = await requireActionUser();",
-    does: "unfollows a playlist on Rem's account and deletes it from the store",
-    cells: userCells("requireActionUser: no session → { ok: false } before any read"),
-    invoke: async () => action("deletePlaylistAction", REM_PLAYLIST),
   },
   {
     id: "action trackMenuAction",

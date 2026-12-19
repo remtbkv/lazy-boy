@@ -47,14 +47,12 @@ const ACTIONS: [string, unknown[]][] = [
   ["addToQueueAction", ["spotify:track:t1"]],
   ["playTrackAction", ["spotify:track:t1"]],
   ["playFromPlaylistAction", ["pl-1", "spotify:track:t1"]],
-  ["playPlaylistAction", ["pl-1"]],
   ["saveToLikedAction", ["t1"]],
   ["removeFromPlaylistAction", ["pl-1", "spotify:track:t1", 0]],
   ["playerSetPlayingAction", [true]],
   ["playPlaylistTrackAction", ["pl-1", "spotify:track:t1"]],
   ["resumePlaylistAction", ["pl-1"]],
   ["startCleanAction", ["pl-1"]],
-  ["deletePlaylistAction", ["pl-1"]],
   ["trackMenuAction", ["song", "artist"]],
 ];
 

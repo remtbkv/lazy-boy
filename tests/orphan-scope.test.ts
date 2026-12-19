@@ -485,24 +485,6 @@ describe("review (lane 1911): the attack list", () => {
     await expectScopedEqualsFull();
   });
 
-  it("deletePlaylistFromDb re-rules that playlist's plays", async () => {
-    await store().storePlaylists([pl("D"), pl("K")], "me");
-    await store().storePlaylistTracks("D", [track("d1")]);
-    await store().storePlaylistTracks("K", [track("k1")]);
-    await seedTracks([["z9", "Song z9", "Artist z9"]]);
-    await seedPlays([
-      ["z9", "spotify:playlist:D", null],
-      ["z9", "spotify:playlist:K", null],
-    ]);
-    await ruleAll();
-    expect((await flags()).map((r) => r.stored)).toEqual([1, 1]);
-
-    await store().deletePlaylistFromDb("D");
-
-    expect((await flags()).map((r) => r.stored)).toEqual([0, 1]);
-    await expectScopedEqualsFull();
-  });
-
   it("a purge wider than one scope chunk (105 playlists) re-rules every one of them", async () => {
     const ids = Array.from({ length: 105 }, (_, i) => `P${String(i).padStart(3, "0")}`);
     await store().storePlaylists(ids.map((id) => pl(id)), "me");

@@ -112,9 +112,6 @@ export class Service {
   savedTracksHead() {
     return this.resources.savedTracksHead();
   }
-  deletePlaylist(playlistId: string) {
-    return this.resources.unfollowPlaylist(playlistId);
-  }
 
   /** Union of the user's entire library (liked + every owned playlist), deduped.
    *  `exceptPlaylistId` lets "clean" exclude the target itself. */

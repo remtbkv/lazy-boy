@@ -7,6 +7,8 @@
 // the row and starts no resync. deletePlaylistAction has no caller under src/ today; these cases pin it as
 // it is. No test covered any of this, so a dropped backup row, Clean ignoring the preference, a 403 taken
 // for "already gone", a dropped row delete and a resync on every delete all passed the suite.
+// Lane 71613 (finding 70528-1, DECIDED.md Q77 option a) deleted deletePlaylistAction, so its three
+// Delete playlist cases and the scripted DELETE /playlists/<id>/followers answer went with it.
 //
 // Real actions -> Service -> Resources -> HttpClient over a scripted fetch; the store is the throwaway
 // SQLite file from tests/setup.ts. The task registry is stubbed (as lane 8382 does) so the background
@@ -48,20 +50,14 @@ vi.mock("@/lib/auth", async () => {
 
 const track = (id: string) => ({ id, uri: `spotify:track:${id}`, title: id, artist: "artist", durationMs: 200_000 });
 
-// `del`: the status DELETE /playlists/<id>/followers answers. Clean's create/add/read are scripted as in
-// lane 8382's harness.
-function scriptedSpotify(del = 200) {
+// Clean's create/add/read are scripted as in lane 8382's harness.
+function scriptedSpotify() {
   const s = { created: [] as { id: string; uris: string[] }[], calls: [] as string[] };
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
     const method = init?.method ?? "GET";
     const path = url.pathname.replace("/v1", "");
     s.calls.push(`${method} ${path}`);
-    if (method === "DELETE" && /^\/playlists\/[^/]+\/followers$/.test(path)) {
-      return del === 200
-        ? new Response(null, { status: 200 })
-        : Response.json({ error: { status: del, message: `status ${del}` } }, { status: del });
-    }
     if (method === "POST" && path === "/me/playlists") {
       const id = `l70244new${s.created.length + 1}`;
       s.created.push({ id, uris: [] });
@@ -97,45 +93,6 @@ async function settle<T>(p: Promise<T>): Promise<T> {
 }
 
 const storedIds = async () => (await ownerStore().getStoredPlaylists()).map((p) => p.id);
-
-describe("70244 (70159-5): Delete playlist", () => {
-  beforeEach(async () => {
-    vi.useFakeTimers();
-    tasks.started = [];
-    await ownerStore().upsertStoredPlaylist({ id: "l70244del", name: "Del", ownerId: "me", image: null, trackCount: 1 });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
-  it("a delete Spotify accepts drops the row and starts no resync", async () => {
-    const { deletePlaylistAction } = await import("@/app/(app)/actions");
-    scriptedSpotify(200);
-    const out = await settle(deletePlaylistAction("l70244del"));
-    expect(out).toEqual({ ok: true, alreadyGone: false });
-    expect(await storedIds()).not.toContain("l70244del");
-    expect(tasks.started).toEqual([]);
-  });
-
-  it("a 404 (already gone) drops the row and starts one resync", async () => {
-    const { deletePlaylistAction } = await import("@/app/(app)/actions");
-    scriptedSpotify(404);
-    const out = await settle(deletePlaylistAction("l70244del"));
-    expect(out).toEqual({ ok: true, alreadyGone: true });
-    expect(await storedIds()).not.toContain("l70244del");
-    expect(tasks.started).toEqual(["sync-backend"]);
-  });
-
-  it("a 403 is a failure: the playlist stays in the grid", async () => {
-    const { deletePlaylistAction } = await import("@/app/(app)/actions");
-    scriptedSpotify(403);
-    const out = await settle(deletePlaylistAction("l70244del"));
-    expect(out.ok).toBe(false);
-    expect(await storedIds()).toContain("l70244del");
-    expect(tasks.started).toEqual([]);
-  });
-});
 
 describe("70244 (70159-5): Clean's backup playlist", () => {
   beforeEach(async () => {

@@ -3677,27 +3677,6 @@ async function removeCachedPlaylistTrack(u: UserDb,
   dropWriteSeqCache(u);
 }
 
-/** Remove a playlist and all its cached tracks/snapshot from the store (after the
- *  user deletes/unfollows it on Spotify). */
-async function deletePlaylistFromDb(u: UserDb, playlistId: string): Promise<void> {
-  const client = await u.client();
-  await client.batch(
-    [
-      { sql: "DELETE FROM playlists WHERE id = :id", args: { id: playlistId } },
-      { sql: "DELETE FROM playlist_tracks WHERE playlist_id = :id", args: { id: playlistId } },
-      { sql: "DELETE FROM meta WHERE key IN (:a, :b)", args: { a: `plsnap:${playlistId}`, b: `pltracks_at:${playlistId}` } },
-      writeSeqStmt(),
-      librarySeqStmt(),
-    ],
-    "write",
-  );
-  // Its cached tracks are gone, so plays from it are no longer verifiable and stop being
-  // blanked — the same fallback an unsynced playlist gets.
-  await recomputeOrphanFlags(u, { playlistIds: [playlistId] });
-  // The write moved the marker; drop this request's copy so the read that follows re-keys.
-  dropWriteSeqCache(u);
-}
-
 // ---- saved tracks (Liked Songs index; the other half of "the library") ----
 /** Replace the stored Liked Songs with a fresh full list, in liked order, and stamp
  *  the cheap change-signals (count + newest added_at) used to skip future re-fetches.
@@ -5078,7 +5057,6 @@ const USER_FNS = {
   benchStore,
   checkPlayedAtConvention,
   clearSpotifyTokens,
-  deletePlaylistFromDb,
   findTrackWithPlaylists,
   getAllTimePlays,
   getAllTimeStats,

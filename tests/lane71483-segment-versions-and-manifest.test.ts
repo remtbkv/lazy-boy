@@ -229,11 +229,12 @@ describe("71483: bump sites (PLAN §9.1: write to an old month, and that month's
     moved(before, mid, "2026-10", 0);
     still(before, mid, "2026-11", "catalog");
 
-    // recomputeOrphanFlags' scoped pass (deletePlaylistFromDb): the playlist is gone, p2 flips back to 0.
-    await store.deletePlaylistFromDb(PL);
+    // recomputeOrphanFlags' scoped pass (removeCachedPlaylistTrack; deletePlaylistFromDb until lane 71613
+    // deleted it): tX leaves, the cache is empty, the playlist is unverifiable, p2 flips back to 0.
+    await store.removeCachedPlaylistTrack(PL, "spotify:track:tX");
     expect(await orphanOfP2()).toBe(0);
     const after = await segs();
-    console.log(`71483 orphan flip (delete): ${JSON.stringify(mid)} -> ${JSON.stringify(after)}`);
+    console.log(`71483 orphan flip (remove): ${JSON.stringify(mid)} -> ${JSON.stringify(after)}`);
     moved(mid, after, "2026-10", 0);
     still(mid, after, "2026-11", "catalog");
   });

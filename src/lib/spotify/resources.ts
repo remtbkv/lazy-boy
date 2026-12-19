@@ -181,12 +181,6 @@ export class Resources {
     }
   }
 
-  /** Delete (unfollow) one of the user's own playlists. Spotify has no hard "delete";
-   *  removing your follow is how a playlist disappears from your library. */
-  async unfollowPlaylist(playlistId: string): Promise<void> {
-    await this.http.delete(`/playlists/${playlistId}/followers`);
-  }
-
   /** Replace a playlist's contents with the given URIs (clears, then adds). */
   async replaceItems(playlistId: string, uris: string[]): Promise<void> {
     // PUT with empty list clears; then add in batches (PUT only accepts up to 100).

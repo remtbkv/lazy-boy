@@ -71,13 +71,6 @@ describe("70159-7: the command each player action sends", () => {
     expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual(["PUT /me/player/play", "PUT /me/player/pause"]);
   });
 
-  it("a playlist row's Play starts that playlist (playPlaylistAction)", async () => {
-    const a = await actions();
-    const sent = scriptedPlayer();
-    expect(await a.playPlaylistAction("p70246")).toEqual({ ok: true });
-    expect(sent).toEqual([{ method: "PUT", path: "/me/player/play", body: { context_uri: "spotify:playlist:p70246" } }]);
-  });
-
   it.each([
     ["playPlaylistTrackAction", (a: Actions) => a.playPlaylistTrackAction("p70246", "spotify:track:t7")],
     ["playFromPlaylistAction", (a: Actions) => a.playFromPlaylistAction("p70246", "spotify:track:t7")],
@@ -107,7 +100,6 @@ describe("70159-7: player errors", () => {
   it.each([
     ["playerSetPlayingAction", (a: Actions) => a.playerSetPlayingAction(true)],
     ["playPlaylistTrackAction", (a: Actions) => a.playPlaylistTrackAction("p1", "spotify:track:t1")],
-    ["playPlaylistAction", (a: Actions) => a.playPlaylistAction("p1")],
   ])("%s names a missing device on a 404, not Spotify's raw body", async (_name, call) => {
     scriptedPlayer(() => noDevice());
     const out = (await call(await actions())) as { ok: boolean; error?: string };

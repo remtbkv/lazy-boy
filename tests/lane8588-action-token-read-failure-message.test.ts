@@ -4,7 +4,8 @@
 // toast. The user passed requireActionUser a line earlier, so a store blip told a signed-in user they
 // were not authenticated, while Merge in the same moment (getSpotify, session.ts, 8024-5) said
 // "Couldn't read your Spotify session. Try again in a moment." Both actions now give getSpotify's
-// sentence on a failed read; no token row still answers "Not authenticated".
+// sentence on a failed read; no token row still answers "Not authenticated". Lane 71613 (finding
+// 70528-1) deleted deletePlaylistAction, which had no caller, and its two cases here with it.
 //
 // Real chain: actions.ts, auth.ts's readSpotifyAccessToken, session.ts, the token core. Stubbed: the
 // Phase 1 token store (its read rejects, answers null, or answers the owner's row), the gate
@@ -51,7 +52,7 @@ vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
   throw new Error("no network in this test");
 });
 
-const { startCleanAction, deletePlaylistAction, mergeAction } = await import("@/app/(app)/actions");
+const { startCleanAction, mergeAction } = await import("@/app/(app)/actions");
 
 const errorOf = (r: { ok: boolean }) => (r as { error?: string }).error;
 
@@ -69,10 +70,7 @@ describe("a failed token read inside Clean and Delete (70119-1)", () => {
     expect(fetches).toEqual([]);
   });
 
-  for (const [name, run] of [
-    ["startCleanAction", () => startCleanAction("p1")],
-    ["deletePlaylistAction", () => deletePlaylistAction("p1")],
-  ] as const) {
+  for (const [name, run] of [["startCleanAction", () => startCleanAction("p1")]] as const) {
     it(`${name} gives getSpotify's sentence on a failed token read, not "Not authenticated"`, async () => {
       const merge = await mergeAction(["p1", "p2"]);
       const r = await run();

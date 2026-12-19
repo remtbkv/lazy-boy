@@ -15,7 +15,6 @@ const FIXTURES: Record<string, Fixture> = {
   benchStore: { kind: "read", call: (s) => s.benchStore("core") },
   checkPlayedAtConvention: { kind: "write", call: (s) => s.checkPlayedAtConvention() },
   clearSpotifyTokens: { kind: "write", call: (s) => s.clearSpotifyTokens() },
-  deletePlaylistFromDb: { kind: "write", call: (s) => s.deletePlaylistFromDb("pl-1") },
   findTrackWithPlaylists: { kind: "marker", call: (s, t) => s.findTrackWithPlaylists(`${t}-only-song-1`, `${t}-only-artist`) },
   getAllTimePlays: { kind: "marker", call: (s) => s.getAllTimePlays(10) },
   getAllTimeStats: { kind: "read", call: (s) => s.getAllTimeStats() },

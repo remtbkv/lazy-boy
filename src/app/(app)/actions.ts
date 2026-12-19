@@ -12,7 +12,6 @@ import { intersect, keyOf, reinsertPositions, subtract } from "@/lib/spotify/dom
 import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { runTask, taskDone } from "@/lib/tasks/registry";
 import { cleanPhase1, reconcileClean } from "@/lib/clean/run";
-import { syncLibrary } from "@/lib/sync/library";
 import { forUser, type UserStore } from "@/lib/db";
 
 export type ActionResult<T = object> =
@@ -195,53 +194,6 @@ export async function startCleanAction(
     } finally {
       await store.releaseLock(`clean:${playlistId}`, lock).catch(() => {});
     }
-  } catch (e) {
-    return fail(e);
-  }
-}
-
-/** Start playing a playlist on the active device, like double-clicking it in Spotify.
- *  Shuffle is left at whatever the device is already set to. */
-export async function playPlaylistAction(playlistId: string): Promise<ActionResult> {
-  return playerControl("action:playPlaylist", (sp) =>
-    sp.playContext(`spotify:playlist:${playlistId}`),
-  );
-}
-
-/** Delete (unfollow) one of the user's playlists, then drop it from the local store.
- *  If Spotify says it's already gone (404 — the local index was stale), treat that as a
- *  clean, silent removal AND kick off a background resync, since other things may have
- *  changed too. The resync is non-blocking — it never holds up this action. */
-export async function deletePlaylistAction(
-  playlistId: string,
-): Promise<ActionResult<{ alreadyGone?: boolean }>> {
-  try {
-    const user = await requireActionUser();
-    if ("ok" in user) return user;
-    await requireSpotifyToken(user.uid);
-    const store = forUser(user.uid);
-    // Getter, not a fixed string: the delete is quick, but the fire-and-forget resync
-    // below can outlive the token.
-    const token = refreshingToken(user.uid);
-    let alreadyGone = false;
-    try {
-      await spotifyClient(user.uid, token, false, "action:deletePlaylist").deletePlaylist(playlistId);
-    } catch (e) {
-      if (e instanceof SpotifyError && e.status === 404) alreadyGone = true;
-      else throw e;
-    }
-    await store.deletePlaylistFromDb(playlistId);
-    revalidatePath("/playlists");
-    if (alreadyGone) {
-      // Background resync; after() keeps the invocation alive until it finishes.
-      const t = runTask(
-        "sync-backend",
-        (onProgress) => syncLibrary(spotifyClient(user.uid, token, true, "action:library-scan"), store, onProgress),
-        user.uid,
-      );
-      after(taskDone(t.id));
-    }
-    return { ok: true, alreadyGone };
   } catch (e) {
     return fail(e);
   }

@@ -7,8 +7,9 @@
 // (deletePlaylistFromDb, upsertStoredPlaylist, recordContexts, removeCachedPlaylistTrack).
 // Here every write method of UserStore (user-store.test.ts's write fixtures) runs as B against
 // A's seeded database, each on a fresh UserStore (a first open), and must be refused with
-// owner-mismatch, leaving A's database row for row. The control: the four methods whose first
-// statement is a write batch, run as A on A's own database at a first open, do write.
+// owner-mismatch, leaving A's database row for row. The control: the methods whose first
+// statement is a write batch (four, three since lane 71613 deleted deletePlaylistFromDb), run as A
+// on A's own database at a first open, do write.
 //
 // Stubbed: next/server's after (the isolation report it defers is dropped). Real: db.ts against
 // throwaway local files.
@@ -23,7 +24,6 @@ const WRITES: Record<string, (s: UserStore) => Promise<unknown>> = {
   acquireLock: (s) => s.acquireLock("t1-lock", 60_000),
   checkPlayedAtConvention: (s) => s.checkPlayedAtConvention(),
   clearSpotifyTokens: (s) => s.clearSpotifyTokens(),
-  deletePlaylistFromDb: (s) => s.deletePlaylistFromDb("pl-1"),
   rebuildHomePayload: (s) => s.rebuildHomePayload(),
   recomputeAllTimeStats: (s) => s.recomputeAllTimeStats(),
   recordContexts: (s) => s.recordContexts([{ uri: "spotify:album:x", name: "B-only-album-ctx", type: "album" }]),
@@ -43,8 +43,9 @@ const WRITES: Record<string, (s: UserStore) => Promise<unknown>> = {
   upsertStoredPlaylist: (s) => s.upsertStoredPlaylist(playlistOf("B", "pl-3")),
 };
 
-// The methods whose first statement is a write batch (lane 70154's mutant 10 report).
-const BATCH_FIRST = ["deletePlaylistFromDb", "recordContexts", "removeCachedPlaylistTrack", "upsertStoredPlaylist"];
+// The methods whose first statement is a write batch (lane 70154's mutant 10 report; a fourth,
+// deletePlaylistFromDb, was deleted by lane 71613, finding 70528-1).
+const BATCH_FIRST = ["recordContexts", "removeCachedPlaylistTrack", "upsertStoredPlaylist"];
 
 /** A new instance's view: the open is re-read on the next statement. */
 function forgetOpens(): void {
