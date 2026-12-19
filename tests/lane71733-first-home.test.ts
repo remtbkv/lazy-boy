@@ -36,16 +36,15 @@ async function home(plays: number, tracks: TrackStats[], dayPlays = plays) {
   const { UserProvider } = await import("@/components/user-context");
   const daily = dayPlays ? [{ day: DAY, plays: dayPlays, durationMs: 180_000 }] : [];
   const html = renderToStaticMarkup(
-    createElement(
-      UserProvider,
-      { uid: "uuuuuuuuuuuu" },
-      createElement(DenHome, {
+    createElement(UserProvider, {
+      uid: "uuuuuuuuuuuu",
+      children: createElement(DenHome, {
         daily: daily as never,
         allTime: { plays, durationMs: plays * 180_000, since: plays ? `${DAY}T15:00:00.000Z` : null },
         initialDay: DAY,
         initialTracks: tracks,
       }),
-    ),
+    }),
   );
   return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 }
