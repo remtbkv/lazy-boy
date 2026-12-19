@@ -59,7 +59,8 @@ describe("T15's server half", () => {
     expect(await q("SELECT uid, code, alarmed FROM events")).toEqual([{ uid: "bbbbbbbbbbbb", code: "owner-mismatch", alarmed: 0 }]);
 
     const red = await call();
-    expect(red).toEqual({ status: 500, body: { ok: false, reasons: ["isolation"], unchecked: ["quota-pace"] } });
+    // No pace verdict and no convention check (lane 71789, 71784 F5) on this store: unmeasurable.
+    expect(red).toEqual({ status: 500, body: { ok: false, reasons: ["isolation"], unchecked: ["quota-pace", "convention"] } });
     const recs = await q("SELECT key, value FROM app_meta WHERE key LIKE 'health_red:%'");
     expect(recs).toHaveLength(1);
     expect(recs[0].value).toBe("isolation");

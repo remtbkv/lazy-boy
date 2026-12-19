@@ -141,6 +141,11 @@ describe("/api/cron/health", () => {
     await ownerApp({ token: true, okAgoMs: 2 * 60_000 });
     await setAppMeta("daily_at", String(Date.now() - 3_600_000));
     await ownerStore().setHealthMark("quota_pace", JSON.stringify({ at: Date.now() - 3_600_000, ahead: false }));
+    // The daily convention check's last result (lane 71789, 71784 F5).
+    await ownerStore().setHealthMark(
+      "played_at_convention",
+      JSON.stringify({ pairs: 30, later: 20, earlier: 1, inverted: false, at: new Date(Date.now() - 3_600_000).toISOString() }),
+    );
     await setBudgetMode("normal");
     await meterFlush([{ day: new Date().toISOString().slice(0, 10), route: "/api/cron/sync", uid: "-", invocations: 1, cpuUs: 1, wallMs: 1, bytes: 0 }]);
   }

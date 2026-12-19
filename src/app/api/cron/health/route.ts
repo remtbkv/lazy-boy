@@ -58,6 +58,14 @@ export async function GET(req: Request) {
   } catch {
     /* unreadable: unchecked */
   }
+  // The daily convention check's last result (db.ts checkPlayedAtConvention), the same window.
+  let conventionInverted: boolean | null = null;
+  try {
+    const mark = marks.played_at_convention ? (JSON.parse(marks.played_at_convention) as { at: string; inverted: boolean }) : null;
+    if (mark && now - Date.parse(mark.at) <= DAILY_STALE_MS) conventionInverted = mark.inverted === true;
+  } catch {
+    /* unreadable: unchecked */
+  }
 
   // The budget (lib/budget/): the stored mode, uncached, and the daily record's modes, the worst
   // of them (the chores write the record before the mode, so a failed mode write leaves only the
@@ -86,6 +94,7 @@ export async function GET(req: Request) {
     rpCooldownLeftMs: capture.rpCooldownUntil - now,
     dailyAgeMs: dailyAt ? now - dailyAt : null,
     quotaAhead,
+    conventionInverted,
     budgetMode,
     meterAgeMs: meter ? (meter.lastAt === null ? Number.POSITIVE_INFINITY : now - meter.lastAt) : null,
     offFirstKey,

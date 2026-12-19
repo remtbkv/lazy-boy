@@ -2253,7 +2253,8 @@ async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): 
 
 /** Daily self-check that Spotify still stamps played_at at the END of a play (skip-rule.ts
  *  playedAtConvention). If it flipped, every skip verdict is inverted, so log loudly and keep
- *  the last result in `meta.played_at_convention` for a capture-health surface to read. */
+ *  the last result in `meta.played_at_convention` for a capture-health surface to read
+ *  (the hourly health check's `convention` reason reads it, getHealthMarks). */
 async function checkPlayedAtConvention(u: UserDb): Promise<ReturnType<typeof playedAtConvention>> {
   const client = await u.client();
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
@@ -3248,10 +3249,12 @@ async function getLastSync(u: UserDb): Promise<string | null> {
 // last Turso pace verdict the daily chores recorded (`quota_pace`, {at, ahead}). Meta only: no
 // marker bump. Which isolation events a check has reported is the app database's
 // `events.alarmed` (Phase 2); when the chores last finished is `app_meta.daily_at` (Phase 3),
-// which a cron tick reads too.
-export type HealthMark = "quota_pace";
+// which a cron tick reads too. Also the daily convention check's last result
+// (`played_at_convention`, checkPlayedAtConvention), which the check turns red (lane 71784 F5).
+export type HealthMark = "quota_pace" | "played_at_convention";
 async function getHealthMarks(u: UserDb): Promise<Record<HealthMark, string | null>> {
-  return { quota_pace: await getMeta(u, "quota_pace") };
+  const [quota_pace, played_at_convention] = await Promise.all([getMeta(u, "quota_pace"), getMeta(u, "played_at_convention")]);
+  return { quota_pace, played_at_convention };
 }
 async function setHealthMark(u: UserDb, key: HealthMark, value: string): Promise<void> {
   await setMeta(u, key, value);

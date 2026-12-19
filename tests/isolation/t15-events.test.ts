@@ -48,7 +48,8 @@ describe("T15: an isolation event with the telemetry store down", () => {
   it("is stored in lazyboy-app and turns the health check red once", async () => {
     // The CPU meter's last write lives in the telemetry store, down here: unmeasurable, not red. So does the
     // budget's daily record, and with it unread the stored normal is no verdict (main's 71084-3, lane 71710).
-    expect(await (await health()).json()).toEqual({ ok: true, reasons: [], unchecked: ["budget", "meter"] });
+    // No convention check has run on this store yet: unmeasurable too (lane 71789, 71784 F5).
+    expect(await (await health()).json()).toEqual({ ok: true, reasons: [], unchecked: ["convention", "budget", "meter"] });
     await seedUser(forUserAt(A, "t15"), "A");
     await expect(forUserAt(B, "t15").getLastSync()).rejects.toBeInstanceOf(StoreRefusedError);
 

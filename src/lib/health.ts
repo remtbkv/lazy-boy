@@ -10,6 +10,8 @@
 //     stamped yet = unchecked;
 //   - Turso's month-to-date pace, as the daily chores' usage check last measured it; no
 //     verdict in the last 26 hours (unconfigured, or the platform API down) = unchecked;
+//   - the played_at convention, as the daily chores' check last found it on the owner's store
+//     (a switch is Spotify-wide): red when inverted; no result in the last 26 hours = unchecked;
 //   - the budget (CAPACITY §6, src/lib/budget/): red while the stored app-wide mode or any
 //     dimension in the latest daily record is economy or freeze (the two part when the mode's
 //     write fails after the record's); neither recorded yet = unchecked, and so is one
@@ -44,6 +46,9 @@ export type HealthInputs = {
   dailyAgeMs: number | null;
   /** Turso's month-to-date reads ahead of the month's pace; null = not measurable. */
   quotaAhead: boolean | null;
+  /** The daily check found played_at to be start stamps (skip-rule.ts playedAtConvention), as
+   *  its last mark says; null = no mark from the last 26 hours; absent = not given. */
+  conventionInverted?: boolean | null;
   /** The worst of the stored app-wide budget mode and the daily record's; null = neither readable,
    *  or one unreadable while the other says normal. */
   budgetMode: Mode | null;
@@ -80,6 +85,8 @@ export type HealthReason =
   | "spotify-ban"
   | "daily"
   | "quota-pace"
+  /** Spotify's played_at no longer looks like an end stamp: every skip verdict is inverted. */
+  | "convention"
   | "budget"
   | "meter"
   | "cron-secrets"
@@ -118,6 +125,8 @@ export function healthVerdict(i: HealthInputs): HealthVerdict {
   else if (i.dailyAgeMs > DAILY_STALE_MS) reasons.push("daily");
   if (i.quotaAhead === null) unchecked.push("quota-pace");
   else if (i.quotaAhead) reasons.push("quota-pace");
+  if (i.conventionInverted === null) unchecked.push("convention");
+  else if (i.conventionInverted) reasons.push("convention");
   if (i.budgetMode === null) unchecked.push("budget");
   else if (i.budgetMode !== "normal") reasons.push("budget");
   if (i.meterAgeMs === null) unchecked.push("meter");
