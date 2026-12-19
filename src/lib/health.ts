@@ -29,6 +29,8 @@
 //   - each pinger (the Zenbook's timer, cron-job.org): red when its own stamp (`tick_at:zenbook`,
 //     `tick_at:ext`, written on every call of the tick, refused or not) is over 30 minutes old,
 //     so the app running on one pinger alone is an e-mail; never stamped yet = unchecked.
+//   - the telemetry store itself (finding 71806-F3): red once its meter read has failed for
+//     TELEMETRY_DOWN_MS, timed from the first failed check (`app_meta.telemetry_down_since`).
 // The owner's capture uses capture-health.ts's rule over his sync_state row (capture-read.ts):
 // red when he has no usable grant, or when his last successful cron step is over 30 minutes
 // old. Each step stamps `last_ok_at` whether or not it harvested, so a quiet evening stays green.
@@ -64,6 +66,9 @@ export type HealthInputs = {
   /** Since each pinger last called the tick (`app_meta` `tick_at:<pinger>`); null = never
    *  stamped; absent = not given. */
   pingerAgeMs?: { zenbook: number | null; ext: number | null };
+  /** How long the telemetry store has failed the meter read, from the first failed check since
+   *  the last that answered (finding 71806-F3); absent or 0 = it answered. */
+  telemetryDownMs?: number;
   /** Phase 4a's conditions, from the app database (app-db.ts readHealth); absent before it. */
   app?: AppHealth;
 };
@@ -102,6 +107,7 @@ export type HealthReason =
   /** One pinger has not called the tick for over 30 minutes: capture runs on the other alone. */
   | "pinger-zenbook"
   | "pinger-ext"
+  | "telemetry"
   | "deletion"
   | "reconnect"
   | "backoff"
@@ -116,6 +122,9 @@ export const DAILY_STALE_MS = 26 * 3_600_000;
 export const METER_QUIET_MS = 6 * 3_600_000;
 /** Each pinger calls every 2 minutes; 30 minutes quiet is a stopped one (lane 71784 F6). */
 export const PINGER_QUIET_MS = 30 * 60_000;
+/** The telemetry store failing this long is red: the second failed hourly check in a row, so one
+ *  blip (Dec 19's 28 minutes) stays green and the Zenbook off for hours does not. */
+export const TELEMETRY_DOWN_MS = 50 * 60_000;
 
 // The event codes that mean one user's data, token or database met another's (§6.5).
 export const ISOLATION_CODES = ["owner-mismatch", "cache-stamp", "token-owner", "decrypt"];
@@ -156,6 +165,7 @@ export function healthVerdict(i: HealthInputs): HealthVerdict {
       else if (age > PINGER_QUIET_MS) reasons.push(`pinger-${p}`);
     }
   }
+  if ((i.telemetryDownMs ?? 0) > TELEMETRY_DOWN_MS) reasons.push("telemetry");
   if (i.app) {
     const codes = Object.keys(i.app.events).filter((c) => i.app!.events[c] > 0);
     if (codes.some((c) => GRANT_CODES.includes(c))) reasons.push("grant");

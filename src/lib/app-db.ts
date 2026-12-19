@@ -554,9 +554,12 @@ export async function endSessionsAndCapture(uid: Uid): Promise<void> {
  *  The capture clock (finding 71806-F1) watches the outcome, whatever stopped the steps: an active
  *  friend who holds a token (Log out deletes it) and is not paused, with no successful step for
  *  two hours, timed from their activation when they never had one. */
-export async function readHealth(
-  now: number,
-): Promise<{ app: AppHealth; dailyAt: number | null; pingers: { zenbook: number | null; ext: number | null } }> {
+export async function readHealth(now: number): Promise<{
+  app: AppHealth;
+  dailyAt: number | null;
+  pingers: { zenbook: number | null; ext: number | null };
+  telemetryDownSince: number | null;
+}> {
   const args = { day: now - 24 * 3_600_000, six: now - 6 * 3_600_000, two: now - 2 * 3_600_000, week: now - 7 * 24 * 3_600_000 };
   const [ev, , st] = await (await appClient()).batch(
     [
@@ -576,7 +579,8 @@ export async function readHealth(
                 (SELECT count(*) FROM users WHERE is_admin = 0 AND status = 'removed' AND status_at < :week) AS removed,
                 (SELECT value FROM app_meta WHERE key = 'daily_at') AS daily_at,
                 (SELECT value FROM app_meta WHERE key = 'tick_at:zenbook') AS tick_zenbook,
-                (SELECT value FROM app_meta WHERE key = 'tick_at:ext') AS tick_ext`,
+                (SELECT value FROM app_meta WHERE key = 'tick_at:ext') AS tick_ext,
+                (SELECT value FROM app_meta WHERE key = 'telemetry_down_since') AS telemetry_down_since`,
         args,
       },
     ],
@@ -594,6 +598,7 @@ export async function readHealth(
     },
     dailyAt: x.daily_at == null ? null : Number(x.daily_at),
     pingers: { zenbook: numOrNull(x.tick_zenbook), ext: numOrNull(x.tick_ext) },
+    telemetryDownSince: x.telemetry_down_since == null ? null : Number(x.telemetry_down_since),
   };
 }
 
@@ -827,6 +832,7 @@ const GLOBAL_KEYS = [
   /^sentinel:v[0-9]+$/, // one encrypted sentinel per TOKEN_KEYS key (§5.3)
   /^token_copy:[a-z2-7]{12}$/, // the runtime's copy of a plaintext token row ran (§11.4 step 3)
   /^health_red:[0-9]{13}$/, // each red verdict the health check answered, with its reasons (§7.10)
+  /^telemetry_down_since$/, // the first health check whose meter read failed, since the last that answered (71806-F3)
   /^deleted_telemetry:[a-z2-7]{12}$/, // the deletion job's telemetry step ran (deletion.ts)
   /^player_day$/, // the daily chores' last player-bucket reading (player-day.ts)
   /^player_day_bar$/, // the most player calls a day has run without a 429 (player-day.ts)
@@ -846,6 +852,10 @@ export async function setAppMeta(key: string, value: string): Promise<void> {
     sql: "INSERT INTO app_meta (key, value) VALUES (:k, :v) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     args: { k: listed(key), v: value },
   });
+}
+
+export async function deleteAppMeta(key: string): Promise<void> {
+  await one({ sql: "DELETE FROM app_meta WHERE key = :k", args: { k: listed(key) } });
 }
 
 /** True when this call wrote the key; false when it already had a value. */

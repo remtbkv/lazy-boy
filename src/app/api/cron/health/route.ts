@@ -5,7 +5,7 @@
 // the users stuck in a state someone must act on) and records every red verdict it answers, with
 // its time and reasons, in `app_meta` (`health_red:<ms>`), which is how lanes 28 and 29 prove the
 // planted probe's alarm went out.
-import { readHealth, recordHealthRed } from "@/lib/app-db";
+import { deleteAppMeta, readHealth, recordHealthRed, setAppMetaIfAbsent } from "@/lib/app-db";
 import { readCapture } from "@/lib/capture-read";
 import { getBudgetMode, readBudgetDay, readMeter } from "@/lib/db";
 import { worstMode } from "@/lib/budget/budget";
@@ -87,6 +87,17 @@ export async function GET(req: Request) {
   const zen = process.env.CRON_SECRET;
   const cronSecretsEqual = !!zen && zen === process.env.CRON_SECRET_EXT;
 
+  // The telemetry store unreachable (finding 71806-F3): the first check whose meter read fails
+  // marks the time, the first that answers clears it, so a Zenbook off for hours turns red instead
+  // of listing `meter` unchecked under a 200. A mark write that fails is retried next hour.
+  let telemetryDownMs = 0;
+  if (meter && app.telemetryDownSince !== null) {
+    await deleteAppMeta("telemetry_down_since").catch((e) => console.error(`[health] telemetry mark not cleared: ${String(e)}`));
+  } else if (!meter) {
+    if (app.telemetryDownSince === null) await setAppMetaIfAbsent("telemetry_down_since", String(now)).catch(() => {});
+    else telemetryDownMs = now - app.telemetryDownSince;
+  }
+
   const v = healthVerdict({
     cronSecretsEqual,
     isolationEvents: isolationCount(app.app),
@@ -102,6 +113,7 @@ export async function GET(req: Request) {
       zenbook: app.pingers.zenbook === null ? null : now - app.pingers.zenbook,
       ext: app.pingers.ext === null ? null : now - app.pingers.ext,
     },
+    telemetryDownMs,
     app: app.app,
   });
   if (!v.ok) await recordHealthRed(now, v.reasons).catch((e) => console.error(`[health] red verdict not recorded: ${String(e)}`));

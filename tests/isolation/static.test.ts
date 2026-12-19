@@ -201,6 +201,7 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "acquireAppLock (function)",
     "appDatabaseUrl (function)",
     "bindAdminAccount (function)",
+    "deleteAppMeta (function)",
     "deleteTokens (function)",
     "deleteTokensIfUnchanged (function)",
     "ensureAppSchema (function)",
