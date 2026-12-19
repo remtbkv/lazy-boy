@@ -13,6 +13,7 @@ import { isMode } from "@/lib/budget/modes";
 import { cronCaller } from "@/lib/cron-auth";
 import { DAILY_STALE_MS, healthVerdict, isolationCount } from "@/lib/health";
 import { adminStore } from "@/lib/identity-read";
+import { blobsOffFirstKey } from "@/lib/token-keys";
 
 export const dynamic = "force-dynamic";
 
@@ -60,11 +61,13 @@ export async function GET(req: Request) {
   // The budget (lib/budget/): the stored mode, uncached, and the daily record's modes, the worst
   // of them (the chores write the record before the mode, so a failed mode write leaves only the
   // record saying economy); the meter's last write, any day. With one source unreadable, the
-  // other's normal is no verdict: the unread one may say economy (finding 71084-3).
-  const [storedMode, record, meter] = await Promise.all([
+  // other's normal is no verdict: the unread one may say economy (finding 71084-3). The token blobs
+  // still under a key other than the first (a rotation the daily chore has not finished, 71736 F5).
+  const [storedMode, record, meter, offFirstKey] = await Promise.all([
     getBudgetMode(0).catch(() => undefined),
     readBudgetDay().catch(() => null),
     readMeter(new Date().toISOString().slice(0, 10)).catch(() => null),
+    blobsOffFirstKey().catch(() => null),
   ]);
   const modes = [storedMode, ...(record ?? []).map((r) => r.mode)].filter(isMode);
   const worst = modes.length ? worstMode(modes) : null;
@@ -83,6 +86,7 @@ export async function GET(req: Request) {
     quotaAhead,
     budgetMode,
     meterAgeMs: meter ? (meter.lastAt === null ? Number.POSITIVE_INFINITY : now - meter.lastAt) : null,
+    offFirstKey,
     app: app.app,
   });
   if (!v.ok) await recordHealthRed(now, v.reasons).catch((e) => console.error(`[health] red verdict not recorded: ${String(e)}`));

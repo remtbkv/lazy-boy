@@ -601,6 +601,33 @@ export async function deleteTokens(uid: string): Promise<void> {
   await one({ sql: "DELETE FROM user_tokens WHERE uid = :uid", args: { uid } });
 }
 
+/** Token rows by the key id their blob names (the text before its first dot, '' when it has
+ *  none): how far a key rotation has got (PLAN.md §5.3, 71736 F5). Cross-user by design: key ids
+ *  and counts, never a blob. */
+export async function countTokenBlobsByKey(): Promise<Record<string, number>> {
+  const r = await one("SELECT substr(blob, 1, instr(blob, '.') - 1) AS k, count(*) AS n FROM user_tokens GROUP BY k");
+  return Object.fromEntries(r.rows.map((x) => [String(x.k), Number(x.n)]));
+}
+
+/** The uids whose blob is not under this key: the rotation chore's list (token-rekey.ts). */
+export async function tokenUidsOffKey(keyId: string): Promise<string[]> {
+  const r = await one({
+    sql: "SELECT uid FROM user_tokens WHERE substr(blob, 1, length(:p)) <> :p ORDER BY uid",
+    args: { p: `${keyId}.` },
+  });
+  return r.rows.map((x) => String(x.uid));
+}
+
+/** The rotation chore's write: the same tokens under the first key, only over the blob it read;
+ *  `expires_at` and `granted_at` stay. False: a refresh, a sign-in or a clear moved the row on. */
+export async function rekeyTokensIfUnchanged(uid: string, readBlob: string, blob: string): Promise<boolean> {
+  const r = await one({
+    sql: "UPDATE user_tokens SET blob = :blob WHERE uid = :uid AND blob = :read",
+    args: { uid, read: readBlob, blob },
+  });
+  return r.rowsAffected === 1;
+}
+
 // ── app_meta: the listed global keys only (T6) ──────────────────────────────────────────
 
 const GLOBAL_KEYS = [

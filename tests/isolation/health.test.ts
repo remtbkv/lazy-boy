@@ -87,6 +87,8 @@ describe("/api/cron/health", () => {
   beforeEach(async () => {
     process.env.CRON_SECRET = "zen-secret";
     process.env.CRON_SECRET_EXT = "ext-secret";
+    // The first key names the owner's `v1.x` blob, so the token-key count (71736 F5) is measured and green.
+    process.env.TOKEN_KEYS = `v1:${Buffer.alloc(32).toString("base64")}`;
     await resetStore();
     await getAppMeta("schema_version"); // the first open creates the app database
     await ownerApp({ token: false, okAgoMs: null });

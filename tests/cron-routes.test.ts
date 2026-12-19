@@ -57,6 +57,7 @@ vi.mock("@/lib/identity-read", () => ({
 }));
 vi.mock("@/lib/usage-check", () => ({ runUsageCheck: spy.chore("runUsageCheck") }));
 vi.mock("@/lib/budget/daily", () => ({ runBudgetChore: spy.chore("runBudgetChore") }));
+vi.mock("@/lib/token-rekey", () => ({ rekeyTokens: spy.chore("rekeyTokens") }));
 // Phase 4a's chores (daily-4a.ts, its own tests) run after the route's.
 vi.mock("@/lib/daily-4a", () => ({
   runPhase4aChores: async () => {
@@ -106,6 +107,7 @@ describe("cron routes", () => {
       "checkPlayedAtConvention",
       "runUsageCheck",
       "runBudgetChore",
+      "rekeyTokens",
       "phase4a",
     ];
     for (const c of chores) expect(spy.calls.filter((x) => x === c), c).toHaveLength(1);
@@ -220,7 +222,8 @@ describe("cron routes", () => {
     const { runDailyChores } = await import("@/lib/daily-chores");
     const { adminStore } = await import("@/lib/identity-read");
     const out = await runDailyChores((await adminStore())!);
-    expect(Object.keys(out)).toHaveLength(11);
+    expect(Object.keys(out)).toHaveLength(12); // 71765 F5 adds rekeyTokens
+    expect(spy.calls.filter((x) => x === "rekeyTokens")).toHaveLength(1);
     expect(spy.calls.filter((x) => x === "phase4a")).toHaveLength(1);
     expect(spy.calls.filter((x) => x === "runBudgetChore")).toHaveLength(1);
     // The caller stamps daily_at (the daily route, or the tick in the app database).

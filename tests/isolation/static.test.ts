@@ -278,6 +278,12 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "recordHealthRed (function)",
     // The planted probe's reply: one uid's count of one code (planted-probe.test.ts).
     "countEvents (function)",
+    // A token-key rotation (§5.3, 71736 F5). Cross-user by design: countTokenBlobsByKey (key ids
+    // and counts, no blob) and tokenUidsOffKey (uids only) take no uid; rekeyTokensIfUnchanged
+    // writes one uid's row, only over the blob read (lane71765-f5-token-key-rotation.test.ts).
+    "countTokenBlobsByKey (function)",
+    "rekeyTokensIfUnchanged (function)",
+    "tokenUidsOffKey (function)",
   ];
 
   it("lists every export", () => {

@@ -23,6 +23,7 @@ import { pruneApiLog, pruneClientMetrics, readApiLogWindow, type UserStore } fro
 import { judgeDay, PLAYER_DAY_BAR_SEED, summarizeDay } from "@/lib/player-day";
 import { runUsageCheck } from "@/lib/usage-check";
 import { runBudgetChore } from "@/lib/budget/daily";
+import { rekeyTokens } from "@/lib/token-rekey";
 
 const DAY_MS = 24 * 3_600_000;
 
@@ -80,6 +81,9 @@ const CHORES: Chore[] = [
   // The budget (CAPACITY §6): the meter's and Turso's month-to-date, projected; the record
   // /usage shows and the app-wide mode the hot paths and the health check read.
   ["runBudgetChore", () => runBudgetChore()],
+  // A token-key rotation's second step (PLAN §5.3): every user_tokens blob not under TOKEN_KEYS'
+  // first key written again under it, so the old key can be dropped (token-rekey.ts, 71736 F5).
+  ["rekeyTokens", () => rekeyTokens()],
 ];
 
 // The chores that read and heal one user's own data; every active user gets these.

@@ -37,6 +37,8 @@ beforeEach(async () => {
   db = freshAppDb();
   await getAppMeta("schema_version");
   vi.stubEnv("CRON_SECRET", "zen-secret");
+  // A first key, so the token-key count (71736 F5) is measured: no token row, green.
+  vi.stubEnv("TOKEN_KEYS", `v1:${Buffer.alloc(32).toString("base64")}`);
   // The admin the health check reads is OWNER_UID's users row (adminStore, multi-user Phase 2).
   vi.stubEnv("OWNER_UID", "aaaaaaaaaaaa");
   vi.spyOn(console, "error").mockImplementation(() => {});

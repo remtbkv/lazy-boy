@@ -20,6 +20,10 @@
 //     (cron-job.org's secret then opens every cron route, docs/SECURITY.md); never unchecked.
 //   - the player bucket: the daily chores' `player-day` event (daily-chores.ts recordPlayerDay,
 //     a day past the most player calls the app had run without a 429), red once as `player-day`.
+//   - token blobs under a key other than TOKEN_KEYS' first (token-keys.ts blobsOffFirstKey):
+//     red at every check until the daily chore has moved them, so a key rotation reads as
+//     unfinished until it is (71736 F5); TOKEN_KEYS unset or malformed, or the count failing,
+//     = unchecked.
 // The owner's capture uses capture-health.ts's rule over his sync_state row (capture-read.ts):
 // red when he has no usable grant, or when his last successful cron step is over 30 minutes
 // old. Each step stamps `last_ok_at` whether or not it harvested, so a quiet evening stays green.
@@ -41,6 +45,8 @@ export type HealthInputs = {
   meterAgeMs: number | null;
   /** CRON_SECRET and CRON_SECRET_EXT both set and equal; absent = not equal. */
   cronSecretsEqual?: boolean;
+  /** Token blobs not under TOKEN_KEYS' first key; null = not measurable; absent = not gathered. */
+  offFirstKey?: number | null;
   /** Phase 4a's conditions, from the app database (app-db.ts readHealth); absent before it. */
   app?: AppHealth;
 };
@@ -74,7 +80,8 @@ export type HealthReason =
   | "backoff"
   | "removed"
   /** A day whose player calls passed the most the app had run without a 429 (player-day.ts). */
-  | "player-day";
+  | "player-day"
+  | "token-key";
 export type HealthVerdict = { ok: boolean; reasons: HealthReason[]; unchecked: string[] };
 
 export const DAILY_STALE_MS = 26 * 3_600_000;
@@ -107,6 +114,8 @@ export function healthVerdict(i: HealthInputs): HealthVerdict {
   if (i.meterAgeMs === null) unchecked.push("meter");
   else if (i.meterAgeMs > METER_QUIET_MS) reasons.push("meter");
   if (i.cronSecretsEqual) reasons.push("cron-secrets");
+  if (i.offFirstKey === null) unchecked.push("token-key");
+  else if (i.offFirstKey !== undefined && i.offFirstKey > 0) reasons.push("token-key");
   if (i.app) {
     const codes = Object.keys(i.app.events).filter((c) => i.app!.events[c] > 0);
     if (codes.some((c) => GRANT_CODES.includes(c))) reasons.push("grant");
