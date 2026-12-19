@@ -9,6 +9,7 @@ import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/sea
 import { DELTA_ROWS, patchHistoryPayload } from "@/lib/history-patch";
 import { DAILY_STATS_DAYS, iso, type HistoryPayload } from "@/lib/history-days";
 import { manifestKey, readHomeMemo, writeHomeMemo } from "./home-memo";
+import { matchSongs, recencyOrder, tier } from "./song-match";
 import {
   foldHandoff,
   handoffBeaconMeta,
@@ -293,13 +294,7 @@ export function scopeToDay(day: string, offMin: number): (e: Entry) => Entry | n
 // play count, last-played minute, source, album and duration, except for the 18 of 3,025
 // played identities that exist under two track ids — and the first version of the source rule
 // disagreed on 66 of the 69 days, so the comparison can fail.
-/** Match rank: an exact title beats a title that starts with the query, which beats one that
- *  merely contains it. The library is 5x the size of the history, so without this a typed-out
- *  title can sit below a hundred incidental substring hits — the old index was small enough
- *  for plain recency order to pass for relevance. */
-function tier(hay: string, q: string): number {
-  return hay === q ? 0 : hay.startsWith(q) ? 1 : 2;
-}
+// The match rank, tier(), lives in song-match.ts with the songs answer (lane 71793).
 
 // The history half of Home: day strip → list → search island. The greeting and the action
 // dock render in the page shell instead, OUTSIDE this component's Suspense boundary, so they
@@ -1259,15 +1254,21 @@ export function DenHome({
     const scope = scopeDay ? scopeToDay(scopeDay, -new Date().getTimezoneOffset()) : null;
 
     if (mode === "songs") {
-      let hits = source.filter((e) => e.fn.includes(q));
-      if (scope) hits = hits.map(scope).filter((e): e is Entry => e !== null);
-      hits.sort(
-        (a, b) =>
-          tier(a.fn, q) - tier(b.fn, q) ||
-          // Played first, most recent first. A song you listen to is the one you meant.
-          (b.plays[0]?.minute ?? -1) - (a.plays[0]?.minute ?? -1) ||
-          a.name.localeCompare(b.name),
-      );
+      let hits: Entry[];
+      if (scope) {
+        // Day-scoped: the scope rewrites each hit's plays, so the order is sorted per query.
+        hits = source.filter((e) => e.fn.includes(q)).map(scope).filter((e): e is Entry => e !== null);
+        hits.sort(
+          (a, b) =>
+            tier(a.fn, q) - tier(b.fn, q) ||
+            // Played first, most recent first. A song you listen to is the one you meant.
+            (b.plays[0]?.minute ?? -1) - (a.plays[0]?.minute ?? -1) ||
+            a.name.localeCompare(b.name),
+        );
+      } else {
+        // The same rows in the same order, one pass over the set in recency order, no sort (song-match.ts).
+        hits = matchSongs(source, q);
+      }
       return {
         groups: hits.slice(0, MAX_RESULTS).map((entry): SongGroup => ({ kind: "song", entry })),
         total: hits.length,
@@ -1322,6 +1323,11 @@ export function DenHome({
     );
     return { groups: artists.slice(0, MAX_RESULTS), total: artists.length };
   }, [entries, fallbackEntries, mode, query, scopeDay]);
+  // The set's recency order is built at idle once the box has focus, so the first keystroke does not pay for it
+  // (song-match.ts; kept per set, so a later call is a lookup).
+  useEffect(() => {
+    if (searchFocused && entries) onIdle(() => recencyOrder(entries));
+  }, [searchFocused, entries]);
 
   // The rows painted of `groups` (RESULT_PAGE at a time). A new query, mode or day scope starts
   // again at the first page; a payload or patch under the same query keeps the window.
