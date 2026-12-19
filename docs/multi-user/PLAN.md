@@ -1244,7 +1244,7 @@ his ~150 calls a day out of everyone else's share, so the brake trips earlier fo
   starts from their first Home visit or the cron, whichever comes first; the client kick also stamps
   `library_scan_attempt_at`, so the two never scan one user at once (C §6.6).
   As built (lane 71812, Dec 19, 2026): the key is a lease, `<epoch ms>:<holder>`, that the kick and the
-  cron's rescan each take before a scan and renew at each write; one that has not renewed in 60 s has
+  cron's rescan each take before a scan and renew at each write; one that has not renewed in 5 minutes has
   lost it. A rescan the lease refuses keeps the claim's 10-minute retry. The kick's client check and
   its server gate both read `library_synced_at`.
 - A Liked list longer than one rescan's deadline allows (about 1,350 likes, 71740 A5) is read across
