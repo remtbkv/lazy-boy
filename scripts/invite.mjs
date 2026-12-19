@@ -517,9 +517,11 @@ async function approve(deps, rid) {
     );
     if (done.rowsAffected !== 1) throw new Error(`request ${rid} could not be marked approved`);
     const origin = deps.env.LAZYBOY_ORIGIN || ORIGIN;
-    deps.log(`approved ${rid} as uid ${uid}.`);
-    deps.log(`1. If you have not yet: add ${shown(req.email)} in the Spotify dashboard, User Management (name and that e-mail).`);
-    deps.log(`2. Send them this link (it works once they connect, for 14 days): ${origin}/api/join/link?t=${token}`);
+    // The dashboard step first, so the link never reaches the friend before Spotify accepts them
+    // (lane 71715 §3 step 4), then the message to paste as it stands (§1.4).
+    deps.log(`1. Spotify dashboard, the app, User Management: add ${shown(req.email)} (name and that e-mail), if you have not yet. Do it before you send the message below.`);
+    deps.log(`2. Approved ${rid} as uid ${uid}. Paste this to them:`);
+    deps.log(`You're in. Open this on the device you'll use and tap Connect Spotify: ${origin}/api/join/link?t=${token} Good for 14 days.`);
     return 0;
   } finally {
     app.close();

@@ -163,6 +163,18 @@ describe("invite.mjs", () => {
     expect(o.kind === "allowed" && o.user.uid).toBe(u.uid);
   });
 
+  it("--approve prints the User Management step first, then the message to paste (lane 71733, lane 71715 §1.4, §3)", async () => {
+    const rid = await request("sam@example.com");
+    expect(await invite(["--approve", rid], deps({ LAZYBOY_ORIGIN: "https://lazy.example" }))).toBe(0);
+    const [u] = await q("SELECT uid FROM users WHERE is_admin = 0");
+    const token = linkToken()!;
+    expect(logs.slice(-3)).toEqual([
+      "1. Spotify dashboard, the app, User Management: add sam@example.com (name and that e-mail), if you have not yet. Do it before you send the message below.",
+      `2. Approved ${rid} as uid ${u.uid}. Paste this to them:`,
+      `You're in. Open this on the device you'll use and tap Connect Spotify: https://lazy.example/api/join/link?t=${token} Good for 14 days.`,
+    ]);
+  });
+
   it("refuses once five people hold places, and a request that is not open", async () => {
     for (const x of ["bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee"]) await seedUser(db.raw(), { uid: x, status: "active" });
     await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrr', 'f@x.io', 'n', 'pending', 0, 0, 'v')");
