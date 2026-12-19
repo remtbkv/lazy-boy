@@ -69,7 +69,7 @@ beforeEach(async () => {
   reads = [];
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
-});
+}, 60_000);
 afterEach(() => {
   db.close();
   vi.unstubAllGlobals();

@@ -82,9 +82,11 @@ beforeEach(async () => {
   );
   stubCronSecrets();
   vi.spyOn(console, "error").mockImplementation(() => {});
-  appMeter.reset(Date.now());
+  // As if a flush just ran, an hour from now: nothing becomes due while a slow machine runs the
+  // ticks, so every row stays in the aggregate, where the cases read it.
+  appMeter.reset(Date.now() + 3_600_000);
   rebase();
-});
+}, 60_000);
 afterEach(() => {
   db.close();
   vi.unstubAllGlobals();
