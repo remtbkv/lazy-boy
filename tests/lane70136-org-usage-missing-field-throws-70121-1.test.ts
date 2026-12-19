@@ -30,6 +30,7 @@ import { fetchOrgUsage } from "@/lib/usage-check";
 import { GET as daily } from "@/app/api/cron/daily/route";
 import { GET as health } from "@/app/api/cron/health/route";
 import { resetStore } from "./adversarial/helpers";
+import { seedAdmin } from "./lane71710-admin-seed";
 import { ownerStore } from "./owner-store";
 
 const authed = { authorization: "Bearer zen-secret" };
@@ -48,6 +49,7 @@ beforeEach(async () => {
   process.env.CRON_SECRET = "zen-secret";
   api.orgBody = {};
   await resetStore();
+  await seedAdmin(); // lane 71710: production's routes reach the owner through the admin row
 });
 
 describe("70121-1: a usage body without organization.usage is not a measurement", () => {
