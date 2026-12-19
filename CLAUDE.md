@@ -198,6 +198,8 @@ src/lib/dock-motion.ts   Home's dock motion: the pressed control as transform-or
 src/lib/tab-nav.ts       the top tabs' ←/→ and click navigation as pure steps (chrome.tsx): a press
                          moves from the last choice, and a late commit of a place left is undone
 src/lib/format.ts        duration/time/day formatting (shared)
+src/lib/spotify-brand.ts Spotify's logo files (public/spotify-logo-white.svg, -icon-white.svg; Rem saves
+                         them from Spotify's downloads) and the open.spotify.com links back (71779 C1, C2)
 src/lib/filter.ts        fuzzyFilter — substring+prefix name search (shared)
 src/components/ui/       UI primitives — Base UI under the hood, NOT Radix (see GOTCHAS.md)
 src/components/          app components + shared: album-thumb, playlist-thumb, sort-menu,
