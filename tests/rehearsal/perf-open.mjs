@@ -6,6 +6,7 @@
 // non-loopback request, and every store is a throwaway file under the run directory.
 //
 //   node tests/rehearsal/perf-open.mjs --dir <run dir> --out <file.json> [--runs 3] [--port 3140] [--cpu 1,4] [--b <dir>]
+//     [--keyreps N]
 //
 // Build first (`npm run build`); this script does not. Per CPU rate (CDP Emulation.setCPUThrottlingRate) and run,
 // a fresh browser profile holding only the session cookie, then:
@@ -399,8 +400,32 @@ async function oneRun(S, cpu, blocked) {
   const repeat = await openHome(p, cpu, errors);
   const back = await tabBack(repeat.page, repeat.reqs, errors);
   const k = await keys(repeat.page);
+  const many = keyReps > 0 ? await manyKeys(repeat.page) : null;
   await p.ctx.close();
-  return { first: first.row, repeat: repeat.row, tabback: back, keys: k, errors };
+  return { first: first.row, repeat: repeat.row, tabback: back, keys: k, ...(many ? { manyKeys: many } : {}), errors };
+}
+
+// --keyreps N: after the standard steps, N more rounds of one keystroke per query below on the same Home tab, each
+// from an empty box on a quiet network, for a median over many keystrokes (a few-ms change in matching is otherwise
+// lost in a loaded machine's noise).
+const keyReps = Number(opt("--keyreps", 0));
+const MANY = ["a", "e", "o", "i", "s", "t", "l", "n"];
+
+async function manyKeys(page) {
+  const box = page.getByPlaceholder("Search your songs…");
+  await box.click();
+  const n0 = (await page.evaluate(COLLECT)).keys.length;
+  for (let rep = 0; rep < keyReps; rep++) {
+    for (const q of MANY) {
+      await box.fill("");
+      await page.__quiet(300);
+      await page.keyboard.type(q);
+      await sleep(400);
+    }
+  }
+  await sleep(800);
+  const k = (await page.evaluate(COLLECT)).keys.slice(n0).filter((x) => x.q.length === 1);
+  return { n: k.length, median: median(k.map((x) => x.ms)), misses: k.filter((x) => !x.hit).length, ms: k.map((x) => x.ms) };
 }
 
 function summarize(rs) {
@@ -430,6 +455,7 @@ function summarize(rs) {
     key_e: pick((r) => r.keys.e),
     key_typedMedian: pick((r) => r.keys.typedMedian),
     key_typedMax: pick((r) => r.keys.typedMax),
+    ...(keyReps > 0 ? { key_many_median: median(rs.flatMap((r) => r.manyKeys?.ms ?? [])), key_many_n: rs.reduce((s, r) => s + (r.manyKeys?.n ?? 0), 0) } : {}),
     errors: rs.reduce((s, r) => s + r.errors.length, 0),
   };
 }
