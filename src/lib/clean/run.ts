@@ -8,6 +8,9 @@ import { cleanedName, backupName as makeBackupName } from "@/lib/clean/names";
 
 type Spotify = ReturnType<typeof spotifyClient>;
 
+/** What Clean answers before the library's first full scan has finished (cleanPhase1). */
+export const LIBRARY_NOT_READY = "Your library is still loading. Try Clean again in a few minutes.";
+
 // Everything Phase 2 needs to reconcile the playlists Phase 1 created.
 export type CleanContext = {
   targetId: string;
@@ -50,9 +53,11 @@ export async function cleanPhase1(
   targetId: string,
   backup: boolean,
 ): Promise<{ result: CleanResult; ctx: CleanContext | null }> {
-  // Cold start only: with no index yet we'd clean against an empty library and remove
-  // nothing, so build it once here. Normally the hourly cron keeps it warm.
-  if (!(await store.getLibrarySyncedAt())) await syncLibrary(sp, store);
+  // Before the first full scan has finished there is no index to clean against, and building
+  // one here was a second, unpaced full scan inside the action beside the paced first one (the
+  // client kick's or the cron's), which the person waited on (lane 71740 A7). Refuse instead;
+  // the first scan stamps library_synced_at when it reaches the end.
+  if (!(await store.getLibrarySyncedAt())) throw new Error(LIBRARY_NOT_READY);
 
   const target = await sp.playlist(targetId);
   let targetTracks = await store.getPlaylistTracks(targetId);
