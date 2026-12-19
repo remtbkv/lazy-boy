@@ -48,8 +48,8 @@ export class Service {
   playlist(id: string) {
     return this.resources.playlist(id);
   }
-  playlistTracks(id: string) {
-    return this.resources.playlistTracks(id);
+  playlistTracks(id: string, opts: { paceMs?: number } = {}) {
+    return this.resources.playlistTracks(id, undefined, opts);
   }
   recentlyPlayed(limit = 50) {
     return this.resources.recentlyPlayed(limit);
@@ -106,8 +106,11 @@ export class Service {
   replaceItems(playlistId: string, uris: string[]) {
     return this.resources.replaceItems(playlistId, uris);
   }
-  savedTracks(...args: Parameters<Resources["savedTracks"]>) {
-    return this.resources.savedTracks(...args);
+  savedTracks(opts: Parameters<Resources["savedTracks"]>[1] = {}) {
+    return this.resources.savedTracks(undefined, opts);
+  }
+  savedTracksPage(cursor: string | null) {
+    return this.resources.savedTracksPage(cursor);
   }
   savedTracksHead() {
     return this.resources.savedTracksHead();

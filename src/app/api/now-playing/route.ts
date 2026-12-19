@@ -5,6 +5,7 @@ import { forUser } from "@/lib/db";
 import { currentMode } from "@/lib/budget/mode";
 import { NOW_PLAYING_MIN_POLL_MS } from "@/lib/budget/modes";
 import { meteredBody } from "@/lib/budget/request-meter";
+import { memoizedNowPlaying, rememberNowPlaying } from "@/lib/now-playing-memo";
 
 // Live "what's playing right now". Returns { playing: null } when no track is loaded (nothing,
 // an episode, a local file) or there's no active device — never stale/last-played data; a paused
@@ -29,7 +30,7 @@ const reply = (playing: unknown, u?: string, minPollMs = 0) =>
     { headers: { "Content-Type": "application/json" } },
   );
 
-export async function GET() {
+export async function GET(req?: Request) {
   const user = await requireUser();
   // The identity check could not run: "could not tell" (a non-200 the poll ignores), never
   // "nothing playing", which would make Home finish the current song.
@@ -49,12 +50,30 @@ export async function GET() {
   // the same non-200 as the catch below, never "nothing playing" (7758-1, lane 7782).
   if (!accessToken) return Response.json({ error: "unavailable" }, { status: 503 });
   const store = forUser(uid);
-  // Read beside the Spotify call, not before it: the mode's cache misses once per 10 minutes.
+  // The same user's answer from the last ~5 s, so their tabs share one Spotify call (§6.6).
+  const now = Date.now();
+  // Read beside the Spotify call, not before it: the mode's cache misses once per 10 minutes. A
+  // memoized answer carries the floor too, or a tab's poller would drop it for one reply.
   const floor = currentMode().then((m) => NOW_PLAYING_MIN_POLL_MS[m]);
+  // `?fresh=1`: the poll after an in-app play, pause or Save Queue walk, and the re-ask that
+  // confirms an empty answer. The memo's answer predates what the tab is checking, so it reads
+  // Spotify (and still writes the memo). Bounded by user actions (code review 0156 H2).
+  const fresh = !!req && new URL(req.url).searchParams.get("fresh") === "1";
+  const memo = fresh ? null : memoizedNowPlaying(uid, now);
+  if (memo) return reply(memo.playing, uid, await floor);
   try {
     const sp = spotifyClient(uid, accessToken, false, "now-playing");
     const playing = await sp.currentlyPlaying();
-    if (!playing) return reply(null, uid, await floor);
+    // The sample is as old as the answer, not as the request: stamped with `now`, a replay ran the
+    // call's latency ahead (code review 0156 L-f).
+    const sampledAt = Date.now();
+    // An empty answer is memoized too: an idle player is the commonest state for a tab left open,
+    // and R13's bound has to cover it (code review 0158 finding 3). Spotify's player has answered
+    // empty mid-playback, but the tab confirms one with a fresh re-ask, which skips this read.
+    if (!playing) {
+      rememberNowPlaying(uid, sampledAt, null);
+      return reply(null, uid, await floor);
+    }
 
     let context: { name: string; type: string } | null = null;
     if (playing.context) {
@@ -88,6 +107,7 @@ export async function GET() {
 
     // Spread first, then overwrite the raw {type,uri} context with the resolved
     // {name,type} one (later keys win).
+    rememberNowPlaying(uid, sampledAt, { ...playing, context });
     return reply({ ...playing, context }, uid, await floor);
   } catch (e) {
     // Rate-limited: say so, with how long to wait, so the poller backs off for that long

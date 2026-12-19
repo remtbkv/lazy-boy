@@ -28,8 +28,9 @@ the dedupe/clean/queue-save algorithms — they are re-specified in `docs/FEATUR
 
 ```
 src/app/(auth)/          unauthenticated shell: /login (its consent line links the two below),
-                         /reconnect (requirePageUser sends a dead Spotify grant here) and
-                         /signed-out (where Log out lands)
+                         /join, and the pages after Log out (/signed-out), Disconnect
+                         (/disconnected) and a dead Spotify grant (/reconnect, decision 20;
+                         requirePageUser sends a dead grant there)
 src/app/(legal)/         /privacy and /terms, public, no session or data reads: the privacy policy
                          and end-user agreement Spotify's Developer Terms §V require. Every line
                          must stay true of the code; change what the app stores, change /privacy
@@ -40,8 +41,8 @@ src/app/(app)/           authed shell: layout gates (requirePageUser), renders t
                          playlists/[id]/, friends/, usage/ (history capture, the budget, per-page
                          load speed, Spotify calls, the recently-played quota, then the
                          rows-read ledger; no nav link)
-                         history-actions.ts  Home's listen-history reads, the action dock's data
-                         (dockDataAction) + the Spotify sync
+                         history-actions.ts  Home's listen-history reads (store only), the action
+                         dock's data (dockDataAction)
 src/app/api/auth/        Auth.js route handler (NextAuth catch-all)
 src/app/api/tasks/       background-task progress polling endpoint
 src/app/api/metrics/     the browser's timings (lib/metrics-client.ts beacon) → client_metrics under the session's uid; 204 whether or not the insert lands, 413 over 16 KiB or 50 events, 401/503 from the gate
@@ -72,29 +73,58 @@ src/app/api/search/h/[segment]/  one history segment (P3, multi-user PLAN §9.1)
 src/app/api/now-playing/ live "what's playing"; 200 null when no track is loaded (nothing, an episode, a local file), there is no active device, or signed out (never stale; a paused track answers 200 with that track and isPlaying false); 503 when it cannot tell (the gate cannot run, a signed-in user's token read fails, Spotify or the store fails), never 200 null, which would finish the current song; 429 with Retry-After when rate-limited; a failed context-name lookup still answers the track
 src/app/api/build/       this deployment's build id, unauthenticated, no DB — fetched with
                          credentials omitted so it escapes Vercel's deployment pinning
-src/app/api/sync/        on-load listen-history sync (POST; debounced server-side)
-src/app/api/cron/sync/   scheduled history sync (the Zenbook's 2-min timer and the cron-job.org
-                         job, every 2 min each, at most one tick per 90 s; Vercel cron at
-                         07:00 UTC as the last-resort backstop) + the library rescan, self-gated
-                         to every 30 min (120 in economy, none in freeze; budget/modes.ts)
-src/app/api/cron/daily/  the daily chores (Vercel cron, 09:00 UTC): all-time heal + Home payload
+src/app/api/sync/        the open app's sync (POST): the cron's step for the session's user,
+                         on a load or a return to the tab, or every 2 min when no tick has run
+                         in 5 (multi-user PLAN §7.6); writes the browser's zone when it changes
+src/app/api/cron/sync/   the tick (lib/sync/tick.ts, wired in tick-deps.ts): two pingers, the
+                         Zenbook's timer on even minutes and cron-job.org on odd ones, one tick
+                         per 45 s; Vercel cron at 07:00 UTC as the last-resort backstop; at most
+                         one library rescan per tick (budget/modes.ts slows it in economy and freeze)
+src/app/api/cron/daily/  the daily chores (lib/daily-chores.ts; Vercel cron, 09:00 UTC, or a tick
+                         when app_meta.daily_at is 26 h old): all-time heal + Home payload
                          rebuild, api_log/client_metrics prunes, the played_at convention check,
-                         the usage check, the budget record. Each isolated; answers 200; notifies nobody
+                         the usage check, the budget record, then Phase 4a's (daily-4a.ts:
+                         deletion retries, day 4 of revoked, invite expiry, sweeps, the
+                         cron-job.org jobs). Each isolated; answers 200; notifies nobody
+src/app/api/cron/probe/  the planted probe (CRON_SECRET only): one forged cache entry, read back,
+                         exactly one isolation event (PHASE4A.md §5)
 src/app/api/cron/usage-check/  Turso quota guard (logic in lib/usage-check.ts): real usage vs
                          month pace, 500 on breach. Its reconciliation feeds /usage; the daily
                          route runs it every day. docs/READ_QUOTA.md
 src/app/api/cron/store-bench/  store round-trip timings from a production function (?store=
                          core|telemetry; STORE_MIGRATION R1). All cron routes: lib/cron-auth.ts
 src/app/api/cron/health/ the hourly health check (cron-job.org, failure e-mail): the owner's
-                         capture, isolation events, the daily stamp, Turso's pace, the budget
-                         mode, a quiet CPU meter (lib/health.ts)
-src/lib/auth.ts          Auth.js config; the session names a uid (multi-user Phase 1)
-src/lib/token-core.ts    Spotify token refresh (centralized), keyed by uid; token-store-owner.ts
-                         is Phase 1's store (the owner's meta row)
+                         capture, isolation events (lazyboy-app's `events`, each reported once),
+                         the daily stamp, Turso's pace, the budget mode, a quiet CPU meter
+                         (lib/health.ts)
+src/lib/auth.ts          Auth.js config; the session names a uid (multi-user Phases 1-2)
+src/lib/token-core.ts    Spotify token refresh (centralized), keyed by uid, writes conditional on
+                         the row read; token-store-app.ts is its store (user_tokens, encrypted by
+                         token-crypto.ts under TOKEN_KEYS, checked by token-keys.ts's sentinels);
+                         token-move.ts copies the admin's plaintext row in once (and back on
+                         LB_TOKEN_ROLLBACK=1)
+src/lib/app-db.ts        every statement on the app database `lazyboy-app` (users, user_tokens,
+                         sync_state, events, app_meta, requests); its schema is app-schema.ts
+src/lib/sync/            the cron tick (tick.ts: the stamp, the claim, per-user steps, the 20-s
+                         reply, one rescan, the daily chores when overdue), each user's step
+                         (step.ts: token, /me/player probe, harvest when harvest-policy.ts says
+                         so, counted by brake.ts), history.ts (a harvest's record), library.ts
+                         (the rescan: no /me, Liked read from the top, liked-diff.ts).
+                         capture-read.ts + capture-health.ts: Home's capture line from sync_state
+src/app/(auth)/join/     the request form (Phase 4a): /join, POST /api/join, /api/join/link; the
+                         signed request cookie is request-cookie.ts, the claim app-db claimInvite
+src/lib/deletion.ts      the deletion job (PLAN §12.3), statements as data so scripts/user.mjs runs
+                         the same SQL; deletion-runtime.ts binds it in the runtime; account.ts is
+                         Log out and Disconnect; daily-4a.ts the chores 4a adds
+scripts/invite.mjs       --list / --approve / --revoke / --decline (Rem runs it: e-mails);
+scripts/user.mjs         --disable / --enable / --remove; both via turso-mac.mjs (Keychain token)
 src/lib/identity.ts      the uid, the branded Uid, the identity check, phase1Owner() (the owner
-                         for the session-less paths); session-gate.ts and require-user.ts turn
-                         it into each entry point's answer. EVERY entry point gates with
-                         require*User() before its first read
+                         for the session-less paths); identity-read.ts reads it (and sign-in's
+                         account_id link) from the app database, naming the user's database
+                         for forUser, and adminStore() reads the admin's row for the paths
+                         with no session (the cron routes); session-gate.ts and
+                         require-user.ts turn it into each entry point's answer. EVERY entry
+                         point gates with require*User() before its first read
 src/lib/user-cache.ts    the only caller of unstable_cache (uid + owner stamp); isolation.ts
                          records an event when a check catches a cross-user value
 src/lib/session.ts       getSpotify(uid): server-only Spotify client for the gated user
@@ -105,11 +135,14 @@ src/lib/spotify/service.ts  composes resources.ts + domain.ts into the UI's oper
 src/lib/spotify/index.ts    the layer's public entry: spotifyClient(uid, token, patient, source) → Service
 src/lib/spotify/userinfo.ts  sign-in's raw /v1/me read; any non-OK answer (the dev-mode 403 among them) becomes the spotify-not-registered profile
 src/lib/tasks/           in-memory task registry (clean-playlist progress); swappable iface
-src/lib/db.ts            libSQL store (listen-history + tokens); async; file: fallback in dev.
-                         A DATABASE PER USER: forUser(uid) is the only way to a user's data
-                         (Phase 1: OWNER_UID -> `lazyboy`, on Turso since 2026-10-16); its
-                         first open checks the database's owner_uid and schema version.
-                         getTelemetryClient() holds api_log, client_metrics, usage_ledger, cpu_meter and budget_days
+src/lib/db.ts            libSQL store (listen history + library); async; file: fallback in dev.
+                         A DATABASE PER USER: forUser(uid) is the only way to a user's data,
+                         at the db_name the identity read or the claim last read from the
+                         user's `users` row (forUserAt records it; a changed name is rebuilt;
+                         Rem's `lazyboy` is on Turso since 2026-10-16); its first open checks
+                         the database's owner_uid and schema version. The plaintext token row
+                         is token-move.ts's alone (the rollback copy). getTelemetryClient()
+                         holds api_log, client_metrics, usage_ledger, cpu_meter and budget_days
                          (sqld on the Zenbook over the Funnel), never awaited on a user path.
                          Unset TELEMETRY_DATABASE_URL = the log tables in Rem's database.
                          docs/multi-user/PHASE1.md, STORE_MIGRATION.md, GOTCHAS.md
@@ -131,8 +164,8 @@ src/lib/budget/          the Vercel/Turso budget (docs/multi-user/CAPACITY.md §
                          invocation's CPU at requireUser and the cron secret check (and /api/build, which meters itself), flushed to the
                          telemetry store's cpu_meter; budget.ts projects the month per limit and
                          sets normal/economy/freeze; daily.ts records it (the daily chores) and
-                         writes meta.budget_mode; modes.ts is what each mode slows; meter.ts sums
-                         each invocation until a flush; mode.ts is the hot paths' read of the
+                         writes app_meta.budget_mode; modes.ts is what each mode slows; meter.ts
+                         sums each invocation until a flush; mode.ts is the hot paths' read of the
                          stored mode (10-min memo; normal when nothing is stored, or when the
                          store cannot be read and this process has no memo; a failed read with
                          a memo answers the memo's mode, freeze included, for 10 more
@@ -145,6 +178,10 @@ src/lib/build-skew.ts    when a tab running an old bundle reloads itself (deboun
 src/lib/np-change.ts     the np-change beacon (change → render bound per song change, docs/NOW_PLAYING_2S.md on branch plan/0136_nowplay_2s, not on main,
                          §4.1) and playThenShow for in-app plays; handoff.ts is Home's verdict on a
                          finished song (how long it was current, the store's rule)
+src/lib/dock-motion.ts   Home's dock motion: the pressed control as transform-origin, the exit's end
+                         (den.css "The dock's motion"; tests/dock-motion.test.ts)
+src/lib/tab-nav.ts       the top tabs' ←/→ and click navigation as pure steps (chrome.tsx): a press
+                         moves from the last choice, and a late commit of a place left is undone
 src/lib/format.ts        duration/time/day formatting (shared)
 src/lib/filter.ts        fuzzyFilter — substring+prefix name search (shared)
 src/components/ui/       UI primitives — Base UI under the hood, NOT Radix (see GOTCHAS.md)
@@ -162,20 +199,28 @@ docs/                    ARCHITECTURE, FEATURES, ROADMAP, CONVENTIONS, GOTCHAS, 
 ops/zenbook-meter/       the store meter deployed on the Zenbook (proxy on 8090 in front of
                          sqld on 8092; exact per-statement rows read/written; telemetry only
                          since the move) + the core fence (503 for core statements while
-                         ~/lazyboy-sqld/FENCE_CORE exists; on since 2026-10-16).
+                         /srv/lazyboy-sqld/FENCE_CORE exists; on since 2026-10-16). Runs as
+                         its own account, lbsvc, sandboxed: ops/zenbook-meter/README.md.
                          READ_QUOTA.md, GOTCHAS.md. Nightly backups of both stores:
                          ~/lazyboy-backup/backup.py on the Zenbook, quota-forensic/BRIDGE.md
-ops/zenbook-backup/      backup.py's source: every copy keeps Rem's rows only, and a table it
-                         does not name fails the copy (README.md: Rem's deploy step)
+ops/zenbook-backup/      the nightly backup deployed on the Zenbook (~/lazyboy-backup/backup.py):
+                         Rem's rows only (RULINGS Oct 15 6:21 PM): every lb-u-* copy deleted
+                         first, friends never dumped, the app and telemetry copies filtered to
+                         his uid, then a check that no file names a friend's database; a table
+                         it does not name fails the copy. test_backup*.py (in npm test);
+                         README.md is the install
 scripts/backfill-from-backstop.mjs  replay the Zenbook backstop recorder's captured plays
                          into the primary (the loss-repair path; recorder lives on the
-                         Zenbook at ~/lazyboy-recorder, lazyboy-recorder.timer, every 15 min)
+                         Zenbook at ~/lazyboy-recorder, lazyboy-recorder.timer, hourly from
+                         Phase 3's deploy; every 15 min before it)
 scripts/import-extended-history.mjs  refill outage gaps from Spotify's Extended Streaming
                          History export; both importers close with scripts/import-tail.mjs
 scripts/np-latency.mjs   read-only: np-change percentiles by path and kind, Home's verdicts joined to
                          the store's plays (NOW_PLAYING_2S §4.4, branch plan/0136_nowplay_2s)
 scripts/fill-listened-ms.mjs  P2's one-time fill of plays.listened_ms (PLAN §11.3 step 3; --dry-run
                          first); scripts/verify-derived.mjs checks the column and its sum
+scripts/patch-next-router-queue.mjs  postinstall: Next 16.3.0's router-queue fix applied to the
+                         installed 16.2.x (a superseded navigation became router state). GOTCHAS.md
 scripts/script-user.mjs  every store script's required --user <uid> (OWNER_UID in Phase 1)
 scripts/phase1-meta-keys.mjs  writes owner_uid, schema_version, min_reader, store_epoch into a
                          database's meta (Phase 1's deploy step on Rem's `lazyboy`)

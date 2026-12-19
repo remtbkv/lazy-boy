@@ -43,6 +43,46 @@ describe("/privacy and /terms", () => {
     expect(privacy).toContain("Privacy Policy");
     expect(privacy).toContain("remtbkv@gmail.com");
     expect(privacy).toContain("five days");
+    // Phase 4a: true of what the multi-user build stores and does (CLAUDE.md: change what the app
+    // stores, change /privacy).
+    const p = privacy.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'");
+    for (const s of [
+      "the e-mail address on your Spotify account and the name you give",
+      "stored encrypted",
+      "Your data is not backed up",
+      "one day of point-in-time history",
+      "your encrypted tokens included",
+      "he can technically read your data",
+      "It works only with Rem's own data and never reads yours.",
+      "Log out signs you out on every browser and stops recording your listening",
+      "deletes your data on the fourth day",
+      // Lane 09's review: §5.4 steps 3-4 keep the data when the failure may be Spotify's (several
+      // people at once) or a lapsed six-month grant, so the page must not promise the deletion.
+      "it keeps your data until you sign in again or ask Rem to delete it",
+      // The deleted row keeps account_id for five days (deletion.ts markDeleted), so say so.
+      "keeps only your Spotify account ID with a note that the account was deleted",
+      "spotify.com/account/apps",
+      // Phase 4a's turn: the backup job keeps only Rem's rows (ops/zenbook-backup, RULINGS Oct 15
+      // 6:21 PM); /usage shows a friend's diagnostics only in totals by page; the host's Data
+      // Cache holds copies under the uid that the deletion job does not reach.
+      "those copies hold none of yours, diagnostic logs included",
+      "only as totals by page",
+      "cached copies of some of what your pages show",
+      // Lane 20's review: what the browser files besides timings (error.tsx's js-error rows, the
+      // handoff beacon's track id) and the server's own error rows, which carry no uid and the
+      // route's template, not the raw path (instrumentation.ts).
+      // Main's line (np/followups 9b6192f) says the same in its own words: the browser's error
+      // messages, and the handoff record's song IDs (handoffBeaconMeta: `id=`, `pred=`).
+      "and error messages), with a random ID for the browser tab",
+      "the Spotify IDs of that song and the one before it",
+      "Errors the server runs into are logged by page and message, with no account's ID.",
+      // Lane 21: the daily chores expire a departed user's Data Cache entries by their uid's tag
+      // for the five days the deleted row is kept (daily-4a.ts, user-cache.ts expireUserCache).
+      "Lazy Boy tells Vercel to purge every copy labelled with your ID",
+    ]) {
+      expect(p, s).toContain(s);
+    }
+    expect(p).not.toContain("14 days and in"); // the single-user backup sentence is gone
 
     const terms = renderToStaticMarkup(createElement(Layout, null, createElement(Terms)));
     expect(terms).toContain("Terms of Use");
@@ -91,7 +131,23 @@ describe("/privacy says what the code stores and logs", () => {
   it("names the browser's IndexedDB copy and the tokens' absence from backups", async () => {
     const t = await text();
     expect(t).toContain("IndexedDB"); // search-cache.ts
-    expect(t).toContain("with the sign-in tokens removed"); // backup.py STRIP
+    // Phase 4a: the nightly copies keep only Rem's rows (ops/zenbook-backup/backup.py, RULINGS Oct
+    // 15 6:21 PM), so a friend's tokens are in none of them.
+    expect(t).toContain("those copies hold none of yours");
+  });
+
+  it("names Phase 2's accounts database, the account ID and the encrypted tokens", async () => {
+    const t = await text();
+    expect(t).toContain("your Spotify user ID and account ID"); // users.account_id (identity-read.ts resolveSignIn)
+    expect(t).toContain("stored encrypted"); // user_tokens.blob (token-crypto.ts, AES-256-GCM)
+    expect(t).toContain("accounts database (who has an account, your request, and your encrypted sign-in tokens) is on Turso too"); // app-db.ts users, requests, user_tokens
+    expect(t).not.toContain("timezone and sign-in tokens are in a database"); // the tokens left `lazyboy` for user_tokens
+  });
+
+  it("names Phase 3's timezone name beside its offset", async () => {
+    const t = await text();
+    expect(t).toContain("your timezone (its name and offset)"); // db.ts user_tz and user_tz_offset (api/sync)
+    expect(t).toContain("two cookies holding your timezone"); // timezone-cookie.tsx: tzoffset and tzname
   });
 });
 

@@ -2,17 +2,22 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { unstable_rethrow } from "next/navigation";
-import { signIn, signOut, getValidAccessTokenFor, readSpotifyAccessToken } from "@/lib/auth";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { disconnect, DISCONNECT_WORD, logOutFrom } from "@/lib/account";
+import { auth, signIn, signOut, getValidAccessTokenFor, readSpotifyAccessToken } from "@/lib/auth";
 import type { Uid } from "@/lib/identity";
 import { requireActionUser } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
+import { LEASE_WINDOW_MS } from "@/lib/deletion";
+import { deleteAccount } from "@/lib/deletion-runtime";
+import { gateFromSession } from "@/lib/session-gate";
 import { spotifyClient, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
 import { intersect, keyOf, reinsertPositions, subtract } from "@/lib/spotify/domain";
 import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { runTask, taskDone } from "@/lib/tasks/registry";
 import { cleanPhase1, reconcileClean } from "@/lib/clean/run";
 import { forUser, type UserStore } from "@/lib/db";
+import { allowUserCall, PLAYER_LIMIT } from "@/lib/user-bucket";
 
 export type ActionResult<T = object> =
   | ({ ok: true } & T)
@@ -58,18 +63,43 @@ async function requireSpotifyToken(uid: Uid): Promise<void> {
 export async function login() {
   await signIn("spotify", { redirectTo: "/home" });
 }
+// Disconnect's fresh sign-in (PLAN.md §5.4, security R11): Spotify's consent again, back to /disconnect.
+export async function reauthForDisconnect() {
+  await signIn("spotify", { redirectTo: "/disconnect" });
+}
+
+// Log out (RULINGS Oct 15 1:33 PM): every browser signed out and the listening history no longer
+// recorded (account.ts), awaited, so capture has stopped by the time the page after it says so.
+// A session whose identity check could not run is refused with an error and stays signed in, since
+// nothing could be ended and the page after it says otherwise (account.ts logOutFrom).
 export async function logout() {
-  // Only a signed-in user's own token row is cleared: anyone could post this action, and it
-  // used to clear the one global row for whoever asked (AUTHZ.md F4). A refused or
-  // unavailable session still gets its cookie cleared below.
-  const user = await requireActionUser();
-  // Defer the token wipe off the redirect path so logout returns immediately. It still runs
-  // (after the response is sent) so the background cron can't keep syncing post-logout — it
-  // just no longer blocks the user on a remote DB write. A failed wipe leaves the row (and the
-  // cron's syncing) in place, so it is logged, without the uid (70533-2).
-  if ("uid" in user)
-    after(() => forUser(user.uid).clearSpotifyTokens().catch((e) => console.error("[logout] token wipe failed", e)));
+  await logOutFrom(gateFromSession(await auth()));
   await signOut({ redirectTo: "/signed-out" });
+}
+
+// Disconnect (RULINGS Oct 15 1:17 PM; PLAN.md §5.4, §12.3), from /disconnect's form: the typed word
+// and a sign-in within the last 10 minutes, never the admin; then the deletion job. Steps 1-3 run
+// now; its last step waits out the 50-s lease window, so it is retried once that has passed, and
+// by the daily chores until it finishes.
+export async function disconnectAction(formData: FormData): Promise<{ ok: false; error: string } | void> {
+  const session = await auth();
+  const g = gateFromSession(session);
+  if (g.kind !== "allowed") return { ok: false, error: "Sign in again first." };
+  const r = await disconnect(g.gate, {
+    typed: String(formData.get("confirm") ?? ""),
+    authTime: session?.authTime,
+    nowMs: Date.now(),
+  });
+  if (!r.ok) {
+    if (r.reason === "stale") redirect("/disconnect?fresh=1");
+    return { ok: false, error: r.reason === "admin" ? "Rem's account is never deleted." : `Type ${DISCONNECT_WORD} to confirm.` };
+  }
+  if (r.outcome.kind === "refused") return { ok: false, error: "Couldn't disconnect this account. Ask Rem." };
+  after(async () => {
+    await new Promise((res) => setTimeout(res, LEASE_WINDOW_MS + 2_000));
+    await deleteAccount(g.gate.uid).catch((e) => console.error(`[disconnect] retry: ${String(e)}`));
+  });
+  await signOut({ redirectTo: "/disconnected" });
 }
 
 // ---- playlist tools ----
@@ -337,10 +367,16 @@ export async function saveCompareDiffAction(
 }
 
 // ---- player (web-player simulation) ----
+// Every player action of one user shares one per-user window (PLAN §6.6, security R13): a stuck
+// tab cannot spend the app's shared Spotify rate window. Checked after the gate, before the token.
+const PLAYER_BUSY = { ok: false, error: "Too many player commands in a minute. Wait a moment and try again." } as const;
+const playerAllowed = (uid: Uid) => allowUserCall("player", uid, Date.now(), PLAYER_LIMIT.limit, PLAYER_LIMIT.windowMs);
+
 export async function addToQueueAction(uri: string): Promise<ActionResult> {
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!playerAllowed(user.uid)) return PLAYER_BUSY;
     const sp = await getSpotify(user.uid, "action:addToQueue");
     await sp.addToQueue(uri);
     return { ok: true };
@@ -358,6 +394,7 @@ export async function playTrackAction(uri: string): Promise<ActionResult> {
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!playerAllowed(user.uid)) return PLAYER_BUSY;
     const sp = await getSpotify(user.uid, "action:playTrack");
     await sp.playTracks([uri]);
     return { ok: true };
@@ -379,6 +416,7 @@ export async function playFromPlaylistAction(
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!playerAllowed(user.uid)) return PLAYER_BUSY;
     const sp = await getSpotify(user.uid, "action:playFromPlaylist");
     await sp.playContext(`spotify:playlist:${playlistId}`, trackUri);
     return { ok: true };
@@ -554,6 +592,7 @@ async function playerControl(
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!playerAllowed(user.uid)) return PLAYER_BUSY;
     const sp = await getSpotify(user.uid, source);
     await fn(sp);
     return { ok: true };
@@ -608,6 +647,7 @@ export async function resumePlaylistAction(
     // instant either way; only cold (never-cached) playlists fall back to a live fetch.
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!playerAllowed(user.uid)) return PLAYER_BUSY;
     const sp = await getSpotify(user.uid, "action:resumePlaylist");
     const store = forUser(user.uid);
     const [cached, plays] = await Promise.all([

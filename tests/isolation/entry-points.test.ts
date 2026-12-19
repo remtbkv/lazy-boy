@@ -45,6 +45,7 @@ const REGISTRY: Record<string, Status> = {
   "src/app/(app)/playlists/[id]/page.tsx": { gated: true },
   "src/app/(app)/history-actions.ts": { gated: true },
   "src/app/(app)/actions.ts": { gated: true },
+  "src/app/(app)/disconnect/page.tsx": { gated: true },
 
   "src/app/layout.tsx": { exempt: "the root layout: no user data" },
   "src/app/page.tsx": { exempt: "/: redirects to /home, reads nothing" },
@@ -55,6 +56,12 @@ const REGISTRY: Record<string, Status> = {
   "src/app/(legal)/privacy/page.tsx": { exempt: "/privacy: static text" },
   "src/app/(legal)/terms/page.tsx": { exempt: "/terms: static text" },
   "src/app/(app)/friends/page.tsx": { exempt: "prerendered placeholder with no user data; gate it when it gains any" },
+  "src/app/(auth)/join/page.tsx": { exempt: "/join: a friend's first visit, no session; shows only the cookie's own request and the count of places held (join-routes.test.ts)" },
+  "src/app/api/join/route.ts": { exempt: "the request form's POST: public, bounded in SQL, shut under SIGNUPS=owner (join-request.test.ts)" },
+  "src/app/api/join/link/route.ts": { exempt: "the join link: a token whose hash opens one approved invite; reads no user data (join-routes.test.ts)" },
+  "src/app/(auth)/signed-out/page.tsx": { exempt: "the page after Log out: static text, no session or reads (logout-disconnect.test.ts)" },
+  "src/app/(auth)/disconnected/page.tsx": { exempt: "the page after Disconnect: static text, no session or reads" },
+  "src/app/(auth)/reconnect/page.tsx": { exempt: "decision 20's page for a dead grant: static text and the sign-in, no session or reads" },
   "src/app/kbtest/page.tsx": { exempt: "dev-only keyboard test page; notFound() in production" },
   "src/app/api/build/route.ts": { exempt: "build id, no auth and no store by design (GOTCHAS)" },
   "src/app/api/auth/[...nextauth]/route.ts": { exempt: "Auth.js: each action it dispatches needs its own AUTHZ registry row (authz-map.test.ts's census)" },
@@ -63,6 +70,8 @@ const REGISTRY: Record<string, Status> = {
   "src/app/api/cron/daily/route.ts": { exempt: "cron secret" },
   "src/app/api/cron/store-bench/route.ts": { exempt: "cron secret" },
   "src/app/api/cron/usage-check/route.ts": { exempt: "cron secret" },
+  "src/app/api/cron/probe/route.ts": { exempt: "the planted probe: CRON_SECRET only, never CRON_SECRET_EXT (planted-probe.test.ts)" },
+
 };
 
 const GATE_CALL = /\brequire(Page|Route|Action)?User\(/;

@@ -3,11 +3,9 @@
 //
 // It answers red with a one-word reason and nothing about anyone's listening. An input that
 // cannot be measured is null and listed as unchecked, never read as healthy or as red:
-//   - isolation events: Phase 1 records them as telemetry rows (isolation.ts); the route reads
-//     those newer than the last one a check reported, by row id (an event committed late,
-//     with a ts up to a minute behind that one, included), so each turns it red once, or again
-//     on each check until the mark write succeeds or the event is 48 hours old;
-//     telemetry down = unchecked;
+//   - isolation events: rows in the app database's `events` (isolation.ts) that no check has
+//     reported; the route marks them `alarmed`, so each turns it red once; the app database
+//     not answering = unchecked;
 //   - the daily chores' stamp (`daily_at`, written when /api/cron/daily finishes); never
 //     stamped yet = unchecked;
 //   - Turso's month-to-date pace, as the daily chores' usage check last measured it; no
@@ -20,10 +18,9 @@
 //     is metered, so a healthy meter writes every few minutes); telemetry down = unchecked;
 //   - the cron secrets: red while CRON_SECRET and CRON_SECRET_EXT are both set and equal
 //     (cron-job.org's secret then opens every cron route, docs/SECURITY.md); never unchecked.
-// The owner's capture uses capture-health.ts's rule (no token row, or no harvest in two
-// hours). PLAN.md says 30 minutes since his last successful tick; before Phase 3 there is no
-// per-tick stamp, and `last_sync` moves only on a harvest, which the harvest gate holds back
-// for up to an hour, so 30 minutes would turn red on a quiet evening.
+// The owner's capture uses capture-health.ts's rule over his sync_state row (capture-read.ts):
+// red when he has no usable grant, or when his last successful cron step is over 30 minutes
+// old. Each step stamps `last_ok_at` whether or not it harvested, so a quiet evening stays green.
 import type { CaptureHealth } from "@/lib/capture-health";
 import type { Mode } from "@/lib/budget/modes";
 
@@ -42,13 +39,51 @@ export type HealthInputs = {
   meterAgeMs: number | null;
   /** CRON_SECRET and CRON_SECRET_EXT both set and equal; absent = not equal. */
   cronSecretsEqual?: boolean;
+  /** Phase 4a's conditions, from the app database (app-db.ts readHealth); absent before it. */
+  app?: AppHealth;
 };
 
-export type HealthReason = "isolation" | "owner-capture" | "daily" | "quota-pace" | "budget" | "meter" | "cron-secrets";
+/** What the app database says (PLAN.md §7.10, Phase 4a): events not yet reported, by code, and
+ *  users stuck in a state someone must act on. Counts only: nothing about anyone's listening. */
+export type AppHealth = {
+  events: Record<string, number>;
+  /** `revoked` or `deleting` for over a day: a deletion that is not finishing (§12.3). */
+  stuckDeletions: number;
+  /** A friend `needs_reconnect` for over six hours. */
+  reconnect: number;
+  /** A friend in `backoff` with no success for over six hours. */
+  backoff: number;
+  /** A friend `removed` from the allowlist for over seven days: Rem's `user.mjs --remove`. */
+  removed: number;
+};
+
+export type HealthReason =
+  | "isolation"
+  | "grant"
+  | "event"
+  | "owner-capture"
+  | "daily"
+  | "quota-pace"
+  | "budget"
+  | "meter"
+  | "cron-secrets"
+  | "deletion"
+  | "reconnect"
+  | "backoff"
+  | "removed";
 export type HealthVerdict = { ok: boolean; reasons: HealthReason[]; unchecked: string[] };
 
 export const DAILY_STALE_MS = 26 * 3_600_000;
 export const METER_QUIET_MS = 6 * 3_600_000;
+
+// The event codes that mean one user's data, token or database met another's (§6.5).
+export const ISOLATION_CODES = ["owner-mismatch", "cache-stamp", "token-owner", "decrypt"];
+const GRANT_CODES = ["invalid-grant", "grant-wide", "revoked"];
+
+/** How many of the unreported events are isolation events (the input Phase 1 could not measure). */
+export function isolationCount(app: AppHealth): number {
+  return ISOLATION_CODES.reduce((n, c) => n + (app.events[c] ?? 0), 0);
+}
 
 export function healthVerdict(i: HealthInputs): HealthVerdict {
   const reasons: HealthReason[] = [];
@@ -66,5 +101,14 @@ export function healthVerdict(i: HealthInputs): HealthVerdict {
   if (i.meterAgeMs === null) unchecked.push("meter");
   else if (i.meterAgeMs > METER_QUIET_MS) reasons.push("meter");
   if (i.cronSecretsEqual) reasons.push("cron-secrets");
+  if (i.app) {
+    const codes = Object.keys(i.app.events).filter((c) => i.app!.events[c] > 0);
+    if (codes.some((c) => GRANT_CODES.includes(c))) reasons.push("grant");
+    if (codes.some((c) => !GRANT_CODES.includes(c) && !ISOLATION_CODES.includes(c))) reasons.push("event");
+    if (i.app.stuckDeletions > 0) reasons.push("deletion");
+    if (i.app.reconnect > 0) reasons.push("reconnect");
+    if (i.app.backoff > 0) reasons.push("backoff");
+    if (i.app.removed > 0) reasons.push("removed");
+  }
   return { ok: reasons.length === 0, reasons, unchecked };
 }

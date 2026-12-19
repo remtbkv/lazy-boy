@@ -17,12 +17,25 @@ requires the app's owner to have Premium for the app to work).
    npm install
    npm run setup     # creates .env.local and generates AUTH_SECRET and OWNER_UID for you
    ```
-   Then paste your Spotify **Client ID** and **Secret** into `.env.local`, and set
-   `SPOTIFY_OWNER_ID` to your Spotify user id: the last part of your Spotify profile URL,
-   `https://open.spotify.com/user/<id>`. Only that account may sign in, and every sign-in is
-   refused until it is set. Those three are all you must fill in for local use. Everything else
-   is optional (see comments).
-3. **Run it:** `npm run dev`, open http://127.0.0.1:3000, sign in with Spotify.
+   Then paste your Spotify **Client ID** and **Secret** into `.env.local`, and fill in the
+   three identity values the comments explain: `SPOTIFY_OWNER_ID` (your Spotify user id: the
+   last part of your Spotify profile URL, `https://open.spotify.com/user/<id>`), `OWNER_UID`
+   (generated once) and a dev `TOKEN_KEYS` (generated once; it encrypts your Spotify token in
+   `data/app.db`). Everything else is optional.
+3. **Make your user row** in the local app database, `data/app.db` (once; re-running changes
+   nothing). Until `npm run setup` does this itself:
+   ```bash
+   node --env-file=.env.local --input-type=module -e "
+   import { mkdirSync } from 'node:fs';
+   import { createClient } from '@libsql/client';
+   import { appSchemaBatches, adminRowStatement } from './src/lib/app-schema.ts';
+   mkdirSync('data', { recursive: true });
+   const c = createClient({ url: 'file:data/app.db' });
+   for (const b of appSchemaBatches(0, 0)) await c.batch(b, 'write');
+   await c.execute(adminRowStatement(process.env.OWNER_UID, process.env.SPOTIFY_OWNER_ID, Date.now()));"
+   ```
+4. **Run it:** `npm run dev`, open http://127.0.0.1:3000, sign in with Spotify. Your first
+   sign-in binds your Spotify account to that row.
 
 > Use `127.0.0.1`, not `localhost` — Spotify rejects `localhost` redirect URIs (the app
 > bounces you to `127.0.0.1` automatically if you land on `localhost`).
@@ -32,20 +45,28 @@ requires the app's owner to have Premium for the app to work).
 Only needed if you want an always-on instance that keeps syncing your history while the app is
 closed. A hosted instance adds a persistent DB + a scheduler.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/remtbkv/lazy-boy&env=AUTH_SECRET,OWNER_UID,SPOTIFY_OWNER_ID,SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET,AUTH_URL,TURSO_DATABASE_URL,TURSO_AUTH_TOKEN,CRON_SECRET&envDescription=See%20.env.example%20for%20what%20each%20value%20is)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/remtbkv/lazy-boy&env=AUTH_SECRET,SPOTIFY_CLIENT_ID,SPOTIFY_CLIENT_SECRET,SPOTIFY_OWNER_ID,OWNER_UID,AUTH_URL,TURSO_DATABASE_URL,TURSO_AUTH_TOKEN,APP_DATABASE_URL,TOKEN_KEYS,CRON_SECRET&envDescription=See%20.env.example%20for%20what%20each%20value%20is)
 
-1. **Database** — create a [Turso](https://turso.tech) (libSQL) DB and set `TURSO_DATABASE_URL`
-   (`turso db show <name> --url`; use the URL's `https://` form, since `libsql://` means
-   websockets, which skip the store fetch — `.env.example`) and `TURSO_AUTH_TOKEN` (`turso db tokens create <name>`). Get the CLI to run these comands or just find it somewhere in the site.
-   Then provision the new, empty database once, since the app refuses a remote database without
-   its schema and `meta` keys (`src/lib/db.ts`, code `unprovisioned`):
-   `TURSO_AUTH_TOKEN=<token> node --env-file=.env.local scripts/provision-store.mjs --user <OWNER_UID> --db <TURSO_DATABASE_URL> --apply`
-   (`OWNER_UID` is the one `npm run setup` wrote into `.env.local`, the same value step 2 puts
-   in Vercel; `--dry-run` in place of `--apply` shows what it would write). It refuses a
-   database that already holds data, and a second run changes nothing.
-2. **Vercel env** — set `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `AUTH_SECRET`, `OWNER_UID` (the value `npm run setup` wrote into `.env.local`, or a new one from the one-liner in `.env.example`; without it every sign-in is refused), `SPOTIFY_OWNER_ID` (your Spotify user id, as in local step 2; without it every sign-in on a new install is refused), the two Turso vars, `CRON_SECRET`
+1. **Database** — two [Turso](https://turso.tech) (libSQL) databases in one group: your data
+   (`TURSO_DATABASE_URL`, `turso db show <name> --url`; use the URL's `https://` form, since
+   `libsql://` means websockets, which skip the store fetch — `.env.example`) and the app
+   database `lazyboy-app`, which holds the users and their encrypted Spotify tokens
+   (`APP_DATABASE_URL`). One group token reaches both: `turso group tokens create default` →
+   `TURSO_AUTH_TOKEN`. Get the CLI to run these comands or just find it somewhere in the site.
+   The app refuses a remote database without its schema and `meta` keys (`src/lib/db.ts`, code
+   `unprovisioned`). Then, with `OWNER_UID` and `SPOTIFY_OWNER_ID` in `.env.local` and the Turso
+   platform token in your Keychain as `lazyboy-turso-platform`:
+   ```bash
+   node --env-file=.env.local scripts/phase1-meta-keys.mjs --user <OWNER_UID> --apply  # names the data's owner
+   node --env-file=.env.local scripts/phase2-app-db.mjs --org <your-turso-org>        # lazyboy-app + your user row
+   ```
+2. **Vercel env** — set `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `AUTH_SECRET`, `SPOTIFY_OWNER_ID`, `OWNER_UID`,
+   `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `APP_DATABASE_URL`, `TOKEN_KEYS`, `CRON_SECRET`
    (`openssl rand -base64 32`), and `AUTH_URL` = your deployed origin (e.g.
-   `https://<project-name>.vercel.app`).
+   `https://<project-name>.vercel.app`). Generate `TOKEN_KEYS` inside the pipe that sets it,
+   so it is never on screen, and keep one copy somewhere safe (a lost key means everyone signs
+   in again): `echo "v1:$(openssl rand -base64 32)" | vercel env add TOKEN_KEYS production`.
+   Leave `SIGNUPS` unset (only you can sign in).
 3. **Spotify** — add `https://<your-domain>/api/auth/callback/spotify` as a Redirect URI.
 4. **Keep history current while closed** — point a pinger at `/api/cron/sync` so your
    history keeps syncing when the app isn't open: a systemd timer on an always-on machine
@@ -59,6 +80,23 @@ closed. A hosted instance adds a persistent DB + a scheduler.
    (`docs/SECURITY.md` lists every copy). Claude can set this up for you :)
 
 For full `AUTH_URL` / redirect-URI details, see `.env.example` and the comment over `CALLBACK_URL` in `src/lib/auth.ts`; for token coordination, `docs/ARCHITECTURE.md`; for the traps behind them, `docs/GOTCHAS.md`.
+
+## Inviting a friend
+
+Up to four friends (Spotify's development mode allows five accounts, yours included), with
+`SIGNUPS=invite` in the deployment's environment:
+
+1. **They request**: send them to `/join`. They enter the e-mail on their Spotify account (a name
+   is optional) and accept the privacy policy and terms.
+2. **You see the request**: `node scripts/invite.mjs --list`, in your own terminal.
+3. **You add them on Spotify**: the developer dashboard → your app → User Management → their
+   e-mail.
+4. **You approve**: `node scripts/invite.mjs --approve <request id>`. It creates their database and
+   prints a join link (good for 14 days) to send them.
+5. **They connect** with Spotify, from the browser they requested in or through the link.
+
+A friend leaves with Disconnect, or `node scripts/user.mjs --remove <uid>`; `SIGNUPS=owner` and a
+redeploy shuts every friend out at once. The runbooks are in `docs/SECURITY.md`.
 
 ## Features
 

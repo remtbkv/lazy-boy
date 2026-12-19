@@ -2,10 +2,16 @@
 // token store in memory, a scripted Spotify that answers per bearer and logs which bearer each
 // call carried, and the check functions the planted-bug self-test runs against broken
 // implementations (tests/isolation/planted-bugs.test.ts).
+import { randomBytes } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createClient, type Client } from "@libsql/client";
 import { expect, vi } from "vitest";
 import type { SpotifyTokens } from "@/lib/db";
-import { mintUid, type Uid } from "@/lib/identity";
-import type { TokenStore } from "@/lib/token-core";
+import { mintUid, type IdentityVerdict, type SessionClaims, type Uid } from "@/lib/identity";
+import { createTokenCore, type TokenStore } from "@/lib/token-core";
+import { parseTokenKeys, type TokenKey } from "@/lib/token-crypto";
 
 export const A: Uid = mintUid("aaaaaaaaaaaa");
 export const B: Uid = mintUid("bbbbbbbbbbbb");
@@ -17,22 +23,41 @@ export const FAR = 4_000_000_000;
  *  be in Phase 2. `writes` records every set/clear by uid. */
 export function memoryTokenStore(initial: Record<string, SpotifyTokens>) {
   const rows = new Map<string, SpotifyTokens>(Object.entries(initial));
+  // Each row's version (Phase 2: its blob): a refresh writes and a clear deletes only over the
+  // version it read.
+  const revs = new Map<string, number>([...rows.keys()].map((k) => [k, 0]));
+  let rev = 0;
   const locks = new Map<string, { owner: string; until: number }>();
-  const writes: { op: "set" | "clear"; uid: string }[] = [];
+  const writes: { op: "set" | "update" | "clear"; uid: string }[] = [];
+  const put = (uid: string, t: SpotifyTokens) => {
+    rows.set(uid, { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt });
+    revs.set(uid, ++rev);
+  };
   const store: TokenStore = {
     async get(uid) {
-      return rows.get(uid) ?? null;
+      const t = rows.get(uid);
+      return t ? { ...t, rev: String(revs.get(uid)) } : null;
     },
     async set(uid, t) {
       writes.push({ op: "set", uid });
-      rows.set(uid, { accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt });
+      put(uid, t);
     },
-    async clear(uid, ifRefreshToken, freshAfterS) {
+    async update(uid, t, read) {
+      if (String(revs.get(uid)) !== read.rev || !rows.has(uid)) return false;
+      writes.push({ op: "update", uid });
+      put(uid, t);
+      return true;
+    },
+    async clear(uid, read) {
+      if (String(revs.get(uid)) !== read.rev) return;
       writes.push({ op: "clear", uid });
-      // The conditional delete db.ts's clearSpotifyTokens makes (70967-1).
-      const row = rows.get(uid);
-      if (ifRefreshToken !== undefined && (!row || row.refreshToken !== ifRefreshToken || row.expiresAt > (freshAfterS ?? 0))) return;
       rows.delete(uid);
+      revs.delete(uid);
+    },
+    async remove(uid) {
+      writes.push({ op: "clear", uid });
+      rows.delete(uid);
+      revs.delete(uid);
     },
     async lock(uid, ttlMs) {
       const l = locks.get(uid);
@@ -51,9 +76,10 @@ export function memoryTokenStore(initial: Record<string, SpotifyTokens>) {
 export type SpotifyCall = { url: string; bearer: string | null; refreshToken: string | null };
 
 /** A scripted Spotify: the token endpoint answers `at:<refresh token>` (or invalid_grant for a
- *  refresh token in `dead`), after `delayMs`, and every call is logged with the bearer it
- *  carried. Install with `vi.stubGlobal("fetch", spotify.fetch)`. */
-export function scriptedSpotify(opts: { dead?: string[]; delayMs?: number } = {}) {
+ *  refresh token in `dead`; with `rotate`, also a new refresh token `<old>+`), after `delayMs`,
+ *  and every call is logged with the bearer it carried. Install with
+ *  `vi.stubGlobal("fetch", spotify.fetch)`. */
+export function scriptedSpotify(opts: { dead?: string[]; delayMs?: number; rotate?: boolean } = {}) {
   const calls: SpotifyCall[] = [];
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -68,12 +94,161 @@ export function scriptedSpotify(opts: { dead?: string[]; delayMs?: number } = {}
       if (refreshToken && opts.dead?.includes(refreshToken)) {
         return Response.json({ error: "invalid_grant" }, { status: 400 });
       }
-      return Response.json({ access_token: `at:${refreshToken}`, expires_in: 3600 });
+      return Response.json({
+        access_token: `at:${refreshToken}`,
+        expires_in: 3600,
+        ...(opts.rotate ? { refresh_token: `${refreshToken}+` } : {}),
+      });
     }
     // A data call answers with the bearer's owner, so a test can see whose account it reached.
     return Response.json({ bearer });
   };
   return { calls, fetch: vi.fn(fetchImpl) };
+}
+
+/** Point app-db.ts at a fresh app database file (PLAN.md §6.4: the harness's `app.db`), created
+ *  at first use by the production open path, and hand back a raw client on the same file for
+ *  seeding and for reading what the code wrote. */
+export function freshAppDb(): { url: string; raw: () => Client; close: () => void } {
+  const dir = mkdtempSync(path.join(tmpdir(), "lazyboy-app-"));
+  const url = `file:${path.join(dir, "app.db")}`;
+  process.env.APP_DATABASE_URL = url;
+  let c: Client | null = null;
+  return {
+    url,
+    raw: () => (c ??= createClient({ url, intMode: "number" })),
+    close: () => c?.close(),
+  };
+}
+
+/** A users row, seeded raw (provisioning itself is Phase 4a's invite script). */
+export async function seedUser(
+  raw: Client,
+  u: { uid: string; status: string; admin?: boolean; epoch?: number; accountId?: string | null; spotifyId?: string; statusAt?: number },
+): Promise<void> {
+  await raw.execute({
+    sql: `INSERT INTO users (uid, account_id, spotify_id, db_name, status, status_at, is_admin, session_epoch, invited_at)
+          VALUES (:uid, :aid, :sid, :db, :status, :at, :admin, :ep, 0)`,
+    args: {
+      uid: u.uid,
+      aid: u.accountId === undefined ? `acct-${u.uid}` : u.accountId,
+      sid: u.spotifyId ?? `sp-${u.uid}`,
+      db: u.admin ? "lazyboy" : `lb-u-${u.uid}`,
+      status: u.status,
+      at: u.statusAt ?? 0,
+      admin: u.admin ? 1 : 0,
+      ep: u.epoch ?? 0,
+    },
+  });
+}
+
+/** What `invite.mjs --approve` leaves (Phase 4a): an `invited` users row with no account_id and a
+ *  placeholder Spotify id, and its request `approved` and linked to it. Seeded raw, for tests of
+ *  the claim; the script's own path is tested in tests/invite-script.test.ts. */
+export async function seedApprovedInvite(raw: Client, o: { rid: string; uid: string; invitedAt: number }): Promise<void> {
+  await raw.batch(
+    [
+      {
+        sql: `INSERT INTO users (uid, account_id, spotify_id, db_name, status, status_at, is_admin, session_epoch, invited_at)
+              VALUES (:uid, NULL, :sid, :db, 'invited', :at, 0, 0, :at)`,
+        args: { uid: o.uid, sid: `invite:${o.rid}`, db: `lb-u-${o.uid}`, at: o.invitedAt },
+      },
+      { sql: "UPDATE requests SET status = 'approved', status_at = :at, uid = :uid WHERE id = :rid", args: { at: o.invitedAt, uid: o.uid, rid: o.rid } },
+    ],
+    "write",
+  );
+}
+
+type Pair = { accessToken: string; refreshToken: string };
+export type Cipher = {
+  encrypt: (keys: TokenKey[], uid: string, t: Pair) => string;
+  decrypt: (keys: TokenKey[], uid: string, blob: string) => Pair;
+};
+const testKeys = () => parseTokenKeys(`v1:${randomBytes(32).toString("base64")}`);
+
+/** The associated data's contract (PLAN.md §5.3): A's ciphertext copied into B's row does not
+ *  decrypt as B, so write access to the app database without the key cannot graft one user's
+ *  grant onto another's account. */
+export function expectCiphertextBoundToUser(c: Cipher): void {
+  const keys = testKeys();
+  const blob = c.encrypt(keys, A, { accessToken: "at-A", refreshToken: "rt-A" });
+  expect(c.decrypt(keys, A, blob)).toEqual({ accessToken: "at-A", refreshToken: "rt-A" });
+  expect(() => c.decrypt(keys, B, blob)).toThrow();
+}
+
+/** GCM's contract: never two writes under one key with the same IV. */
+export function expectFreshIvPerWrite(encrypt: Cipher["encrypt"]): void {
+  const keys = testKeys();
+  const ivs = new Set<string>();
+  for (let i = 0; i < 64; i++) {
+    const blob = encrypt(keys, A, { accessToken: "at-A", refreshToken: "rt-A" });
+    ivs.add(Buffer.from(blob.slice(blob.indexOf(".") + 1), "base64url").subarray(0, 12).toString("hex"));
+  }
+  expect(ivs.size).toBe(64);
+}
+
+export async function until(cond: () => boolean, timeoutMs = 2_000): Promise<void> {
+  const t0 = Date.now();
+  while (!cond()) {
+    if (Date.now() - t0 > timeoutMs) throw new Error("until: timed out");
+    await new Promise((r) => setTimeout(r, 2));
+  }
+}
+
+/** Security R4 (PLAN.md §5.2): a refresh that read the old grant before a sign-in cannot
+ *  overwrite the new one. A's token is expired; while its refresh is at Spotify, A signs in
+ *  again; afterwards the row holds the sign-in's grant and the refresh answers with it. Needs a
+ *  scripted Spotify with a delay, and A live in `store`. */
+export async function expectRefreshLosesToSignIn(
+  store: TokenStore,
+  spotify: ReturnType<typeof scriptedSpotify>,
+): Promise<void> {
+  const core = createTokenCore(store);
+  await store.set(A, { accessToken: "old-A", refreshToken: "rt-A", expiresAt: EXPIRED });
+  const refreshing = core.getValidAccessToken(A);
+  await until(() => spotify.calls.some((c) => c.url.includes("/api/token")));
+  await store.set(A, { accessToken: "signin-A", refreshToken: "rt-A2", expiresAt: FAR });
+  expect((await refreshing)?.accessToken).toBe("signin-A");
+  expect(await store.get(A)).toMatchObject({ accessToken: "signin-A", refreshToken: "rt-A2", expiresAt: FAR });
+}
+
+/** A store answers each uid with that uid's own row, and nothing once that row is gone. */
+export async function expectStoreAnswersOwnRow(store: TokenStore): Promise<void> {
+  await store.set(A, { accessToken: "at-A", refreshToken: "rt-A", expiresAt: FAR });
+  await store.set(B, { accessToken: "at-B", refreshToken: "rt-B", expiresAt: FAR });
+  expect((await store.get(A))?.accessToken).toBe("at-A");
+  expect((await store.get(B))?.accessToken).toBe("at-B");
+  await store.clear(A, (await store.get(A))!);
+  expect(await store.get(A)).toBeNull();
+  expect((await store.get(B))?.accessToken).toBe("at-B");
+}
+
+/** SIGNUPS=owner, the one-variable freeze (PLAN.md §12.1): unset or `owner`, the identity read
+ *  refuses a friend's otherwise live cookie whatever the row says and still admits the admin;
+ *  `invite` admits the friend (the positive control). Needs both rows live in the app database. */
+export async function expectSignupsOwnerRefusesFriend(
+  read: (claims: SessionClaims) => Promise<IdentityVerdict>,
+  c: { admin: SessionClaims; friend: SessionClaims },
+): Promise<void> {
+  for (const mode of ["", "owner"]) {
+    vi.stubEnv("SIGNUPS", mode);
+    expect(await read(c.friend)).toEqual({ kind: "refused", reason: "signups" });
+    expect((await read(c.admin)).kind).toBe("allowed");
+  }
+  vi.stubEnv("SIGNUPS", "invite");
+  expect((await read(c.friend)).kind).toBe("allowed");
+}
+
+/** One sentinel per configured key (PLAN.md §5.3): a wrong key refuses to serve wherever it sits
+ *  in TOKEN_KEYS, not only first. After a rotation the older key is second and every blob not yet
+ *  re-encrypted needs it. Needs `TOKEN_KEYS` = one good `v1` key whose sentinel `ready` wrote. */
+export async function expectWrongOlderKeyRefuses(ready: () => Promise<TokenKey[]>): Promise<void> {
+  const good = process.env.TOKEN_KEYS!;
+  const v2 = `v2:${randomBytes(32).toString("base64")}`;
+  vi.stubEnv("TOKEN_KEYS", `${v2},v1:${randomBytes(32).toString("base64")}`);
+  await expect(ready()).rejects.toThrow(/key v1 does not open its sentinel/);
+  vi.stubEnv("TOKEN_KEYS", `${v2},${good}`);
+  expect((await ready()).map((k) => k.id)).toEqual(["v2", "v1"]);
 }
 
 /** The core's contract that a shared in-flight promise breaks (01e A2, PLAN.md §5.2): two users
@@ -90,4 +265,101 @@ export async function expectConcurrentRefreshIsolated(
   expect(b?.accessToken).toBe("at:rt-B");
   const tokenCalls = spotify.calls.filter((c) => c.url.includes("/api/token"));
   expect(tokenCalls.map((c) => c.refreshToken).sort()).toEqual(["rt-A", "rt-B"]);
+}
+
+// ── Phase 4a's checks, which the planted-bug self-test also runs against broken versions ──────
+
+type ClaimFn = (rid: string, accountId: string, spotifyId: string, now: number) => Promise<{ uid: string } | null>;
+
+/** The claim (PLAN.md §5.1, T9): an approved invite binds the first account that claims it, once;
+ *  a second account, a bound invite whose request still reads approved, and a pending request
+ *  claim nothing. Needs a fresh app database; seeds its own rows. */
+export async function expectInviteClaimedOnce(raw: Client, claim: ClaimFn): Promise<void> {
+  const now = Date.now();
+  const req = (id: string, email: string) =>
+    raw.execute({
+      sql: "INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES (?, ?, 'n', 'pending', ?, ?, 'v')",
+      args: [id, email, now, now],
+    });
+  await req("rrrrrrrrrrr1", "x@example.com");
+  await seedApprovedInvite(raw, { rid: "rrrrrrrrrrr1", uid: "xxxxxxxxxxxx", invitedAt: now - 1000 });
+  expect((await claim("rrrrrrrrrrr1", "acct-x", "sp-x", now))?.uid).toBe("xxxxxxxxxxxx");
+  expect(await claim("rrrrrrrrrrr1", "acct-z", "sp-z", now)).toBeNull();
+  await raw.execute("UPDATE requests SET status = 'approved' WHERE id = 'rrrrrrrrrrr1'");
+  expect(await claim("rrrrrrrrrrr1", "acct-z", "sp-z", now)).toBeNull();
+  await req("rrrrrrrrrrr2", "y@example.com");
+  expect(await claim("rrrrrrrrrrr2", "acct-y", "sp-y", now)).toBeNull();
+  const [x] = (await raw.execute("SELECT account_id FROM users WHERE uid = 'xxxxxxxxxxxx'")).rows;
+  expect(x.account_id).toBe("acct-x");
+}
+
+/** Log out (RULINGS Oct 15 1:33 PM): the epoch moves and the token row goes, for that uid only. */
+export async function expectLogOutStopsCapture(raw: Client, logOut: (uid: Uid) => Promise<void>): Promise<void> {
+  for (const u of [A, B]) {
+    await raw.execute({ sql: "INSERT INTO user_tokens (uid, blob, expires_at, granted_at) VALUES (?, 'v1.x', 0, 0)", args: [u] });
+  }
+  await logOut(A);
+  const rows = (await raw.execute("SELECT u.uid, u.session_epoch, count(t.uid) AS tokens FROM users u LEFT JOIN user_tokens t ON t.uid = u.uid WHERE u.uid IN (?, ?) GROUP BY u.uid ORDER BY u.uid", [A, B])).rows;
+  expect(rows.map((r) => [r.uid, r.session_epoch, r.tokens])).toEqual([
+    [A, 1, 0],
+    [B, 0, 1],
+  ]);
+}
+
+/** The deletion job's first refusal (PLAN.md §12.3, decision 21 as ruled): never the admin. */
+export async function expectDeletionRefusesAdmin(raw: Client, run: (uid: string) => Promise<{ kind: string }>): Promise<void> {
+  const o = await run(A);
+  expect(o.kind).toBe("refused");
+  const [a] = (await raw.execute({ sql: "SELECT status, session_epoch FROM users WHERE uid = ?", args: [A] })).rows;
+  expect(a).toEqual({ status: "active", session_epoch: 0 });
+}
+
+/** /usage, the admin's page (PLAN.md §6.2 layer 7): a friend's telemetry counts in the per-page
+ *  numbers, but none of their opens or error messages is listed; the admin's are. `admin` is the
+ *  admin's uid, `friend` another's; `read` is the page's client-timings read for the admin. */
+export async function expectFriendTelemetryAggregated(
+  admin: string,
+  friend: string,
+  read: (admin: string) => Promise<{ pages: { page: string; views: number }[]; opens: { page: string }[]; errors: { message: string }[] }>,
+): Promise<void> {
+  const { recordClientMetrics } = await import("@/lib/db");
+  const view = (session: string, page: string, pv: string) => [
+    { session, page, event: "pageview", value: null, meta: `pv:${pv}` },
+    { session, page, event: "fcp", value: 400, meta: `pv:${pv}` },
+  ];
+  await recordClientMetrics(view("s-admin", "/home", "a1"), admin);
+  await recordClientMetrics(
+    [...view("s-friend", "/playlists/[id]", "f1"), { session: "s-friend", page: "/playlists/[id]", event: "js-error", value: null, meta: "pv:f1|FRIEND-only error text" }],
+    friend,
+  );
+  const r = await read(admin);
+  expect(r.pages.find((p) => p.page === "/playlists/[id]")?.views).toBe(1);
+  expect(r.opens.filter((o) => o.page === "/playlists/[id]")).toEqual([]);
+  expect(JSON.stringify(r.errors)).not.toContain("FRIEND-only");
+  expect(r.opens.filter((o) => o.page === "/home").length).toBeGreaterThanOrEqual(1);
+}
+
+/** /api/now-playing's memo (PLAN.md §6.6): one user's answer is never another's. */
+export function expectMemoPerUser(get: (uid: Uid, now: number) => { playing: unknown } | null, set: (uid: Uid, now: number, p: unknown) => void): void {
+  set(A, 1_000, "A-only-track");
+  expect(get(A, 1_001)).toEqual({ playing: "A-only-track" });
+  expect(get(B, 1_001)).toBeNull();
+}
+
+/** /join under SIGNUPS=owner sends the app database nothing: no counter is read for a shut door.
+ *  The store is a production URL whose every request is counted; the caller's afterEach unstubs. */
+export async function expectShutJoinReadsNothing(page: () => Promise<unknown>): Promise<void> {
+  let sent = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      sent++;
+      return new Response("no", { status: 503 });
+    }),
+  );
+  vi.stubEnv("VERCEL_ENV", "production");
+  vi.stubEnv("APP_DATABASE_URL", "https://lazyboy-app-test.example.invalid");
+  vi.stubEnv("SIGNUPS", "owner");
+  await page();
+  expect(sent).toBe(0);
 }

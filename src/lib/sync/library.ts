@@ -1,6 +1,8 @@
 import "server-only";
-import { spotifyClient } from "@/lib/spotify";
+import { DeadlineError, spotifyClient } from "@/lib/spotify";
+import type { Track } from "@/lib/spotify/types";
 import { type UserStore } from "@/lib/db";
+import { likedHead, type LikedRow } from "@/lib/liked-diff";
 
 type Spotify = ReturnType<typeof spotifyClient>;
 
@@ -11,7 +13,7 @@ const LIKED_FULL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 // Build/refresh the persistent library index the clean reads from: the playlist list,
 // each OWNED playlist's tracks (only re-fetched when its snapshot_id changed), and
-// Liked Songs (only re-fetched when the cheap count/newest-added probe shifts). One
+// Liked Songs (only re-read when the cheap count/newest-added probe shifts, or daily). One
 // `/me/playlists` sweep hands us every snapshot_id, so a steady-state run usually
 // costs that sweep + a one-item Liked probe and nothing else.
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -21,14 +23,25 @@ export async function syncLibrary(
   store: UserStore,
   // Reports songs looked through so far / total songs across the owned library + Liked.
   onProgress?: (processed: number, total: number) => void,
-  // `paceMs`: pause this long after each *actual* playlist-track fetch. Background syncs
-  // pass a small value so the burst stays under Spotify's limit and never trips the shared
-  // 429 cooldown (which would freeze now-playing/navigation). Interactive callers (clean)
-  // leave it 0 for speed.
-  opts: { paceMs?: number } = {},
+  // `paceMs`: pause this long after each *actual* playlist-track fetch and between the pages
+  // of a long read. Background syncs pass a small value so the burst stays under Spotify's
+  // limit and never trips the shared 429 cooldown (which would freeze now-playing/navigation).
+  // Interactive callers (clean) leave it 0 for speed.
+  // `meId`: the user's Spotify id, from their users row (the cron's claim). Without it the
+  // scan uses the me_id an earlier scan stored, and asks `/me` only when there is neither:
+  // `/me` sits in recently-played's scarce bucket (multi-user PLAN §7.1, §7.7).
+  opts: { paceMs?: number; deadline?: number; meId?: string } = {},
 ): Promise<void> {
   const paceMs = opts.paceMs ?? 0;
-  const [me, playlists] = await Promise.all([sp.me(), sp.myPlaylistsAll()]);
+  // The cron's rescan stops between playlists at its deadline (multi-user PLAN §7.7): each
+  // playlist is committed with its snapshot, so the next rescan skips what this one finished,
+  // and the completion stamp waits for a run that reaches the end.
+  const late = () => opts.deadline !== undefined && Date.now() >= opts.deadline;
+  const known = opts.meId ?? (await store.getMeId());
+  const [meId, playlists] = await Promise.all([
+    known ? Promise.resolve(known) : sp.me().then((m) => m.id),
+    sp.myPlaylistsAll(),
+  ]);
   await store.storePlaylists(
     playlists.map((p) => ({
       id: p.id,
@@ -37,35 +50,40 @@ export async function syncLibrary(
       image: p.image,
       trackCount: p.trackCount,
     })),
-    me.id,
+    meId,
   );
 
   // Probe Liked up front so we know the full song total for progress.
   const head = await sp.savedTracksHead();
-  const owned = playlists.filter((p) => p.ownerId === me.id);
+  const owned = playlists.filter((p) => p.ownerId === meId);
   const total = owned.reduce((n, p) => n + p.trackCount, 0) + head.total;
   let processed = 0;
   onProgress?.(0, total);
 
   // Only owned playlists feed the library union; re-fetch tracks just for the ones
   // whose snapshot_id changed since we last cached them. Either way every playlist's
-  // songs count toward "looked through".
+  // songs count toward "looked through". Every stored snapshot comes in one read.
   // Track whether anything in the library actually changed this run, so the expensive
   // derived-index rebuilds below only fire when needed (not every hourly steady-state sync).
+  const snapshots = await store.getPlaylistSnapshots();
   let changed = false;
-  // A song's duration landed in a writer below. The writers leave the totals and Home payload
-  // refresh to us, so one sync over K such playlists pays one full plays scan, not K (finding
-  // 8150-2). In `finally`: the playlists already written keep their new snapshots, so a sync
-  // that throws later would never see those arrivals again. When the sync threw, a refresh that
-  // also throws is logged and the sync's error is the one the caller sees: the cron tick reads a
-  // SpotifyError 429 as a rate-limit skip, not a failure (finding 8176-1).
+  let cut = false;
+  // A song's duration landed in a playlist writer below. The writer leaves the totals and Home
+  // payload refresh to us, so one sync over K such playlists pays one full plays scan, not K
+  // (finding 8150-2). In `finally`: the playlists already written keep their new snapshots, so a
+  // sync that throws later would never see those arrivals again. When the sync threw, a refresh
+  // that also throws is logged and the sync's error is the one the caller sees: the cron tick
+  // reads a SpotifyError 429 as a rate-limit skip, not a failure (finding 8176-1).
   let arrived = false;
   let threw = false;
   try {
     for (const p of owned) {
-      const cachedSnapshot = await store.getPlaylistSnapshot(p.id);
-      if (!p.snapshot || cachedSnapshot !== p.snapshot) {
-        const tracks = await sp.playlistTracks(p.id);
+      if (!p.snapshot || snapshots.get(p.id) !== p.snapshot) {
+        if (late()) {
+          cut = true;
+          break;
+        }
+        const tracks = await sp.playlistTracks(p.id, { paceMs });
         if (await store.storePlaylistTracks(p.id, tracks, p.snapshot, { deferRefresh: true })) arrived = true;
         changed = true;
         if (paceMs) await sleep(paceMs);
@@ -74,25 +92,15 @@ export async function syncLibrary(
       onProgress?.(processed, total);
     }
 
-    // Liked Songs: skip the full page-through when the cheap probe matches, unless the
-    // last full sync is over a day old.
+    // Liked Songs: skip the read when the cheap probe matches, unless the last full check is
+    // over a day old. The read starts at the newest page and stops at the first stored like.
     const sig = await store.getLikedSignals();
     const savedAt = await store.getSavedSyncedAt();
     const stale = !savedAt || Date.now() - Date.parse(savedAt) > LIKED_FULL_MAX_AGE_MS;
-    if (stale || sig.total !== head.total || sig.topAddedAt !== head.topAddedAt) {
-      // Stamp the page-through's own first raw page, in the probe's terms, not counts off the
-      // normalized list (finding 71012-1) and not the probe, read before the playlist loop: a
-      // like landing in between and undone before the next sync went unseen (finding 71051-1).
-      // `head` only when the client did not report that page.
-      let pageHead: typeof head | null = null;
-      const liked = await sp.savedTracks(undefined, (h) => { pageHead = h; });
-      // A song read twice means a like or unlike shifted the pages mid-read, so another may have
-      // been skipped, and a like and its undo leave the total and the top as they were: stamp a
-      // total no probe returns, so the next sync re-pages (finding 71058-2).
-      const signals = pageHead ?? head;
-      const shifted = new Set(liked.map((t) => t.id)).size !== liked.length;
-      if (await store.storeSavedTracks(liked, { deferRefresh: true, signals: shifted ? { ...signals, total: -1 } : signals })) arrived = true;
-      changed = true;
+    if (!cut && (stale || sig.total !== head.total || sig.topAddedAt !== head.topAddedAt)) {
+      const written = late() ? null : await syncLiked(sp, store, paceMs, opts.deadline);
+      if (written === null) cut = true;
+      else if (written > 0) changed = true;
     }
     processed += head.total;
     onProgress?.(processed, total);
@@ -121,5 +129,54 @@ export async function syncLibrary(
     await store.maybeRecomputeAllTimeStats();
   }
 
-  await store.setLibrarySyncedAt();
+  if (!cut) await store.setLibrarySyncedAt();
+}
+
+/** Liked Songs, sized for a friend with thousands (multi-user PLAN §7.7, scale 3): read from
+ *  the newest page until a stored (track, added_at) appears, write what the head shows, and
+ *  refetch the whole list only when the count still disagrees (an unlike the head cannot
+ *  see). Nothing changed costs one page. Returns the saved_tracks rows written, or null when the
+ *  rescan's deadline came first: then nothing is written, and the read starts over next time. */
+async function syncLiked(sp: Spotify, store: UserStore, paceMs: number, deadline?: number): Promise<number | null> {
+  const late = () => deadline !== undefined && Date.now() >= deadline;
+  const stored = await store.readSavedRows();
+  const read: Track[] = [];
+  const row = (t: Track): LikedRow => ({ trackId: t.id, addedAt: t.addedAt ?? null });
+  // The stamp is Spotify's raw total and raw item 0's added_at, in savedTracksHead's terms, not
+  // counts off the normalized list: an item normTrack drops (a local file, an episode) made the two
+  // differ forever and every sync re-read Liked (finding 71012-1). A song read twice means a like
+  // or unlike shifted the pages mid-read, so another may have been skipped; a like and its undo
+  // leave the total and the top as they were, so the stamp's total is one no probe returns and the
+  // next sync re-reads (finding 71058-2).
+  const stamp = (s: { total: number; topAddedAt: string | null }, tracks: Track[]) =>
+    new Set(tracks.map((t) => t.id)).size !== tracks.length ? { ...s, total: -1 } : s;
+  let firstTop: string | null | undefined;
+  for (let cursor: string | null = null; ; ) {
+    const page = await sp.savedTracksPage(cursor);
+    if (firstTop === undefined) firstTop = page.topAddedAt;
+    read.push(...page.tracks);
+    const v = likedHead(read.map(row), page.total, stored, page.next === null);
+    if (v.kind === "refetch") {
+      // The page-through's own first raw page (finding 71051-1); this head read's only when the
+      // client did not report it.
+      let pageHead: { total: number; topAddedAt: string | null } | null = null;
+      const all = await sp
+        .savedTracks({ paceMs, deadline, onHead: (h) => { pageHead = h; } })
+        .catch((e) => {
+          if (e instanceof DeadlineError) return null;
+          throw e;
+        });
+      if (all === null) return null;
+      const s = pageHead ?? { total: page.total, topAddedAt: firstTop };
+      return store.storeSavedTracks(all, { signals: stamp(s, all) });
+    }
+    if (v.kind === "diff") {
+      const up = new Set(v.upserts.map((r) => r.trackId));
+      const s = stamp({ total: page.total, topAddedAt: firstTop }, read);
+      return store.storeSavedDiff(read.filter((t) => up.has(t.id)), v.deletes, s.total, s.topAddedAt);
+    }
+    cursor = page.next;
+    if (late()) return null;
+    if (paceMs) await sleep(paceMs);
+  }
 }

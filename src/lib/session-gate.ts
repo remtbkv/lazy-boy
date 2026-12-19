@@ -6,12 +6,12 @@ import { isUidShape, mintUid, type IdentityVerdict, type Uid } from "@/lib/ident
 
 export type SignInClaims = { uid: string; ep: number; auth_time: number };
 
-/** What the jwt callback's sign-in branch puts on the cookie: taken from the user's row (in
- *  Phase 1, the owner constant), never from the incoming cookie or the profile, which is what
- *  keeps session fixation out. `auth_time` is written here and nowhere else. */
-export function signInClaims(owner: string | null, now: number): SignInClaims | null {
-  if (!isUidShape(owner)) return null;
-  return { uid: owner, ep: 0, auth_time: Math.floor(now / 1000) };
+/** What the jwt callback's sign-in branch puts on the cookie: taken from the user's `users`
+ *  row (its uid and session epoch), never from the incoming cookie or the profile, which is
+ *  what keeps session fixation out. `auth_time` is written here and nowhere else. */
+export function signInClaims(user: { uid: string; sessionEpoch: number } | null, now: number): SignInClaims | null {
+  if (!user || !isUidShape(user.uid)) return null;
+  return { uid: user.uid, ep: user.sessionEpoch, auth_time: Math.floor(now / 1000) };
 }
 
 /** The jwt callback's answer for a later request: null signs the request out (Auth.js clears
@@ -24,8 +24,13 @@ export function gateJwt<T>(token: T, verdict: IdentityVerdict): T | null {
  *  serves it only to its own holder (§5.1, security R15); tokens stay off the session. */
 export function sessionFields(
   verdict: IdentityVerdict,
-): { uid?: string; admin?: boolean; idUnavailable?: true } {
-  if (verdict.kind === "allowed") return { uid: verdict.uid, admin: verdict.admin };
+  authTime?: unknown,
+): { uid?: string; admin?: boolean; authTime?: number; idUnavailable?: true } {
+  // `authTime` (the cookie's sign-in time, epoch s) is what Disconnect's ten-minute rule reads
+  // (PLAN.md §5.4); like the uid it is no credential.
+  if (verdict.kind === "allowed") {
+    return { uid: verdict.uid, admin: verdict.admin, ...(typeof authTime === "number" ? { authTime } : {}) };
+  }
   if (verdict.kind === "unavailable") return { idUnavailable: true };
   return {};
 }
@@ -38,9 +43,9 @@ export type GateResult =
 
 /** requireUser()'s rule over what auth() returned. A uid is minted here and only here on the
  *  request path. A session whose Spotify grant is gone (`error`: no token row, or a dead
- *  refresh) is refused everywhere, the rule the pages always applied (PLAN.md §5.4): one
- *  sign-in restores both reading and capture. It is marked `deadGrant` so a page can say so
- *  (/reconnect) instead of a silent /login (RULINGS.md, Oct 15 1:17 PM, decision 20 revised). */
+ *  refresh) is refused everywhere, the rule the pages always applied (PLAN.md §5.4), and says so
+ *  for a page to explain it at /reconnect (decision 20 as ruled). One sign-in restores both
+ *  reading and capture. */
 export function gateFromSession(session: Session | null): GateResult {
   if (!session) return { kind: "refused" };
   if (session.idUnavailable) return { kind: "unavailable" };

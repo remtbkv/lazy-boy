@@ -37,15 +37,12 @@ Spotify HTTP — it goes through `resources.ts`. `domain.ts` imports nothing app
   `requireUser()` (`src/lib/require-user.ts`) turns its answer into each entry point's: the
   branded `Uid`, a refusal (redirect, 401 with the signed-out marker, `{ ok: false }`), or a
   retryable "unavailable". It is the only source of a uid for a request.
-- The Spotify **access/refresh tokens live in the DB** (`spotify_tokens` in the user's
-  database, read through `src/lib/token-core.ts`, keyed by uid), which is the single source of
-  truth. The JWT cookie is kept lean (tokens deleted from it
-  after sign-in); a cookie copy is only retained as a fallback if the DB write fails, and an
-  older cookie-stored session is migrated into the DB on its next request. Either kind moves
-  when there is no row or the cookie's grant is newer than the row's (`expiresAt`), so a
-  sign-in whose write failed replaces the previous grant's row (70119-2). Over a row, the write
-  lands only while the row still holds the refresh token it was compared against, so a grant or
-  a logout's delete that reached the row since wins (70165-1).
+- The Spotify **access/refresh tokens live in the DB**: the user's `user_tokens` row in the
+  app database, encrypted under `TOKEN_KEYS` (multi-user Phase 2; `src/lib/token-store-app.ts`,
+  read through `src/lib/token-core.ts`, keyed by uid), the single source of truth. The JWT
+  cookie never carries them: a sign-in that cannot write its row fails visibly. Rem's old
+  plaintext `meta.spotify_tokens` row stays a week after the move, as the rollback's copy
+  (`src/lib/token-move.ts`).
 - The `jwt` callback refreshes the access token when it's within ~1 min of expiry, using
   `POST https://accounts.spotify.com/api/token` (grant_type=refresh_token). On failure it
   marks the session with `error: "RefreshAccessTokenError"` so the UI can prompt re-login.
@@ -146,36 +143,37 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
 `played_at`), `contexts` (resolved playlist/album names), `meta`. Server-only
 (`import "server-only"`). **Every function is async** (the DB is over the network).
 
-- **Sync core** (`sync/history.ts`, `syncRecentPlays`) pulls `/me/player/recently-played`,
-  records new plays (deduped on `played_at`), resolves new playback contexts to names.
-  **Why polling, not a webhook:** Spotify's recently-played endpoint returns only the
-  **last 50 plays** and can't page back further, so completeness depends on polling often
-  enough that <50 plays accumulate between runs (50 ≈ 3h of nonstop listening). There is
-  **no manual sync button** — it's all automatic. Triggered (no `setInterval` — serverless
-  can't run one): in-app while the site is open (`SyncOnLoad` syncs on load, every 2 min
-  (5 in economy; in freeze it asks every 5 min and /api/sync syncs nothing, the cron tick
-  alone captures)
-  while the tab is visible (a hidden tab never syncs), and on tab-focus → `POST /api/sync`, debounced server-side to ~60 s, so an open tab is
-  effectively live; the home history view also refreshes on the same cadence via
-  `refreshHistoryAction` (every 2 min, 5 in economy and freeze; `sync-interval.ts`)); and — the coverage path for when the app is closed — an **external
-  pinger** hitting `/api/cron/sync` with the stored token every 2 min: the Zenbook's user
-  timer `lazyboy-cron-sync.timer` (`~/lazyboy-cron/ping.sh`). A daily **Vercel Cron**
-  (`vercel.json`, 07:00 UTC) is the backstop. All sync hits share `/api/cron/sync`
-  (`CRON_SECRET`-guarded); the daily chores have their own route and cron entry,
-  `/api/cron/daily` at 09:00 UTC (Routes, below). One retired caller still 401s there until Rem removes it: the
-  Zenbook's root-level `lazyboy-sync.timer` (stale since 07-01) — burn lazyboy-review 2026-10-03, Z1/Z2.
-- **Two pingers, one tick per 90 s** (docs/multi-user/PLAN.md §7.9). The Zenbook's timer sends
-  `Bearer $CRON_SECRET`; a cron-job.org job, every 2 minutes, sends `Bearer $CRON_SECRET_EXT`, so
-  capture survives a Zenbook outage. `cronCaller()` (`src/lib/cron-auth.ts`) names the caller from
-  the secret. Before any work the tick takes a stamp, a compare-and-set on the `meta` row
-  `lock:tick` (`acquireLock("tick", 90_000)`): a call that finds a tick in the last 90 s answers 200
-  and does nothing. With the pingers on alternate minutes every second call ticks, so Spotify sees
-  the 2-minute cadence either pinger alone keeps, and a leaked secret in a loop gets one tick per
-  90 s. The owner alarm (503 "no token", read before the stamp) and the outcome go to `CRON_SECRET`
-  callers only; cron-job.org always gets a bare `{"ok":true}`, since it keeps reply bodies and
-  durations and disables a job after a run of failures. It gets that reply at once and its tick
-  runs in `after()`, so neither the reply's timing nor a 30 s timeout tells whether a harvest ran. `CRON_SECRET_EXT` opens `/api/cron/sync` and `/api/cron/health` (`cronCaller`) and nothing else;
-  `CRON_SECRET` opens every cron route.
+- **Sync core**: the cron tick (`sync/tick.ts`, multi-user PLAN §7.2) and each user's step
+  (`sync/step.ts`). A harvest (`sync/history.ts`, `recordRecentPlays`) pulls
+  `/me/player/recently-played`, records new plays (deduped on `played_at`), resolves new
+  playback contexts to names. **Why polling, not a webhook:** Spotify's recently-played
+  endpoint returns only the **last 50 plays** and can't page back further, so completeness
+  depends on polling often enough that <50 plays accumulate between runs (50 ≈ 3h of nonstop
+  listening). There is **no manual sync button** — it's all automatic. Two pingers call
+  `GET /api/cron/sync`: the Zenbook's user timer `lazyboy-cron-sync.timer`
+  (`~/lazyboy-cron/ping.sh`, even minutes, `CRON_SECRET`) and cron-job.org (odd minutes,
+  `CRON_SECRET_EXT`); a daily **Vercel Cron** (`vercel.json`, 07:00 UTC, `CRON_SECRET`) is the
+  backstop. One tick per 45 s whoever calls (`app_meta.tick_at`), so with both pingers alive
+  the app ticks every minute and each user is still probed every 2 minutes. A tick claims every
+  due user (`sync_state` in the app database, a 50-s lease), and runs each one's step under a
+  15-s deadline: their token, a `/me/player` probe (what it saw lives in their `meta.probe`,
+  written only on change), and a harvest only when the policy says so (`harvest-policy.ts`: a
+  track change, the session tail and one retry ~5 min later, 25 changes, the hourly backstop
+  (which still fires when the probe itself fails), the open app's catch-up; never within a
+  minute of the last harvest; each tagged `harvest:<trigger>` in `api_log.source`), each send
+  counted for the brake first (`brake.ts`, inert until Phase 4a). Then at most one library
+  rescan, the daily chores when `daily_at` is over 26 h old, and the reply within 20 s; the
+  rest finishes in `after()`. The Zenbook hears each step's code (the admin's with its trigger
+  and count); cron-job.org hears `{"ok":true}` at once, its tick after the reply. The open app
+  (`SyncOnLoad` → `POST /api/sync`) runs the same step under the same lease: a load or a
+  return to the tab probes and harvests a change the cron has not, and the 2-minute timer
+  stands in only when no tick has run in 5 minutes. `refreshHistoryAction` only re-reads the
+  store. The daily chores have their own route and cron entry, `/api/cron/daily` at 09:00 UTC
+  (Routes, below). The Zenbook's root-level `lazyboy-sync.timer` (stale since 07-01) still 401s
+  until Rem removes it — burn lazyboy-review 2026-10-03, Z1. The open app's timer asks every
+  2 min in normal mode and 5 in economy and freeze (the interval each reply carries,
+  `sync-interval.ts`). `CRON_SECRET_EXT` opens `/api/cron/sync` and `/api/cron/health`
+  (`cronCaller`) and nothing else; `CRON_SECRET` opens every cron route.
   (A GitHub Actions cron drove this initially but was removed: GitHub schedules best-effort
   and stretched to multi-hour gaps, losing plays against the 50-play window.)
 - Reads: Home's first paint is `getHomePayload()` — one indexed `meta` row holding the day
@@ -304,26 +302,30 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
 - `playlists/sync` (POST) — one full library scan → DB; client fires it when the store is stale.
 - `now-playing` — live "what's playing"; returns `{ playing: null }` when idle (never stale);
   503 when it cannot tell, 429 with Retry-After when rate-limited.
-- `sync` (POST) — on-load history sync; server debounces, skipping if synced <~60 s ago.
+- `sync` (POST) — the open app's step for the session's user (`x-sync: load` on a load or a
+  return to the tab, `timer` every 2 min, which acts only when no tick has run in 5 min); also
+  writes the browser's offset and IANA zone (`user_tz_offset`, `user_tz`) when they change.
 - `metrics` (POST) — the browser's timings → `client_metrics`; 204, 413 over 16 KiB or 50 events.
 - `search/library`, `search/history` (GET) — Home's two search payloads; `private, no-store`, the
   uid in the ETag and body.
 - `search/h/[segment]` (GET) — one history segment, `?v=<epoch>.<version>&s=<shape>` (P3, local `main` only since
-  Dec 18, 2026); `private, no-store`, the uid in the body. 400 for a bad key or query, 409 for another build's shape,
+  Dec 18, 2026, and `converge/final`); `private, no-store`, the uid in the body. 400 for a bad key or query, 409 for another build's shape,
   404 for a segment the manifest lacks, 503 when the version cannot be read; a moved version answers the current
   body with `X-Segment-Version`.
 - `playlists/[id]/tracks` (POST) — one playlist's snapshot check and re-page.
 - `build` (GET) — this deployment's build id; unauthenticated, no DB, fetched with credentials
   omitted.
 - `cron/health` (GET) — the hourly health check (cron-job.org); 500 with reasons.
-- `cron/sync` (GET) — scheduled history sync. On-time triggers are the Zenbook's
-  `lazyboy-cron-sync.timer` (2 min) and the cron-job.org job (2 min, `CRON_SECRET_EXT`), at most
-  one tick per 90 s between them; a daily Vercel Cron (07:00 UTC) is the backstop.
-  Session-less (uses the stored token).
+- `cron/sync` (GET) — the tick (Sync core, above). Callers: the Zenbook's timer and cron-job.org,
+  a tick a minute between them, and a daily Vercel Cron (07:00 UTC) as the backstop.
+  Session-less: each claimed user's own encrypted token (`user_tokens`).
 - `cron/daily` (GET) — the daily chores, Vercel Cron at 09:00 UTC (after the Zenbook's ~07:00
   UTC reboot, since the prunes and ledger rows go to the telemetry store on it): all-time heal,
   Home payload rebuild, `api_log` + `client_metrics` prunes, the `played_at` convention check,
-  the usage check, the budget record (`runBudgetChore`). Each isolated; answers 200 with every chore's outcome; notifies nobody.
+  the usage check, the budget record (`runBudgetChore`) (`src/lib/daily-chores.ts`). Each isolated; answers 200 with every chore's
+  outcome; notifies nobody. It stamps `app_meta.daily_at`; a cron tick that finds the stamp
+  over 26 h old runs the same chores in `after()` under `lock:daily`, so either pinger covers
+  a missed Vercel cron.
 - `cron/usage-check` (GET) — the Turso quota guard (dormant 2026-08-08 to 2026-10-16) + the ledger reconciliation (see
   the listen-history section; logic in `src/lib/usage-check.ts`); 500 on breach or
   misconfiguration so a calling job's failure e-mail is the alarm.
@@ -337,7 +339,7 @@ exceptions: `now-playing` answers a signed-out caller 200 `{ playing: null }`, a
 public. `auth/[...nextauth]` is Auth.js's own handler. The `cron/*` routes take
 `Authorization: Bearer $CRON_SECRET` instead (`src/lib/cron-auth.ts`, constant-time,
 fail-closed: an unset secret rejects all callers) and no session; `cron/sync` and `cron/health`
-also take `Bearer $CRON_SECRET_EXT`.
+also take `Bearer $CRON_SECRET_EXT` (cron-job.org's, `cronCaller`).
 
 ## The budget: the CPU meter and the modes (`src/lib/budget/`)
 
@@ -371,7 +373,7 @@ itself and backs off before a limit (docs/multi-user/CAPACITY.md §6).
 - **The daily record** (`daily.ts`). The daily chores (`/api/cron/daily`, `runBudgetChore`) read
   the meter's month-to-date and Turso's (`fetchOrgUsage`, the usage check's platform read), write
   one `budget_days` row per dimension (telemetry; `/usage` shows the latest day) and the app-wide
-  mode to `meta.budget_mode` in the admin's database, which the hot paths read through a
+  mode to `app_meta.budget_mode` in the app database (the admin's `meta` before Phase 3's turn), which the hot paths read through a
   10-minute per-process memo (`getBudgetMode`, `currentMode`). When the stored mode cannot be
   read, a dimension with neither a measurement nor a last record has no mode: it gets no row and
   takes no part in the app's mode, and a run left with no dimension writes no mode and fails the
@@ -380,10 +382,10 @@ itself and backs off before a limit (docs/multi-user/CAPACITY.md §6).
 - **The modes** (`modes.ts`, CAPACITY §6's app-wide column). Now-playing replies carry
   `minPollMs` (0, 30 s, 60 s), a floor under every scheduled poll (`planNextPoll`); `/api/sync`
   replies carry `intervalMs` (2, 5, 5 minutes), which SyncOnLoad's loop and Home's open-tab
-  and song-change refreshes follow (`sync-interval.ts`), and in freeze it syncs nothing (nor
-  does Home's `refreshHistoryAction`); the cron tick's library
-  rescan runs every 30 minutes, 2 hours, never; the all-time recompute's gate is 10, 30, 30
-  minutes.
+  refresh follow (`sync-interval.ts`), and in freeze it syncs nothing; the cron tick's library
+  rescans keep the tick's own cadence in normal (30 minutes active, 2.5 hours idle), come at
+  least 2 hours apart in economy and not at all in freeze (`maybeRescan`, `TickDeps.budgetMode`);
+  the all-time recompute's gate is 10, 30, 30 minutes.
 - **Reporting.** `/usage` shows each dimension's month-to-date, projection, share and mode. The
   hourly health check answers 500 (`budget`) while the stored mode is economy or freeze, and
   (`meter`) when `cpu_meter` has not been written for six hours or ever.

@@ -26,7 +26,8 @@ import {
   type Row,
   type TransactionMode,
 } from "@libsql/client";
-import { newUid, phase1Owner, type Uid } from "@/lib/identity";
+import { getAppMeta, setAppMeta } from "@/lib/app-db";
+import { newUid, type Uid } from "@/lib/identity";
 import { reportIsolation, SERVER_ONLY_EVENTS } from "@/lib/isolation";
 import { userCache } from "@/lib/user-cache";
 import type { Track } from "@/lib/spotify/types";
@@ -37,7 +38,8 @@ import {
   playedAtConvention,
   type AllTimeStats,
 } from "@/lib/skip-rule";
-import { captureHealth, type CaptureHealth } from "@/lib/capture-health";
+import type { ProbeState } from "@/lib/harvest-policy";
+import { likedDiff, type LikedRow } from "@/lib/liked-diff";
 import { makeStoreFetch } from "@/lib/store-fetch";
 import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
 import {
@@ -74,7 +76,6 @@ import {
   playKey,
   newPlays,
   diffPositions,
-  diffKeyed,
   diffPlaylistList,
   identityChanges,
   durationArrivals,
@@ -170,8 +171,7 @@ export type DayStats = {
 // Rem's database, `lazyboy`, is TURSO_DATABASE_URL (the local file in dev and tests); every
 // other name comes from STORE_URL_TEMPLATE with `{db}` replaced. No template, no URL: the
 // open throws, and nothing ever falls back to Rem's URL. Which `db_name` a uid has is not
-// decided here: Phase 1's only mapping is OWNER_UID → `lazyboy` (forUser below); Phase 2
-// reads it from the identity read.
+// decided here: the users row says, read by the identity read and the claim (forUser below).
 //
 // The first use of a database for a uid in this process reads its four `meta` keys in ONE
 // statement, sent in the same batch as the request's first read (whose result is used only
@@ -233,6 +233,7 @@ function makeStoreClient(u: string, token: string | undefined, f: typeof fetch):
 type Opened = { epoch: string };
 type StoreGlobals = {
   __lbUserClients?: Map<string, Client>;
+  __lbUserDbNames?: Map<string, string>;
   __lbOpened?: Map<string, Opened>;
   __lbSchemaRuns?: Map<string, Promise<void>>;
   __lbTelemetry?: Map<"telemetry", Promise<Client>>;
@@ -240,6 +241,8 @@ type StoreGlobals = {
 };
 const g = globalThis as unknown as StoreGlobals;
 const userClients = (): Map<string, Client> => (g.__lbUserClients ??= new Map());
+// uid → db_name, as the last identity read or claim in this process named it (forUser below).
+const userDbNames = (): Map<string, string> => (g.__lbUserDbNames ??= new Map());
 const openedDbs = (): Map<string, Opened> => (g.__lbOpened ??= new Map());
 // One schema run (steps or provisioning) per database at a time in a process: two first
 // requests racing the same ALTER would fail the second ("duplicate column").
@@ -442,7 +445,7 @@ async function settleOpen(uid: Uid, dbName: string, c: Client, keys: OpenKeys | 
     return false;
   }
   if (verdict.kind === "refuse") {
-    if (verdict.code === "owner-mismatch") afterResponse(() => reportIsolation("owner-mismatch"));
+    if (verdict.code === "owner-mismatch") afterResponse(() => reportIsolation("owner-mismatch", uid));
     console.error(`[store] refused ${dbName}: ${verdict.message}`);
     throw new StoreRefusedError(verdict.code, verdict.message);
   }
@@ -482,7 +485,7 @@ async function settleOpen(uid: Uid, dbName: string, c: Client, keys: OpenKeys | 
   // Decide again from what the database now says, with no second chance to provision.
   const after = openVerdict(openKeysOf(await c.execute(OPEN_READ)), uid, { local: false, mayApply: false });
   if (after.kind !== "open") {
-    if (after.kind === "refuse" && after.code === "owner-mismatch") afterResponse(() => reportIsolation("owner-mismatch"));
+    if (after.kind === "refuse" && after.code === "owner-mismatch") afterResponse(() => reportIsolation("owner-mismatch", uid));
     throw new StoreRefusedError(after.kind === "refuse" ? after.code : "schema-behind", "the open did not settle");
   }
   openedDbs().set(openKey(uid, dbName), { epoch: after.epoch });
@@ -758,6 +761,11 @@ async function migrateTelemetry(client: Client): Promise<void> {
   // errors, rows written before Phase 1).
   if (!apiLogCols.has("user_id")) {
     await client.execute("ALTER TABLE api_log ADD COLUMN user_id TEXT");
+  }
+  // A 429's `reason` from its body (QUOTA_EXCEEDED, or none for a rate limit): how the quota is
+  // counted is found from these rows (multi-user PLAN §4.3, §7.9).
+  if (!apiLogCols.has("reason")) {
+    await client.execute("ALTER TABLE api_log ADD COLUMN reason TEXT");
   }
   const metricsInfo = await client.execute("PRAGMA table_info(client_metrics)");
   if (!metricsInfo.rows.some((r) => String(r.name) === "user_id")) {
@@ -2460,11 +2468,12 @@ export const HOME_PAYLOAD_SHAPE = "v2";
 const HOME_PAYLOAD_KEY = "home_payload";
 // The strip width Home renders on first paint; it extends on demand from dailyStatsAction.
 const HOME_DAILY_DAYS = 14;
-// The user's zone, fixed. The payload is built on the WRITE path, where there is no browser
-// and therefore no `tzoffset` cookie — tzOffsetMinutes() returns 0 (UTC) in a cron context,
-// which would bucket days wrong for every read of the payload. This app is single-user and
-// that user is in New York, so the zone is a constant; the OFFSET is not, and is computed
-// per rebuild below rather than pinned to whichever of −240/−300 was true when this shipped.
+// The zone a user who has not published one yet is assumed to be in. The payload is built on
+// the WRITE path, where there is no browser and therefore no `tzoffset` cookie —
+// tzOffsetMinutes() returns 0 (UTC) in a cron context, which would bucket days wrong for every
+// read of the payload. Each user's browser publishes its IANA zone (`user_tz`); until one has,
+// New York, Rem's. The OFFSET is computed per rebuild below from the zone, never pinned to
+// whichever of −240/−300 was true when this shipped.
 const HOME_TZ = "America/New_York";
 
 export type HomePayload = {
@@ -2523,13 +2532,14 @@ async function rebuildHomePayload(u: UserDb): Promise<HomePayload> {
   // The newest play id is read in the same wave and BEFORE the day reads: a play landing
   // mid-rebuild leaves the stamp behind the content (one extra rebuild), never ahead of it.
   const client = await u.client();
-  const [storedOffset, maxRes] = await Promise.all([
+  const [storedOffset, zone, maxRes] = await Promise.all([
     getUserTzOffset(u),
+    getUserTz(u),
     client.execute(`SELECT MAX(id) AS maxId FROM plays`),
   ]);
   const maxId = maxRes.rows[0]?.maxId;
   const maxPlayId = maxId === null || maxId === undefined ? null : Number(maxId);
-  const tzOffsetMinutes = payloadTzOffset(storedOffset, zoneOffsetMinutes(HOME_TZ));
+  const tzOffsetMinutes = payloadTzOffset(storedOffset, zoneOffsetMinutes(zone ?? HOME_TZ));
   const [daily, allTime] = await Promise.all([
     readDailyStats(u, tzOffsetMinutes, HOME_DAILY_DAYS),
     // Already a single meta read off the primary, refreshed on write by recordPlays.
@@ -3116,27 +3126,14 @@ async function getLastSync(u: UserDb): Promise<string | null> {
   return getMeta(u, "last_sync");
 }
 
-/** Whether history is still being captured (capture-health.ts): the last harvest's age and
- *  whether a Spotify token is stored at all. Two meta reads. */
-async function getCaptureHealth(u: UserDb): Promise<CaptureHealth> {
-  const [lastSync, tokens] = await Promise.all([getLastSync(u), getMeta(u, SPOTIFY_TOKENS_KEY)]);
-  return captureHealth(Date.now(), lastSync, tokens !== null);
-}
-
-// The hourly health check's own marks (multi-user PLAN §7.10), in the admin's database until
-// Phase 2's app_meta: when the daily chores last finished (`daily_at`, epoch ms), the last
-// Turso pace verdict they recorded (`quota_pace`, {at, ahead}), and the newest isolation
-// event a check has already reported (`isolation_seen`, {"ts","id"}: the row's ts and id; a
-// bare ts before finding 71084-2), so each event e-mails
-// once. Meta only: no marker bump.
-export type HealthMark = "daily_at" | "quota_pace" | "isolation_seen";
+// The hourly health check's own mark (multi-user PLAN §7.10), in the admin's database: the
+// last Turso pace verdict the daily chores recorded (`quota_pace`, {at, ahead}). Meta only: no
+// marker bump. Which isolation events a check has reported is the app database's
+// `events.alarmed` (Phase 2); when the chores last finished is `app_meta.daily_at` (Phase 3),
+// which a cron tick reads too.
+export type HealthMark = "quota_pace";
 async function getHealthMarks(u: UserDb): Promise<Record<HealthMark, string | null>> {
-  const [daily, pace, seen] = await Promise.all([
-    getMeta(u, "daily_at"),
-    getMeta(u, "quota_pace"),
-    getMeta(u, "isolation_seen"),
-  ]);
-  return { daily_at: daily, quota_pace: pace, isolation_seen: seen };
+  return { quota_pace: await getMeta(u, "quota_pace") };
 }
 async function setHealthMark(u: UserDb, key: HealthMark, value: string): Promise<void> {
   await setMeta(u, key, value);
@@ -3607,6 +3604,15 @@ async function getPlaylistSnapshot(u: UserDb, playlistId: string): Promise<strin
   return getMeta(u, `plsnap:${playlistId}`);
 }
 
+/** Every playlist's stored snapshot_id, in one statement over the `plsnap:` keys: the rescan
+ *  reads them once instead of one getMeta per playlist (multi-user PLAN §7.7; ~110 serial
+ *  reads for Rem's library, about half of a day's `meta` reads). */
+async function getPlaylistSnapshots(u: UserDb): Promise<Map<string, string>> {
+  const client = await u.client();
+  const r = await client.execute("SELECT key, value FROM meta WHERE key LIKE 'plsnap:%'");
+  return new Map(r.rows.map((x) => [String(x.key).slice("plsnap:".length), String(x.value)]));
+}
+
 /** A playlist's cached tracks in playlist order (empty if never cached). */
 async function getPlaylistTracks(u: UserDb, playlistId: string): Promise<Track[]> {
   const client = await u.client();
@@ -3680,7 +3686,6 @@ async function removeCachedPlaylistTrack(u: UserDb,
 // ---- saved tracks (Liked Songs index; the other half of "the library") ----
 /** Replace the stored Liked Songs with a fresh full list, in liked order, and stamp
  *  the cheap change-signals (count + newest added_at) used to skip future re-fetches.
- *  Returns whether a song's duration arrived; `deferRefresh` as in storePlaylistTracks.
  *  `signals`: Spotify's raw total and item 0's added_at in the probe's terms (savedTracksHead), taken
  *  by syncLibrary from the page-through's own first raw page, stamped as-is so the next probe
  *  compares like with like. Stamped from `tracks` instead, an item normTrack drops (a local file, an
@@ -3693,24 +3698,44 @@ async function removeCachedPlaylistTrack(u: UserDb,
  *  on pages 1..k (above the next page to be read), shifts the pages after k, so a song can be
  *  skipped or read twice (stored once), an unchanged one included, and the list is stored as
  *  read. The next probe catches it only when the total or the top moves (finding 71053-2);
- *  otherwise the daily re-read does (finding 71058-1). */
+ *  otherwise the daily re-read does (finding 71058-1).
+ *  Keyed by track and diffed without `position` (liked-diff.ts likedDiff): Spotify lists Liked
+ *  newest first, so one like used to move every row's position and rewrite all N of them, though
+ *  nothing reads `position` (multi-user PLAN §7.7, scale 3). Returns the saved_tracks rows written. */
 async function storeSavedTracks(
   u: UserDb,
   tracks: Track[],
-  opts: { deferRefresh?: boolean; signals?: { total: number; topAddedAt: string | null } } = {},
-): Promise<boolean> {
-  const client = await u.client();
-  // Diff against the cache instead of delete-all + reinsert (same row-write-quota reasoning
-  // as storePlaylistTracks — this one re-ran in full at least daily via LIKED_FULL_MAX_AGE_MS).
-  const cachedRes = await client.execute(
-    "SELECT track_id AS trackId, added_at AS addedAt, position FROM saved_tracks",
+  opts: { signals?: { total: number; topAddedAt: string | null } } = {},
+): Promise<number> {
+  const { upserts, deletes } = likedDiff(
+    tracks.map((t) => ({ trackId: t.id, addedAt: t.addedAt ?? null })),
+    await readSavedRows(u),
   );
-  const cachedSaved = plainRows(cachedRes.rows) as unknown as {
-    trackId: string;
-    addedAt: string | null;
-    position: number;
-  }[];
-  const incoming: TrackFields[] = tracks.map((t) => ({
+  const changed = new Set(upserts.map((r) => r.trackId));
+  const sig = opts.signals ?? { total: tracks.length, topAddedAt: tracks[0]?.addedAt ?? null };
+  return storeSavedDiff(u, tracks.filter((t) => changed.has(t.id)), deletes, sig.total, sig.topAddedAt);
+}
+
+/** The stored Liked Songs as (track, added_at) pairs: what the scan's head read compares the
+ *  newest page against (liked-diff.ts likedHead). */
+async function readSavedRows(u: UserDb): Promise<LikedRow[]> {
+  const client = await u.client();
+  const r = await client.execute("SELECT track_id AS trackId, added_at AS addedAt FROM saved_tracks");
+  return plainRows(r.rows) as unknown as LikedRow[];
+}
+
+/** Write a Liked Songs diff the scan already worked out: `upserts` (new likes, or a moved
+ *  added_at) and `deletes` (unliked track ids), with the list's count and newest added_at as
+ *  Spotify reported them. Returns the saved_tracks rows written. */
+async function storeSavedDiff(
+  u: UserDb,
+  upserts: Track[],
+  deletes: string[],
+  total: number,
+  topAddedAt: string | null,
+): Promise<number> {
+  const client = await u.client();
+  const incoming: TrackFields[] = upserts.map((t) => ({
     id: t.id,
     name: t.title,
     artist: t.artist,
@@ -3720,7 +3745,6 @@ async function storeSavedTracks(
     durationMs: t.durationMs ?? null,
   }));
   const cachedTracks = await readCachedTracks(client, [...new Set(incoming.map((t) => t.id))]);
-
   const toWrite = tracksNeedingWrite(incoming, cachedTracks);
   const stmts: InStatement[] = toWrite.map(trackUpsertStmt);
   // The segments that already hold plays of a written track (P3, PLAN §9.1).
@@ -3728,18 +3752,15 @@ async function storeSavedTracks(
   const renamed = identityChanges(incoming, cachedTracks);
   const arrived = durationArrivals(incoming, cachedTracks);
   stmts.push(...reopenVerdictStmts(arrived));
-  const { upserts, deletes } = diffKeyed(
-    tracks.map((t, i) => ({ trackId: t.id, addedAt: t.addedAt ?? null, position: i })),
-    cachedSaved,
-  );
-  for (const r of upserts) {
+  // `position` keeps its column and nothing reads it: a new row takes its index among this
+  // write's rows, an existing one keeps whatever it had.
+  upserts.forEach((t, i) => {
     stmts.push({
       sql: `INSERT INTO saved_tracks (track_id, added_at, position) VALUES (:tid, :added, :pos)
-            ON CONFLICT(track_id) DO UPDATE SET added_at = excluded.added_at,
-              position = excluded.position`,
-      args: { tid: r.trackId, added: r.addedAt, pos: r.position },
+            ON CONFLICT(track_id) DO UPDATE SET added_at = excluded.added_at`,
+      args: { tid: t.id, added: t.addedAt ?? null, pos: i },
     });
-  }
+  });
   for (let i = 0; i < deletes.length; i += 500) {
     const chunk = deletes.slice(i, i + 500);
     stmts.push({
@@ -3753,19 +3774,20 @@ async function storeSavedTracks(
   // saved_tracks is not read by the orphan verdict, but a renamed song is. In the batch, as in
   // storePlaylistTracks, so the rename never commits without its re-judgment (70116-2).
   stmts.push(...identityOrphanStmts(renamed));
-  const sig = opts.signals ?? { total: tracks.length, topAddedAt: tracks[0]?.addedAt ?? null };
-  stmts.push(metaStmt("liked_total", String(sig.total)));
-  stmts.push(metaStmt("liked_top_added_at", sig.topAddedAt ?? ""));
+  stmts.push(metaStmt("liked_total", String(total)));
+  stmts.push(metaStmt("liked_top_added_at", topAddedAt ?? ""));
   stmts.push(metaStmt("saved_synced_at", new Date().toISOString()));
   await client.batch(stmts, "write");
-  // A song's duration landed: re-rule the verdicts the batch re-opened.
+  // A song's duration landed: re-rule the verdicts the batch re-opened. Not deferred to the
+  // library sync's one refresh (storePlaylistTracks' `deferRefresh`): the Liked write returns its
+  // row count, so it refreshes here, once per sync at most.
   if (arrived.length > 0) {
     await recomputeSkipFlags(u);
-    if (!opts.deferRefresh) await refreshAfterDurationArrivals(u);
+    await refreshAfterDurationArrivals(u);
   }
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   dropWriteSeqCache(u);
-  return arrived.length > 0;
+  return upserts.length + deletes.length;
 }
 
 /** The cheap Liked-Songs change-signals (count + newest added_at). */
@@ -3861,73 +3883,54 @@ function parseTzOffset(v: string | null): number | null {
   const n = v === null ? NaN : Number(v);
   return Number.isFinite(n) ? Math.max(-720, Math.min(840, Math.round(n))) : null;
 }
-/** Writes the row only when the stored text differs: every /api/sync POST calls this, and an
- *  unconditional upsert wrote one row per POST (finding 70155-8). The check is the upsert's own
- *  conflict probe, so it adds no read statement; an unchanged offset writes nothing. */
-async function setUserTzOffset(u: UserDb, offsetMin: number): Promise<void> {
-  const client = await u.client();
-  await client.execute({
-    sql: `INSERT INTO meta (key, value) VALUES ('user_tz_offset', ?)
-          ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE meta.value IS NOT excluded.value`,
-    args: [String(Math.round(offsetMin))],
-  });
+/** Written only when it changes (multi-user PLAN §4.3): /api/sync publishes it on every call,
+ *  and an unchanged value writes no row. True when it wrote. */
+async function setUserTzOffset(u: UserDb, offsetMin: number): Promise<boolean> {
+  return setMetaIfChanged(u, "user_tz_offset", String(Math.round(offsetMin)));
 }
 
-/** When a library scan was last STARTED (the completion stamp above only lands on success —
- *  gating on it alone retried a failing scan every cron tick). Epoch ms. */
-async function getLibraryScanAttemptAt(u: UserDb): Promise<number | null> {
-  const v = await getMeta(u, "library_scan_attempt_at");
-  return v ? Number(v) || null : null;
+/** The browser's IANA zone (`user_tz`, PLAN §4.3, design C §3.3), published beside the offset:
+ *  the Home payload buckets days in it and runs its DST check against it, so a friend in
+ *  Chicago is not read as New York an hour off. Null until a browser has published one. */
+async function getUserTz(u: UserDb): Promise<string | null> {
+  const v = await getMeta(u, "user_tz").catch(() => null);
+  return v && isZone(v) ? v : null;
 }
-async function setLibraryScanAttemptAt(u: UserDb): Promise<void> {
-  await setMeta(u, "library_scan_attempt_at", String(Date.now()));
+/** Written only when it changes; a zone this runtime does not know is never stored. */
+async function setUserTz(u: UserDb, zone: string): Promise<boolean> {
+  return isZone(zone) && setMetaIfChanged(u, "user_tz", zone);
 }
-
-// ── The recently-played harvest gate ────────────────────────────────────────────────
-// Two timestamps that let the cron tick SKIP the recently-played call when nothing has
-// played since the last harvest (Rem, 2026-08-17: two multi-hour QUOTA_EXCEEDED penalties
-// on that endpoint in two days — Spotify has this app on a tight quota, so the dominant
-// call must stop running around the clock). currently-playing sits in its own quota
-// bucket and is what the tick checks instead.
-async function getHarvestGate(u: UserDb): Promise<{ lastActive: number; lastHarvest: number }> {
-  const [a, h] = await Promise.all([getMeta(u, "player_last_active"), getMeta(u, "rp_last_harvest")]);
-  return { lastActive: Number(a) || 0, lastHarvest: Number(h) || 0 };
-}
-async function setHarvestGate(u: UserDb, v: {
-  lastActive?: number;
-  lastHarvest?: number;
-}): Promise<void> {
-  if (v.lastActive !== undefined) await setMeta(u, "player_last_active", String(v.lastActive));
-  if (v.lastHarvest !== undefined) await setMeta(u, "rp_last_harvest", String(v.lastHarvest));
+function isZone(z: string): boolean {
+  if (z.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: z });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-// Spotify rate-limit backoff, persisted so it survives across serverless invocations
-// (the HTTP client's in-memory cooldown is wiped between each cron/API invocation, so
-// without this every scheduled tick would re-poke a banned endpoint). Stored as epoch ms.
-// App-wide by meaning: Spotify's rate limit is per app, so one user's 429 holds everyone off
-// (multi-user PLAN §4.3). Phase 1 has no app database, so the row stays where it always was,
-// in the admin's database; Phase 2 moves it to `app_meta` (`cooldown:<bucket>`) and these two
-// keep their signatures.
-export async function getSpotifyCooldownUntil(): Promise<number> {
-  const v = await getMeta(adminDb(), "spotify_cooldown_until");
-  return v ? Number(v) || 0 : 0;
+// What the cron's /me/player probe last saw (multi-user PLAN §7.3, harvest-policy.ts), written
+// only when the track or the play state changes, so a probe that changes nothing writes nothing.
+// It replaces the single-user harvest gate's two stamps (`player_last_active`,
+// `rp_last_harvest`), which nothing reads from Phase 3. Unreadable = none.
+async function readProbe(u: UserDb): Promise<ProbeState | null> {
+  const v = await getMeta(u, "probe");
+  if (!v) return null;
+  try {
+    const p = JSON.parse(v) as ProbeState;
+    return p?.v === 1 ? p : null;
+  } catch {
+    return null;
+  }
 }
-export async function setSpotifyCooldownUntil(untilMs: number): Promise<void> {
-  // MAX, not overwrite: a later, shorter ban must never SHORTEN a persisted longer one
-  // (audit 2026-08-19, T1.10 — the module-scoped copy in spotify/client.ts already maxes;
-  // the persisted copy silently didn't).
-  const client = await adminDb().client();
-  await client.execute({
-    sql: `INSERT INTO meta (key, value) VALUES ('spotify_cooldown_until', :v)
-          ON CONFLICT(key) DO UPDATE SET
-            value = CASE WHEN CAST(meta.value AS INTEGER) >= CAST(excluded.value AS INTEGER)
-                         THEN meta.value ELSE excluded.value END`,
-    args: { v: String(Math.floor(untilMs)) },
-  });
+async function writeProbe(u: UserDb, p: ProbeState): Promise<void> {
+  await setMeta(u, "probe", JSON.stringify(p));
 }
 
-// The app-wide budget mode (src/lib/budget/, CAPACITY §6), beside the cooldown for the same
-// reason. The daily chores write it; the hot paths read it through a per-process memo of at
+// The app-wide budget mode (src/lib/budget/, CAPACITY §6), in the app database's app_meta
+// beside the cooldowns (multi-user PLAN §4.2: app-wide state is the app's, not a user's). The
+// daily chores write it; the hot paths read it through a per-process memo of at
 // most 10 minutes, so a change reaches every instance within 10 minutes for one meta read per
 // instance per 10 minutes. Meta only: no marker bump.
 const BUDGET_MODE_KEY = "budget_mode";
@@ -3940,7 +3943,7 @@ export async function getBudgetMode(maxAgeMs = BUDGET_MODE_MEMO_MS): Promise<Mod
   const memo = g.__lbBudgetMode;
   if (memo && maxAgeMs > 0 && Date.now() - memo.at < maxAgeMs) return memo.mode;
   try {
-    const v = await getMeta(adminDb(), BUDGET_MODE_KEY);
+    const v = await getAppMeta(BUDGET_MODE_KEY);
     const mode = isMode(v) ? v : null;
     g.__lbBudgetMode = { at: Date.now(), mode };
     return mode;
@@ -3952,7 +3955,7 @@ export async function getBudgetMode(maxAgeMs = BUDGET_MODE_MEMO_MS): Promise<Mod
   }
 }
 export async function setBudgetMode(mode: Mode): Promise<void> {
-  await setMeta(adminDb(), BUDGET_MODE_KEY, mode);
+  await setAppMeta(BUDGET_MODE_KEY, mode);
   g.__lbBudgetMode = { at: Date.now(), mode };
 }
 
@@ -4174,6 +4177,17 @@ function metaStmt(key: string, value: string): InStatement {
   };
 }
 
+/** setMeta that writes no row when the value is already there. True when it wrote. */
+async function setMetaIfChanged(u: UserDb, key: string, value: string): Promise<boolean> {
+  const client = await u.client();
+  const r = await client.execute({
+    sql: `INSERT INTO meta (key, value) VALUES (?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE meta.value IS NOT excluded.value`,
+    args: [key, value],
+  });
+  return r.rowsAffected > 0;
+}
+
 // No write marker here: nothing cached is derived from `meta` (write-marker note).
 async function setMeta(u: UserDb, key: string, value: string): Promise<void> {
   const client = await u.client();
@@ -4209,6 +4223,8 @@ export async function logSpotifyRequest(entry: {
   source?: string;
   /** The user whose token made the call (the Spotify client's owner). */
   uid?: string | null;
+  /** A 429's `reason` (QUOTA_EXCEEDED); null otherwise. */
+  reason?: string | null;
 }): Promise<void> {
   const client = await getTelemetryClient();
   // Store just the endpoint path (no host, no query string) — enough to see which calls
@@ -4224,9 +4240,9 @@ export async function logSpotifyRequest(entry: {
   // that can't see the dominant source is blind (Rem, 2026-08-16). Self-hosted store —
   // the writes cost nothing.
   await client.execute({
-    sql: `INSERT INTO api_log (ts, method, path, status, retry_after, source, user_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    args: [Date.now(), entry.method, p, entry.status, entry.retryAfter, entry.source ?? null, entry.uid ?? null],
+    sql: `INSERT INTO api_log (ts, method, path, status, retry_after, source, user_id, reason)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [Date.now(), entry.method, p, entry.status, entry.retryAfter, entry.source ?? null, entry.uid ?? null, entry.reason ?? null],
   });
   // Prune occasionally rather than on every write.
   if (++apiLogWrites % 256 === 0) await pruneApiLog();
@@ -4350,27 +4366,6 @@ export async function pruneApiLog(): Promise<void> {
     sql: `DELETE FROM api_log WHERE ts < ?`,
     args: [Date.now() - API_LOG_TTL_MS],
   });
-}
-
-/** Isolation events (isolation.ts) newer than `afterTs` (an ISO ts, exclusive; null = the
- *  whole retention window) whose row id is above `afterId`: how many, the newest one's ts and
- *  the highest id. Read by the health check, which keeps the id as row identity (finding 71084-2). */
-export async function isolationEventsAfter(
-  afterTs: string | null,
-  afterId = 0,
-): Promise<{ count: number; newest: string | null; lastId: number | null }> {
-  const client = await getTelemetryClient();
-  const res = await client.execute({
-    sql: `SELECT COUNT(*) AS n, MAX(ts) AS newest, MAX(id) AS last_id FROM client_metrics
-          WHERE event = 'isolation' AND ts > ? AND id > ?`,
-    args: [afterTs ?? "", afterId],
-  });
-  const r = res.rows[0];
-  return {
-    count: r ? Number(r.n) || 0 : 0,
-    newest: r?.newest == null ? null : String(r.newest),
-    lastId: r?.last_id == null ? null : Number(r.last_id),
-  };
 }
 
 /** client_metrics had NO prune at all — unbounded growth with only the last 7 days ever
@@ -4849,12 +4844,14 @@ function percentile(values: number[], p: number): number {
 /** The last 7 days of what the browser measured, in the two shapes the usage page draws (see
  *  the section note): `pages` = per-page percentiles, busiest first; `opens` = the most recent
  *  OPENS_PER_PAGE opens of each page, newest first, each with the ms of every part that
- *  reported. One scan of the window serves both. */
-export async function getClientLoadSpeed(): Promise<ClientLoadSpeed> {
+ *  reported. One scan of the window serves both. A friend's rows (a uid that is not
+ *  `adminUid`) count only in `pages`, which is keyed by page template: none of their opens or
+ *  error messages is listed (multi-user PLAN §6.2 layer 7, §12.2). */
+export async function getClientLoadSpeed(adminUid: string): Promise<ClientLoadSpeed> {
   const client = await getTelemetryClient();
   const cutoff = new Date(Date.now() - CLIENT_METRICS_WINDOW_MS).toISOString();
   const res = await client.execute({
-    sql: `SELECT id, ts, session, page, event, value, meta FROM client_metrics
+    sql: `SELECT id, ts, session, page, event, value, meta, user_id FROM client_metrics
           WHERE ts >= :cutoff ORDER BY id`,
     args: { cutoff },
   });
@@ -4872,8 +4869,10 @@ export async function getClientLoadSpeed(): Promise<ClientLoadSpeed> {
   for (const row of res.rows) {
     const page = String(row.page ?? "");
     const event = String(row.event ?? "");
-    const { pv, meta } = splitMeta(row.meta === null ? null : String(row.meta));
-    if ((event === "js-error" || event === "server-error") && meta) {
+    const friend = row.user_id != null && String(row.user_id) !== adminUid;
+    const { pv: rowPv, meta } = splitMeta(row.meta === null ? null : String(row.meta));
+    const pv = friend ? null : rowPv;
+    if (!friend && (event === "js-error" || event === "server-error") && meta) {
       // server-error rows (instrumentation.ts) were written and surfaced NOWHERE — the
       // digest-decoding they exist for never reached /usage (audit 2026-08-19, T2.16).
       errors.push({
@@ -5049,9 +5048,12 @@ async function benchStore(u: UserDb, store: "core" | "telemetry"): Promise<Bench
 // exported: a caller gets them from forUser(uid), bound to that user's database, so a call
 // that forgets the user does not compile, and nothing at module level can run against "the"
 // database (static check S3 holds the module's exports to the list in
-// tests/isolation/static.test.ts). Phase 1 knows one mapping, OWNER_UID → `lazyboy`; any
-// other uid throws. Phase 2's identity read returns each user's db_name and calls
-// forUserAt with it.
+// tests/isolation/static.test.ts). Which database a uid has is its `users` row's db_name
+// (PLAN §4.2), never a constant: the identity read every request makes, and the claim, call
+// forUserAt with the db_name they read, and forUser(uid) resolves to the last name named in
+// this process. A name that changed (a restore moved the user) is rebuilt before use: the old
+// client and the old open verdict are dropped, so the next statement opens the new database
+// and checks its owner. A uid nothing has named in this process throws.
 const USER_FNS = {
   acquireLock,
   benchStore,
@@ -5060,13 +5062,11 @@ const USER_FNS = {
   findTrackWithPlaylists,
   getAllTimePlays,
   getAllTimeStats,
-  getCaptureHealth,
   getHealthMarks,
   getCleanBackupPref,
   getContextName,
   getContextsFullCheckAt,
   getDailyStats,
-  getHarvestGate,
   getHistoryIndex,
   getHistoryIndexVersion,
   getHistoryManifest,
@@ -5075,12 +5075,12 @@ const USER_FNS = {
   getLastSync,
   getLibraryIndex,
   getLibraryIndexVersion,
-  getLibraryScanAttemptAt,
   getLibrarySyncedAt,
   getLibraryTracks,
   getLikedSignals,
   getMeId,
   getPlaylistSnapshot,
+  getPlaylistSnapshots,
   getPlaylistsSyncedAt,
   getPlaylistTrackOrder,
   getPlaylistTracks,
@@ -5090,6 +5090,7 @@ const USER_FNS = {
   getStoredPlaylist,
   getStoredPlaylists,
   getUniqueSongCount,
+  getUserTz,
   getUserTzOffset,
   hasPlaysBeforeDay,
   homePayloadCurrent,
@@ -5097,6 +5098,8 @@ const USER_FNS = {
   maybeRecomputeAllTimeStats,
   playedTracksInContext,
   readHistorySegment,
+  readProbe,
+  readSavedRows,
   rebuildHomePayload,
   recomputeAllTimeStats,
   recomputeUniqueSongCount,
@@ -5108,17 +5111,18 @@ const USER_FNS = {
   searchHistory,
   setContextsFullCheckAt,
   setHealthMark,
-  setHarvestGate,
-  setLibraryScanAttemptAt,
   setLibrarySyncedAt,
   setSpotifyTokens,
+  setUserTz,
   setUserTzOffset,
   storePlaylists,
   storePlaylistTracks,
+  storeSavedDiff,
   storeSavedTracks,
   unresolvedContextUris,
   unseenContexts,
   upsertStoredPlaylist,
+  writeProbe,
 };
 
 type Bound<F> = F extends (u: UserDb, ...args: infer A) => infer R ? (...args: A) => R : never;
@@ -5129,33 +5133,32 @@ export type UserStore = {
   storeEpoch(): Promise<string>;
 } & { readonly [K in keyof typeof USER_FNS]: Bound<(typeof USER_FNS)[K]> };
 
-/** Phase 1's directory: the owner's uid names Rem's database; any other uid has none. */
-function phase1DbName(uid: Uid): string {
-  if (uid !== phase1Owner()) throw new Error(`no database is mapped to user ${uid}`);
-  return PRIMARY_DB;
-}
-
-/** A user's data, bound to their database. Throws for a uid with no database. */
+/** A user's data, bound to the database their `users` row names, as this request's identity
+ *  read (or the claim) read it. Throws for a uid nothing has named in this process. */
 export function forUser(uid: Uid): UserStore {
-  return forUserAt(uid, phase1DbName(uid));
+  const dbName = userDbNames().get(uid);
+  if (!dbName) throw new Error(`no database is named for user ${uid}: the identity read or the claim names it`);
+  return forUserAt(uid, dbName);
 }
 
-/** The same, at a named database: what forUser resolves to, what Phase 2's identity read
- *  calls with the user's db_name, and what the tests use for their per-user files. The open's
- *  owner check is what stands between a wrong name and someone else's data. */
+/** The same, at a named database: what the identity read and the claim call with the user's
+ *  db_name, and what the tests use for their per-user files. It records the name for forUser,
+ *  rebuilding the entry when the name changed. The open's owner check is what stands between a
+ *  wrong name and someone else's data. */
 export function forUserAt(uid: Uid, dbName: string): UserStore {
+  const names = userDbNames();
+  const was = names.get(uid);
+  if (was !== dbName) {
+    if (was !== undefined) {
+      openedDbs().delete(openKey(uid, was));
+      userClients().delete(was);
+    }
+    names.set(uid, dbName);
+  }
   const u = userDb(uid, dbName);
   const store: Record<string, unknown> = { uid, dbName, storeEpoch: () => u.epoch() };
   for (const [name, fn] of Object.entries(USER_FNS)) {
     store[name] = (...args: unknown[]) => (fn as (u: UserDb, ...a: unknown[]) => unknown)(u, ...args);
   }
   return Object.freeze(store) as unknown as UserStore;
-}
-
-/** The admin's database, for the app-wide rows that live there until Phase 2's app database
- *  (the Spotify cooldown). Throws when OWNER_UID is unset. */
-function adminDb(): UserDb {
-  const owner = phase1Owner();
-  if (!owner) throw new Error("OWNER_UID is unset: there is no admin database");
-  return userDb(owner, PRIMARY_DB);
 }

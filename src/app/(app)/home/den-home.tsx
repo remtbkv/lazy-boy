@@ -7,7 +7,7 @@ import { clockTime, exactTimeShort, formatDuration, timeAgo } from "@/lib/format
 import { cn } from "@/lib/utils";
 import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/search-perf";
 import { patchHistoryPayload } from "@/lib/history-patch";
-import { iso, type HistoryPayload } from "@/lib/history-days";
+import { DAILY_STATS_DAYS, iso, type HistoryPayload } from "@/lib/history-days";
 import {
   foldHandoff,
   handoffBeaconMeta,
@@ -435,7 +435,7 @@ export function DenHome({
     // pressing "See all" after an hour of listening replaced the live strip with the
     // mount-time snapshot (audit 2026-08-19, T2.7).
     if (!allDailyPromise.current || Date.now() - allDailyPromise.current.at > 60_000) {
-      allDailyPromise.current = { p: dailyStatsAction(100000), at: Date.now() };
+      allDailyPromise.current = { p: dailyStatsAction(DAILY_STATS_DAYS), at: Date.now() };
     }
     return allDailyPromise.current.p;
   };
@@ -1041,6 +1041,7 @@ export function DenHome({
       // guards judged. A private-session song's row carries no value: like its meta
       // (handoffBeaconMeta), it keeps only that it was private and how long it played (/privacy).
       const vsEnd = p.endAt === null ? undefined : Date.now() - p.endAt;
+      // The track by its id, never its name (handoffBeaconMeta, multi-user PLAN §13.1).
       const verdict = (v: string) =>
         recordAppEvent("handoff", handoffBeaconMeta(v, p, { ran, endedAt, pred: predId, now: Date.now(), vsEndMs: vsEnd }), p.privateSession ? undefined : vsEnd);
       // The guards live in src/lib/handoff.ts (pure, known-answer tested — they killed

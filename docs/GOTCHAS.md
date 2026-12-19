@@ -31,7 +31,8 @@ instead of re-investigating. (Pairs with `CLAUDE.md`, `AGENTS.md`, and the other
   restart dev clean. To just typecheck without disturbing dev, prefer `npx tsc --noEmit`
   (the app; it skips *.test.ts) and `npx tsc --noEmit -p tsconfig.tests.json` (the tests).
 - **Session is a 30-day persistent JWT** (`src/lib/auth.ts`); the cookie just marks
-  who's logged in. **Spotify tokens live in the DB** (`meta.spotify_tokens`), which
+  who's logged in. **Spotify tokens live in the DB** (`user_tokens` in the app database,
+  encrypted, since multi-user Phase 2), which
   is the source of truth, NOT the cookie. This exists because Spotify's PKCE refresh
   token **rotates on every use**: with tokens in the cookie, a page refresh fires
   several concurrent requests that each refresh with the same (soon-invalidated)
@@ -162,11 +163,10 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   body ("The user is not registered for this application..."). Auth.js JSON-parsed it and
   showed its generic "problem with the server configuration" page (production, 2026-10-14).
   `src/lib/spotify/userinfo.ts` now reads `/v1/me` for the provider and the signIn callback
-  sends that case to `/login?error=SpotifyNotRegistered`. Letting the person in is the
-  dashboard's User Management list, and Phase 1 has one user (every sign-in is stamped with
-  `OWNER_UID` and writes its tokens over the owner's `spotify_tokens` row in Rem's database,
-  `spotify_tokens_dev` outside production), so the owner-only guard (`lib/owner.ts`) refuses
-  any other account even once allowlisted.
+  sends that case to `/login?error=SpotifyNotRegistered`. Letting the person in takes both
+  the dashboard's User Management list and an invite in the app database: an allowlisted
+  account with no `users` row is refused (AccessDenied) unless it carries the request cookie
+  of an invite Rem approved, under `SIGNUPS=invite` (`identity-read.ts resolveSignIn`).
 - **The same song carries different track ids in different places (relinking /
   duplicate releases).** A track stored in a playlist and the *same* track as it
   comes back from `/me/player/recently-played` can have **different ids** (market
@@ -188,9 +188,10 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   libSQL (`playlists` table in `src/lib/db.ts`, native order). `/home` and
   `/playlists` read it **on render — no Spotify call**, so pages are
   instant and never block/rate-limit on a library scan. Freshness is the **cron
-  tick's** job: `/api/cron/sync` (every 2 min, no session) re-runs the full scan
-  whenever the store is >30 min old (120 in economy; never in freeze, see "Freeze stops the
-  cron's library rescans" below) — that is the authoritative refresh.
+  tick's** job: `/api/cron/sync` (no session) rescans one user a tick, each user every
+  30 min while they listen and 150 min idle (`sync_state.next_rescan_at`) — that is the
+  authoritative refresh. Economy and freeze slow or stop the cron's rescans (see "Freeze stops
+  the cron's library rescans" below).
   `playlists-sync.tsx` (client) is only the fallback: it fires
   `POST /api/playlists/sync` when the store is empty or >2 h stale, which in
   practice means a cold start or a dead cron. That POST returns a task id
@@ -260,39 +261,57 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   listening). A heavy user can do hundreds of plays/day, so a once-a-day poll loses
   most of them — don't "optimize" the sync down to infrequent.
 - **History sync runs without `setInterval`** (serverless has no long-running process),
-  and there is **no manual sync button** — it's fully automatic. One shared core
-  (`syncRecentPlays`), triggered by: **in-app polling** while the site is open
-  (`SyncOnLoad` → `POST /api/sync` on load, on tab-focus, and every 2 min in normal mode,
-  5 min in economy and freeze (the interval each reply carries, `lib/budget/sync-interval.ts`);
-  in freeze the route harvests nothing (`skipped: "freeze"`); server skips
-  if synced <60 s ago, or if another POST claimed the window <60 s ago (`acquireLock("onload-sync")`,
-  a `lock:onload-sync` row in `meta` taken after that check, so of overlapping POSTs one syncs,
-  and a claim whose sync failed still holds its 60 s), and a failed claim skips too
-  (`skipped: "store unavailable"`) — so an open tab is effectively live, and the home history view also
-  re-reads on the same interval); and the **app-closed coverage** path — an **external pinger**
-  hitting `/api/cron/sync` with the stored token every 2 min (the Zenbook's user timer
-  `lazyboy-cron-sync.timer`, and the cron-job.org job with its own secret; next bullet), with a daily **Vercel Cron** (`vercel.json`) as the backstop. Every scheduled hit carries `Authorization: Bearer $CRON_SECRET`
+  and there is **no manual sync button** — it's fully automatic. One shared step per user
+  (`sync/step.ts`, run by the tick in `sync/tick.ts`), triggered by: the **two pingers** on
+  `/api/cron/sync` (the Zenbook's user timer `lazyboy-cron-sync.timer` on even minutes, and
+  cron-job.org with its own secret on odd ones; next bullet), with a daily **Vercel Cron**
+  (`vercel.json`) as the backstop; and the **open app** (`SyncOnLoad` → `POST /api/sync`: a
+  load or a return to the tab runs the step at once, the 2-minute timer only when no tick has
+  run in 5 minutes; the timer's interval is the one each reply carries, 2 min in normal mode and
+  5 in economy and freeze, `lib/budget/sync-interval.ts`). Every scheduled hit carries `Authorization: Bearer $CRON_SECRET`
   or, from cron-job.org, `Bearer $CRON_SECRET_EXT` (fail-closed: an unset secret matches nobody, so the pinger holding it is refused; `src/lib/cron-auth.ts`). A GitHub Actions cron drove this at
   first but was removed — GitHub schedules best-effort and real spacing stretched to hours,
   which loses plays against the 50-play window; a dedicated pinger holds a tight cadence.
   A rotation of `CRON_SECRET` must update every copy listed in `docs/SECURITY.md`; a pinger
   left holding the old one fails with a 401 that nothing reports (both the cron-job.org job
   and the Zenbook's root `lazyboy-sync.timer` sat failing that way for months).
-- **Two pingers share one tick per 90 s, so most of their calls do nothing, and cron-job.org's
-  history says nothing.** `/api/cron/sync` stamps the `meta` row `lock:tick` before any work
-  (`acquireLock("tick", 90_000)`); a call inside the window answers 200 `skipped: "recent tick"`.
-  So calling the route twice to test it runs one tick, and a reply with `skipped` is health, not a
-  fault. A failed stamp skips the tick too (`skipped: "store unavailable"`): nothing gets past the
-  guard without it, or a leaked secret in a loop would reach Spotify. `CRON_SECRET_EXT`
-  (cron-job.org) opens `/api/cron/sync` and `/api/cron/health` and nothing else, and on sync always gets a bare `{"ok":true}` at once, before its
-  tick runs in `after()`, even when capture is broken: the owner alarm (503 "no token") answers `CRON_SECRET` alone, read before the stamp so
-  it does not depend on which pinger ticked. To see what ticks did, read the Zenbook's `ping.log`,
-  never cron-job.org's execution history. Never fold `CRON_SECRET_EXT` into `cronAuthorized()`: that
+- **Two pingers share one tick per 45 s, so with both alive the app ticks every minute and
+  each user is still probed every 2 minutes.** `/api/cron/sync` stamps `app_meta.tick_at`
+  before any work (a compare-and-set, `stampTick`); a call inside the window answers 200
+  `skipped: "recent tick"`. So calling the route twice to test it runs one tick, and a reply
+  with `skipped` is health, not a fault. A failed stamp or claim ends the tick (`skipped:
+  "store"`): nothing gets past the guard without it. Users are due on a 2-minute lattice offset
+  by their uid (`nextDue`), so the even minute's tick serves some and the odd minute's the
+  rest; a user's next due time moves only when their step is released. The Zenbook's timer
+  must fire near the top of its minute (`OnCalendar=*:0/2`, `AccuracySec=1s`): systemd's
+  default accuracy places it anywhere in the minute, and past :15 every cron-job.org tick lands
+  inside the 45-s window and is skipped (capture is fine, the cadence halves). `CRON_SECRET_EXT`
+  (cron-job.org) opens `/api/cron/sync` and `/api/cron/health` and nothing else, and on sync
+  always gets a bare `{"ok":true}` at once, before
+  its tick runs in `after()`, even when capture is broken: the owner alarm (503 `no-token`,
+  `admin-status`, `decrypt`) answers `CRON_SECRET` alone, read from the app database before the
+  stamp so it does not depend on which pinger ticked. The Zenbook's body names the admin's step
+  with its trigger and count and a friend's by its code alone, so `ping.log` never records when
+  a friend listens (RULES 11). To see what ticks did, read the Zenbook's `ping.log`, never
+  cron-job.org's execution history. Never fold `CRON_SECRET_EXT` into `cronAuthorized()`: that
   would open the daily chores, the store bench and the usage check to a third party (PLAN §5.5).
+- **The tick's probe is `/me/player` alone, and most ticks harvest nothing.** It reports the
+  active device's track (and 204 only when no device is active), which is all the harvest
+  policy needs (`harvest-policy.ts`). What it saw lives in the user's `meta.probe`, written only
+  when the track or the play state changes. A harvest (one recently-played call, the scarce
+  bucket) runs on a track change, the session's tail and one retry ~5 minutes after it, 25
+  changes, the hourly backstop, or the open app's catch-up; each is tagged `harvest:<trigger>`
+  in `api_log.source`, which is how Phase 3's soak counts them (~150 a day for Rem against 280
+  before). A probe that changes nothing writes nothing and harvests nothing: a quiet tick is
+  one Spotify call per user and a few app-database statements (the stamp, the claim, each
+  user's token read and release), none in the users' own databases.
 - **Day buckets use the user's timezone, sent from the browser — never `'localtime'`.**
   Turso runs in UTC, so `date(played_at, 'localtime')` would bucket by UTC and plays after
   UTC-midnight show up on "tomorrow." Spotify's API has no user timezone, so `TimezoneCookie`
-  writes the browser's UTC offset to a `tzoffset` cookie; `tzOffsetMinutes()` reads it.
+  writes the browser's UTC offset to a `tzoffset` cookie; `tzOffsetMinutes()` reads it. It also
+  writes the IANA zone (`tzname`), which `/api/sync` stores as the user's `user_tz` when it
+  changes: the Home payload is built on the write path, with no cookie, and buckets in that zone
+  (New York until a browser has published one), its DST check against it (design C §3.3).
   `getDailyStats` shifts each play by that offset in JS to bucket by local day; `getPlaysByDay`
   applies it in SQL via `date(played_at, '±N minutes')` (`localDay()` in `db.ts`). Caveat: one
   current offset is applied to all rows, so plays within ~1h of a
@@ -776,6 +795,41 @@ needed. Interactive request-path callers still pass the plain string (fresh for 
 except Save queue: its walk mutes the device and can run past a minute, and the request's token
 can have only 60 s left, so it takes `refreshingToken()` too (finding 8024-2, lane 8055).
 
+## Tab switching: the last choice decides, and Next 16.2's router queue is patched
+
+Rem, Oct 26, 2026: a run of ←/→ ended on Playlists seconds after his last ← had brought Home
+back, while he typed in Home's search. Two causes, either one enough (lane 0597):
+
+- **The handler moved from the committed route.** `chrome.tsx` computed the next tab from
+  `usePathname()`, which only moves when a navigation commits. While Playlists was still loading,
+  a second → pushed Playlists again and a ← on Home was dropped as "already at the left end"; the
+  first push was never cancelled and landed ~2 s later. Presses now move from the place the
+  person last chose (`lib/tab-nav.ts`); a ← back to the page on screen navigates to it, which is
+  what makes Next discard the push still loading. The highlight moves at the press, focus follows
+  the choice (so Enter opens it, not the tab left behind), and the page on screen is `inert`
+  while the choice loads (`data-lb-page` in the layout, at most 8 s), so no click or key acts on
+  a page the person has left.
+- **Next 16.2's router queue keeps a navigation it was told to drop.** When a discarded action
+  (a navigation, or a server action a navigation superseded) settles, `runRemainingActions`
+  advances `pending` past the navigation that replaced it; the next dispatch finds the queue idle
+  and does not discard that navigation, so it settles after the newer one and becomes the
+  router's state without being on screen. The next server action renders it, because
+  server-action-reducer returns `state` when nothing was revalidated, and on Home server actions
+  run on mount, on refresh and while typing before the search index loads. Measured with the
+  handler fixed and the queue not: 7 of 40 randomized runs committed Playlists after the last
+  key, six of them through a server action whose POST went to `/playlists` while Home was on
+  screen. Next 16.3.0 fixed it upstream;
+  `scripts/patch-next-router-queue.mjs` applies the same change to the installed 16.2.x on every
+  `npm install` (`postinstall`), to `dist/` and `dist/esm/` (the client bundle's copy). A Next it
+  does not recognise fails the install; from 16.3.0 on, delete the script. A node_modules cloned
+  instead of installed is unpatched until the script runs. `chrome.tsx` also sends the person
+  back when a place they left commits, replace and no scroll, as the second line.
+
+Known answers: `tests/tab-nav.test.ts` (the steps), `tests/next-router-queue.test.ts` (the queue,
+patched and not). In a browser, against a production build: `node tests/rehearsal/late-actions.mjs`
+(each cause on cue, plus the Save-queue bubble a finished save used to close); on today's code
+before the fix it failed 9 of 12 runs, after it 12 of 12 pass.
+
 ## Server actions must rethrow Next's control-flow errors
 
 `getSpotify()` handles a dead session by calling `redirect("/login")` — which works by
@@ -790,7 +844,7 @@ that line first in any new action's catch.
 ARCHITECTURE.md "The budget" has the design. What bites:
 
 - **The health check turns red (500, e-mail through cron-job.org) for two budget reasons.**
-  `budget`: `meta.budget_mode`, or any dimension in the latest daily record, is economy or
+  `budget`: `app_meta.budget_mode`, or any dimension in the latest daily record, is economy or
   freeze (the chores write the record before the mode, so a failed mode write leaves only the
   record saying it), i.e. some dimension's projected month is
   past 60% of its hard limit (or was, and has not fallen to 50%); `/usage`'s budget table says
@@ -845,7 +899,7 @@ ARCHITECTURE.md "The budget" has the design. What bites:
 Once the app's data lives on Turso, the Zenbook's sqld keeps the telemetry tables and a frozen
 copy of the old core tables. Anything still pointing core statements at it — a tab pinned to an
 old deployment, a dev server on an old `.env.local`, a script — would write plays or a rotated
-Spotify token where nobody reads them, silently. While `~/lazyboy-sqld/FENCE_CORE` exists the
+Spotify token where nobody reads them, silently. While `/srv/lazyboy-sqld/FENCE_CORE` exists (`~/lazyboy-sqld/FENCE_CORE` is a link to it; `rm` the real file) the
 meter answers **503** to any request carrying a statement that names a core table after
 `FROM`, `JOIN`, `INTO`, `UPDATE` (`UPDATE OR IGNORE` too), `TABLE`, `ON`, a comma in a `FROM`
 list (also after a join's `ON` or `USING (…)` constraint, `JOIN c ON 1 = 1, plays`; an
@@ -902,6 +956,17 @@ the DNS-blip ladder unreachable for every store query — they are all POSTs. `m
 buffers the body once and builds a fresh Request per attempt; `tests/store-fetch.test.ts`
 pins it. Don't "simplify" it back to passing `input` through.
 
+## A statement's args must be exactly its parameters
+
+A local `file:` database binds the args it is given, ignores the ones the SQL does not name and
+leaves a parameter with no arg NULL. sqld and Turso refuse both (`ARGS_INVALID: ... too many
+parameters, expected 1 found 2` / `value for parameter :b not found`; Turso cloud: `Number of
+arguments mismatch`). On Oct 22 Phase 3's claim batch handed one shared args object to statements
+that each used part of it: 2,200 tests passed, and every production tick threw at the claim
+(lane 23). So each statement gets its own args object with exactly its names, and the suites'
+client applies the rule (`tests/stubs/libsql-client.mjs`, aliased in `vitest.config.ts` and
+preloaded into the scripts a test spawns; the cases, measured on sqld, are `tests/turso-args.test.ts`).
+
 ## Simplified vs traditional Han are different strings
 
 The same song is in this store twice under two scripts, because Spotify hands the title out
@@ -948,6 +1013,19 @@ via `COALESCE`). Transient failures throw instead and stay unresolved for the ne
 The cache is self-healing: negative rows carry a `checked_at` and are re-tried after ~30
 days (`NEGATIVE_RECHECK_MS`), never-seen contexts always first — so if the app ever leaves
 dev mode, names fill in on their own within a month. No manual cleanup.
+
+## A revalidating server action refreshes the page you are on
+
+`mergeAction`, `startCleanAction`, `saveQueueAction` and `saveCompareDiffAction` call
+`revalidatePath("/playlists")`. Called from Home's dock, the answer carries
+`x-action-revalidated: 1`, and Next's client then refreshes the page being viewed (`/home`)
+in place (`server-action-reducer.js`: `FreshnessPolicy.RefreshAll`): Home's server render runs
+again and its tree is reconciled, right as the sheet leaves. Two things followed from that,
+both recorded by lane 0598 (2026-10-26): the greeting, drawn with `Math.random()` per server
+render, swapped under the leaving sheet (it is now kept per mount, `home/stable-text.tsx`), and
+in two of the first runs a long frame right after the action answered (199 and 233 ms) let the
+old timer-based exit unmount the sheet before it had played (at opacity 0.89 and 1.00). Anything on Home that must hold still through a dock action has to
+survive a same-route refresh, and a dock exit ends on its own transitions (`exitDone`).
 
 ## Deployment skew + stale tabs
 

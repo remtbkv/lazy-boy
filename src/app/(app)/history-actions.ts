@@ -3,17 +3,15 @@
 import { unstable_rethrow } from "next/navigation";
 import { afterResponse } from "@/lib/after-response";
 import { requireActionUser, RetryableAuthError } from "@/lib/require-user";
-import { getSpotify } from "@/lib/session";
-import { syncRecentPlays } from "@/lib/sync/history";
 import { forUser, ledgerAdd, type DayStats, type StoredPlaylist, type TrackStats, type UserStore } from "@/lib/db";
+import { DAILY_STATS_DAYS } from "@/lib/history-days";
 import type { HistoryManifest } from "@/lib/history-segments";
-import { currentMode } from "@/lib/budget/mode";
-import { SYNC_ON_LOAD } from "@/lib/budget/modes";
 import { tzOffsetMinutes } from "@/lib/tz";
 import { ALL_TIME_LIMIT } from "@/app/(app)/home/memory-rows";
+import { allowUserCall, SEARCH_PLAYS_LIMIT } from "@/lib/user-bucket";
 
-// Listen-history data actions for Home — DB reads only, except refreshHistoryAction (below),
-// which is the one that talks to Spotify. Every one of them returns personal data, so each
+// Listen-history data actions for Home — DB reads only; from Phase 3 that includes
+// refreshHistoryAction (below), which used to harvest. Every one of them returns personal data, so each
 // gates first: the layout already redirects anyone without a session, but an action is a
 // public endpoint and has to check for itself. The gate is requireActionUser's (PLAN §5.1,
 // §5.4): a session whose grant is gone is refused here as on the pages, and the store it
@@ -72,12 +70,13 @@ export async function dayTracksAction(day: string): Promise<TrackStats[]> {
   return store.getPlaysByDay(day, tz);
 }
 
-/** Older day stats — the strip starts with the recent window and extends on demand. */
+/** Older day stats — the strip starts with the recent window and extends on demand. Only the
+ *  width Home sends (PLAN §6.6): any other is refused before a read. */
 export async function dailyStatsAction(days: number): Promise<DayStats[]> {
   const store = await gatedRead();
-  if (!store) return [];
+  if (!store || days !== DAILY_STATS_DAYS) return [];
   const tz = await tzOffsetMinutes(store);
-  return store.getDailyStats(tz, Math.min(days, 100000));
+  return store.getDailyStats(tz, DAILY_STATS_DAYS);
 }
 
 /** Most-played all-time — fetched on demand when the All time view is opened. */
@@ -96,9 +95,9 @@ export type HistoryRefresh = {
    *  lands on the correct day even when the local date has just rolled over. */
   day: string | null;
   tracks: TrackStats[] | null;
-  /** The plays this sync just landed (newest first), so the client can patch its
-   *  in-memory search index instantly — the server payload only rebuilds every 10 min
-   *  (db.ts, the slow marker). An indexed read of `added` rows, bounded by the delta. */
+  /** The plays the store holds that the client's index is missing (newest first), so the
+   *  client can patch its in-memory search index instantly — the server payload only rebuilds
+   *  every 10 min (db.ts, the slow marker). An indexed read bounded by the delta. */
   newPlays: TrackStats[] | null;
   /** More plays are newer than the client's held minute than one refresh carries
    *  (HISTORY_DELTA_MAX): `newPlays` is null and the client refetches the history payload. */
@@ -125,15 +124,17 @@ const NO_REFRESH: HistoryRefresh = {
   newPlays: null,
 };
 
-/** Pull new plays from Spotify into the local store, then re-read what's on screen.
+/** Re-read what's on screen from the user's store.
  *
- *  This is the ONE action here that talks to Spotify — every other read is DB-only. Without
- *  it the page renders whatever was last written to the store and never notices a song
- *  finishing, which is exactly the bug it fixes.
+ *  It calls nobody (multi-user PLAN §7.6, decision 15): it used to harvest recently-played on
+ *  every call, with no debounce, from every open tab, and was one more concurrent writer of
+ *  the derived state. The cron's tick stores each play within about two minutes of its end;
+ *  until it does, the browser's provisional row (optimistic-play.ts, handoff.ts) stands in.
+ *  `added` is always 0 now; the delta in `newPlays` carries whatever the tick stored.
  *
  *  `want` is the view the client is currently showing, so a single round-trip refreshes the
  *  strip, the all-time totals AND the visible rows:
- *    "latest"  — following the newest day (resolved AFTER the sync, so a midnight rollover
+ *    "latest"  — following the newest day (resolved server-side, so a midnight rollover
  *                moves you onto the new day instead of stranding you on yesterday)
  *    "all"     — the all-time list
  *    null      — a pinned past day (frozen history — the rows cannot change, so don't refetch
@@ -146,44 +147,30 @@ export async function refreshHistoryAction(
   want: "latest" | "all" | null,
   days: number,
   // The newest play minute the client's in-memory search index already holds. The delta
-  // returned in `newPlays` is computed against THIS, not against what this call inserted:
-  // a play the cron tick synced seconds earlier is just as missing from the client's index
-  // as one we insert here, and `added` alone would skip it.
+  // returned in `newPlays` is computed against THIS: a play the cron tick stored seconds
+  // earlier is missing from the client's index until then.
   sinceMinute: number | null = null,
   // Whether to answer with the segment manifest too (HistoryRefresh.manifest).
   wantManifest = false,
 ): Promise<HistoryRefresh> {
-  // getSpotify() throws a login REDIRECT when there's no token. Returning empty instead
-  // keeps a signed-out caller from being bounced mid-render — no session, nothing to sync.
+  // A refused caller gets the empty answer rather than a redirect mid-render.
   const store = await gated();
   if (!store) return NO_REFRESH;
   try {
-    // In freeze the harvest is the cron tick's alone, as on /api/sync (CAPACITY §6): no token
-    // read, no recently-played call, and the answer below comes from the store as it stands.
-    const harvest = SYNC_ON_LOAD[await currentMode()];
-    const { added } = harvest
-      ? await syncRecentPlays(await getSpotify(store.uid, "home-sync"), store)
-      : { added: 0 };
     // This fires every 120 s from an open tab, twice per track change and on visibility, so
-    // it is the term an open tab contributes. Only the sync plus this action's own bounded
-    // head/delta check are charged here — the strip, the day and the all-time list below are
-    // ledgered under their own readers, and counting them twice would hide a real residual.
-    // A frozen call ran no sync, so only the head/delta check is charged. The head/delta
-    // check is charged the rows its reads returned (finding 70146-7: a flat 5 under-charged
-    // the steady-state 50-row read), so the charge waits for those reads to settle, and is
-    // made whether they succeed or fail, as it was before them.
+    // it is the term an open tab contributes. Only this action's own bounded head/delta check
+    // is charged here — the strip, the day and the all-time list below are ledgered under
+    // their own readers, and counting them twice would hide a real residual. It is charged
+    // the rows its reads returned (finding 70146-7: a flat 5 under-charged the steady-state
+    // 50-row read), so the charge waits for those reads to settle, and is made whether they
+    // succeed or fail, as it was before them.
     let deltaRows = 0;
     const readNewest = async (limit: number) => {
       const rows = await store.searchHistory("", limit);
       deltaRows += rows.length;
       return rows;
     };
-    const charge = () =>
-      afterResponse(() =>
-        harvest
-          ? store.ledgerSyncCall("history_refresh", added, deltaRows)
-          : ledgerAdd("history_refresh", deltaRows),
-      );
+    const charge = () => afterResponse(() => ledgerAdd("history_refresh", deltaRows));
     let historyBehind = false;
     // The plays the client's index is missing, for its instant search patch.
     // searchHistory with an empty query is "newest N plays, one row each" via
@@ -192,7 +179,7 @@ export async function refreshHistoryAction(
     // (below), so the 50-row read runs whenever the client holds the newest minute, not only
     // when there is a delta.
     const newPlaysRead = (async (): Promise<TrackStats[] | null> => {
-      if (sinceMinute == null) return added > 0 ? readNewest(Math.min(added, 50)) : null;
+      if (sinceMinute == null) return null;
       const head = await readNewest(1);
       const newest = head[0] ? Math.floor(Date.parse(head[0].lastPlayed) / 60000) : null;
       // `>=` on the boundary minute, not `>`: a second play landing in the SAME minute
@@ -243,7 +230,7 @@ export async function refreshHistoryAction(
         : day
           ? await store.getPlaysByDay(day, tz)
           : null;
-    return { ok: true, added, daily, allTime, day, tracks, newPlays, historyBehind, ...(manifest ? { manifest } : {}) };
+    return { ok: true, added: 0, daily, allTime, day, tracks, newPlays, historyBehind, ...(manifest ? { manifest } : {}) };
   } catch (e) {
     // A missing/expired session throws a redirect — let it through rather than reporting it
     // as a failed sync.
@@ -263,5 +250,7 @@ export async function searchPlaysAction(query: string): Promise<TrackStats[]> {
   if (!store) return [];
   const q = query.trim();
   if (!q) return [];
+  // An unindexable LIKE per call: ten a minute per user per instance (PLAN §6.6).
+  if (!allowUserCall("search-plays", store.uid, Date.now(), SEARCH_PLAYS_LIMIT.limit, SEARCH_PLAYS_LIMIT.windowMs)) return [];
   return store.searchHistory(q, 500);
 }

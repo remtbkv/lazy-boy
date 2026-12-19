@@ -4,30 +4,39 @@
 //   - the in-flight refresh is a Map<Uid, Promise>. As one promise per process it would let a
 //     second user's concurrent refresh join the first's and receive the first's tokens (01e A2);
 //   - the cross-instance refresh lock, the stored row and every write are per uid, through a
-//     `TokenStore` (Phase 1: the owner's plaintext row in `meta`, token-store-owner.ts; Phase 2:
-//     `user_tokens`, encrypted);
+//     `TokenStore` (Phase 2: `user_tokens`, encrypted, token-store-app.ts);
 //   - a token object names its owner, and `setTokens` / `assertTokenOwner` refuse a mismatch,
-//     so a refactor that shares a promise or cache across users fails on the first mixed call.
+//     so a refactor that shares a promise or cache across users fails on the first mixed call,
+//     and record a `token-owner` isolation event first (PLAN.md §6.5);
+//   - a refresh writes, and a dead grant clears, only over the row it read (Phase 2, security
+//     R3-R4): a refresh that read the old grant before a sign-in cannot overwrite the new one,
+//     and one finishing after the deletion job removed the row stores nothing.
 // The refresh rules themselves (retries, the fresh-token veto, the lock and its waits) are the
 // single-user code's, unchanged; their comments say why each is there.
 import "server-only";
 import type { SpotifyTokens } from "@/lib/db";
 import type { Uid } from "@/lib/identity";
+import { reportIsolation } from "@/lib/isolation";
 
 const TOKEN_URL = "https://accounts.spotify.com/api/token";
 
 export type UserTokens = SpotifyTokens & { uid: Uid };
 
+/** What a store hands back: the tokens, and `rev`, an opaque version of the row they came from
+ *  (Phase 2: its blob), which a refresh's write and a clear must name. */
+export type StoredTokens = SpotifyTokens & { rev: string };
+
 export interface TokenStore {
-  get(uid: Uid): Promise<SpotifyTokens | null>;
-  /** With `fromRefreshToken`, writes only while the row still holds that refresh token (the
-   *  refresh's write: a logout's delete or a new sign-in in between wins, 70117-2). With `null`,
-   *  writes only while there is no row (the cookie-token migration after it read none, 70190-1). */
-  set(uid: Uid, t: SpotifyTokens, fromRefreshToken?: string | null): Promise<void>;
-  /** With `ifRefreshToken`, deletes only while the row still holds that refresh token and its
-   *  `expiresAt` is at or before `freshAfterS` (epoch seconds), so a grant written after the
-   *  caller's read is kept (clearTokensIfStale, 70967-1). Without it, a bare delete (logout). */
-  clear(uid: Uid, ifRefreshToken?: string, freshAfterS?: number): Promise<void>;
+  get(uid: Uid): Promise<StoredTokens | null>;
+  /** A sign-in's write: insert or replace, only while the user is live; throws if nothing landed. */
+  set(uid: Uid, t: SpotifyTokens): Promise<void>;
+  /** A refresh's write, only over the row `read` came from; false when that row moved on or is gone. */
+  update(uid: Uid, t: SpotifyTokens, read: StoredTokens): Promise<boolean>;
+  /** Clear only the row `read` came from. */
+  clear(uid: Uid, read: StoredTokens): Promise<void>;
+  /** Log out: the row goes, whatever it holds, so capture stops (RULINGS Oct 15 1:33 PM); a
+   *  refresh racing it then stores nothing, since its write names a row that is gone. */
+  remove(uid: Uid): Promise<void>;
   /** A cross-instance lease on this user's refresh; the owner string, or null if held. */
   lock(uid: Uid, ttlMs: number): Promise<string | null>;
   unlock(uid: Uid, owner: string): Promise<void>;
@@ -143,7 +152,15 @@ export async function refreshAccessToken(refreshToken: string): Promise<SpotifyT
 
 export const isFresh = (t: SpotifyTokens) => Date.now() / 1000 < t.expiresAt - 60;
 
-export function createTokenCore(store: TokenStore) {
+export type TokenCoreOptions = {
+  /** Phase 4a (PLAN.md §5.4 step 1): a dead grant on the request path stops and keeps instead of
+   *  clearing the row, so the tick's confirming refresh 10 minutes later can ask again. Called once
+   *  the row is shown to still hold the refresh token that died. Without it, the row is cleared
+   *  (the single-user rule). */
+  onDeadGrant?: (uid: Uid) => Promise<void>;
+};
+
+export function createTokenCore(store: TokenStore, opts: TokenCoreOptions = {}) {
   const own = (uid: Uid, t: SpotifyTokens): UserTokens => ({
     uid,
     accessToken: t.accessToken,
@@ -151,28 +168,60 @@ export function createTokenCore(store: TokenStore) {
     expiresAt: t.expiresAt,
   });
 
-  function assertTokenOwner(t: UserTokens, uid: Uid): void {
-    if (t.uid !== uid) throw new Error(`token owner mismatch`);
+  async function assertTokenOwner(t: UserTokens, uid: Uid): Promise<void> {
+    if (t.uid === uid) return;
+    await reportIsolation("token-owner", uid);
+    throw new Error(`token owner mismatch`);
+  }
+
+  // A row as read: the tokens, owned, and the version a write over it must name.
+  type Row = { t: UserTokens; read: StoredTokens };
+  async function readRow(uid: Uid): Promise<Row | null> {
+    const r = await store.get(uid);
+    return r ? { t: own(uid, r), read: r } : null;
   }
 
   async function getStored(uid: Uid): Promise<UserTokens | null> {
-    const t = await store.get(uid);
-    return t ? own(uid, t) : null;
+    return (await readRow(uid))?.t ?? null;
   }
 
+  /** A sign-in's write (the store lands it only while the user is live). */
   async function setTokens(uid: Uid, t: UserTokens): Promise<void> {
-    assertTokenOwner(t, uid);
+    await assertTokenOwner(t, uid);
     await store.set(uid, t);
+    knownDead.delete(uid);
   }
 
-  // The refresh's write: a compare-and-set on the refresh token it refreshed from, like
-  // clearTokensIfStale. A logout's delete that lands during the token call stays deleted
-  // instead of the refresh writing the grant back (70117-2); sign-in keeps setTokens' upsert.
-  // The jwt callback's cookie-token migration also writes through it: on the row's refresh token
-  // when it read a row (70165-1), and with null, insert-if-absent, when it read none (70190-1).
-  async function setRefreshedTokens(uid: Uid, t: UserTokens, fromRefreshToken: string | null): Promise<void> {
-    assertTokenOwner(t, uid);
-    await store.set(uid, t, fromRefreshToken);
+  // The refresh token that last died for each user on the request path, so an open tab polling a
+  // dead grant does not send it to Spotify's token endpoint at every request. Keyed by uid; the
+  // tick's confirmation (tokenForTick) never reads it, so the question still reaches Spotify.
+  const knownDead = new Map<Uid, string>();
+
+  /** A terminal refresh failure on the request path: stop and keep (opts.onDeadGrant), or clear. */
+  async function deadGrant(uid: Uid, attemptedRefreshToken: string): Promise<void> {
+    if (!opts.onDeadGrant) return clearTokensIfStale(uid, attemptedRefreshToken);
+    const current = await readRow(uid);
+    if (!current || isFresh(current.t) || current.t.refreshToken !== attemptedRefreshToken) return;
+    if (knownDead.get(uid) === attemptedRefreshToken) return;
+    knownDead.set(uid, attemptedRefreshToken);
+    await opts.onDeadGrant(uid);
+  }
+
+  /** The request path's refresh: refreshShared, unless this refresh token is already known dead. */
+  function refreshForRequest(uid: Uid, refreshToken: string): Promise<UserTokens> {
+    if (knownDead.get(uid) === refreshToken) return Promise.reject(new RefreshError(true, "invalid_grant (known)"));
+    return refreshShared(uid);
+  }
+
+  // A refresh's write lands only over the row it read. If that row moved on (a sign-in wrote a
+  // newer grant) or is gone (the deletion job), this refresh stores nothing and answers with
+  // whatever fresh grant the row now holds.
+  async function writeRefreshed(uid: Uid, updated: UserTokens, read: StoredTokens): Promise<UserTokens> {
+    await assertTokenOwner(updated, uid);
+    if (await store.update(uid, updated, read)) return updated;
+    const now = await getStored(uid);
+    if (now && isFresh(now)) return now;
+    throw new RefreshError(false, "token row moved on during the refresh");
   }
 
   // Guard against a cross-process rotation race wiping good tokens. A terminal
@@ -181,19 +230,14 @@ export function createTokenCore(store: TokenStore) {
   // has moved on and is still valid. Only clear when what's stored is still the exact
   // token we just failed with; otherwise someone else won the race, so keep theirs.
   async function clearTokensIfStale(uid: Uid, attemptedRefreshToken: string): Promise<void> {
-    const current = await store.get(uid);
+    const current = await readRow(uid);
     // A FRESH stored access token vetoes the clear regardless of the refresh-token compare:
     // Spotify doesn't always rotate refresh tokens, so a winner's successful refresh can
     // leave the same refresh token beside a brand-new access token — and the loser's
     // invalid_grant (a replay rejection) then matched on refreshToken and logged the user
     // out of a live session (wave-2 audit, B4).
-    if (current && isFresh(current)) return;
-    if (!current || current.refreshToken === attemptedRefreshToken) {
-      // The store repeats both checks inside the delete: a sign-in or another refresh that
-      // writes between the read above and the delete keeps its row (70967-1). The bound is
-      // isFresh's: a row is fresh while expiresAt > now + 60.
-      await store.clear(uid, attemptedRefreshToken, Date.now() / 1000 + 60);
-    }
+    if (!current || isFresh(current.t)) return;
+    if (current.t.refreshToken === attemptedRefreshToken) await store.clear(uid, current.read);
   }
 
   // In-process lock, per user: concurrent requests in THIS instance that all see the same
@@ -204,7 +248,7 @@ export function createTokenCore(store: TokenStore) {
   // While it lasts a refresh fails transiently without calling Spotify, instead of every
   // request that finds the token expired spending more token calls on the limit (8024-1).
   const holdUntil = new Map<Uid, number>();
-  function refreshShared(uid: Uid, refreshToken: string): Promise<UserTokens> {
+  function refreshShared(uid: Uid): Promise<UserTokens> {
     let p = inflight.get(uid);
     if (!p) {
       const until = holdUntil.get(uid) ?? 0;
@@ -213,7 +257,7 @@ export function createTokenCore(store: TokenStore) {
           new RefreshError(false, "token endpoint rate-limited (Retry-After)", until - Date.now()),
         );
       }
-      p = coordinatedRefresh(uid, refreshToken)
+      p = coordinatedRefresh(uid)
         .catch((e: unknown) => {
           if (e instanceof RefreshError && e.retryAfterMs) holdUntil.set(uid, Date.now() + e.retryAfterMs);
           throw e;
@@ -232,9 +276,11 @@ export function createTokenCore(store: TokenStore) {
   //   2) take a short-lived DB lock so only one refresh hits Spotify with a given
   //      rotating token; losers poll the DB for the winner's freshly-written token.
   // This is what stops concurrent cold starts from racing into invalid_grant.
-  async function coordinatedRefresh(uid: Uid, triedToken: string): Promise<UserTokens> {
-    let current = await getStored(uid);
-    if (current && isFresh(current)) return current;
+  // No row means nothing to refresh: a row the deletion job removed is never written back.
+  async function coordinatedRefresh(uid: Uid): Promise<UserTokens> {
+    const first = await readRow(uid);
+    if (!first) throw new RefreshError(false, "no token row");
+    if (isFresh(first.t)) return first.t;
 
     for (let attempt = 0; attempt < 2; attempt++) {
       // 30s, not 15: the refresh worst-case (3 attempts × 3s + backoff, plus the DB writes)
@@ -243,12 +289,11 @@ export function createTokenCore(store: TokenStore) {
       const lockOwner = await store.lock(uid, 30_000);
       if (lockOwner) {
         try {
-          current = await getStored(uid); // the winner may have just written
-          if (current && isFresh(current)) return current;
-          const from = current?.refreshToken ?? triedToken;
-          const updated = own(uid, await refreshAccessToken(from));
-          await setRefreshedTokens(uid, updated, from);
-          return updated;
+          const current = await readRow(uid); // the winner may have just written
+          if (!current) throw new RefreshError(false, "no token row");
+          if (isFresh(current.t)) return current.t;
+          const updated = own(uid, await refreshAccessToken(current.t.refreshToken));
+          return await writeRefreshed(uid, updated, current.read);
         } finally {
           await store.unlock(uid, lockOwner);
         }
@@ -263,11 +308,10 @@ export function createTokenCore(store: TokenStore) {
     }
     // Last resort: refresh ourselves rather than fail the request — with the STORE's current
     // refresh token, not the one this caller started with, which the winner may have rotated.
-    const latest = await getStored(uid);
-    const from = latest?.refreshToken ?? triedToken;
-    const updated = own(uid, await refreshAccessToken(from));
-    await setRefreshedTokens(uid, updated, from);
-    return updated;
+    const latest = await readRow(uid);
+    if (!latest) throw new RefreshError(false, "no token row");
+    const updated = own(uid, await refreshAccessToken(latest.t.refreshToken));
+    return writeRefreshed(uid, updated, latest.read);
   }
 
   // Freshness alone proves the winner published: callers only wait here after seeing an
@@ -295,27 +339,44 @@ export function createTokenCore(store: TokenStore) {
     if (!stored) return null;
     if (isFresh(stored)) return stored;
     try {
-      const fresh = await refreshShared(uid, stored.refreshToken);
-      assertTokenOwner(fresh, uid);
+      const fresh = await refreshForRequest(uid, stored.refreshToken);
+      await assertTokenOwner(fresh, uid);
       return fresh;
     } catch (e) {
       if (!(e instanceof RefreshError && e.terminal)) throw e;
       // Against the token the failed call sent: a joined refresh may have sent another (70967-2).
-      await clearTokensIfStale(uid, e.attemptedRefreshToken ?? stored.refreshToken);
-      // The clear keeps a fresh row (a sign-in or another refresh landed meanwhile): answer
-      // it, as the jwt callback does after its own clear. Null only when the grant is gone (70157-1).
+      await deadGrant(uid, e.attemptedRefreshToken ?? stored.refreshToken);
+      // The dead-grant step keeps a fresh row (a sign-in or another refresh landed meanwhile):
+      // answer it, as the jwt callback does after its own check. Null only when the grant is
+      // gone or stopped (70157-1).
       const after = await getStored(uid);
       return after && isFresh(after) ? after : null;
     }
   }
 
+  // The cron tick's read (PLAN.md §5.4 step 1, §7.2 step 3): the same row, lock and in-flight map
+  // as getValidAccessToken, but every failure reaches the step, which treats each differently: a
+  // dead grant throws the terminal RefreshError and clears nothing, so the user stops with the
+  // blob kept for the confirming refresh 10 minutes later; a read that fails (a blob that does
+  // not decrypt, the keys refusing, the store) throws as it is. Null only when there is no row.
+  async function tokenForTick(uid: Uid): Promise<UserTokens | null> {
+    const stored = await getStored(uid);
+    if (!stored) return null;
+    if (isFresh(stored)) return stored;
+    const fresh = await refreshShared(uid);
+    await assertTokenOwner(fresh, uid);
+    return fresh;
+  }
+
   return {
     getStored,
     setTokens,
-    setRefreshedTokens,
     clearTokensIfStale,
+    deadGrant,
     refreshShared,
+    refreshForRequest,
     getValidAccessToken,
+    tokenForTick,
     assertTokenOwner,
   };
 }

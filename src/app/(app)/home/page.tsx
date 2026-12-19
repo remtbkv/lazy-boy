@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { auth } from "@/lib/auth";
-import { forUser, getSpotifyCooldownUntil, type HomePayload, type UserStore } from "@/lib/db";
+import { readCapture } from "@/lib/capture-read";
+import { forUser, type HomePayload, type UserStore } from "@/lib/db";
 import { requirePageUser } from "@/lib/require-user";
 import { cookieTzOffsetMinutes, tzOffsetMinutes } from "@/lib/tz";
 import { DenHome } from "./den-home";
@@ -9,6 +10,7 @@ import { RateLimitNotice } from "./rate-limit-notice";
 import { CaptureHealthNotice } from "./capture-health-notice";
 import { DockLoader } from "./dock-loader";
 import { LockViewport } from "./lock-viewport";
+import { StableText } from "./stable-text";
 
 // Home. Reads the local store only
 // (zero Spotify API calls), so iterating on it can never touch a rate limit.
@@ -75,17 +77,20 @@ export default async function HomePage() {
   // crash the render into the error boundary (Rem's stale-tab morning refresh, 2026-08-15).
   // auth() again costs no store read: the identity check and the token read are per-request
   // boxes the gate's call already filled; it is here for the greeting's name.
+  // The capture line and the cooldown that explains a pause come from the user's sync_state and
+  // the recently-played bucket's cooldown, one app-database statement (multi-user PLAN §7.10).
   // The history segments' manifest rides the page (multi-user PLAN §9.1, P3; lane 71486): one meta read beside the
   // payload's, so Home knows at mount which segments its browser copy lacks. A failed read never takes the page
   // down: Home then loads the single history body as before.
-  const [session, payload, cooldownUntil, captureHealth, manifest, cookieTz] = await Promise.all([
+  const [session, payload, capture, manifest, cookieTz] = await Promise.all([
     auth(),
     store.getHomePayload().catch(() => null),
-    getSpotifyCooldownUntil().catch(() => 0),
-    store.getCaptureHealth().catch(() => null),
+    readCapture(user.uid).catch(() => null),
     store.getHistoryManifest().catch(() => null),
     cookieTzOffsetMinutes(),
   ]);
+  const cooldownUntil = capture?.rpCooldownUntil ?? 0;
+  const captureHealth = capture?.health ?? null;
   // The browser's offset for the times rendered here (7806-5): the cookie, else the offset the
   // payload was built with, so no store read is added.
   const tz = cookieTz ?? payload?.tzOffsetMinutes ?? 0;
@@ -115,7 +120,7 @@ export default async function HomePage() {
               den-home-band: folds away in the phone search mode (den.css). */}
           <header className="den-home-band shrink-0">
             <h1 className="den-display text-4xl leading-tight tracking-tight sm:text-5xl">
-              {greeting}
+              <StableText text={greeting} />
             </h1>
           </header>
 

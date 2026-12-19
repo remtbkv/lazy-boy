@@ -51,7 +51,9 @@ import {
   dump,
   installSpotify,
   observe,
+  remBearerUsed,
   request,
+  run,
   seedRem,
   sessionCookie,
   spotifyCalls,
@@ -59,6 +61,7 @@ import {
 } from "./authz-harness";
 import { ctx, flushAfter } from "./authz-context";
 import { expectPinned } from "./authz-cells";
+import { DAILY_STATS_DAYS } from "@/lib/history-days";
 
 const COOKIE = "authjs.session-token";
 
@@ -143,7 +146,7 @@ describe("cache keys and ETags across users", () => {
     await library();
     await history();
     const { dailyStatsAction, allTimePlaysAction, dayTracksAction } = await import("@/app/(app)/history-actions");
-    await dailyStatsAction(14);
+    await dailyStatsAction(DAILY_STATS_DAYS);
     await allTimePlaysAction();
     await dayTracksAction(new Date(Date.now() - 3_600_000).toISOString().slice(0, 10));
     expect(keyLog.calls.length).toBeGreaterThan(0);
@@ -163,14 +166,25 @@ describe("cache keys and ETags across users", () => {
 });
 
 describe("cookie and token reuse", () => {
-  // 70573: seeding, the two store dumps and the sync POST took 1,534-7,297 ms alone at load 69-131 (finding 70581-1).
-  it("pinned P4a: Rem's cookie copied before Log out works fully again once Rem signs in elsewhere (F3)", async () => {
-    // seedRem() restores the token row: Rem signed in again on another device.
-    // The copy is byte-identical to a live cookie today: Log out changed nothing it carries.
-    // Target: Log out bumps session_epoch; the copy's `ep` (0) no longer matches and it is refused.
-    const obs = await observe("rem", async () => (await import("@/app/api/sync/route")).POST());
-    expectPinned("P4a", obs.observed, (o) => o === "allow", (o) => o === "deny", "a cookie copied before Log out, after Rem signs in elsewhere");
-  }, 60_000);
+  it("Rem's cookie copied before Log out stays refused once Rem signs in elsewhere (F3, closed in P4a)", async () => {
+    await seedRem();
+    await become("rem");
+    const copy = ctx.cookies.get(COOKIE) as string;
+    // The real Log out (actions.ts → account.ts): session_epoch + 1 and his token row gone.
+    await run(async () => (await import("@/app/(app)/actions")).logout());
+    // Rem signs in again on another device: a live token row again (his new cookie carries the new epoch).
+    const { appTokenStore } = await import("@/lib/token-store-app");
+    const { mintUid } = await import("@/lib/identity");
+    await appTokenStore().set(mintUid(OWNER_UID as string), { accessToken: "at-REM", refreshToken: "rt-REM", expiresAt: 4_000_000_000 });
+    expect(await tokenRow(), "Rem's token row restored by the new sign-in").not.toBeNull();
+    // The copy, replayed: its `ep` (0) no longer matches, so it is refused before any read or call.
+    await become("anon");
+    ctx.cookies.set(COOKIE, copy);
+    spotifyCalls.length = 0;
+    const res = await (await import("@/app/api/sync/route")).POST();
+    expect(res.status, "a cookie copied before Log out, after Rem signs in elsewhere").toBe(401);
+    expect(remBearerUsed()).toBe(false);
+  });
 
   it("a 31-day-old sign-in (auth_time) is refused (P1, F9)", async () => {
     await seedRem();
@@ -243,6 +257,59 @@ describe("cookie and token reuse", () => {
     const state = new URL(signin.headers.get("location") ?? "").searchParams.get("state") ?? "";
     const done = await GET(new NextRequest(request(`/api/auth/callback/spotify?code=code-REM&state=${encodeURIComponent(state)}`)));
     expect(new URL(done.headers.get("location") ?? "").origin).toBe("http://127.0.0.1:3000");
+  });
+
+  it("Log out deletes Rem's token of record (user_tokens) and its plaintext copy: a copy of his cookie is refused, and the cron stops (RULINGS Oct 15 1:33 PM)", async () => {
+    await seedRem();
+    await become("rem");
+    const copy = ctx.cookies.get(COOKIE)!;
+    expect(JSON.parse((await tokenRow())!).app).not.toBeNull();
+    const { run } = await import("./authz-harness");
+    const out = await run(async () => (await import("@/app/(app)/actions")).logout());
+    expect(out).toMatchObject({ kind: "redirect" });
+    expect(await tokenRow(), "a token row left after Log out").toBeNull();
+    await become("anon");
+    ctx.cookies.set(COOKIE, copy);
+    expect((await library()).status, "the copied cookie after Log out").toBe(401);
+    ctx.cookies.clear();
+    expect((await cron({ authorization: `Bearer ${SECRETS.cron}` })).status, "the cron after Log out").toBe(503);
+  });
+
+  it("the revoked friend is refused by their own row (status, then epoch), never as an unknown uid; friends A and B by SIGNUPS=owner, each with only their own token row", async () => {
+    await seedRem();
+    const { readIdentity } = await import("@/lib/identity-read");
+    const claims = (uid: string, ep = 0) => ({ uid, ep, auth_time: Math.floor(Date.now() / 1000) });
+    expect(await readIdentity(claims("rrrrrrrrrrrr"))).toEqual({ kind: "refused", reason: "status" });
+    expect(await readIdentity(claims("rrrrrrrrrrrr", 1))).toEqual({ kind: "refused", reason: "status" });
+    for (const uid of ["aaaaaaaaaaaa", "bbbbbbbbbbbb"]) {
+      expect(await readIdentity(claims(uid))).toEqual({ kind: "refused", reason: "signups" });
+    }
+    const { appTokenStore } = await import("@/lib/token-store-app");
+    const { mintUid } = await import("@/lib/identity");
+    expect((await appTokenStore().get(mintUid("aaaaaaaaaaaa")))?.accessToken).toBe("at-A-friend");
+    expect((await appTokenStore().get(mintUid("bbbbbbbbbbbb")))?.accessToken).toBe("at-B-friend");
+  });
+
+  it("the app database down (identity read unavailable) reaches each require*User form as the retryable answer, never a sign-out", async () => {
+    await seedRem();
+    await become("rem");
+    spotifyCalls.length = 0;
+    const before = await dump();
+    const saved = process.env.APP_DATABASE_URL;
+    process.env.APP_DATABASE_URL = "libsql://app-db-down.invalid";
+    try {
+      const res = await library();
+      expect([res.status, res.headers.get("x-lb-signed-out")]).toEqual([503, null]);
+      const { addToQueueAction } = await import("@/app/(app)/actions");
+      expect(await addToQueueAction("spotify:track:rem-t1")).toMatchObject({ ok: false, retry: true });
+      const { default: Playlists } = await import("@/app/(app)/playlists/page");
+      await expect(Playlists()).rejects.toMatchObject({ name: "RetryableAuthError" });
+    } finally {
+      if (saved === undefined) delete process.env.APP_DATABASE_URL;
+      else process.env.APP_DATABASE_URL = saved;
+    }
+    expect(await dump()).toBe(before);
+    expect(spotifyCalls.filter((c) => c.bearer === "at-REM")).toEqual([]);
   });
 
   it("a friend's completed sign-in leaves Rem's token row byte for byte", async () => {
@@ -352,6 +419,7 @@ describe("the cron and pinger secrets", () => {
     expect(spotifyCalls.some((c) => (c.bearer ?? "").startsWith("at-REM"))).toBe(true);
   }, 120_000);
 
+
   it("the Zenbook pinger still gets the 503 owner alarm when no token is stored", async () => {
     await seedRem();
     await become("staleLogout"); // drops the token row
@@ -372,12 +440,25 @@ describe("the search payloads and their bounds", () => {
     expect(await searchPlaysAction("%")).toEqual([]);
   });
 
-  it("pinned P4a: dailyStatsAction accepts any width up to 100,000 days (PLAN §6.6)", async () => {
+  it("dailyStatsAction answers only the width Home sends, so a client cannot mint scans (PLAN §6.6, P4a)", async () => {
     await seedRem();
     await become("rem");
     const { dailyStatsAction } = await import("@/app/(app)/history-actions");
-    const rows = await dailyStatsAction(99_999);
-    expectPinned("P4a", rows.length, (n) => n > 0, (n) => n === 0, "a 99,999-day dailyStatsAction");
+    for (const width of [99_999, 14, 0, -1, 1e9, Number.NaN]) {
+      expect(await dailyStatsAction(width), `a ${width}-day dailyStatsAction`).toEqual([]);
+    }
+    expect((await dailyStatsAction(DAILY_STATS_DAYS)).length, "the width Home sends").toBeGreaterThan(0);
+  });
+
+  it("searchPlaysAction takes ten a minute per user; the eleventh reads nothing (PLAN §6.6, P4a)", async () => {
+    await seedRem();
+    await become("rem");
+    const { clearUserBuckets } = await import("@/lib/user-bucket");
+    clearUserBuckets();
+    const { searchPlaysAction } = await import("@/app/(app)/history-actions");
+    for (let i = 0; i < 10; i++) expect((await searchPlaysAction("REM-only")).length, `call ${i + 1}`).toBeGreaterThan(0);
+    expect(await searchPlaysAction("REM-only"), "the eleventh call in the minute").toEqual([]);
+    clearUserBuckets();
   });
 });
 

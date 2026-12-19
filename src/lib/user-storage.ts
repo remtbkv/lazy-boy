@@ -78,12 +78,13 @@ type Databases = Pick<IDBFactory, "deleteDatabase"> & { databases?: () => Promis
 /** Delete every user's IndexedDB database on this device: each name that is user data, per-user
  *  or the bare name written before Phase 1. The bare one and the page user's are deleted by name;
  *  other users' are found with indexedDB.databases(), which a browser without it (Firefox before
- *  126) cannot list, so there theirs stay until their own sign-out. The two named ones go before
+ *  126) cannot list, so there theirs stay until their own sign-out. A page with no user (/login,
+ *  the pages after Log out and Disconnect) has no name of its own to add. The named ones go before
  *  the list is asked for, so a databases() that rejects or never settles loses only the others,
  *  as on a browser without it (finding 7895-1). A delete waits for open connections to close;
  *  nothing here waits for it. */
-export async function clearUserDatabases(idb: Databases, pageUid: string): Promise<string[]> {
-  const known = ["lb-search", userStorageName(pageUid, "lb-search")];
+export async function clearUserDatabases(idb: Databases, pageUid?: string): Promise<string[]> {
+  const known = ["lb-search", ...(pageUid ? [userStorageName(pageUid, "lb-search")] : [])];
   for (const n of known) idb.deleteDatabase(n);
   let listed: string[] = [];
   try {
@@ -116,7 +117,7 @@ export function browserCleared(): boolean {
  *  navigation and the 401 keep the document and its pagehide/hide flush, which would send this
  *  user's breadcrumbs with whatever cookie the browser holds then, filed under that uid
  *  (finding 70644-1). */
-export function clearThisBrowser(pageUid: string): string[] {
+export function clearThisBrowser(pageUid?: string): string[] {
   cleared = true;
   discardMetrics();
   try {

@@ -3,22 +3,19 @@
 
 import NextAuth, { customFetch } from "next-auth";
 import Spotify from "next-auth/providers/spotify";
+import { cookies } from "next/headers";
 import { cache } from "react";
-import {
-  checkIdentity,
-  mintUid,
-  ownerOnlyLookup,
-  ownerUid,
-  signupsMode,
-  type IdentityVerdict,
-  type Uid,
-} from "@/lib/identity";
-import { isOwnerSignIn } from "@/lib/owner";
+import { mintUid, ownerUid, type IdentityVerdict, type Uid } from "@/lib/identity";
+import { markGrantDead } from "@/lib/app-db";
+import { readIdentity, resolveSignIn, signedInUser, signInRedirect } from "@/lib/identity-read";
+import { REQUEST_COOKIE, verifyRequestCookie } from "@/lib/request-cookie";
+import { spotifyScopes } from "@/lib/scopes";
 import { gateJwt, sessionFields, signInClaims } from "@/lib/session-gate";
 import type { OwnedToken } from "@/lib/spotify";
-import { SPOTIFY_NOT_REGISTERED, spotifyUserinfo } from "@/lib/spotify/userinfo";
+import { SPOTIFY_NOT_REGISTERED, SPOTIFY_UNAVAILABLE, spotifyUserinfo } from "@/lib/spotify/userinfo";
 import { createTokenCore, isFresh, RefreshError, type UserTokens } from "@/lib/token-core";
-import { ownerTokenStore } from "@/lib/token-store-owner";
+import { withAdminTokenMove } from "@/lib/token-move";
+import { appTokenStore } from "@/lib/token-store-app";
 
 // Spotify banned `localhost` redirect URIs (Nov 2025): only the loopback IP literal
 // `http://127.0.0.1:PORT` is allowed over HTTP. But Next.js normalizes 127.0.0.1 ->
@@ -33,22 +30,9 @@ const ORIGIN = (process.env.AUTH_URL ?? "http://127.0.0.1:3000")
   .replace("localhost", "127.0.0.1");
 const CALLBACK_URL = `${ORIGIN}/api/auth/callback/spotify`;
 
-// Scopes ported from PlaylistManager.py (read/modify library, playlists, playback).
-const SCOPES = [
-  "user-read-private",
-  "user-read-email",
-  "user-library-read",
-  "user-library-modify",
-  "playlist-read-private",
-  "playlist-read-collaborative",
-  "playlist-modify-private",
-  "playlist-modify-public",
-  "user-read-playback-state",
-  "user-read-currently-playing",
-  "user-modify-playback-state",
-  "user-read-recently-played",
-  "user-read-playback-position",
-].join(" ");
+// Scopes ported from PlaylistManager.py (read/modify library, playlists, playback); the two
+// profile scopes go when scopes.ts's DROP_PROFILE_SCOPES says so (PLAN.md §12.1).
+const SCOPES = spotifyScopes();
 
 // Custom fields we stash on the JWT (kept local so the callbacks don't depend on
 // module-augmentation resolution).
@@ -56,15 +40,14 @@ type SpotifyToken = {
   uid?: string;
   ep?: number;
   auth_time?: number;
-  accessToken?: string;
-  refreshToken?: string;
-  expiresAt?: number;
   error?: "RefreshAccessTokenError";
 };
 
 // The token core, per user (src/lib/token-core.ts: the refresh, the in-flight map and the lock,
-// all keyed by uid). Phase 1 has one user: its store is the owner's plaintext `meta` row.
-const core = createTokenCore(ownerTokenStore(ownerUid));
+// all keyed by uid), over Phase 2's encrypted `user_tokens` (token-store-app.ts). The admin's
+// first read in a process copies his plaintext `meta` row in once ever, or, with
+// LB_TOKEN_ROLLBACK=1, writes it back (token-move.ts, PLAN.md §11.4).
+const core = createTokenCore(withAdminTokenMove(appTokenStore(), ownerUid), { onDeadGrant: (uid) => markGrantDead(uid, Date.now()) });
 
 // ── Request-scoped reads ───────────────────────────────────────────────────────────────
 // One tokens read per request instead of one per callback. /home calls auth() twice (the
@@ -90,16 +73,13 @@ function publishTokens(uid: Uid, t: UserTokens | null): void {
   tokenBox(uid).p = Promise.resolve(t);
 }
 
-// The identity check (docs/multi-user/PLAN.md §5.1), once per request per cookie: the jwt
-// callback and the session callback ask the same box. Phase 1's lookup is the OWNER_UID
-// constant (no app database yet), so it never throws; Phase 2's app-database read can, and
-// that is the "unavailable" outcome.
+// The identity read (docs/multi-user/PLAN.md §5.1), once per request per cookie: the jwt
+// callback and the session callback ask the same box. It reads the app database's `users` row
+// under SIGNUPS (identity-read.ts); a read that throws, or token keys that fail their
+// sentinel, is the "unavailable" outcome.
 const identityFor = cache(
   (uid: unknown, ep: unknown, authTime: unknown): Promise<IdentityVerdict> =>
-    checkIdentity({ uid, ep, auth_time: authTime }, ownerOnlyLookup(ownerUid()), {
-      now: Date.now(),
-      signups: signupsMode(),
-    }),
+    readIdentity({ uid, ep, auth_time: authTime }),
 );
 
 /** The Spotify access token for THIS request — server-only, and deliberately NOT a field on
@@ -138,6 +118,12 @@ export async function readSpotifyAccessToken(uid: Uid): Promise<OwnedToken | und
 export async function getValidAccessTokenFor(uid: Uid): Promise<OwnedToken | null> {
   const t = await core.getValidAccessToken(uid);
   return t ? { uid: t.uid, accessToken: t.accessToken } : null;
+}
+
+/** The cron tick's token read (PLAN.md §5.4, §7.2): src/lib/sync/tick.ts's token getter. Unlike
+ *  getValidAccessTokenFor it throws every failure and never clears a dead grant (token-core.ts). */
+export function tokenForTick(uid: Uid): Promise<UserTokens | null> {
+  return core.tokenForTick(uid);
 }
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
@@ -191,25 +177,27 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     }),
   ],
   callbacks: {
-    // Owner-only. Runs before jwt, so a refused account never reaches the token write below;
-    // Auth.js answers it with AccessDenied. See lib/owner.ts. With no OWNER_UID configured
-    // there is no uid to put on the cookie, so every sign-in is refused (multi-user Phase 1).
+    // Runs before jwt, so a refused account never reaches the token write below. The app
+    // database decides by Spotify's account_id (identity-read.ts), under SIGNUPS: the admin's
+    // row, or from Phase 4a an invite the request cookie names; a refusal is AccessDenied or a
+    // named case on /login.
     async signIn({ profile }) {
       if (profile?.id === SPOTIFY_NOT_REGISTERED) return "/login?error=SpotifyNotRegistered";
-      if (!ownerUid()) {
-        console.error("[auth] OWNER_UID is unset or malformed: refusing sign-in");
-        return false;
-      }
-      return isOwnerSignIn(profile?.id ?? undefined);
+      if (profile?.id === SPOTIFY_UNAVAILABLE) return "/login?error=SpotifyUnavailable";
+      // Phase 4a: the request this sign-in may claim, from the signed cookie /join left.
+      const rid = verifyRequestCookie((await cookies()).get(REQUEST_COOKIE)?.value, Date.now());
+      const o = await resolveSignIn(profile ?? {}, Date.now(), rid);
+      return o.kind === "allowed" ? true : signInRedirect(o);
     },
-    async jwt({ token, account }) {
+    async jwt({ token, account, profile }) {
       const t = token as SpotifyToken;
       // Initial sign-in: name the user on the cookie (uid, session epoch, auth_time, from the
-      // owner constant in Phase 1, never from the incoming cookie), then stash tokens in the
-      // DB (the source of truth) and keep the cookie lean. The DB lets concurrent refreshes
-      // coordinate (see the token core's refreshShared).
+      // `users` row signIn just admitted, never from the incoming cookie), then write the encrypted
+      // token row. Tokens never ride in the cookie: one there is bound to no user row and
+      // invisible to the cron, so a sign-in that cannot write its row fails visibly and is
+      // retried (PLAN.md §5.1, 01e A18).
       if (account) {
-        const claims = signInClaims(ownerUid(), Date.now());
+        const claims = signInClaims(await signedInUser(profile ?? {}), Date.now());
         if (!claims) return null;
         t.uid = claims.uid;
         t.ep = claims.ep;
@@ -221,23 +209,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           refreshToken: account.refresh_token!,
           expiresAt: account.expires_at!,
         };
-        try {
-          await core.setTokens(uid, tokens);
-          // The session callback reads next, in this same request — hand it what we wrote
-          // instead of making it re-read the row we just stamped.
-          publishTokens(uid, tokens);
-          // Stored in the DB (the source of truth) — keep the cookie lean.
-          delete t.accessToken;
-          delete t.refreshToken;
-          delete t.expiresAt;
-        } catch {
-          // DB write failed (e.g. a transient Turso hiccup). Don't fail the whole
-          // login with a server error — keep the tokens in the JWT cookie instead; the
-          // migration path below moves them to the DB on a later request once it's back.
-          t.accessToken = tokens.accessToken;
-          t.refreshToken = tokens.refreshToken;
-          t.expiresAt = tokens.expiresAt;
-        }
+        await core.setTokens(uid, tokens);
+        // The session callback reads next, in this same request — hand it what we wrote
+        // instead of making it re-read the row we just stamped.
+        publishTokens(uid, tokens);
         delete t.error;
         return t;
       }
@@ -260,43 +235,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // later request resolve the token.
         return t;
       }
-      // Move tokens the cookie still carries into the DB: older sessions that kept them there,
-      // and a sign-in whose token write failed (above), which usually finds the previous
-      // grant's row still stored (70119-2). Only a grant newer than the row moves. auth() never
-      // rewrites the cookie (the no-argument form drops its Set-Cookie), so these tokens come
-      // back on every request, and once a refresh has rotated the row they are stale.
-      if (
-        t.refreshToken &&
-        t.accessToken &&
-        t.expiresAt &&
-        (!stored || t.expiresAt > stored.expiresAt)
-      ) {
-        const readRt = stored?.refreshToken;
-        stored = {
-          uid,
-          accessToken: t.accessToken,
-          refreshToken: t.refreshToken,
-          expiresAt: t.expiresAt,
-        };
-        // Best-effort: if the write fails, keep the cookie tokens and retry next time.
-        try {
-          // The newer-than check was made on the row read above, so with a row the write is the
-          // refresh's compare-and-set on that row's refresh token: a grant that landed since (another
-          // request's migration and refresh, a sign-in) or a logout's delete wins (70165-1). With no
-          // row it is insert-if-absent, so a grant another request wrote since wins too (70190-1). Then
-          // carry on with what the store holds, which is the cookie's grant only if the write landed.
-          await core.setRefreshedTokens(uid, stored, readRt ?? null);
-          stored = await core.getStored(uid);
-          publishTokens(uid, stored);
-          delete t.accessToken;
-          delete t.refreshToken;
-          delete t.expiresAt;
-        } catch {
-          // Keep the cookie tokens; a later request migrates them. This request runs on them: the
-          // gate below allows them, so publish them for getSpotify's read too (70646-1).
-          publishTokens(uid, stored);
-        }
-      }
       if (!stored) {
         t.error = "RefreshAccessTokenError";
         return t;
@@ -311,21 +249,23 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // refreshShared resolves to the tokens now in the DB (ours, or a winner's) — publish
         // them so the session callback hands out the fresh access token rather than the
         // expired one this request started with.
-        publishTokens(uid, await core.refreshShared(uid, stored.refreshToken));
+        publishTokens(uid, await core.refreshForRequest(uid, stored.refreshToken));
         delete t.error;
       } catch (e) {
         if (e instanceof RefreshError && e.terminal) {
           // Refresh token is genuinely dead → real re-login required, unless another
           // process already rotated to a fresh one (then this failure is a stale race).
-          // Guarded so a DB error while checking doesn't itself crash the callback.
+          // Phase 4a: the user stops with the row kept (needs_reconnect, PLAN.md §5.4 step 1),
+          // so the tick's confirmation can ask Spotify again. Guarded so a DB error while
+          // checking doesn't itself crash the callback.
           try {
-            await core.clearTokensIfStale(uid, e.attemptedRefreshToken ?? stored.refreshToken);
-            // DIRECT read: it has to see the post-clear state, which the request box can't
+            await core.deadGrant(uid, e.attemptedRefreshToken ?? stored.refreshToken);
+            // DIRECT read: it has to see the post-check state, which the request box can't
             // (it still holds the token we just failed with). Publishing the result is what
             // keeps the session callback from handing out that dead token.
             const after = await core.getStored(uid);
             publishTokens(uid, after);
-            if (after) delete t.error;
+            if (after && (isFresh(after) || after.refreshToken !== stored.refreshToken)) delete t.error;
             else t.error = "RefreshAccessTokenError";
           } catch {
             /* DB unreachable — keep the session and retry next request */
@@ -342,7 +282,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       // not a credential), and nothing else. The Spotify access token used to be set here —
       // server code now takes it from spotifyAccessTokenFor() instead, which reads the same
       // request-scoped box this callback used to read.
-      Object.assign(session, sessionFields(await identityFor(t.uid, t.ep, t.auth_time)));
+      Object.assign(session, sessionFields(await identityFor(t.uid, t.ep, t.auth_time), t.auth_time));
       session.error = t.error;
       return session;
     },

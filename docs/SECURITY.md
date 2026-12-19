@@ -1,8 +1,10 @@
 # SECURITY.md
 
 Security posture and the checklist to clear before a public production deploy. The data is a
-database per user (multi-user PLAN §4; Phase 1 knows one user, `OWNER_UID`); the runbooks for
-a rollback and for a suspected cross-user exposure are at the end.
+database per user (multi-user PLAN §4), named by each user's row in the app database
+`lazyboy-app`, which also holds every user's Spotify tokens encrypted under `TOKEN_KEYS`
+(Phase 2); the runbooks for a token-key rotation, a restore, a rollback and a suspected
+cross-user exposure are at the end.
 
 ## Already in place
 
@@ -100,10 +102,13 @@ a rollback and for a suspected cross-user exposure are at the end.
 - **Baseline security headers** in `next.config.ts` (`X-Content-Type-Options`,
   `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, HSTS).
 - **Secrets are gitignored** (`.env.local`); only `.env.example` is committed.
-- **Owner-only sign-in.** Until Phase 2's app database there is one user, so the `signIn`
-  callback (`src/lib/owner.ts`) refuses every Spotify account but `SPOTIFY_OWNER_ID` (falling
-  back to the owner's stored `me_id`), and every sign-in is refused while `OWNER_UID` is unset.
-  A refused login gets AccessDenied before the token is written.
+- **Who may sign in.** The `signIn` callback asks the app database (`identity-read.ts
+  resolveSignIn`), keyed on Spotify's `account_id`: the admin's row, or, from Phase 4a with
+  `SIGNUPS=invite`, an invite Rem approved, claimed once by the account carrying that request's
+  signed cookie (`request-cookie.ts`). `SIGNUPS=owner` refuses every row but the admin's at
+  sign-in, at every request's identity read and at the cron's claim, so one variable and a
+  redeploy freeze every friend. A refused login gets AccessDenied (or a named case on /login)
+  before the token is written. The owner-only guard `src/lib/owner.ts` was removed in Phase 4a.
 - **Scripts name their user.** Every script that reads or writes a user's database requires
   `--user <uid>`, checked before it opens anything, and refuses a database that names another
   owner (`scripts/script-user.mjs`).
@@ -113,8 +118,8 @@ a rollback and for a suspected cross-user exposure are at the end.
 - [ ] **`AUTH_URL`** set to the real HTTPS origin; **`AUTH_SECRET`** is a strong random value
       (`openssl rand -base64 32`), stored in the host's secret manager, not in the repo.
 - [x] **User-scope the listen-history store.** A database per user, reached only through
-      `forUser(uid)` (multi-user Phase 1). Phase 2 adds the app database (users, encrypted
-      tokens) and Phase 4a the first other user.
+      `forUser(uid)` (multi-user Phase 1), at the database the user's `users` row names
+      (Phase 2, with the tokens encrypted in `user_tokens`); Phase 4a adds the first other user.
 - [ ] **Spotify's Personal tier (development mode until Dec 8, 2026) allows the owner plus five other accounts** (the dashboard's
       User Management; Spotify's access-tiers page; multi-user PLAN §13.2, RULINGS Oct 15 12:46 PM). Each friend is added by hand in the dashboard;
       at most five under Spotify's rule, and the multi-user plan sizes for Rem plus four (PLAN target U). Other accounts get Spotify's 403 at sign-in.
@@ -137,6 +142,52 @@ a rollback and for a suspected cross-user exposure are at the end.
 - [ ] `allowedDevOrigins` is dev-only and harmless in prod, but review it isn't masking a real
       CORS need.
 
+## Rotating a token key (multi-user PLAN §5.3, decision 23: on compromise only)
+
+1. Put the new key first: `TOKEN_KEYS=v2:<new>,v1:<old>` (generated inside the pipe that sets
+   it, one copy kept somewhere safe), and redeploy. The first runtime to hold `v2` writes its
+   sentinel; new writes take `v2`, old blobs still read under `v1`.
+2. Re-encrypt every blob not under the first key (the daily chore, once it exists; until then
+   a refresh rewrites each user's blob within the hour).
+3. Drop `v1` only after `SELECT count(*) FROM user_tokens WHERE blob LIKE 'v1.%'` reads 0. The
+   cold-start check covers the configured keys only: with `v1` dropped early, each blob still
+   under it fails one user at a time (a `decrypt` event each, the user left `active`, nothing
+   written), and that user signs in again.
+
+## Restores (multi-user PLAN §12.5)
+
+Every Turso restore makes a database with a new name (point-in-time and dump restores alike),
+and the app follows `users.db_name` on every request, so a new name is safe.
+
+- **A user's database** (Rem's or a friend's): create it from point-in-time or a dump; check its
+  `owner_uid`; write a new `store_epoch`; set the user's `sync_state` to `paused` (Phase 3);
+  move `users.db_name` to the new name; delete the old database's `owner_uid`, so any process
+  still holding it refuses it at its next open; resume. A warm instance reaches the new name at
+  the user's next identity read (or claim): `forUserAt` drops the old name's client and open
+  verdict and checks the new database's owner. Rem's database restored from a nightly backup
+  holds no plaintext token; his token is in `user_tokens`, which the restore does not touch.
+- **`lazyboy-app`**: the restored copy revives what changed since it was taken, so before the
+  pingers resume: delete every `users` row whose `lb-u-<uid>` database no longer exists
+  (`turso db list`), re-run their telemetry deletion, re-apply every deletion and disable
+  recorded since the copy in the telemetry store's lifecycle log, bump every `session_epoch`
+  (sessions ended since the copy stay ended), then resume. Point `APP_DATABASE_URL` at the new
+  name and redeploy. Its `user_tokens` blobs need the same `TOKEN_KEYS`.
+- **Restore `lazyboy-app` from Turso's point-in-time history** (one day on the free plan): it
+  holds every user's rows. The nightly copies on the Zenbook and OneDrive hold the admin's rows
+  alone (RULINGS Oct 15 6:21 PM; `ops/zenbook-backup/backup.py` `keep_admin_app_rows`), so a
+  restore from one brings back no friend: every `lb-u-<uid>` in `turso db list` is then a database
+  no `users` row names, which no session, tick, Disconnect or daily chore reaches, and nothing
+  ever removes. A friend's data is kept only while they stay connected and goes within five days
+  of leaving, so after such a restore, the same day: list those databases, tell each friend their
+  account was lost, and for each insert a stub row (`INSERT INTO users (uid, spotify_id, db_name,
+  status, status_at, is_admin, session_epoch, invited_at) VALUES ('<uid>', 'orphan:<uid>',
+  'lb-u-<uid>', 'disabled', <now ms>, 0, 1, 0)`; `disabled`, so no tick or session takes it) and
+  run `node scripts/user.mjs --remove <uid>`, which destroys the database, deletes the uid's
+  telemetry and logs it (`tests/isolation/t11-deletion.test.ts` runs this stub through the job).
+  A friend who wants back is invited again, with a new uid and an empty history.
+- **Rehearsed** before the first friend: restore a throwaway user's database under a new name,
+  see the app serve from it, destroy it.
+
 ## Rollback (multi-user PLAN §13.5)
 
 1. **Revert the phase's merge on `main` and push.** An ordinary production deploy of the old
@@ -154,6 +205,67 @@ a rollback and for a suspected cross-user exposure are at the end.
    deployments built before it (`vercel rm <url>`), so no rollback can bring the old secret
    back or put single-user code in front of a friend's cookie.
 6. **Rehearse it** on Rem alone inside the phase's soak.
+
+**Phase 2's cell** (PLAN §11.4 "Rollback"). The build before Phase 2 reads Rem's plaintext
+token row in `lazyboy.meta`, which Phase 2 keeps for a week after the move:
+
+- **Inside the week**: revert and push. The older build runs on the group token, which reaches
+  `lazyboy`, and reads the plaintext row; an access token past its expiry is renewed by the
+  unchanged refresh token. If Rem pressed Log out under Phase 2, the plaintext copy went with
+  his row, so he signs in once.
+- **After the week** (the plaintext row deleted, §11.4 step 6): set `LB_TOKEN_ROLLBACK=1` in
+  Production and redeploy Phase 2 first. Rem's next token read in each process writes his
+  plaintext row back from his blob (`[token-move] rollback: … written back from the blob`) and
+  every later write of his tokens is mirrored there. Check the row exists, then revert.
+- Never Instant Rollback across Phase 2: every deployment before it holds the invalidated
+  `lazyboy` token. A rollback to a build from before the interim pinger's guard pauses the
+  cron-job.org job first.
+
+## Inviting a friend (multi-user Phase 4a; PLAN §12.1 as RULINGS Oct 15 12:46 PM rule it)
+
+Two gates, both needed: Spotify's User Management list (five accounts in development mode, Rem's
+included) and an invite in the app database. Production runs `SIGNUPS=invite`; `owner` freezes
+every friend with one redeploy.
+
+1. The friend asks at `/join`: the e-mail on their Spotify account, a name or none, and the
+   policy and terms accepted. The form stores one request (`app-db.ts createJoinRequest`, capped
+   in SQL: 5 an hour, 8 waiting, none once 5 places are held) and leaves a signed request cookie
+   for two days. It creates no database and calls nothing outside the app database.
+2. Rem, in his own terminal (it prints e-mails, so it refuses inside a Claude Code session):
+   `node scripts/invite.mjs --list`.
+3. Rem adds the e-mail in the Spotify dashboard's User Management.
+4. `node scripts/invite.mjs --approve <request id>`: reserves the uid, creates `lb-u-<uid>`
+   with the Keychain's platform token, applies the user schema and its four `meta` keys, marks
+   the row `invited` and prints the join link (14 days). `--decline <request id>` drops a
+   request; `--revoke <uid>` withdraws an unclaimed invite and destroys its empty database.
+5. The friend connects, from the browser that filled in the form or through the link; their
+   sign-in claims the invite once, by compare-and-set (`claimInvite`; T9,
+   `tests/isolation/claim-signin.test.ts`). An unclaimed invite expires on its 14th day.
+
+## Deleting a friend's data (PLAN §12.3; decision 21 as ruled: never Rem's)
+
+- **Their choice**: `/disconnect` (the export first, the typed word, a sign-in within ten
+  minutes). The job runs at once; its last step waits out the 50-s lease window and finishes in
+  `after()` or at the next daily run.
+- **Rem's**: `node scripts/user.mjs --remove <uid>` with `TELEMETRY_DATABASE_URL` and
+  `TELEMETRY_AUTH_TOKEN` in the shell (after a friend asks by e-mail, or after the health check
+  reports them `removed` from the allowlist for a week). `--disable` / `--enable` end and restore
+  their sessions and sync without deleting.
+- **Automatic**: day 4 of a confirmed revocation, held while an app-wide `invalid_grant` event
+  stands, run by the daily chores (`/api/cron/daily`, and the tick when they are overdue), which
+  also retry any deletion still `deleting`.
+- **What it removes**: the sessions (epoch + 1), the token, queue, lock and request rows, the
+  database `lb-u-<uid>` (Turso's Platform API, `TURSO_PLATFORM_TOKEN`, Production only), their
+  rows in every telemetry table with a `user_id` column (api_log, client_metrics, the meter's
+  cpu_meter), then the users row becomes `deleted` (uid, account_id, status, date) for at most five
+  days. While that row is kept, every daily run deletes the uid's telemetry rows again (a request or
+  task in flight writes after the job) and expires the uid's entries in Vercel's Data Cache (the
+  `u:<uid>` tag userCache puts on each). It refuses the admin, any row not naming `lb-u-<uid>`,
+  and any database whose `owner_uid` is someone else's (T11). Backups hold no friend's data to
+  delete (`ops/zenbook-backup`: the nightly job deletes any `lb-u-` copy first and checks that none
+  is left). The browser that disconnects clears its copies before the action runs.
+- **Check it finished**: `/api/cron/health` turns red (`deletion`) on a user `revoked` or
+  `deleting` for over a day; the users row reads `deleted`; `turso db list` has no `lb-u-<uid>`.
 
 ## A suspected cross-user exposure (multi-user PLAN §13.6)
 
