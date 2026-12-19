@@ -56,6 +56,8 @@ else
   chmod 600 "$HOME_DIR/env"
   echo "kept the existing $HOME_DIR/env"
 fi
+# The dashboard session signs in as Rem: owner-only, like the env.
+if [ -e "$HOME_DIR/spotify-state.json" ]; then chmod 600 "$HOME_DIR/spotify-state.json"; fi
 
 echo "== systemd user units (timer left disabled)"
 install -m 644 "$APP/lazyboy-approver.service" "$APP/lazyboy-approver.timer" "$UNITS/"
