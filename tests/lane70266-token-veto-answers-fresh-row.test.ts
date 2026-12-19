@@ -36,7 +36,9 @@ describe("70157-1: a terminal refresh failure beside a live row", () => {
     const core = createTokenCore(mem.store);
     vi.stubGlobal("fetch", async () => {
       // Another instance's refresh lands first; Spotify did not rotate the refresh token.
-      await core.setRefreshedTokens(A, { uid: A, accessToken: "at-winner", refreshToken: "rt-same", expiresAt: FAR }, "rt-same");
+      // Lane 71710: production has no setRefreshedTokens (the cookie migration it served is gone); the
+      // winner's write is a plain store write of its grant.
+      await mem.store.set(A, { uid: A, accessToken: "at-winner", refreshToken: "rt-same", expiresAt: FAR });
       return Response.json({ error: "invalid_grant" }, { status: 400 });
     });
     const got = await core.getValidAccessToken(A);

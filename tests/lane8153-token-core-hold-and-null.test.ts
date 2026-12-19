@@ -123,7 +123,7 @@ describe("8722039: null only for no row or a dead grant", () => {
     const mem = memoryTokenStore({ [A]: { accessToken: "old", refreshToken: "rtA", expiresAt: EXPIRED } });
     const failingSet: TokenStore = {
       ...mem.store,
-      set: async () => {
+      update: async () => { // lane 71710: production writes a refresh through update
         throw new Error("store write failed");
       },
     };

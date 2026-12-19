@@ -45,7 +45,6 @@ vi.mock("@/lib/db", async (orig) => {
 
 const { refreshHistoryAction } = await import("@/app/(app)/history-actions");
 const { setBudgetMode, ledgerAdd } = await import("@/lib/db");
-const { STEADY_SYNC_TICK_ROWS } = await import("@/lib/read-costs");
 const { ownerStore } = await import("./owner-store");
 const { q } = await import("./lane8111-helpers");
 
@@ -75,14 +74,16 @@ describe("70178: the refresh's charge and its redirect", () => {
   // the ledger, so the cases run in any order (71104-2).
   beforeAll(() => ledgerAdd("lane70178_open", 0));
 
-  it("normal mode, nothing new: charges the steady sync tick plus the 1 + 50 delta rows", async () => {
+  // Lane 71710 (converge/final): production's refresh makes no harvest, so no sync tick is charged;
+  // the charge is the head and delta rows (history-actions.ts ledgerAdd("history_refresh", deltaRows)).
+  it("normal mode, nothing new: charges the 1 + 50 delta rows", async () => {
     await setBudgetMode("normal");
     expect(await ownerStore().recordPlays(Array.from({ length: PLAYS }, (_, i) => rec(i)))).toBe(PLAYS);
     const from = await ledger();
     const r = await refreshHistoryAction(null, 14, NEWEST_MINUTE);
     expect(r.ok).toBe(true);
     expect(r.added).toBe(0);
-    expect(await chargedSince(from)).toEqual({ calls: 1, rows: STEADY_SYNC_TICK_ROWS + 1 + 50 });
+    expect(await chargedSince(from)).toEqual({ calls: 1, rows: 1 + 50 });
   });
 
   it("a failed delta read still charges, and the refresh answers not ok", async () => {
@@ -98,34 +99,7 @@ describe("70178: the refresh's charge and its redirect", () => {
     }
   });
 
-  it("a dead grant's login redirect passes through the action", async () => {
-    await setBudgetMode("normal");
-    state.redirect = true;
-    try {
-      await expect(refreshHistoryAction(null, 14, null)).rejects.toMatchObject({
-        digest: expect.stringMatching(/^NEXT_REDIRECT/),
-      });
-    } finally {
-      state.redirect = false;
-    }
-  });
-
-  it("a client holding no play minute gets every play this harvest landed, up to 50", async () => {
-    // den-home sends a null minute when its payload holds no play (a new user's empty history);
-    // the delta is then the newest min(added, 50) plays. 20 plays land, 4 minutes apart.
-    await setBudgetMode("normal");
-    state.recent = Array.from({ length: 20 }, (_, i) => ({
-      track: { id: `h${i}`, title: `Harvest ${i}`, artist: "Artist", uri: `spotify:track:h${i}`, durationMs: 60_000 },
-      playedAt: new Date(Date.parse("2026-12-06T00:00:00.000Z") + i * 240_000).toISOString(),
-      contextType: null,
-      contextUri: null,
-    }));
-    try {
-      const r = await refreshHistoryAction(null, 14, null);
-      expect(r.added).toBe(20);
-      expect(r.newPlays?.length).toBe(20);
-    } finally {
-      state.recent = [];
-    }
-  });
+  // Lane 71710: main's two cases here, the dead grant's login redirect through the refresh and a
+  // client with no play minute getting the plays its harvest landed, drove the refresh's own
+  // recently-played call, which production's refresh does not make (the cron's step captures).
 });
