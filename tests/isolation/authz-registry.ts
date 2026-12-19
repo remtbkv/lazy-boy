@@ -513,7 +513,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/join/route.ts",
     kind: "route",
     gate: null,
-    does: "the request form's POST: stores one request (e-mail, name, terms version) in the app database through createJoinRequest and sets the signed request cookie; 303 back to /join",
+    does: "the request form's POST: stores one request (e-mail, name, terms version) in the app database through createJoinRequest and sets the signed request cookie; 303 back to /join; a cross-site post gets 403 with nothing read or stored, and an address that already has an open request gets the same 303 with a decoy cookie that names no request (lane 71760)",
     cells: publicCells("public: a friend's first visit, no session; createJoinRequest bounds it in SQL and SIGNUPS=owner shuts it; it creates no database and reads no user data"),
     invoke: async () =>
       (await route("@/app/api/join/route", "POST")())(
@@ -939,7 +939,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(auth)/join/page.tsx",
     kind: "page",
     gate: null,
-    does: "PLAN §12.6's text and the request form, or, with a request cookie, where that request stands; the closed notice under SIGNUPS=owner",
+    does: "PLAN §12.6's text and the request form, or, with a request cookie, where that request stands; the closed notice under SIGNUPS=owner, to a request cookie's holder too, and a decoy cookie shown as a pending request (lane 71760)",
     cells: publicCells("public: a friend's first visit; it reads only the request its own signed cookie names, and the count of places held (seatsHeld, no row)"),
     invoke: async () => (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) }),
   },

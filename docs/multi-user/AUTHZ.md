@@ -307,8 +307,8 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 ### POST /api/join
 
 - File: `src/app/api/join/route.ts`. Gate today: none (public).
-- Does, when allowed: the request form's POST: stores one request (e-mail, name, terms version) in the app database through createJoinRequest and sets the signed request cookie; 303 back to /join.
-- Calls (from the source): via `createJoinRequest`, `requestCookieHeader`.
+- Does, when allowed: the request form's POST: stores one request (e-mail, name, terms version) in the app database through createJoinRequest and sets the signed request cookie; 303 back to /join; a cross-site post gets 403 with nothing read or stored, and an address that already has an open request gets the same 303 with a decoy cookie that names no request (lane 71760).
+- Calls (from the source): via `createJoinRequest`, `joinClientKey`, `decoyRequestCookieHeader`, `requestCookieHeader`.
 - `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: a friend's first visit, no session; createJoinRequest bounds it in SQL and SIGNUPS=owner shuts it; it creates no database and reads no user data
 
 ### GET /api/join/link
@@ -828,8 +828,8 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 ### page /join
 
 - File: `src/app/(auth)/join/page.tsx`. Gate today: none (public).
-- Does, when allowed: PLAN §12.6's text and the request form, or, with a request cookie, where that request stands; the closed notice under SIGNUPS=owner.
-- Calls (from the source): via `requestState`, `seatsHeld`, `signupsMode`, `verifyRequestCookie`.
+- Does, when allowed: PLAN §12.6's text and the request form, or, with a request cookie, where that request stands; the closed notice under SIGNUPS=owner, to a request cookie's holder too, and a decoy cookie shown as a pending request (lane 71760).
+- Calls (from the source): via `requestState`, `seatsHeld`, `signupsMode`, `isDecoyRequestCookie`, `verifyRequestCookie`.
 - `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: a friend's first visit; it reads only the request its own signed cookie names, and the count of places held (seatsHeld, no row)
 
 ### page /signed-out
