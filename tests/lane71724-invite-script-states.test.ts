@@ -13,12 +13,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJoinRequest } from "@/lib/app-db";
 import { resolveSignIn } from "@/lib/identity-read";
 import { appTokenStore } from "@/lib/token-store-app";
-// @ts-expect-error -- plain-Node scripts with no type declarations
-import { main as invite } from "../scripts/invite.mjs";
-// @ts-expect-error -- plain-Node scripts with no type declarations
-import { main as user } from "../scripts/user.mjs";
+import { main as inviteMain } from "../scripts/invite.mjs";
+import { main as userMain } from "../scripts/user.mjs";
 import { freshAppDb, seedUser } from "./isolation/harness";
 import { scriptedPlatform, type Scripted } from "./lane71724-script-deps";
+
+// converge/final type-checks the tests and types the .mjs through allowJs: called as
+// tests/isolation/invite-user-scripts.test.ts calls them (lane 71721's port).
+const invite = inviteMain as (...args: unknown[]) => ReturnType<typeof inviteMain>;
+const user = userMain as (...args: unknown[]) => ReturnType<typeof userMain>;
 
 const ADMIN = "aaaaaaaaaaaa";
 let db: ReturnType<typeof freshAppDb>;

@@ -247,12 +247,13 @@ describe("1e. CSRF", () => {
   // Lane 71721: a browser that sends no Sec-Fetch-Site is judged by Origin against the host it posted to; the
   // form's own posts still land.
   it("without Sec-Fetch-Site, another Origin is refused; the form's own posts store", async () => {
-    for (const h of [{ origin: "https://evil.example" }, { origin: "null" }, { "sec-fetch-site": "same-site" }]) {
+    const cross: Record<string, string>[] = [{ origin: "https://evil.example" }, { origin: "null" }, { "sec-fetch-site": "same-site" }];
+    for (const h of cross) {
       const r = await post(form("attacker@evil.example"), h);
       expect(r.headers.get("set-cookie"), JSON.stringify(h)).toBeNull();
     }
     expect(await count()).toBe(0);
-    const own = [
+    const own: Record<string, string>[] = [
       { origin: "https://lazy.example", "sec-fetch-site": "same-origin" },
       { origin: "https://lazy.example" },
       { origin: "https://lazy.example", host: "lazy.example" },
