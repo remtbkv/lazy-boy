@@ -25,6 +25,9 @@ design section 7, Rem's rulings of 2:43 AM):
 The selector gate: the dashboard selectors are unchecked guesses (lane 71775), so the robot adds
 nobody until Rem runs `node ~/lazyboy-approver/app/approver.mjs --list` with the saved login, sees
 his current list, and runs `--verified` (writes `~/lazyboy-approver/allowlist-verified`).
+`login-on-mac.mjs` (Rem runs it on the Mac) opens Playwright's Chromium for his sign-in, saves the
+session and the browser's user agent (`spotify-ua.txt`, which the driver then launches with), copies
+both to the Zenbook at mode 600 and runs `--list` there once.
 `~/lazyboy-approver/` is never read by `ops/zenbook-backup/backup.py`, so `spotify-state.json` reaches
 no backup. Tests: `tests/lane71796-approver-push.test.ts`.
 

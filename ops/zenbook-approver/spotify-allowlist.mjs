@@ -54,6 +54,8 @@ export const SELECTORS = {
 
 /** Spotify's cap: five users besides the owner (User Management page, read Dec 19, 2026). */
 export const MAX_USERS = 5;
+/** Beside the state file: the user agent of the browser the login was saved from (lane 71796). */
+export const UA_FILE = "spotify-ua.txt";
 
 export class BlockedError extends Error {
   constructor(page) {
@@ -100,6 +102,7 @@ const shown = (s, n = 120) => String(s ?? "").replace(/[\p{Cc}\p{Cf}]/gu, " ").r
  * below open one per call; the approver may hold one across a pass.
  *   opts.url        the tab's URL (default: dashboardUrl())
  *   opts.statePath  the storageState file (default: ~/lazyboy-approver/spotify-state.json)
+ *   opts.uaPath     the saved user agent (default: spotify-ua.txt beside the state file; lane 71796)
  *   opts.chromium   Playwright's chromium (default: import("playwright")); tests pass the same
  *   opts.timeoutMs  per wait (default 20 s)
  *   opts.saveState  write refreshed cookies back after a good call (default true)
@@ -114,7 +117,11 @@ export async function openAllowlist(opts = {}) {
   const browser = await chromium.launch({ headless: true });
   let reached = false;
   try {
-    const context = await browser.newContext({ storageState: statePath });
+    // Lane 71796 (A7): the user agent of the browser Rem signed in with (login-on-mac.mjs saves it
+    // beside the state), so the session does not change browsers between his sign-in and the robot.
+    const uaPath = opts.uaPath ?? path.join(path.dirname(statePath), UA_FILE);
+    const userAgent = existsSync(uaPath) ? readFileSync(uaPath, "utf8").trim() : "";
+    const context = await browser.newContext({ storageState: statePath, ...(userAgent ? { userAgent } : {}) });
     context.setDefaultTimeout(timeout);
     const page = await context.newPage();
 
