@@ -390,6 +390,9 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/budget/sync-interval.ts: current": BROWSER,
     "src/lib/budget/sync-interval.ts: libraryKickHeld": BROWSER,
     "src/lib/budget/sync-interval.ts: replyListeners": BROWSER,
+    // Lane 71792 (71787-3): Home's status lines from /api/sync's reply, written only by SyncOnLoad's fetch.
+    "src/lib/home-status.ts: latest": BROWSER,
+    "src/lib/home-status.ts: subscribers": BROWSER,
     "src/lib/db.ts: storeSizeMemo": "Map keyed by (uid, db_name)",
     // Lane 71771, finding 71761 F2: the moved body leaves the thrown error, which Next logs on a stale rebuild.
     "src/lib/db.ts: movedSegments": "WeakMap keyed by the error one history-segment rebuild throws: that rebuild's own body, read by its own caller's catch, gone with the error",
