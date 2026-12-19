@@ -10,7 +10,8 @@
 //     stamped yet = unchecked; and the chores the last run says failed (`daily_failed`, 71806-F4),
 //     since the stamp is written whatever failed;
 //   - Turso's month-to-date pace, as the daily chores' usage check last measured it; no
-//     verdict in the last 26 hours (unconfigured, or the platform API down) = unchecked;
+//     verdict in the last 26 hours (unconfigured, or the platform API down) = unchecked, and a
+//     mark over 50 hours old is red (71806-F5: the platform token dead blinds both Turso guards);
 //   - the played_at convention, as the daily chores' check last found it on the owner's store
 //     (a switch is Spotify-wide): red when inverted; no result in the last 26 hours = unchecked;
 //   - the budget (CAPACITY §6, src/lib/budget/): red while the stored app-wide mode or any
@@ -55,6 +56,9 @@ export type HealthInputs = {
   /** The daily check found played_at to be start stamps (skip-rule.ts playedAtConvention), as
    *  its last mark says; null = no mark from the last 26 hours; absent = not given. */
   conventionInverted?: boolean | null;
+  /** The age of the chores' last pace mark when one exists (finding 71806-F5); absent = never
+   *  written. Read only when quotaAhead is null. */
+  quotaPaceAgeMs?: number;
   /** The worst of the stored app-wide budget mode and the daily record's; null = neither readable,
    *  or one unreadable while the other says normal. */
   budgetMode: Mode | null;
@@ -127,6 +131,10 @@ export const DAILY_STALE_MS = 26 * 3_600_000;
 export const METER_QUIET_MS = 6 * 3_600_000;
 /** Each pinger calls every 2 minutes; 30 minutes quiet is a stopped one (lane 71784 F6). */
 export const PINGER_QUIET_MS = 30 * 60_000;
+/** A pace mark this old is red (71806-F5): two daily runs in a row measured nothing, which is a
+ *  dead platform token or a changed usage body, not a blip. Between DAILY_STALE_MS and this it is
+ *  unchecked. */
+export const QUOTA_PACE_DEAD_MS = 50 * 3_600_000;
 /** The telemetry store failing this long is red: the second failed hourly check in a row, so one
  *  blip (Dec 19's 28 minutes) stays green and the Zenbook off for hours does not. */
 export const TELEMETRY_DOWN_MS = 50 * 60_000;
@@ -153,8 +161,10 @@ export function healthVerdict(i: HealthInputs): HealthVerdict {
   if (i.dailyAgeMs === null) unchecked.push("daily");
   else if (i.dailyAgeMs > DAILY_STALE_MS) reasons.push("daily");
   if (i.failedChores?.length) reasons.push("chore");
-  if (i.quotaAhead === null) unchecked.push("quota-pace");
-  else if (i.quotaAhead) reasons.push("quota-pace");
+  if (i.quotaAhead === null) {
+    if ((i.quotaPaceAgeMs ?? 0) > QUOTA_PACE_DEAD_MS) reasons.push("quota-pace");
+    else unchecked.push("quota-pace");
+  } else if (i.quotaAhead) reasons.push("quota-pace");
   if (i.conventionInverted === null) unchecked.push("convention");
   else if (i.conventionInverted) reasons.push("convention");
   if (i.budgetMode === null) unchecked.push("budget");

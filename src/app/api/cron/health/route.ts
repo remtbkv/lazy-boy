@@ -51,9 +51,12 @@ export async function GET(req: Request) {
   const dailyAt = app.dailyAt ?? 0;
   // Turso's pace, as the daily chores last measured it: older than the chores' own window
   // is no verdict at all.
+  // A mark that stopped moving for two days is red in the verdict (71806-F5).
   let quotaAhead: boolean | null = null;
+  let quotaPaceAgeMs: number | undefined;
   try {
     const pace = marks.quota_pace ? (JSON.parse(marks.quota_pace) as { at: number; ahead: boolean }) : null;
+    if (pace && Number.isFinite(pace.at)) quotaPaceAgeMs = now - pace.at;
     if (pace && now - pace.at <= DAILY_STALE_MS) quotaAhead = pace.ahead === true;
   } catch {
     /* unreadable: unchecked */
@@ -107,6 +110,7 @@ export async function GET(req: Request) {
     failedChores: app.failedChores,
     quotaAhead,
     conventionInverted,
+    quotaPaceAgeMs,
     budgetMode,
     meterAgeMs: meter ? (meter.lastAt === null ? Number.POSITIVE_INFINITY : now - meter.lastAt) : null,
     offFirstKey,
