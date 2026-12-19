@@ -223,6 +223,9 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "Release (type)",
     "TICK_STATEMENT_TIMEOUT_MS (const)",
     "claimDueUsers (function)",
+    // The client kick's hold on the cron's rescan slot (lane 71750, 71735 row 7): one user's
+    // sync_state row, scheduling only, like claimRescan.
+    "claimKickRescan (function)",
     "claimRescan (function)",
     "claimUser (function)",
     // Lane 71720: one uid's deletion-stalled events, on that uid's own sign-in from revoked.
