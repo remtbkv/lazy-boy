@@ -185,13 +185,20 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   }
   const settled = (): StepCode => probeFailed ?? (cooldown ? "quota" : "ok");
 
+  // The probe write is a blind overwrite. Past the deadline the tick has released this step, and
+  // a later one may have written a newer state, so none is written then (71739 finding 2). The
+  // plays still land: they are safe to repeat.
+  const writeProbe = async (p: ProbeState) => {
+    if (Date.now() < ctx.deadline) await ctx.store.writeProbe(p);
+  };
+
   let probe = prev;
   if (probeOk) {
     const o = observe(prev, obs, now);
     probe = o.next;
     if (o.write) {
       try {
-        await ctx.store.writeProbe(probe);
+        await writeProbe(probe);
       } catch {
         return outcome("store-error", { probe: prev, cooldown });
       }
@@ -237,7 +244,7 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
     ({ added } = await ctx.store.recordHarvest(plays, sp));
     if (probe) {
       const after = afterHarvest(probe, trigger, now);
-      if (JSON.stringify(after) !== JSON.stringify(probe)) await ctx.store.writeProbe(after);
+      if (JSON.stringify(after) !== JSON.stringify(probe)) await writeProbe(after);
       probe = after;
     }
   } catch {

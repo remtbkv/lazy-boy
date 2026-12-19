@@ -952,6 +952,9 @@ export type Release = {
   lastError: string | null;
   lastOkAt: number | null;
   lastHarvestAt: number | null;
+  /** Write the rest and leave the lease to run out: a step abandoned at its deadline is still
+   *  running, so no other step may take the user before its 50 s end (71739 finding 2). */
+  keepLease?: boolean;
 };
 
 /** Release by compare-and-set on the lease owner (§7.2 step 3): a step that outlived its lease
@@ -960,12 +963,14 @@ export async function releaseLease(uid: Uid | string, tick: string, now: number,
   const r = await one({
     sql: `UPDATE sync_state SET state = :state, next_probe_at = :next, failures = :failures, last_error = :err,
                  last_ok_at = COALESCE(:ok, last_ok_at), last_harvest_at = COALESCE(:harvest, last_harvest_at),
-                 lease_owner = NULL, lease_until = NULL
+                 lease_owner = CASE WHEN :keep = 1 THEN lease_owner END,
+                 lease_until = CASE WHEN :keep = 1 THEN lease_until END
           WHERE uid = :uid AND lease_owner = :tick AND lease_until >= :now`,
     args: {
       uid,
       tick,
       now,
+      keep: w.keepLease ? 1 : 0,
       state: w.state,
       next: w.nextProbeAt,
       failures: w.failures,

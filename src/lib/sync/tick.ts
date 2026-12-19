@@ -220,6 +220,8 @@ function releaseFor(u: ClaimedUser, o: StepOutcome, now: number): Release {
         lastError: o.code,
         lastOkAt: null,
         lastHarvestAt: o.harvestedAt,
+        // withDeadline does not stop the step: it may still call Spotify and record.
+        keepLease: o.code === "timeout",
       };
   }
 }

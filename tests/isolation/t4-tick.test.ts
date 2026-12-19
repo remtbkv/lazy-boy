@@ -309,7 +309,8 @@ describe("T4: two users, one tick", () => {
       const steps = r.detail!.steps as { uid: string; outcome: string }[];
       expect(steps.find((s) => s.uid === A)?.outcome).toBe("timeout");
       expect(steps.find((s) => s.uid === B)?.outcome).toBe("ok");
-      expect(await row(A)).toMatchObject({ state: "backoff", last_error: "timeout", lease_owner: null });
+      // The abandoned step may still be running: its lease runs out on its own (71739 finding 2).
+      expect(await row(A)).toMatchObject({ state: "backoff", last_error: "timeout", lease_owner: expect.any(String), lease_until: NOW + 50_000 });
       expect(stores[B].plays.size).toBe(2);
     },
     40_000,
@@ -325,7 +326,7 @@ describe("T4: two users, one tick", () => {
     expect((r.detail!.steps as { uid: string; outcome: string }[]).find((s) => s.uid === A)?.outcome).toBe("pending");
     expect(afters.length).toBeGreaterThanOrEqual(1);
     await Promise.all(afters);
-    expect(await row(A)).toMatchObject({ last_error: "timeout", lease_owner: null });
+    expect(await row(A)).toMatchObject({ last_error: "timeout", lease_owner: expect.any(String), lease_until: NOW + 50_000 });
   });
 });
 
