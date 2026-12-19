@@ -5,11 +5,15 @@
 // to "v2", a stored v2 copy reads as current and the day lists show backfill plays. No test held
 // the token, so the rollback passed the suite.
 import { describe, expect, it } from "vitest";
-import { historyOk, readStored, slotFor, type SearchKV } from "@/lib/search-cache";
+import { historyOk, readStoredCopy, slotFor, type SearchKV, type Slot } from "@/lib/search-cache";
 import { HISTORY_INDEX_SHAPE } from "@/lib/search-shape";
 
 const RETIRED = ["v1", "v2"];
 const UID = "aaaaaaaaaaaa";
+// readStoredCopy's body, or null (the copy's ETag is not what these cases check).
+const readBody = async <T>(kv: SearchKV, slot: Slot, ok: (d: unknown) => boolean): Promise<T | null> =>
+  (await readStoredCopy<T>(kv, slot, ok))?.body ?? null;
+
 
 function memoryKV(): SearchKV & { map: Map<string, unknown> } {
   const map = new Map<string, unknown>();
@@ -48,7 +52,7 @@ describe("the history payload's shape token", () => {
     const key = JSON.stringify([UID, "0", "history", "all", "907", "v2"]);
     kv.map.set(key, { u: UID, text: JSON.stringify(V2_BODY) });
     expect(historyOk(V2_BODY)).toBe(true);
-    expect(await readStored(kv, slotFor(UID, "history"), historyOk)).toBeNull();
+    expect(await readBody(kv, slotFor(UID, "history"), historyOk)).toBeNull();
     expect(kv.map.has(key)).toBe(false);
   });
 });

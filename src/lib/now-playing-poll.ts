@@ -182,7 +182,6 @@ export const HOLD_MAX_MS = 3 * 60_000;
 /** The provider's poll suppression: `until` = no poll applies before it; `hold` = the Save Queue
  *  hold it carries, if any (0 = none). */
 export type Suppression = { until: number; hold: number };
-export const NO_SUPPRESSION: Suppression = { until: 0, hold: 0 };
 export type SuppressionEvent =
   /** An in-app action's optimistic window (play, toggle). */
   | { kind: "action"; until: number }

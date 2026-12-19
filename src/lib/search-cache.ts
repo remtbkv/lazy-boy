@@ -164,12 +164,8 @@ export function segmentBodyOk(d: unknown, uid: string, seg: string, epoch: strin
   );
 }
 
-/** The slot's last good body, or null. Clears the store when it holds another user's key. */
-export async function readStored<T>(kv: SearchKV, slot: Slot, ok: (d: unknown) => boolean): Promise<T | null> {
-  return (await readStoredCopy<T>(kv, slot, ok))?.body ?? null;
-}
-
-/** readStored, with the ETag the body was served with. */
+/** The slot's last good body with the ETag it was served with, or null. Clears the store when
+ *  it holds another user's key. */
 export async function readStoredCopy<T>(kv: SearchKV, slot: Slot, ok: (d: unknown) => boolean): Promise<Copy<T> | null> {
   try {
     const keys = await kv.keys();

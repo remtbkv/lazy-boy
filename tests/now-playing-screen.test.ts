@@ -11,11 +11,13 @@ import {
   HOLD_MAX_MS,
   holdWhile,
   NO_SCREEN_MEMORY,
-  NO_SUPPRESSION,
   screenAnswer,
   suppress,
   type PolledPlaying,
+  type Suppression,
 } from "@/lib/now-playing-poll";
+
+const NO_SUPPRESSION: Suppression = { until: 0, hold: 0 };
 
 const song = (id: string, progressMs: number, durationMs = 200_000): PolledPlaying => ({
   track: { id },

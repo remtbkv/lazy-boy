@@ -47,7 +47,7 @@ describe("F2 review: only this user's current-shape copy is ever revalidated", (
     const seen = always304(tag(B));
     expect(await copy.fetch(URL_LIB, A)).toBeNull();
     expect(seen).toEqual([null]);
-    expect(kv.map.size).toBe(0); // the foreign record is cleared, as readStored does
+    expect(kv.map.size).toBe(0); // the foreign record is cleared, as readStoredCopy does
   });
 
   it("a record under this user's key whose body names another user: no If-None-Match", async () => {

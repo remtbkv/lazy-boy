@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   historyOk,
   libraryOk,
-  readStored,
+  readStoredCopy,
   slotFor,
   writeStored,
   type SearchKV,
@@ -51,18 +51,22 @@ const HIST = {
 };
 const lib = (u = UID) => slotFor(u, "library");
 const hist = (u = UID) => slotFor(u, "history");
+// readStoredCopy's body, or null (the copy's ETag is not what these cases check).
+const readBody = async <T>(kv: SearchKV, slot: Slot, ok: (d: unknown) => boolean): Promise<T | null> =>
+  (await readStoredCopy<T>(kv, slot, ok))?.body ?? null;
 
-describe("readStored / writeStored", () => {
+
+describe("readStoredCopy / writeStored", () => {
   it("round-trips each half", async () => {
     const kv = memoryKV();
     await writeStored(kv, lib(), "41", JSON.stringify(LIB));
     await writeStored(kv, hist(), "907", JSON.stringify(HIST));
-    expect(await readStored(kv, lib(), libraryOk)).toEqual(LIB);
-    expect(await readStored(kv, hist(), historyOk)).toEqual(HIST);
+    expect(await readBody(kv, lib(), libraryOk)).toEqual(LIB);
+    expect(await readBody(kv, hist(), historyOk)).toEqual(HIST);
   });
 
   it("an empty store is a miss", async () => {
-    expect(await readStored(memoryKV(), lib(), libraryOk)).toBeNull();
+    expect(await readBody(memoryKV(), lib(), libraryOk)).toBeNull();
   });
 
   it("keys a record by (userKey, epoch, kind, segment, version, shape) and stamps the user on it", async () => {
@@ -77,13 +81,13 @@ describe("readStored / writeStored", () => {
     const kv = memoryKV();
     const body = { ...LIB, v: null };
     await writeStored(kv, lib(), null, JSON.stringify(body));
-    expect(await readStored(kv, lib(), libraryOk)).toEqual(body);
+    expect(await readBody(kv, lib(), libraryOk)).toEqual(body);
   });
 
   it("a numeric version still yields a key the next read can decode", async () => {
     const kv = memoryKV();
     await writeStored(kv, lib(), 670 as unknown as string, JSON.stringify(LIB));
-    expect(await readStored(kv, lib(), libraryOk)).toEqual(LIB);
+    expect(await readBody(kv, lib(), libraryOk)).toEqual(LIB);
     expect(kv.map.size).toBe(1);
   });
 
@@ -93,8 +97,8 @@ describe("readStored / writeStored", () => {
     await writeStored(kv, hist(), "906", JSON.stringify({ ...HIST, v: "906" }));
     await writeStored(kv, hist(), "907", JSON.stringify(HIST));
     expect(kv.map.size).toBe(2);
-    expect(await readStored(kv, hist(), historyOk)).toEqual(HIST);
-    expect(await readStored(kv, lib(), libraryOk)).toEqual(LIB);
+    expect(await readBody(kv, hist(), historyOk)).toEqual(HIST);
+    expect(await readBody(kv, lib(), libraryOk)).toEqual(LIB);
   });
 
   it("a stored body that fails the network path's validators is a miss and is deleted", async () => {
@@ -102,14 +106,14 @@ describe("readStored / writeStored", () => {
     // A v1 history body: four slots per track, no durationMs.
     const v1 = { ...HIST, tracks: [["n", "ar", -1, -1]] };
     await writeStored(kv, hist(), "907", JSON.stringify(v1));
-    expect(await readStored(kv, hist(), historyOk)).toBeNull();
+    expect(await readBody(kv, hist(), historyOk)).toBeNull();
     expect(kv.map.size).toBe(0);
   });
 
   it("unparseable text is a miss and is deleted", async () => {
     const kv = memoryKV();
     await writeStored(kv, lib(), "41", '{"tracks": [');
-    expect(await readStored(kv, lib(), libraryOk)).toBeNull();
+    expect(await readBody(kv, lib(), libraryOk)).toBeNull();
     expect(kv.map.size).toBe(0);
   });
 
@@ -118,7 +122,7 @@ describe("readStored / writeStored", () => {
     await writeStored(kv, lib(), "41", JSON.stringify(LIB));
     const [key] = kv.map.keys();
     kv.map.set(key, { u: "someone-else", text: JSON.stringify(LIB) });
-    expect(await readStored(kv, lib(), libraryOk)).toBeNull();
+    expect(await readBody(kv, lib(), libraryOk)).toBeNull();
     expect(kv.map.size).toBe(0);
   });
 
@@ -128,8 +132,8 @@ describe("readStored / writeStored", () => {
     const kv = memoryKV();
     await writeStored(kv, lib(), "41", JSON.stringify({ ...LIB, u: "bbbbbbbbbbbb" }));
     await writeStored(kv, hist(), "907", JSON.stringify({ ...HIST, u: undefined }));
-    expect(await readStored(kv, lib(), libraryOk)).toBeNull();
-    expect(await readStored(kv, hist(), historyOk)).toBeNull();
+    expect(await readBody(kv, lib(), libraryOk)).toBeNull();
+    expect(await readBody(kv, hist(), historyOk)).toBeNull();
     expect(kv.map.size).toBe(0);
   });
 
@@ -137,7 +141,7 @@ describe("readStored / writeStored", () => {
     const kv = memoryKV();
     await writeStored(kv, lib(UID), "41", JSON.stringify(LIB));
     await writeStored(kv, hist(UID), "907", JSON.stringify(HIST));
-    expect(await readStored(kv, lib("bbbbbbbbbbbb"), libraryOk)).toBeNull();
+    expect(await readBody(kv, lib("bbbbbbbbbbbb"), libraryOk)).toBeNull();
     expect(kv.map.size).toBe(0);
   });
 
@@ -145,7 +149,7 @@ describe("readStored / writeStored", () => {
     const kv = memoryKV();
     await writeStored(kv, lib(), "41", JSON.stringify(LIB));
     kv.map.set("not json", 1);
-    expect(await readStored(kv, lib(), libraryOk)).toBeNull();
+    expect(await readBody(kv, lib(), libraryOk)).toBeNull();
     expect(kv.map.size).toBe(0);
   });
 
@@ -153,12 +157,12 @@ describe("readStored / writeStored", () => {
     const kv = memoryKV();
     const oldShape: Slot = { ...hist(), shape: "v1" };
     await writeStored(kv, oldShape, "907", JSON.stringify(HIST));
-    expect(await readStored(kv, hist(), historyOk)).toBeNull();
+    expect(await readBody(kv, hist(), historyOk)).toBeNull();
     expect(kv.map.size).toBe(0);
 
     const otherEpoch: Slot = { ...lib(), epoch: "7" };
     await writeStored(kv, otherEpoch, "41", JSON.stringify(LIB));
-    expect(await readStored(kv, lib(), libraryOk)).toBeNull();
+    expect(await readBody(kv, lib(), libraryOk)).toBeNull();
     expect(kv.map.size).toBe(0);
   });
 
@@ -166,14 +170,14 @@ describe("readStored / writeStored", () => {
     const kv = memoryKV();
     const may: Slot = { ...hist(), segment: "2026-05" };
     await writeStored(kv, may, "3", JSON.stringify(HIST));
-    expect(await readStored(kv, hist(), historyOk)).toBeNull();
+    expect(await readBody(kv, hist(), historyOk)).toBeNull();
     expect(kv.map.size).toBe(1);
-    expect(await readStored(kv, may, historyOk)).toEqual(HIST);
+    expect(await readBody(kv, may, historyOk)).toEqual(HIST);
   });
 
   it("a storage that throws (private mode, quota) reads as a miss and never throws", async () => {
     const m = await freshModule();
-    expect(await m.readStored(failingKV, lib(), libraryOk)).toBeNull();
+    expect(await m.readStoredCopy(failingKV, lib(), libraryOk)).toBeNull();
     await expect(m.writeStored(failingKV, lib(), "41", JSON.stringify(LIB))).resolves.toBeUndefined();
     await expect(m.clearStored(failingKV)).resolves.toBeUndefined();
   });

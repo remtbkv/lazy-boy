@@ -245,7 +245,8 @@ export function orphanPurgePassRows(
  *
  *  The probe half runs on EVERY library sync, including the two tiers that don't rewrite; at
  *  180 rows a few dozen times a day it sits below the noise floor of the residual it would
- *  feed, so only the rewrite branch is instrumented (same reasoning as playlistGridRows). */
+ *  feed, so only the rewrite branch is instrumented (the same reasoning leaves the playlist
+ *  grid's ~180-row `readStoredPlaylists` uninstrumented). */
 export function playlistRewriteRows(
   members: number = CALIBRATION.libraryMembers,
   playlists: number = CALIBRATION.playlists,
@@ -288,20 +289,12 @@ export function searchHistoryLikeRows(plays: number = CALIBRATION.plays, matched
   return SCAN_PLUS_PROBE * plays + matched;
 }
 
-/** `readStoredPlaylists` — the playlist grid, one row per playlist: ~180. Named for
- *  completeness and NOT instrumented: at 180 rows a handful of times a day it is below the
- *  noise floor of the residual it would feed. */
-export function playlistGridRows(playlists: number = CALIBRATION.playlists): number {
-  return playlists;
-}
-
 // ── The instrument's own cost ───────────────────────────────────────────────────────────
 
-/** What one `ledgerAdd` costs: a primary-key probe plus the upsert. At the post-fix traffic
- *  of roughly 1,500 instrumented calls a day that is ~3K rows/day against a ~0.69M/day
- *  budget — the price of knowing where the rest went. Not itself ledgered: an instrument
- *  that measures itself never terminates. */
-export const LEDGER_WRITE_ROWS = 2;
+// One `ledgerAdd` costs 2 rows: a primary-key probe plus the upsert. At the post-fix traffic
+// of roughly 1,500 instrumented calls a day that is ~3K rows/day against a ~0.69M/day
+// budget — the price of knowing where the rest went. Not itself ledgered: an instrument
+// that measures itself never terminates.
 
 /** `/api/cron/usage-check`'s own DB cost: one bounded range read of the reconciled day (one
  *  row per reader, ~15) plus the two reconciliation upserts. The platform API calls are HTTP
