@@ -23,6 +23,9 @@ const state = vi.hoisted(() => ({
   afterRead: null as null | (() => void),
   cfg: null as null | { callbacks: Record<string, (...a: unknown[]) => Promise<unknown>> },
 }));
+// The store's row as a test reads it after a sign-in: a direct read of state.row keeps TypeScript's
+// narrowing from the test's own `state.row = null`, which jwt() changes behind its back.
+const storedRow = (): Row | null => state.row;
 
 vi.mock("next-auth", () => ({
   default: (cfg: typeof state.cfg) => {
@@ -137,7 +140,7 @@ describe("70165-1: the migration's write is a compare-and-set on the row it read
     state.row = null;
     const cookie = await failedSignIn(now() + 3600);
     const next = await jwt({ token: { ...cookie } });
-    expect(state.row?.refreshToken).toBe("rt-NEW");
+    expect(storedRow()?.refreshToken).toBe("rt-NEW");
     expect(state.writes).toBe(1);
     expect(state.froms).toEqual([null]);
     expect(next?.refreshToken).toBeUndefined();

@@ -23,6 +23,9 @@ const state = vi.hoisted(() => ({
   afterRead: null as null | (() => void),
   cfg: null as null | { callbacks: Record<string, (...a: unknown[]) => Promise<unknown>> },
 }));
+// The store's row as a test reads it after a sign-in: a direct read of state.row keeps TypeScript's
+// narrowing from the test's own `state.row = null`, which jwt() changes behind its back.
+const storedRow = (): Row | null => state.row;
 
 vi.mock("next-auth", () => ({
   default: (cfg: typeof state.cfg) => {
@@ -86,8 +89,8 @@ describe("70190-1: the no-row migration's write is insert-if-absent", () => {
       state.row = { accessToken: "at-R", refreshToken: "rt-R", expiresAt: now() + 4800 };
     };
     const next = await jwt({ token: { ...cookie } });
-    console.log(`[70190-1] row after A's write: refresh=${state.row?.refreshToken} writes=${state.writes}`);
-    expect(state.row?.refreshToken).toBe("rt-R");
+    console.log(`[70190-1] row after A's write: refresh=${storedRow()?.refreshToken} writes=${state.writes}`);
+    expect(storedRow()?.refreshToken).toBe("rt-R");
     expect(state.writes).toBe(0);
     expect(state.froms).toEqual([null]);
     expect(next?.error).toBeUndefined();
@@ -97,7 +100,7 @@ describe("70190-1: the no-row migration's write is insert-if-absent", () => {
     state.row = null;
     const cookie = await failedSignIn(now() + 3600);
     const next = await jwt({ token: { ...cookie } });
-    expect(state.row?.refreshToken).toBe("rt-NEW");
+    expect(storedRow()?.refreshToken).toBe("rt-NEW");
     expect(state.writes).toBe(1);
     expect(next?.refreshToken).toBeUndefined();
     expect(next?.error).toBeUndefined();

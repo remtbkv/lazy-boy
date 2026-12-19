@@ -18,6 +18,9 @@ const state = vi.hoisted(() => ({
   resolve: null as null | ((v: unknown) => void),
   errors: [] as string[],
 }));
+// The pending action's resolver as openThen reads it: a direct read of state.resolve keeps
+// TypeScript's narrowing from openThen's own `state.resolve = null`, which the effect replaces.
+const pendingResolve = () => state.resolve;
 
 vi.mock("react", async (orig) => {
   const real = await orig<typeof import("react")>();
@@ -80,7 +83,7 @@ async function openThen(before: () => void, after: () => void = () => {}) {
   for (const e of state.effects) e();
   await tick();
   before();
-  state.resolve?.(answer);
+  pendingResolve()?.(answer);
   await tick();
   after();
   return { closed, opened: state.sets.some((s) => s !== null) };
