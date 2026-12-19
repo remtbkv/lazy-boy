@@ -21,7 +21,7 @@ export function runtimeDeletionDeps(): DeletionDeps {
   };
 }
 
-export const deleteAccount = (uid: string): Promise<DeletionOutcome> => runDeletion(uid, runtimeDeletionDeps());
+export const deleteAccount = (uid: string, from?: string): Promise<DeletionOutcome> => runDeletion(uid, runtimeDeletionDeps(), from);
 export const withdrawExpiredInvite = (uid: string): Promise<DeletionOutcome> => withdrawInvite(uid, runtimeDeletionDeps());
 
 /** What outlives the job's steps, for a user it has finished (status `deleted`): telemetry rows a

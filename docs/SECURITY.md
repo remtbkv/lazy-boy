@@ -310,7 +310,8 @@ every friend with one redeploy.
   from its day 4; a row already `deleting` records none and waits for them. Disconnect tells the person nothing was
   changed and to try again; `user.mjs` says the same. Once Turso answers, Rem runs `node
   scripts/user.mjs --remove <uid>` for the uid in `SELECT uid FROM events WHERE code =
-  'deletion-stalled'` whose row has not reached `deleted`.
+  'deletion-stalled'` whose row has not reached `deleted`. A friend's sign-in from `revoked` deletes
+  their events, reported or not (`clearDeletionStalled`): signing in again cancels the day-4 deletion.
 - **Check it finished**: `/api/cron/health` turns red (`deletion`) on a user `revoked` or
   `deleting` for over a day; the users row reads `deleted`; `turso db list` has no `lb-u-<uid>`
   and no `lb-u-<uid>-r<N>`.
