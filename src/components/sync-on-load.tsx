@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { clearIfSignedOut } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
 import { SyncLoop } from "@/lib/budget/sync-interval";
+import { noteStatusReply } from "@/lib/home-status";
 
 // Keeps listen-history current automatically: pings POST /api/sync once when the app loads,
 // again whenever the tab regains focus, and every 2 minutes while the tab is visible. The load
@@ -29,7 +30,9 @@ export function SyncOnLoad() {
         async (kind) => {
           const res = await fetch("/api/sync", { method: "POST", headers: { "x-sync": kind } });
           clearIfSignedOut(res, uid);
-          return res.ok ? res.json() : null;
+          const body: unknown = res.ok ? await res.json() : null;
+          noteStatusReply(body); // Home's status lines follow each reply (lib/home-status.ts)
+          return body;
         },
         () => document.visibilityState === "visible",
       );

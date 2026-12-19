@@ -7,8 +7,7 @@ import { forUser, type HomePayload, type UserStore } from "@/lib/db";
 import { requirePageUser } from "@/lib/require-user";
 import { cookieTzOffsetMinutes, tzOffsetMinutes } from "@/lib/tz";
 import { DenHome } from "./den-home";
-import { RateLimitNotice } from "./rate-limit-notice";
-import { CaptureHealthNotice } from "./capture-health-notice";
+import { HomeNotices } from "./home-notices";
 import { DockLoader } from "./dock-loader";
 import { LockViewport } from "./lock-viewport";
 import { StableText } from "./stable-text";
@@ -135,11 +134,15 @@ export default async function HomePage() {
             <DockLoader />
           </div>
 
-          {/* eslint-disable-next-line react-hooks/purity -- per-request clock read, like the greeting */}
-          <RateLimitNotice until={cooldownUntil > Date.now() ? cooldownUntil : 0} tz={tz} />
-          {/* While Spotify's cooldown holds, the line above already says why nothing is landing. */}
-          {/* eslint-disable-next-line react-hooks/purity -- per-request clock read, like the greeting */}
-          <CaptureHealthNotice health={cooldownUntil > Date.now() ? null : captureHealth} admin={user.admin} />
+          {/* The rate-limit line, else the capture line; each /api/sync reply moves them after this
+              render (home-notices.tsx). */}
+          <HomeNotices
+            status={{ health: captureHealth, rpCooldownUntil: cooldownUntil }}
+            // eslint-disable-next-line react-hooks/purity -- per-request clock read, like the greeting
+            renderedAt={Date.now()}
+            tz={tz}
+            admin={user.admin}
+          />
 
           <DenHome
             daily={daily}

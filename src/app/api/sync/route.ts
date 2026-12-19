@@ -1,5 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { currentMode } from "@/lib/budget/mode";
+import { readCapture } from "@/lib/capture-read";
 import { SYNC_INTERVAL_MS, SYNC_ON_LOAD } from "@/lib/budget/modes";
 import { TAB_TIMER_WHILE_CRON_MS } from "@/lib/budget/sync-interval";
 import { forUser } from "@/lib/db";
@@ -59,7 +60,11 @@ export async function POST() {
     // The timer's next post: 10 minutes while ticks run, since until then it does nothing
     // (sync-interval.ts TAB_TIMER_WHILE_CRON_MS, lane 71734 R6); the interval otherwise.
     const timerMs = r.reason === "cron" ? Math.max(intervalMs, TAB_TIMER_WHILE_CRON_MS) : intervalMs;
-    return Response.json({ ok: true, ...r, intervalMs, timerMs });
+    // Home's two status lines (the cooldown, the capture health) as they stand after the step, so an
+    // open Home follows them (lib/home-status.ts; lane 71787, finding 3). Read after the step, which
+    // may stamp last_ok_at; one app-database statement. A failed read leaves the lines as they were.
+    const capture = await readCapture(user.uid).catch(() => null);
+    return Response.json({ ok: true, ...r, intervalMs, timerMs, capture });
   } catch (e) {
     console.error("[sync] open-app step failed", e);
     return Response.json({ ok: false, error: "sync failed" }, { status: 500 });
