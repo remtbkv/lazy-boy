@@ -98,6 +98,7 @@ describe("T14 through the tick", () => {
       now: () => now,
       deleteAccount: async (uid: string) => (deleted.push(uid), { kind: "done" as const }),
       withdrawInvite: async () => ({ kind: "done" as const }),
+      purgeDeparted: async () => {}, // DailyDeps gained it with restore8 (lane 71710)
       reenableJobs: async () => "skipped",
     };
     return { deleted, run: () => runPhase4aChores(deps) };

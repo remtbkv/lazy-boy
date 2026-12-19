@@ -30,7 +30,7 @@ it("two owned playlists of 3 and 4 songs, one followed playlist and 2 liked song
   const store = {
     storePlaylists: async () => {},
     getMeId: async () => null,
-    getPlaylistSnapshots: async () => new Map(playlists.map((p) => [p.id, p.cached ?? null])),
+    getPlaylistSnapshots: async () => new Map(playlists.map((p) => [p.id, "old"])),
     readSavedRows: async () => [],
     storeSavedDiff: async () => 0,
     getPlaylistSnapshot: async () => "old",

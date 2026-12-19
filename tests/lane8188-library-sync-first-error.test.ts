@@ -36,10 +36,7 @@ function spotify(prefix: string, n: number, rateLimited: boolean) {
       return [t(`${prefix}${i}`)];
     },
     savedTracks: async () => [],
-    savedTracksPage: async () => {
-      const tracks = [];
-      return { tracks, total: tracks.length, topAddedAt: null, next: null };
-    },
+    savedTracksPage: async () => ({ tracks: [], total: 0, topAddedAt: null, next: null }),
   };
 }
 

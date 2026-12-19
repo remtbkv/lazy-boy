@@ -25,7 +25,7 @@ vi.mock("@/lib/app-db", async (orig) => {
     ...real,
     getAppMeta: async (key: string) => {
       if (key !== "budget_mode") return real.getAppMeta(key);
-      if (sim.park) return (await new Promise((resolve, reject) => sim.parked.push({ resolve, reject }))) as string | null;
+      if (sim.park) return (await new Promise<unknown>((resolve, reject) => sim.parked.push({ resolve, reject }))) as string | null;
       if (sim.down) throw new Error("store unavailable (stub)");
       return sim.value;
     },

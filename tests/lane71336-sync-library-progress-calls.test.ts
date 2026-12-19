@@ -30,7 +30,7 @@ describe("71336-1 library.ts: the progress reports", () => {
     const store = {
       storePlaylists: async () => {},
       getMeId: async () => null,
-      getPlaylistSnapshots: async () => new Map(playlists.map((p) => [p.id, p.cached ?? null])),
+      getPlaylistSnapshots: async () => new Map(playlists.map((p) => [p.id, null])),
       readSavedRows: async () => [],
       storeSavedDiff: async () => 0,
       getPlaylistSnapshot: async () => null,

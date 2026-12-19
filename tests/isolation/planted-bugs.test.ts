@@ -421,7 +421,7 @@ describe("planted: a claim without its compare-and-set", () => {
           sql: "UPDATE users SET account_id = ?, spotify_id = ?, status = 'active' WHERE uid = (SELECT uid FROM requests WHERE id = ?) RETURNING uid",
           args: [aid, sid, rid],
         })
-      ).rows[0] as { uid: string } | undefined) ?? null;
+      ).rows[0] as unknown as { uid: string } | undefined) ?? null;
     await expect(expectInviteClaimedOnce(db.raw(), buggy)).rejects.toThrow();
   });
   it("and passes over the real claim", async () => {

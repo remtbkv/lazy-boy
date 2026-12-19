@@ -89,7 +89,6 @@ vi.mock("@/lib/db", async (importOriginal) => {
   return {
     ...real,
     forUser: (uid: Parameters<typeof real.forUser>[0]) => (state.home ? homeStore : real.forUser(uid)),
-    getSpotifyCooldownUntil: async () => (state.home ? 0 : real.getSpotifyCooldownUntil()),
   };
 });
 

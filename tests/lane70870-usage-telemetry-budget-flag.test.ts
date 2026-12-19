@@ -25,7 +25,7 @@ describe("70870: down.budget follows the budget read alone", () => {
 
   it("only the budget read fails: budget empty and flagged, no other flag", async () => {
     fail.add("budget");
-    const t = await loadUsageTelemetry(14);
+    const t = await loadUsageTelemetry(14, "aaaaaaaaaaaa");
     expect(t.budget).toEqual([]);
     expect(t.down).toEqual({ ledger: false, client: false, spotifyCalls: false, quotaWindows: false, budget: true });
   });
@@ -33,7 +33,7 @@ describe("70870: down.budget follows the budget read alone", () => {
   for (const other of OTHERS) {
     it(`only ${other} fails: the budget keeps its row and is not flagged`, async () => {
       fail.add(other);
-      const t = await loadUsageTelemetry(14);
+      const t = await loadUsageTelemetry(14, "aaaaaaaaaaaa");
       expect(t.budget).toHaveLength(1);
       expect(t.down.budget).toBe(false);
       expect(t.down[other]).toBe(true);

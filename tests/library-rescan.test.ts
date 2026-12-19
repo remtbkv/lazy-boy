@@ -19,7 +19,7 @@ const track = (id: string, addedAt: string): Track => ({
   title: `song ${id}`,
   artist: "artist",
   uri: `spotify:track:${id}`,
-  album: null,
+  album: undefined, // Track.album is optional on main's types (lane 71710)
   albumImage: null,
   durationMs: 200_000,
   addedAt,

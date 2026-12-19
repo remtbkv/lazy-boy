@@ -184,7 +184,7 @@ describe("70157-3: refreshShared and the lock", () => {
     mem.locks.set(A, { owner: "other-instance", until: Date.now() + 30_000 });
     const core = createTokenCore(mem.store);
     const t0 = Date.now();
-    const got = await core.refreshShared(A, "rt1");
+    const got = await core.refreshShared(A);
     console.log(`[70267 T17] ms=${Date.now() - t0} got=${got.accessToken}`);
     expect(got.accessToken).toBe("published");
     expect(Date.now() - t0).toBeLessThan(400);
@@ -211,7 +211,7 @@ describe("70157-3: refreshShared and the lock", () => {
         return mem.store.lock(uid, ttl);
       },
     };
-    const got = await createTokenCore(store).refreshShared(A, "rt1");
+    const got = await createTokenCore(store).refreshShared(A);
     console.log(`[70267 T19] calls=${calls.length} got=${got.accessToken}`);
     expect(got.accessToken).toBe("at-winner");
     expect(calls.length).toBe(0);
@@ -220,7 +220,7 @@ describe("70157-3: refreshShared and the lock", () => {
   it("T20: under the lock the refresh sends the STORE's refresh token, not the caller's older one", async () => {
     const calls = tokenEndpoint((rt) => (rt === "rt2" ? ok("at-new") : Response.json({ error: "invalid_grant" }, { status: 400 })));
     const mem = memoryTokenStore({ [A]: { accessToken: "old", refreshToken: "rt2", expiresAt: EXPIRED } });
-    const got = await createTokenCore(mem.store).refreshShared(A, "rt1").catch((e) => e);
+    const got = await createTokenCore(mem.store).refreshShared(A).catch((e) => e);
     console.log(`[70267 T20] calls=${JSON.stringify(calls)} row=${JSON.stringify(mem.rows.get(A) ?? null)}`);
     expect(calls).toEqual(["rt2"]);
     expect(got?.accessToken).toBe("at-new");
@@ -249,7 +249,7 @@ describe("70157-3: refreshShared and the lock", () => {
     const mem = memoryTokenStore({ [A]: { accessToken: "old", refreshToken: "rt-store", expiresAt: EXPIRED } });
     mem.locks.set(A, { owner: "stalled", until: Date.now() + 30_000 });
     const core = createTokenCore(mem.store);
-    const p = core.refreshShared(A, "rt-caller");
+    const p = core.refreshShared(A);
     p.catch(() => {});
     await vi.advanceTimersByTimeAsync(20_000);
     const at20 = calls.length;
@@ -267,7 +267,7 @@ describe("70157-3: refreshShared and the lock", () => {
     mem.locks.set(A, { owner: "holder", until: Date.now() + 30_000 });
     const core = createTokenCore(mem.store);
     let got: { accessToken: string } | null = null;
-    const p = core.refreshShared(A, "rt").then((t) => (got = t));
+    const p = core.refreshShared(A).then((t) => (got = t));
     p.catch(() => {});
     await vi.advanceTimersByTimeAsync(1_000);
     console.log(`[70267 T25] after 1 s: got=${JSON.stringify(got)}`);

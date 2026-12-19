@@ -22,8 +22,8 @@ describe("loadUsageTelemetry's windows", () => {
   });
 
   it("reads the ledger for the page's day count and Spotify calls for 24 h", async () => {
-    await loadUsageTelemetry(14);
-    await loadUsageTelemetry(3);
+    await loadUsageTelemetry(14, "aaaaaaaaaaaa");
+    await loadUsageTelemetry(3, "aaaaaaaaaaaa");
     expect(asked.ledger).toEqual([14, 3]);
     expect(asked.spotify).toEqual([24, 24]);
   });
@@ -31,7 +31,7 @@ describe("loadUsageTelemetry's windows", () => {
   // Control: what the two reads return reaches the page unflagged. Neither window mutant changes
   // that, so it must stay green on both.
   it("control: each read is made once and its rows come back unflagged", async () => {
-    const t = await loadUsageTelemetry(14);
+    const t = await loadUsageTelemetry(14, "aaaaaaaaaaaa");
     expect(asked.ledger).toHaveLength(1);
     expect(asked.spotify).toHaveLength(1);
     expect(t.ledger).toEqual([{ day: "2026-12-09", reader: "day_strip", calls: 1, modeledRows: 9 }]);

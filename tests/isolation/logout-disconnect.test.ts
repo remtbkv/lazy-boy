@@ -19,7 +19,7 @@ const A = process.env.OWNER_UID as string; // Rem: forUser maps his uid to the s
 const B = "bbbbbbbbbbbb";
 const NOW = Date.now();
 const NOW_S = Math.floor(NOW / 1000);
-const gate = (uid: string, admin = false): Gate => ({ uid: mintUid(uid), admin, canCallSpotify: true });
+const gate = (uid: string, admin = false): Gate => ({ uid: mintUid(uid), admin });
 let db: ReturnType<typeof freshAppDb>;
 const q = async (sql: string, args: Record<string, string | number> = {}) => (await db.raw().execute({ sql, args })).rows;
 
