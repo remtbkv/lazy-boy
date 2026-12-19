@@ -1,5 +1,6 @@
 import { login } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
+import { ClearUserStorage } from "@/components/clear-user-storage";
 
 // Decision 20 as ruled (RULINGS Oct 15 1:17 PM): a session whose Spotify grant has died gets a
 // short, helpful error saying what happened and what to do, then the sign-in; never a silent
@@ -7,6 +8,9 @@ import { Button } from "@/components/ui/button";
 export default function ReconnectPage() {
   return (
     <main className="flex flex-1 items-center justify-center p-6">
+      {/* A sign-in starts here, so this browser forgets every user's stored data first, as /login does
+          (lane 71737 F3): the next person through "Sign in again" may not be the one whose grant died. */}
+      <ClearUserStorage />
       <div className="w-full max-w-sm space-y-4 text-center text-sm">
         <h1 className="text-2xl font-semibold tracking-tight">Spotify needs you to sign in again</h1>
         <p>
