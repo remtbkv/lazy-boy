@@ -12,10 +12,13 @@ import { ownerStore, ownerUid } from "./owner-store";
 import { resetStore } from "./adversarial/helpers";
 
 const PAGE_MS = 500;
+// Five songs a page, not Spotify's hundred: what the stop reads is the page count, and a light page keeps the file
+// inside its timeout on a loaded machine (lane 71769's final run timed out at 15 s with 100 a page).
+const PER_PAGE = 5;
 
 function scripted(pagesOf: number) {
   const pages: number[] = [];
-  const total = pagesOf * 100;
+  const total = pagesOf * PER_PAGE;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
     if (url.pathname === "/v1/me/playlists") {
@@ -41,7 +44,7 @@ function scripted(pagesOf: number) {
     vi.setSystemTime(Date.now() + PAGE_MS);
     const offset = Number(url.searchParams.get("offset") ?? 0);
     pages.push(offset);
-    const end = Math.min(offset + 100, total);
+    const end = Math.min(offset + PER_PAGE, total);
     const items = [];
     for (let i = offset; i < end; i++) {
       items.push({
@@ -49,7 +52,7 @@ function scripted(pagesOf: number) {
         item: { id: `t${i}`, name: `song ${i}`, uri: `spotify:track:t${i}`, type: "track", artists: [{ name: "a" }], album: { name: "al", images: [] }, duration_ms: 200_000 },
       });
     }
-    const next = end < total ? `https://api.spotify.com/v1/playlists/big/items?limit=100&offset=${end}` : null;
+    const next = end < total ? `https://api.spotify.com/v1/playlists/big/items?limit=${PER_PAGE}&offset=${end}` : null;
     return Response.json({ items, next, total });
   });
   return pages;
@@ -79,7 +82,7 @@ describe("one long playlist read inside the cron's rescan (71740 A10)", () => {
     expect((await ownerStore().getPlaylistSnapshots()).has("big")).toBe(false);
     expect(await ownerStore().getPlaylistTracks("big")).toEqual([]);
     expect(await ownerStore().getLibrarySyncedAt()).toBeNull();
-  });
+  }, 60_000);
 
   it("a 40-page read (20 s) begun before the deadline finishes inside the 30 s and is stored", async () => {
     const pages = scripted(40);
@@ -88,8 +91,8 @@ describe("one long playlist read inside the cron's rescan (71740 A10)", () => {
     await syncLibrary(sp, ownerStore(), undefined, { meId: "rem-spotify", deadline: Date.now() + 1_000 });
     expect(pages.length).toBe(40);
     expect((await ownerStore().getPlaylistSnapshots()).get("big")).toBe("snap-big");
-    expect((await ownerStore().getPlaylistTracks("big")).length).toBe(4_000);
-  });
+    expect((await ownerStore().getPlaylistTracks("big")).length).toBe(40 * PER_PAGE);
+  }, 60_000);
 
   it("with no deadline (the client's scan, Clean's cold start) the 100-page read runs to the end", async () => {
     const pages = scripted(100);
@@ -97,6 +100,6 @@ describe("one long playlist read inside the cron's rescan (71740 A10)", () => {
     const sp = spotifyClient(ownerUid(), { uid: ownerUid(), accessToken: "tok" }, true, "test");
     await syncLibrary(sp, ownerStore(), undefined, { meId: "rem-spotify" });
     expect(pages.length).toBe(100);
-    expect((await ownerStore().getPlaylistTracks("big")).length).toBe(10_000);
-  });
+    expect((await ownerStore().getPlaylistTracks("big")).length).toBe(100 * PER_PAGE);
+  }, 60_000);
 });
