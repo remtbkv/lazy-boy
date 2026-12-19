@@ -187,9 +187,13 @@ function boundToken(user: ClaimedUser, read: TickDeps["tokenFor"], fromClaim?: T
 }
 
 /** What the queue keeps after a step. A user claimed early (an open tab's load) keeps their due
- *  time; a due one moves two minutes on (five when idle), or into backoff. */
+ *  time unless it was a backoff's; a due one moves two minutes on (five when idle), or into backoff. */
 function releaseFor(u: ClaimedUser, o: StepOutcome, now: number): Release {
-  const keepsDue = u.nextProbeAt > now + EARLY_MS;
+  const early = u.nextProbeAt > now + EARLY_MS;
+  // A step that worked ends a backoff: the user rejoins at their phase as one who fell behind,
+  // not at the backoff's end, up to 60 minutes away (71739 finding 4).
+  const ended = early && u.state === "backoff";
+  const keepsDue = early && !ended;
   switch (o.code) {
     case "ok":
     case "quota":
@@ -202,7 +206,7 @@ function releaseFor(u: ClaimedUser, o: StepOutcome, now: number): Release {
       const every = state === "idle" && o.code !== "no-token" ? IDLE_PROBE_EVERY_MS : PROBE_EVERY_MS;
       return {
         state,
-        nextProbeAt: keepsDue ? u.nextProbeAt : nextDue(u.uid, u.nextProbeAt, now, every),
+        nextProbeAt: keepsDue ? u.nextProbeAt : nextDue(u.uid, ended ? now - every : u.nextProbeAt, now, every),
         failures: 0,
         lastError: o.code === "ok" ? null : o.code,
         lastOkAt: o.code === "ok" ? now : null,
