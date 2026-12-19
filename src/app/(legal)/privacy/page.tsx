@@ -16,7 +16,8 @@ export default function PrivacyPage() {
         Lazy Boy is a free, non-commercial app that Rem Turatbekov runs for himself and up to five
         friends. This page says what it does with your data. Lazy Boy collects and uses your data
         only as this policy describes, and asking to join or connecting your Spotify account means
-        you agree to it and to the <Link href="/terms">Terms of Use</Link>.
+        you agree to it and to the <Link href="/terms">Terms of Use</Link>. Rem, not Spotify, is
+        responsible for what Lazy Boy does with your data, under this policy.
       </p>
 
       <h2>What it collects</h2>
@@ -89,7 +90,9 @@ export default function PrivacyPage() {
         open faster: small ones in local and session storage, and a copy of your library and
         listening history in IndexedDB; logging out clears them. There are no ads, analytics or
         tracking cookies, and Lazy Boy lets no one else place cookies in your browser. Album art
-        loads directly from Spotify&apos;s servers.
+        loads directly from Spotify&apos;s servers. Your browser&apos;s settings let you see,
+        delete or block cookies and site data; Lazy Boy needs its sign-in cookies, so deleting
+        them signs you out and blocking them stops you signing in.
       </p>
 
       <h2>Where it is kept</h2>
