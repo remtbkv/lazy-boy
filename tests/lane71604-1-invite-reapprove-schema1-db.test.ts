@@ -18,9 +18,12 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJoinRequest } from "@/lib/app-db";
 import { appTokenStore } from "@/lib/token-store-app";
-// @ts-expect-error -- plain-Node scripts with no type declarations
-import { main as invite } from "../scripts/invite.mjs";
+import { main as inviteMain } from "../scripts/invite.mjs";
 import { freshAppDb, seedUser } from "./isolation/harness";
+
+// Loosened as tests/isolation/invite-user-scripts.test.ts does: the script's inferred parameter types
+// (env: ProcessEnv) reject this test's partial fakes (lane 71718, converge/final typechecks tests).
+const invite = inviteMain as (...args: unknown[]) => ReturnType<typeof inviteMain>;
 
 const SECRET = "PLATFORM-SECRET-do-not-print";
 const ADMIN = "aaaaaaaaaaaa";
