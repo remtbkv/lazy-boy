@@ -175,8 +175,15 @@ async function readRow(deps: DeletionDeps, uid: string): Promise<Row | null> {
  *  waits (lane 0522). Any other restore of the uid's is found only in the list. A database Turso
  *  does not have is passed over, listed or not. The list's others come first and those two last, so
  *  step 2 destroys them in that order and a run stopped on any DELETE leaves one of the two for the
- *  next run's check (lane 0528). */
-async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refused: DeletionRefusal } | { existing: string[] }> {
+ *  next run's check (lane 0528). With `unowned`, the row's own `lb-u-<uid>` may have no owner
+ *  either: invite.mjs creates it before it writes the schema and owner key, so a `provisioning` row's
+ *  database can be empty (lane 71724 F6). */
+async function guard(
+  deps: DeletionDeps,
+  uid: string,
+  row: Row,
+  unowned = false,
+): Promise<{ refused: DeletionRefusal } | { existing: string[] }> {
   if (row.admin) return { refused: "admin" };
   if (!isUsersDb(uid, row.db)) return { refused: "name" };
   const listed = await deps.databases();
@@ -187,7 +194,8 @@ async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refus
     const owner = await deps.ownerOf(name);
     if (owner === null) continue;
     if (byName.includes(name) && !listed.includes(name)) throw new Error(`deletion ${uid}: Turso's list does not name ${name}`);
-    if (owner !== uid && (name === row.db || owner !== "")) return { refused: "owner-mismatch" };
+    const emptyOwn = unowned && owner === "" && name === row.db && name === userDb(uid);
+    if (owner !== uid && (name === row.db || owner !== "") && !emptyOwn) return { refused: "owner-mismatch" };
     existing.push(name);
   }
   return { existing };
@@ -272,7 +280,7 @@ export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<D
   if (row.status !== "provisioning" && row.status !== "invited") return { kind: "refused", reason: "status" };
   let g: Awaited<ReturnType<typeof guard>>;
   try {
-    g = await guard(deps, uid, row);
+    g = await guard(deps, uid, row, row.status === "provisioning");
     if ("refused" in g) return { kind: "refused", reason: g.refused };
   } catch {
     return { kind: "pending", step: "destroy" };
