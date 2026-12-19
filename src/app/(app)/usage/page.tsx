@@ -275,7 +275,7 @@ export default async function UsagePage() {
       {capture && !capture.ok && (
         <div className="mt-6 rounded-xl border border-amber-400/40 bg-amber-400/[0.06] px-4 py-3">
           <h2 className="font-mono text-sm">history capture</h2>
-          <p className="mt-1 text-sm text-amber-400/90">{captureHealthMessage(capture)}</p>
+          <p className="mt-1 text-sm text-amber-400/90">{captureHealthMessage(capture, true)}</p>
         </div>
       )}
 

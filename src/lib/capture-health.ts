@@ -35,9 +35,22 @@ export function captureHealth(now: number, i: CaptureInputs): CaptureHealth {
   return { ok: true, staleForMs, reason: null };
 }
 
-/** The one line the banner and the card show; empty when healthy. */
-export function captureHealthMessage(h: CaptureHealth): string {
+/** What a friend's Home says before their first successful step: a new store, not a fault
+ *  (lane 71740 A1; pending Rem, 71740 For Rem 1). */
+export const NEW_STORE_LINE = "Lazy Boy starts with your last 50 plays and records from here.";
+/** A friend's capture line: the Zenbook pinger is Rem's to check, not theirs (71740 A1, B4). */
+export const FRIEND_PAUSED_LINE = "History capture paused. Tell Rem if this stays.";
+
+/** Whether the line is the new-store note rather than a warning (the notice shows it muted). */
+export function isNewStoreNote(h: CaptureHealth, admin: boolean): boolean {
+  return !admin && !h.ok && h.reason === "stale" && h.staleForMs === null;
+}
+
+/** The one line the banner and the card show; empty when healthy. `admin`: Rem, who is told to
+ *  check the pinger; a friend is told the store is new, or to tell Rem. */
+export function captureHealthMessage(h: CaptureHealth, admin: boolean): string {
   if (h.ok) return "";
+  if (!admin && h.reason === "stale") return h.staleForMs === null ? NEW_STORE_LINE : FRIEND_PAUSED_LINE;
   const min = h.staleForMs === null ? null : Math.floor(h.staleForMs / 60_000);
   const age =
     min === null

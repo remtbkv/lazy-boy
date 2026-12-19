@@ -137,7 +137,7 @@ export default async function HomePage() {
           <RateLimitNotice until={cooldownUntil > Date.now() ? cooldownUntil : 0} tz={tz} />
           {/* While Spotify's cooldown holds, the line above already says why nothing is landing. */}
           {/* eslint-disable-next-line react-hooks/purity -- per-request clock read, like the greeting */}
-          <CaptureHealthNotice health={cooldownUntil > Date.now() ? null : captureHealth} />
+          <CaptureHealthNotice health={cooldownUntil > Date.now() ? null : captureHealth} admin={user.admin} />
 
           <DenHome
             daily={daily}
