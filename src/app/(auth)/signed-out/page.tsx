@@ -1,9 +1,15 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ClearUserStorage } from "@/components/clear-user-storage";
+import { auth } from "@/lib/auth";
+import { gateFromSession } from "@/lib/session-gate";
 
 // The page after Log out (RULINGS Oct 15 1:33 PM): it says plainly that recording stopped and how
-// to resume. No session, no reads.
-export default function SignedOutPage() {
+// to resume. No reads of user data. A browser that is signed in (Back to this page after signing in
+// again) goes to /home first, as /login sends it, so its stores are not cleared and it is not told it
+// is logged out (lane 71786 F8).
+export default async function SignedOutPage() {
+  if (gateFromSession(await auth()).kind === "allowed") redirect("/home");
   return (
     <main className="flex flex-1 items-center justify-center p-6">
       <ClearUserStorage />

@@ -3,9 +3,10 @@
 // after it says so; Disconnect needs the typed word and a sign-in within ten minutes, never runs for
 // the admin, and its page sends the person to spotify.com/account/apps.
 import { randomBytes } from "node:crypto";
-import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// The two pages after Log out and Disconnect check for a live session (lane 71786 F8); here there is none.
+vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 import { disconnect, disconnectError, disconnectRefusal, logOutEverywhere, logOutFrom } from "@/lib/account";
 import { forUser } from "@/lib/db";
 import { mintUid } from "@/lib/identity";
@@ -90,7 +91,8 @@ describe("Log out", () => {
 
   it("the page after it says recording stopped and how to resume", async () => {
     const { default: Page } = await import("@/app/(auth)/signed-out/page");
-    const text = renderToStaticMarkup(createElement(Page)).replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'");
+    // The page checks for a live session first (lane 71786 F8); with none (auth mocked null) it renders.
+    const text = renderToStaticMarkup(await Page()).replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'");
     expect(text).toContain("logged out of Lazy Boy on every browser");
     expect(text).toContain("stopped recording your listening history");
     expect(text).toContain("sign in");
@@ -127,7 +129,7 @@ describe("Disconnect", () => {
 
   it("the page after it tells the person to remove the app at Spotify", async () => {
     const { default: Page } = await import("@/app/(auth)/disconnected/page");
-    const html = renderToStaticMarkup(createElement(Page));
+    const html = renderToStaticMarkup(await Page());
     expect(html).toContain('href="https://www.spotify.com/account/apps/"');
     expect(html).toContain("within five");
   });

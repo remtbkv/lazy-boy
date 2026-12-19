@@ -1041,8 +1041,8 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(auth)/signed-out/page.tsx",
     kind: "page",
     gate: null,
-    does: "the page after Log out: recording stopped, how to resume; clears this browser's stores",
-    cells: publicCells("public: static text, no session or reads"),
+    does: "the page after Log out: recording stopped, how to resume; clears this browser's stores; a live session is sent on to /home",
+    cells: publicCells("public: static text, no reads of user data (a live session is sent on to /home, lane 71786 F8)"),
     invoke: async () => (await import("@/app/(auth)/signed-out/page")).default(),
   },
   {
@@ -1050,8 +1050,8 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(auth)/disconnected/page.tsx",
     kind: "page",
     gate: null,
-    does: "the page after Disconnect: remove the app at spotify.com/account/apps; clears this browser's stores",
-    cells: publicCells("public: static text, no session or reads"),
+    does: "the page after Disconnect: remove the app at spotify.com/account/apps; clears this browser's stores; a live session is sent on to /home",
+    cells: publicCells("public: static text, no reads of user data (a live session is sent on to /home, lane 71786 F8)"),
     invoke: async () => (await import("@/app/(auth)/disconnected/page")).default(),
   },
   {

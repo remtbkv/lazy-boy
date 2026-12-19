@@ -893,14 +893,16 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 ### page /signed-out
 
 - File: `src/app/(auth)/signed-out/page.tsx`. Gate today: none (public).
-- Does, when allowed: the page after Log out: recording stopped, how to resume; clears this browser's stores.
-- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: static text, no session or reads
+- Does, when allowed: the page after Log out: recording stopped, how to resume; clears this browser's stores; a live session is sent on to /home.
+- Calls (from the source): via `gateFromSession`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: static text, no reads of user data (a live session is sent on to /home, lane 71786 F8)
 
 ### page /disconnected
 
 - File: `src/app/(auth)/disconnected/page.tsx`. Gate today: none (public).
-- Does, when allowed: the page after Disconnect: remove the app at spotify.com/account/apps; clears this browser's stores.
-- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: static text, no session or reads
+- Does, when allowed: the page after Disconnect: remove the app at spotify.com/account/apps; clears this browser's stores; a live session is sent on to /home.
+- Calls (from the source): via `gateFromSession`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: static text, no reads of user data (a live session is sent on to /home, lane 71786 F8)
 
 ### page /reconnect
 
