@@ -354,12 +354,17 @@ export async function runPass(ctx) {
   // 2. Rem's decisions. Each reply read is kept in state.replies until it is acted on or ignored
   // (then state.seen), so a POST that fails is retried even if the mailbox hands a reply out once.
   // Only a request still pending is acted on: a reply read again, a second reply, or "no" after
-  // "ok" changes nothing; the first one wins.
+  // "ok" changes nothing; the first one wins. readDecisions gets `known` = the pending requests
+  // mailed so far (step 1 has just mailed any new one; a dry run counts those it would mail), as
+  // lane 71777 asks, and the mailbox is not opened at all while that is empty.
+  const known = [...pendingById.keys()].filter((id) => state.sent[id] || dryRun);
   let decisions = [];
-  try {
-    decisions = await mail.readDecisions();
-  } catch (e) {
-    fail("reading decisions", e);
+  if (known.length) {
+    try {
+      decisions = await mail.readDecisions({ known });
+    } catch (e) {
+      fail("reading decisions", e);
+    }
   }
   for (const d of decisions) {
     const key = d.messageId ?? `${d.id}:${d.decision}`;

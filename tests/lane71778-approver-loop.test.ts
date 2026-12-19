@@ -163,6 +163,20 @@ describe("approver pass: Rem's ok", () => {
     expect(r.mail.notices).toHaveLength(0);
   });
 
+  it("reads the mailbox with known = the mailed pending requests, and not at all once none is pending", async () => {
+    const r = await rig({ requests: [A, B, { id: "r3", name: "Cy", email: "cy@example.invalid", state: "approved" }] });
+    await r.pass();
+    expect(r.mail.reads).toEqual([["r1", "r2"]]);
+    r.mail.decisions.push(ok("r1"), no("r2"), ok("r3"));
+    await r.pass();
+    expect(r.mail.reads[1]).toEqual(["r1", "r2"]);
+    expect(r.server.posts()).toEqual(["r1:rem_ok", "r2:reject", "r1:allowlisted", "r1:approve"]);
+    r.advance(31 * 60 * 1000);
+    await r.pass();
+    await r.pass();
+    expect(r.mail.reads).toHaveLength(2); // nothing pending: no IMAP login
+  });
+
   it("writes no friend's name or e-mail address into its log", async () => {
     const r = await rig({ requests: [A, B], decisions: [ok("r1"), no("r2")] });
     await r.pass();
