@@ -155,8 +155,16 @@ export async function signInDecision(profile: SignInProfile | undefined): Promis
   const rid = verifyRequestCookie((await cookies()).get(REQUEST_COOKIE)?.value, Date.now());
   if (profile?.id === SPOTIFY_NOT_REGISTERED) return rid ? "/join?error=spotify" : "/login?error=SpotifyNotRegistered";
   if (profile?.id === SPOTIFY_UNAVAILABLE) return "/login?error=SpotifyUnavailable";
-  const o = await resolveSignIn(profile ?? {}, Date.now(), rid);
-  return o.kind === "allowed" ? true : signInRedirect(o);
+  try {
+    const o = await resolveSignIn(profile ?? {}, Date.now(), rid);
+    return o.kind === "allowed" ? true : signInRedirect(o);
+  } catch (e) {
+    // A failed statement is not a refusal: Auth.js turns whatever this callback throws into
+    // AccessDenied, which /login explains as "no place on Lazy Boy" (lane 71786 F1). The
+    // retry finds the row by account_id, so a claim that landed before the failure holds.
+    console.error(`[auth] sign-in could not be decided: ${e instanceof Error ? e.message : String(e)}`);
+    return "/login?error=Unavailable";
+  }
 }
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
