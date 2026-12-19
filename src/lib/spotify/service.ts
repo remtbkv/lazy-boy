@@ -16,6 +16,20 @@ import { exactTime } from "@/lib/format";
 
 export type Progress = (collected: number, total: number) => void;
 
+// Save queue's playlist write (writeQueuePlaylist): sends per request, the wait before the next
+// send grows by WRITE_RETRY_MS each time, and adds go one batch (Spotify's 100 cap) per request.
+const WRITE_TRIES = 3;
+const WRITE_RETRY_MS = 1000;
+const ADD_BATCH = 100;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A failure the same request may not meet again: Spotify's 5xx, or no answer at all (a
+ *  dropped connection or a timeout throws something other than a SpotifyError). A 429 is the
+ *  client's to wait out, and any other 4xx would answer the same. */
+function passingFailure(e: unknown): boolean {
+  return e instanceof SpotifyError ? e.status >= 500 : true;
+}
+
 export type CompareEntry = {
   playlist: Playlist;
   unsaved: Track[];
@@ -331,17 +345,54 @@ export class Service {
     // on the server), which named a Tokyo friend's 12:25 PM save 3:25 AM (lane 71740 A9).
     const name = `Saved queue — ${exactTime(new Date().toISOString(), timeZone ?? undefined)}`;
     // The walk has emptied the device's queue, so this playlist is the only copy: write it on
-    // the patient client, which waits out a 429 the fast one would throw on (finding 7898-1).
-    // A refusal here is not a player error: rethrown as a plain Error with the same message, so
-    // saveQueueAction's 403/404 player branch does not read it as one (finding 8362-1).
+    // the patient client, which waits out a 429 the fast one would throw on (finding 7898-1),
+    // and send a create or an add again after a 5xx or a dropped connection (writeQueuePlaylist,
+    // finding 71785-2). A refusal here is not a player error: rethrown as a plain Error with the
+    // same message, so saveQueueAction's 403/404 player branch does not read it as one (finding 8362-1).
     try {
-      const created = await this.patientResources.createPlaylist(name);
-      await this.patientResources.addItems(created.id, collected.map((t) => t.uri));
+      const created = await this.writeQueuePlaylist(name, collected.map((t) => t.uri));
       return { id: created.id, name: created.name, count: collected.length, ...(walked ? {} : { partial: true as const }) };
     } catch (e) {
       if (e instanceof SpotifyError) throw new Error(e.message, { cause: e });
       throw e;
     }
+  }
+
+  /** Save queue's playlist write. The walk has skipped the device past every queued song, so
+   *  this playlist is the only copy of them: a 5xx or a dropped connection on the create or on
+   *  an add is sent again, up to WRITE_TRIES sends, where HttpClient sends a POST once
+   *  (finding 71785-2). Before an add is sent again, the playlist's total says whether the
+   *  failed one landed, so a batch is not doubled. Tradeoff: a create Spotify applied but
+   *  answered 5xx leaves an empty playlist beside the saved one. */
+  private async writeQueuePlaylist(name: string, uris: string[]): Promise<{ id: string; name: string }> {
+    let created: { id: string; name: string } | undefined;
+    for (let tries = 1; !created; tries++) {
+      try {
+        created = await this.patientResources.createPlaylist(name);
+      } catch (e) {
+        if (tries >= WRITE_TRIES || !passingFailure(e)) throw e;
+        await sleep(WRITE_RETRY_MS * tries);
+      }
+    }
+    const id = created.id;
+    for (let off = 0; off < uris.length; off += ADD_BATCH) {
+      const batch = uris.slice(off, off + ADD_BATCH);
+      for (let tries = 1; ; tries++) {
+        try {
+          await this.patientResources.addItems(id, batch);
+          break;
+        } catch (e) {
+          if (tries >= WRITE_TRIES || !passingFailure(e)) throw e;
+          await sleep(WRITE_RETRY_MS * tries);
+          const total = await this.patientResources.playlist(id).then(
+            (p) => p.trackCount,
+            () => null,
+          );
+          if (total !== null && total >= off + batch.length) break;
+        }
+      }
+    }
+    return created;
   }
 
   /** Song diff vs another user's public playlists. */
