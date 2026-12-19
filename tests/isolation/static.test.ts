@@ -149,6 +149,7 @@ describe("S3: db.ts exports no per-user function", () => {
     "payloadTzOffset",
     "pruneApiLog",
     "pruneClientMetrics",
+    "readApiLogWindow",
     "readBudgetDay",
     "readLedger",
     "readMeter",
@@ -518,6 +519,7 @@ describe("S7: no user path awaits the telemetry store", () => {
     "readMeter",
     "recordBudgetDay",
     "readBudgetDay",
+    "readApiLogWindow",
   ]);
   const ALLOWED: Record<string, string> = {
     "src/app/api/cron/daily/route.ts": "the daily chores",
@@ -528,6 +530,7 @@ describe("S7: no user path awaits the telemetry store", () => {
     "src/instrumentation.ts": "server errors only, after the response (STORE_MIGRATION §6 item 4)",
     "src/lib/budget/request-meter.ts": "the CPU meter's flush, inside after()",
     "src/lib/budget/daily.ts": "the budget record, run by the daily chores",
+    "src/lib/daily-chores.ts": "the player-day record reads yesterday's api_log, run by the daily chores",
   };
 
   it("awaits a telemetry function only in the allowed files", () => {
