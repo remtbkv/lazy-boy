@@ -18,7 +18,7 @@ import { runTask, taskDone } from "@/lib/tasks/registry";
 import { cleanPhase1, reconcileClean } from "@/lib/clean/run";
 import { forUser, type UserStore } from "@/lib/db";
 import { getAppMeta } from "@/lib/app-db";
-import { allowUserCall, PLAYER_LIMIT, SAVE_QUEUE_LIMIT } from "@/lib/user-bucket";
+import { allowUserCall, LIBRARY_WRITE_LIMIT, PLAYER_LIMIT, SAVE_QUEUE_LIMIT } from "@/lib/user-bucket";
 
 export type ActionResult<T = object> =
   | ({ ok: true } & T)
@@ -140,14 +140,25 @@ async function withActionLock<T>(
     await store.releaseLock(name, lock).catch(() => {});
   }
 }
+// Merge, Subtract's preview, Save diff, Save to Liked and Remove share one per-user window, as the
+// player actions do (lane 71805, audit 71804 F6): one stuck tab or replayed request could otherwise
+// open the app-wide rate limit, and every user's probe reads "rate-limited" for that window. Merge
+// and Subtract also take at most MAX_PICKED playlists, each one or more reads. Checked after the
+// gate, before the token.
+const LIBRARY_BUSY = { ok: false, error: "Too many library changes in a minute. Wait a moment and try again." } as const;
+const libraryAllowed = (uid: Uid) =>
+  allowUserCall("library-write", uid, Date.now(), LIBRARY_WRITE_LIMIT.limit, LIBRARY_WRITE_LIMIT.windowMs);
+const MAX_PICKED = 50;
 
 export async function mergeAction(
   sourceIds: string[],
 ): Promise<ActionResult<{ name: string; count: number; id: string }>> {
   try {
     if (sourceIds.length < 2) throw new Error("Pick at least two playlists.");
+    if (sourceIds.length > MAX_PICKED) throw new Error(`Pick at most ${MAX_PICKED} playlists.`);
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:merge");
     const store = forUser(user.uid);
     // Per source set: the same playlists picked in another order are the same merge.
@@ -323,8 +334,10 @@ export async function subtractPreviewAction(
 ): Promise<ActionResult<{ kept: SubtractTrack[]; overlap: SubtractTrack[] }>> {
   try {
     if (others.length === 0) throw new Error("Pick at least one playlist to subtract.");
+    if (others.length > MAX_PICKED) throw new Error(`Pick at most ${MAX_PICKED} playlists to subtract.`);
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:subtractPreview");
     const store = forUser(user.uid);
     const [baseTracks, ...otherLists] = await Promise.all([
@@ -369,6 +382,7 @@ export async function saveCompareDiffAction(
     if (uris.length === 0) throw new Error("Nothing to save.");
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:saveCompareDiff");
     const store = forUser(user.uid);
     // Per source pair: the action gets no playlist ids, only the name the dock builds from the
@@ -486,6 +500,7 @@ export async function saveToLikedAction(trackId: string): Promise<ActionResult> 
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:saveToLiked");
     await sp.saveTrack(trackId);
     return { ok: true };
@@ -509,6 +524,7 @@ export async function removeFromPlaylistAction(
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:removeFromPlaylist");
     const store = forUser(user.uid);
     // Spotify's DELETE takes EVERY occurrence of a uri. When the playlist holds this song
