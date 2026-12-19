@@ -203,9 +203,11 @@ async function checkSkipped() {
 }
 
 // plays.listened_ms (multi-user PLAN §8.3, P2): every real play's stored value against
-// skip-rule.ts listenedMs over the chain checkSkipped walks. Unlike a skip verdict, a NULL here
-// is a FAIL: P2's fill (scripts/fill-listened-ms.mjs, PLAN §11.3) must leave none, and a pending
-// row is one the stored totals leave out. A database without the column is P2's fill not yet run.
+// skip-rule.ts listenedMs over the chain checkSkipped walks. As with a skip verdict, a NULL here
+// is pending: an OK that names its count, and a wrong value is the FAIL (an import leaves its plays
+// pending until the next pass rules them; finding 71480-1, decided by lane 71590, lane 71530; it was
+// a FAIL before). P2's fill (scripts/fill-listened-ms.mjs, PLAN §11.3) must still leave none, and a
+// pending row is one the stored totals leave out. A database without the column is P2's fill not yet run.
 async function hasListenedColumn() {
   const info = await client.execute("PRAGMA table_info(plays)");
   return info.rows.some((r) => String(r.name) === "listened_ms");
@@ -239,15 +241,16 @@ async function checkListenedMs() {
   const parts = [];
   if (bad.length) parts.push(`${bad.length} of ${all.length} plays disagree with the chain; examples: ${shown}`);
   if (pending) parts.push(`${pending} pending (NULL) of ${all.length} plays`);
-  return parts.length
+  return bad.length
     ? { name: "listened_ms", status: "FAIL", detail: parts.join(" | ") }
-    : { name: "listened_ms", status: "OK", detail: `${all.length} plays agree` };
+    : { name: "listened_ms", status: "OK", detail: [`${all.length - pending} plays agree`, ...parts].join(" | ") };
 }
 
 // SUM(listened_ms) over counted plays (real, not skipped) against meta.alltime_stats.durationMs
 // (PLAN §11.3 step 5). No alltime_stats row is the cold state checkAllTimeStats names too.
 // A pending verdict (skipped NULL) counts, as it does in the totals (skip-rule.ts allTimeStats
-// drops only skipped = 1; lane 71480 found `skipped = 0` here leaving such a play out).
+// drops only skipped = 1; lane 71480 found `skipped = 0` here leaving such a play out). db.ts
+// ALLTIME_RECOMPUTE_SQL counts `skipped = 0` only; lane 71590 kept this predicate (finding 71492-1).
 // The sum and the stored totals are read in one batch, one snapshot (lane 71492, Codex review item 5):
 // read in two statements, a harvest landing between them (a play and the totals that count it, one
 // commit) made a consistent store FAIL, again on the re-check when the harvests kept coming.

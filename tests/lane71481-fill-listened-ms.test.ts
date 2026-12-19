@@ -206,11 +206,14 @@ describe("lane 71481: fill-listened-ms.mjs on F1", { shuffle: false }, () => {
     }
   });
 
-  it("a pending NULL is a FAIL with the count of pending rows; the fill writes only that row", async () => {
+  // Lane 71530 (finding 71480-1, decided by lane 71590): the pending row is an OK with its count, no
+  // longer a FAIL; the run still exits 1 because the sum leaves p5's 600000 out of the stored 1380000.
+  it("a pending NULL is an OK with the count of pending rows, the sum FAILs; the fill writes only that row", async () => {
     await setMs(url, P5_AT, null);
     const v = run(url, "verify-derived.mjs");
     expect(v.status, v.out).toBe(1);
-    expect(line(v.out, "listened_ms"), v.out).toMatch(/^listened_ms\s+FAIL\s+.*\b1 pending \(NULL\)/);
+    expect(line(v.out, "listened_ms"), v.out).toMatch(/^listened_ms\s+OK\s+6 plays agree \| 1 pending \(NULL\) of 7 plays$/);
+    expect(line(v.out, "listened_ms_sum"), v.out).toMatch(/^listened_ms_sum\s+FAIL\s+SUM\(listened_ms\)=780000 .*stored=1380000$/);
     const dry = fill(url, ["--dry-run"]);
     expect(dry.out).toContain("would fill 1, unchanged 6");
     expect((await q(url, "SELECT listened_ms AS ms FROM plays WHERE played_at = ?", [P5_AT]))[0].ms).toBeNull();
