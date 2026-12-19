@@ -185,11 +185,16 @@ export class HttpClient {
       // whole ban, the opposite of the "one probe per persist interval" the design claims
       // (audit 2026-08-19, T1.10). Patient callers ride out short throttles (≤2 min) by
       // sleeping in capped slices until the window has actually passed.
-      // A long ban on this request's bucket: fail fast whoever asks; the ban outlasts any
-      // useful wait, and a poke can only deepen it.
-      const banned = (bucketUntil.get(bucketOf(path)) ?? 0) - Date.now();
-      if (banned > 0) throw new SpotifyError(429, "Spotify has paused this endpoint — long cooldown in effect.");
+      // A paced client waits for its send slot before these checks, so a check is never older
+      // than the send it clears (a send that waited its slot after the check could go into a
+      // cooldown opened meanwhile; lane 71804's review of 71750), and a cooldown wait takes a
+      // new slot when it ends, so sends queued behind it still leave paceMs apart.
       for (;;) {
+        await this.paced();
+        // A long ban on this request's bucket: fail fast whoever asks; the ban outlasts any
+        // useful wait, and a poke can only deepen it.
+        const banned = (bucketUntil.get(bucketOf(path)) ?? 0) - Date.now();
+        if (banned > 0) throw new SpotifyError(429, "Spotify has paused this endpoint — long cooldown in effect.");
         const cooldown = cooldownUntil - Date.now();
         if (cooldown <= 0) break;
         const capMs = (this.patient ? RETRY_AFTER_CAP_S.patient : RETRY_AFTER_CAP_S.fast) * 1000;
@@ -210,7 +215,6 @@ export class HttpClient {
       if (counted !== null && (sends > 0 || !path.includes("recently-played"))) {
         await countRpCall(counted, quotaDay(Date.now())).catch((e) => console.error(`[spotify] brake count: ${String(e)}`));
       }
-      await this.paced();
       sends++;
       let res: Response;
       try {
