@@ -164,6 +164,15 @@ describe("POST /api/sync, the open app (PLAN §7.6)", () => {
     expect(probes()).toBe(1);
   });
 
+  it("the timer's reply asks for its next post 10 minutes out while ticks run, and the interval once it stands in (lane 71734 R6)", async () => {
+    w.player = { id: "a", progress: 10_000, playing: true };
+    await appDb.setAppMeta("tick_at", String(base - 4 * MIN));
+    expect(await sync(false)).toMatchObject({ ran: false, reason: "cron", intervalMs: 2 * MIN, timerMs: 10 * MIN });
+    expect(await sync(true)).toMatchObject({ ran: true, intervalMs: 2 * MIN, timerMs: 2 * MIN });
+    at(11 * MIN);
+    expect(await sync(false)).toMatchObject({ ran: true, intervalMs: 2 * MIN, timerMs: 2 * MIN });
+  });
+
   it("a stuck tab's loads take ten a minute per user; past that a load waits like the timer (PLAN §6.6)", async () => {
     // Each load probes /me/player, the player bucket every user shares, and its lease is released
     // when the step ends, so nothing else spaced them: a tab flipping visibility in a loop probed

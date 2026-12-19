@@ -47,7 +47,7 @@ describe("71274-1: a cancel during the interval's wait stops the refresh", () =>
     });
   }
 
-  it("control: uncancelled, the waited refresh runs at 4 min and its echo one interval later", () => {
+  it("control: uncancelled, the waited refresh runs at 4 min, with no echo since lane 71734 R6", () => {
     noteSyncReply({ intervalMs: SYNC_INTERVAL_MS.economy });
     let lastAt = Date.now() - 1 * MIN;
     const runs: number[] = [];
@@ -61,6 +61,6 @@ describe("71274-1: a cancel during the interval's wait stops the refresh", () =>
       () => true,
     );
     vi.advanceTimersByTime(30 * MIN);
-    expect(runs).toEqual([4 * MIN, 9 * MIN]);
+    expect(runs).toEqual([4 * MIN]);
   });
 });

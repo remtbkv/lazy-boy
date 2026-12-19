@@ -13,7 +13,8 @@ import { SyncLoop } from "@/lib/budget/sync-interval";
 // run; it stands in for them only when none has run in 5 minutes (/api/sync, multi-user PLAN
 // §7.6). Times the app is closed are the cron's (/api/cron/sync). Mounted once in the (app)
 // layout. The 2 minutes is the budget's normal mode: each reply carries the interval, 5 minutes
-// in economy and freeze, and SyncLoop (lib/budget/sync-interval.ts) follows it.
+// in economy and freeze, and SyncLoop (lib/budget/sync-interval.ts) follows it. While ticks run,
+// a timer reply's `timerMs` puts the next timer post 10 minutes out (lane 71734 R6).
 // One loop per tab, at module scope: StrictMode's dev remount (cleanup, then the effect again in
 // the same commit) reuses the running loop instead of starting a second one that POSTs at once
 // (finding 70155-6). A real unmount stops it once no mount has come back by the next task.

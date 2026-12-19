@@ -36,18 +36,19 @@ describe("a song change's history refresh follows /api/sync's interval", () => {
     noteSyncReply({ intervalMs: SYNC_INTERVAL_MS.normal });
   });
 
-  it("normal: at once and 4 s later, even right after another refresh (today's two per song)", () => {
+  // Lane 71758: the 4 s echo went with lane 71734 R6 (sync-interval.ts); one refresh per song.
+  it("normal: at once, even right after another refresh, and no echo (71734 R6)", () => {
     noteSyncReply({ intervalMs: SYNC_INTERVAL_MS.normal });
     const { runs } = harness(10 * SEC);
     expect(runs).toEqual([0]);
     vi.advanceTimersByTime(4 * SEC);
-    expect(runs).toEqual([0, 4 * SEC]);
+    expect(runs).toEqual([0]);
     vi.advanceTimersByTime(30 * MIN);
-    expect(runs).toEqual([0, 4 * SEC]);
+    expect(runs).toEqual([0]);
   });
 
   for (const mode of ["economy", "freeze"] as const) {
-    it(`${mode}: a change 1 minute after a refresh waits for the interval's end, then the echo waits one more`, () => {
+    it(`${mode}: a change 1 minute after a refresh waits for the interval's end, and no echo follows (71734 R6)`, () => {
       noteSyncReply({ intervalMs: SYNC_INTERVAL_MS[mode] });
       const { runs } = harness(1 * MIN);
       expect(runs).toEqual([]);
@@ -56,19 +57,19 @@ describe("a song change's history refresh follows /api/sync's interval", () => {
       vi.advanceTimersByTime(4 * MIN - 4 * SEC);
       expect(runs).toEqual([4 * MIN]);
       vi.advanceTimersByTime(5 * MIN);
-      expect(runs).toEqual([4 * MIN, 9 * MIN]);
+      expect(runs).toEqual([4 * MIN]);
       vi.advanceTimersByTime(30 * MIN);
-      expect(runs).toEqual([4 * MIN, 9 * MIN]);
+      expect(runs).toEqual([4 * MIN]);
     });
 
-    it(`${mode}: a change past the interval runs at once; its echo waits a full interval`, () => {
+    it(`${mode}: a change past the interval runs at once, with no echo (71734 R6)`, () => {
       noteSyncReply({ intervalMs: SYNC_INTERVAL_MS[mode] });
       const { runs } = harness(6 * MIN);
       expect(runs).toEqual([0]);
       vi.advanceTimersByTime(4 * SEC);
       expect(runs).toEqual([0]);
       vi.advanceTimersByTime(5 * MIN - 4 * SEC);
-      expect(runs).toEqual([0, 5 * MIN]);
+      expect(runs).toEqual([0]);
     });
   }
 
@@ -111,6 +112,6 @@ describe("a song change's history refresh follows /api/sync's interval", () => {
     vi.advanceTimersByTime(4 * MIN);
     expect(runs).toEqual([4 * MIN]);
     vi.advanceTimersByTime(4 * SEC);
-    expect(runs).toEqual([4 * MIN, 4 * MIN + 4 * SEC]);
+    expect(runs).toEqual([4 * MIN]);
   });
 });

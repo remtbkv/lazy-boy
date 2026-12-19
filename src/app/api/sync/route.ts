@@ -1,6 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { currentMode } from "@/lib/budget/mode";
 import { SYNC_INTERVAL_MS, SYNC_ON_LOAD } from "@/lib/budget/modes";
+import { TAB_TIMER_WHILE_CRON_MS } from "@/lib/budget/sync-interval";
 import { forUser } from "@/lib/db";
 import { requireRouteUser } from "@/lib/require-user";
 import { runOpenApp } from "@/lib/sync/tick";
@@ -14,7 +15,8 @@ import { allowUserCall, OPEN_APP_LOAD_LIMIT } from "@/lib/user-bucket";
 //   - a load or a return probes /me/player and harvests when the policy says so: a track change
 //     the probe saw, or a change the brake held back, at least 60 s after the last harvest;
 //   - the 2-minute timer runs a step only when no tick has stamped `tick_at` in 5 minutes (both
-//     pingers down), so an open app keeps capturing on its own;
+//     pingers down), so an open app keeps capturing on its own. While ticks run, the reply's
+//     `timerMs` moves the timer's next post 10 minutes on (lane 71734 R6);
 //   - every ping stamps `sync_state.tab_at`, so while the tab is open the cron harvests each track
 //     change at once; with no ping in 5 minutes a change waits for a 20-minute batch (lane 71805).
 // Before Phase 3 this harvested whenever the last harvest was a minute old, playing or not,
@@ -46,7 +48,10 @@ export async function POST() {
     allowUserCall("open-app-load", user.uid, Date.now(), OPEN_APP_LOAD_LIMIT.limit, OPEN_APP_LOAD_LIMIT.windowMs);
   try {
     const r = await runOpenApp(liveTickDeps(), { uid: user.uid, load });
-    return Response.json({ ok: true, ...r, intervalMs });
+    // The timer's next post: 10 minutes while ticks run, since until then it does nothing
+    // (sync-interval.ts TAB_TIMER_WHILE_CRON_MS, lane 71734 R6); the interval otherwise.
+    const timerMs = r.reason === "cron" ? Math.max(intervalMs, TAB_TIMER_WHILE_CRON_MS) : intervalMs;
+    return Response.json({ ok: true, ...r, intervalMs, timerMs });
   } catch (e) {
     console.error("[sync] open-app step failed", e);
     return Response.json({ ok: false, error: "sync failed" }, { status: 500 });

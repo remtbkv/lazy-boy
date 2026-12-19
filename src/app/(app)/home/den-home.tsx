@@ -877,7 +877,7 @@ export function DenHome({
   }, [selected]);
 
   const doRefresh = useRef<(force?: boolean, catchUp?: boolean) => Promise<void>>(async () => {});
-  // Ordering guard: three independent triggers (track change + its 4s echo, the 120s
+  // Ordering guard: three independent triggers (track change + its 4s echo, since removed, the 120s
   // interval, visibilitychange) used to run doRefresh concurrently with no sequencing —
   // the slower run could land LAST with staler rows, resurrecting provisionals the faster
   // one had already confirmed (double-count; audit 2026-08-19, T1.9). Last-started wins.
@@ -996,8 +996,10 @@ export function DenHome({
   useEffect(() => {
     if (document.visibilityState !== "visible") return;
     // Track changes force through the sync throttle (this is the just-finished play the
-    // shortcut exists for); the 4s echo covers Spotify's recently-played lag. Under the
-    // budget's economy and freeze both wait out /api/sync's interval (sync-interval.ts).
+    // shortcut exists for). One refresh: the 4s echo that covered Spotify's recently-played lag
+    // went with lane 71734 R6, since the action harvests nothing (history-actions.ts) and the
+    // tick stores the play up to 2 minutes later, so the echo could not see it either. Under the
+    // budget's economy and freeze it waits out /api/sync's interval (sync-interval.ts).
     return trackChangeRefresh(
       () => void doRefresh.current(true),
       () => lastRefreshAt.current,
@@ -1057,7 +1059,8 @@ export function DenHome({
       // Only mint while the TODAY view is actually on screen: that's the one universe
       // where `basePlays` (the song's current today-count, confirmation's baseline) is
       // known, and the whole point of the shortcut is instant feedback on the visible
-      // list. Off-today/searching, the ~4s refresh covers it — minting there was what
+      // list. Off-today/searching, the ~4s refresh covered it (that echo went with lane 71734
+      // R6; the refreshes after the tick stores the play cover it now) — minting there was what
       // created the wrong-universe reconcile class (simplicity call, 2026-08-20).
       const today = daily[0]?.day;
       if (!today || selRef.current !== today) return verdict("not-viewing");
