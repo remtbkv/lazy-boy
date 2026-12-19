@@ -20,7 +20,7 @@ const { useUserFiles } = await import("./isolation/user-dbs");
 const { GET } = await import("@/app/api/search/library/route");
 
 const UID = "aaaaaaaaaaaa";
-const song = { id: "t0", title: "Song", artist: "Artist", uri: "spotify:track:t0", album: null, albumImage: null, durationMs: 200_000, addedAt: "2026-01-01T00:00:00.000Z" };
+const song = { id: "t0", title: "Song", artist: "Artist", uri: "spotify:track:t0", albumImage: null, durationMs: 200_000, addedAt: "2026-01-01T00:00:00.000Z" };
 
 describe("71024-1: a playlist with an empty name", () => {
   it("every library track's playlists entries index LibraryIndex.playlists", async () => {

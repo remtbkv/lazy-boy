@@ -6,6 +6,7 @@
 // is a stub that answers from the scenario; it never calls the real fetch.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { vi } from "vitest";
+import type { TokenSource } from "@/lib/spotify/client";
 
 // ---- constants the comments name (client.ts:10-34) ----
 export const K = {
@@ -224,7 +225,7 @@ export type CaseRun = { t0: number; sends: SendRec[]; sleeps: SleepRec[]; persis
 export const hooks = { persist: async (_ms: number) => {} };
 
 type ClientMod = {
-  HttpClient: new (token: unknown, patient?: boolean, source?: string, owner?: string | null) => {
+  HttpClient: new (token: TokenSource, patient?: boolean, source?: string, owner?: string | null) => {
     get<T>(p: string): Promise<T>;
     post<T>(p: string, b?: unknown): Promise<T>;
     put<T>(p: string, b?: unknown): Promise<T>;

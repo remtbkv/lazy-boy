@@ -19,6 +19,7 @@ import {
   type LockManagerLike,
   type PolledPlaying,
   type PollOutcome,
+  type PollState,
 } from "@/lib/now-playing-poll";
 
 const SAMPLE_MS = 200;
@@ -84,7 +85,7 @@ describe("planNextPoll", () => {
   });
 
   it("Spotify still on the old song at the boundary: a short burst, bounded", () => {
-    let s = { failures: 0, boundaryOf: "a", burstLeft: BURST_MAX };
+    let s: PollState = { failures: 0, boundaryOf: "a", burstLeft: BURST_MAX };
     const stuck: PollOutcome = { kind: "ok", playing: playing("a", 200_000, 200_000) };
     const delays: (number | null)[] = [];
     for (let i = 0; i <= BURST_MAX; i++) {

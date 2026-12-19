@@ -4,7 +4,7 @@
 // name and ownerId the line now names the changed field only; the artwork diagnostic keeps its
 // image values, and the line still fires on the same syncs. Runs the real store (ownerStore over
 // the throwaway local file tests/setup.ts names, no network).
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { ownerStore } from "./owner-store";
 import { resetStore } from "./adversarial/helpers";
 
@@ -26,7 +26,7 @@ const pl = (id: string, over: Partial<{ name: string; ownerId: string; image: st
   ...over,
 });
 
-let logSpy: ReturnType<typeof vi.spyOn>;
+let logSpy: MockInstance<typeof console.log>;
 
 function diffLines(): string[] {
   return logSpy.mock.calls

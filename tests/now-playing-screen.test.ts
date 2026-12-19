@@ -19,7 +19,7 @@ import {
 
 const NO_SUPPRESSION: Suppression = { until: 0, hold: 0 };
 
-const song = (id: string, progressMs: number, durationMs = 200_000): PolledPlaying => ({
+const song = (id: string, progressMs: number, durationMs = 200_000): NonNullable<PolledPlaying> => ({
   track: { id },
   isPlaying: true,
   progressMs,

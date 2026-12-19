@@ -26,7 +26,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
         ...store,
         getCaptureHealth: () =>
           f.captureDown ? Promise.reject(new Error("core store unreachable")) : store.getCaptureHealth(),
-        setHealthMark: (key: string, value: string) =>
+        setHealthMark: (key: Parameters<typeof store.setHealthMark>[0], value: string) =>
           f.seenWriteDown && key === "isolation_seen"
             ? Promise.reject(new Error("core store unreachable"))
             : store.setHealthMark(key, value),

@@ -58,7 +58,7 @@ async function expectForgedEntryRefused(
 }
 
 /** userCache built over a given next/cache implementation (a fresh module graph each time). */
-async function userCacheOver(impl: unknown) {
+async function userCacheOver(impl: object) {
   vi.resetModules();
   vi.doMock("next/cache", () => impl);
   return (await import("@/lib/user-cache")).userCache;

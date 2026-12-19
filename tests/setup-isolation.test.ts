@@ -8,7 +8,8 @@ describe("tests/setup.ts", () => {
   it("clears the telemetry store's env, as it does the core token", async () => {
     process.env.TELEMETRY_DATABASE_URL = "https://real-telemetry-store.example";
     process.env.TELEMETRY_AUTH_TOKEN = "a-real-jwt";
-    await import("./setup?rerun");
+    const rerun = "./setup?rerun"; // a query string re-runs the module; TypeScript cannot resolve it as a path
+    await import(rerun);
     expect(process.env.TELEMETRY_DATABASE_URL).toBeUndefined();
     expect(process.env.TELEMETRY_AUTH_TOKEN).toBeUndefined();
     expect(process.env.TURSO_DATABASE_URL).toMatch(/^file:/);

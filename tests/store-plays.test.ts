@@ -95,7 +95,7 @@ describe("plays pipeline (simulated store)", { shuffle: false }, () => {
     const all = await store.getAllTimeStats();
     // All-time counts only the real plays inserted above (a,b,d,e1,e2 — c,e3 skipped).
     expect(all.plays).toBe(5);
-    expect(all.since >= at("10:00:00")).toBe(true); // never the backfill sentinel
+    expect((all.since ?? "") >= at("10:00:00")).toBe(true); // never the backfill sentinel
   });
 
   it("daily stats agree with the day view on count and exclusions", async () => {

@@ -62,7 +62,7 @@ describe("71085-1: an image that failed before the probe first saw it settles li
   });
 
   it("guard (lane 71122): a lazy cover that reads complete before its request starts settles at its load, not at first sight", () => {
-    const s: Act[] = [
+    const s: Act[] = ([
       dom(1001, { k: "present", v: true }),
       dom(1001, { k: "query", v: "bi" }),
       dom(1001, { k: "rows", v: "1" }),
@@ -74,7 +74,7 @@ describe("71085-1: an image that failed before the probe first saw it settles li
       ...frames(1016, 10), // 1032 .. 1176
       { t: "img", at: 1100, id: 1, kind: "load" },
       ...frames(1176, 6),
-    ].sort((a, b) => a.at - b.at);
+    ] satisfies Act[]).sort((a, b) => a.at - b.at);
     const real = runReal(s, startSearchProbe);
     process.stdout.write(`lane71085 F1 guard: ${real.logs.map((l) => l.line).join(" / ")}\n`);
     expect(real.logs).toHaveLength(1);

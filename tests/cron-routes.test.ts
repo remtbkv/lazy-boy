@@ -58,7 +58,8 @@ describe("cron routes", () => {
   });
 
   it("daily and store-bench answer 401 without the secret, and run nothing", async () => {
-    for (const h of [{}, { authorization: "Bearer wrong" }, { authorization: "s3cret" }]) {
+    const headers: Record<string, string>[] = [{}, { authorization: "Bearer wrong" }, { authorization: "s3cret" }];
+    for (const h of headers) {
       expect((await daily.GET(req("/api/cron/daily", h))).status).toBe(401);
       expect((await bench.GET(req("/api/cron/store-bench", h))).status).toBe(401);
     }
