@@ -747,7 +747,7 @@ export const ENTRIES: Entry[] = [
     id: "action logout",
     file: "src/app/(app)/actions.ts",
     kind: "action",
-    gate: "await logOutFrom(gateFromSession(await auth()));",
+    gate: "await logOutFrom(logOutGate(await auth()));",
     does: "bumps the gated user's session_epoch and deletes their token row (account.ts, awaited), then this browser's cookie; /signed-out",
     cells: (() => {
       const refused: Cell = {

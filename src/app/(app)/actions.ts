@@ -10,7 +10,7 @@ import { requireActionUser } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
 import { LEASE_WINDOW_MS } from "@/lib/deletion";
 import { deleteAccount } from "@/lib/deletion-runtime";
-import { gateFromSession } from "@/lib/session-gate";
+import { gateFromSession, logOutGate } from "@/lib/session-gate";
 import { spotifyClient, spotifyCooldownMs, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
 import { intersect, keyOf, reinsertPositions, subtract } from "@/lib/spotify/domain";
 import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
@@ -72,9 +72,10 @@ export async function reauthForDisconnect() {
 // Log out (RULINGS Oct 15 1:33 PM): every browser signed out and the listening history no longer
 // recorded (account.ts), awaited, so capture has stopped by the time the page after it says so.
 // A session whose identity check could not run is refused with an error and stays signed in, since
-// nothing could be ended and the page after it says otherwise (account.ts logOutFrom).
+// nothing could be ended and the page after it says otherwise (account.ts logOutFrom). A session
+// whose Spotify grant is gone logs out like a live one (logOutGate, lane 71786 F2).
 export async function logout() {
-  await logOutFrom(gateFromSession(await auth()));
+  await logOutFrom(logOutGate(await auth()));
   await signOut({ redirectTo: "/signed-out" });
 }
 

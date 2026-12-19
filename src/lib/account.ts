@@ -26,7 +26,9 @@ export async function logOutEverywhere(gate: Gate): Promise<void> {
 /** Log out for whatever the session gate answered. Unavailable (the identity check could not run)
  *  throws: nothing could be ended, and the page after Log out would say every browser was signed
  *  out and recording stopped. Refused has nothing left to end: its epoch already moved, or its
- *  status keeps it from being synced. */
+ *  status keeps it from being synced. A session whose Spotify grant is gone arrives here allowed
+ *  (the logout action's logOutGate, lane 71786 F2): its epoch has not moved and its token row is
+ *  kept, so it has both left to end. */
 export async function logOutFrom(g: GateResult): Promise<void> {
   if (g.kind === "unavailable") throw new Error("log out: the identity check could not run, so nothing was ended; try again");
   if (g.kind === "allowed") await logOutEverywhere(g.gate);
