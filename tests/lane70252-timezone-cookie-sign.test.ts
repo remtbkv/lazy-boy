@@ -14,6 +14,19 @@ vi.mock("react", async (orig) => {
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => void refresh.calls++ }) }));
 
 const { TimezoneCookie } = await import("@/components/timezone-cookie");
+/** A browser cookie jar in small: reads give `initial`, each write is recorded (lane 71710). */
+function jar(initial: string) {
+  const writes: string[] = [];
+  return {
+    writes,
+    get cookie() {
+      return initial;
+    },
+    set cookie(v: string) {
+      writes.push(v);
+    },
+  };
+}
 
 describe("70252: the tzoffset cookie's sign at its writer", () => {
   afterEach(() => {
@@ -23,20 +36,22 @@ describe("70252: the tzoffset cookie's sign at its writer", () => {
   });
 
   it("New York in winter (UTC-5) publishes -300 and refreshes once", () => {
-    const doc = { cookie: "" };
+    const doc = jar("");
     vi.stubGlobal("document", doc);
     vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(300);
     TimezoneCookie();
-    expect(doc.cookie).toMatch(/^tzoffset=-300;/);
+    expect(doc.writes[0]).toMatch(/^tzoffset=-300;/);
     expect(refresh.calls).toBe(1);
   });
 
-  it("control: a UTC browser whose cookie already says 0 is left alone with no refresh", () => {
-    const doc = { cookie: "a=1; tzoffset=0" };
+  // Production also publishes the zone and skips only when both cookies match (lane 71710).
+  it("control: a UTC browser whose cookies already say 0 and UTC is left alone with no refresh", () => {
+    const doc = jar("a=1; tzoffset=0; tzname=UTC");
     vi.stubGlobal("document", doc);
     vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(0);
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({ timeZone: "UTC" } as Intl.ResolvedDateTimeFormatOptions);
     TimezoneCookie();
-    expect(doc.cookie).toBe("a=1; tzoffset=0");
+    expect(doc.writes).toEqual([]);
     expect(refresh.calls).toBe(0);
   });
 });

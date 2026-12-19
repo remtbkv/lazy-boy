@@ -13,6 +13,19 @@ vi.mock("react", async (orig) => {
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 
 const { TimezoneCookie } = await import("@/components/timezone-cookie");
+/** A browser cookie jar in small: reads give `initial`, each write is recorded (lane 71710). */
+function jar(initial: string) {
+  const writes: string[] = [];
+  return {
+    writes,
+    get cookie() {
+      return initial;
+    },
+    set cookie(v: string) {
+      writes.push(v);
+    },
+  };
+}
 
 describe("70213: the tzoffset cookie's attributes", () => {
   afterEach(() => {
@@ -21,11 +34,12 @@ describe("70213: the tzoffset cookie's attributes", () => {
   });
 
   it("Berlin in summer (UTC+2) publishes +120 for the whole site for a year", () => {
-    const doc = { cookie: "" };
+    const doc = jar("");
     vi.stubGlobal("document", doc);
     vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-120);
     TimezoneCookie();
-    const parts = doc.cookie.split("; ");
+    // production writes tzoffset first, then tzname (the zone /api/sync stores)
+    const parts = doc.writes[0].split("; ");
     expect(parts[0]).toBe("tzoffset=120");
     expect(parts).toContain("path=/");
     expect(parts).toContain("max-age=31536000");
