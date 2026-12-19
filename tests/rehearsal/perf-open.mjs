@@ -359,6 +359,7 @@ async function setupServer(name, project, port, secrets, blocked) {
       OWNER_UID: secrets.OWNER_UID,
       VERCEL_ENV: "production",
       SIGNUPS: "invite",
+      TZ: "UTC",
     },
   });
   servers.push(srv);
@@ -389,7 +390,8 @@ async function setupServer(name, project, port, secrets, blocked) {
 
 async function oneRun(S, cpu, blocked) {
   const errors = [];
-  const p = await newProfile(browser, S.srv, blocked);
+  // The browser in Rem's zone, the server in UTC as Vercel's functions run: a zone-dependent render shows as React #418.
+  const p = await newProfile(browser, S.srv, blocked, { timezoneId: "America/New_York", locale: "en-US" });
   await p.ctx.addCookies([{ name: "authjs.session-token", value: S.cookie, url: S.srv.origin }]);
   await p.ctx.addInitScript(INIT);
   const first = await openHome(p, cpu, errors);
