@@ -184,7 +184,7 @@ describe("the sweeps", () => {
     await q("INSERT INTO app_meta (key, value) VALUES (:a, 'isolation'), (:b, 'daily')", { a: `health_red:${NOW - 31 * DAY}`, b: `health_red:${NOW - 1 * DAY}` });
 
     const out = await runPhase4aChores(deps());
-    expect(JSON.parse(out.sweeps)).toEqual({ deletedRows: 1, orphanTokens: 1, orphanQueue: 1, orphanLocks: 1, pendingRequests: 1, healthRecords: 1 });
+    expect(JSON.parse(out.sweeps)).toEqual({ deletedRows: 1, orphanTokens: 1, orphanQueue: 1, orphanLocks: 1, pendingRequests: 1, healthRecords: 1, orphanEvents: 0 });
     expect((await q("SELECT uid FROM users ORDER BY uid")).map((r) => r.uid)).toEqual(["aaaaaaaaaaaa", "cccccccccccc"]);
     expect((await q("SELECT uid FROM user_tokens")).map((r) => r.uid)).toEqual(["aaaaaaaaaaaa"]);
     expect((await q("SELECT key FROM app_meta WHERE key LIKE 'lock:%'")).map((r) => r.key)).toEqual(["lock:spotify_refresh:aaaaaaaaaaaa"]);
