@@ -134,6 +134,8 @@ export function ownerAlarm(a: OwnerAlarmRow): OwnerAlarm | null {
 }
 
 const TAB_TAKES_OVER_MS = 5 * 60_000;
+/** A tab's claim that took longer than this leaves under 30 s of its 50 s lease. */
+const TAB_CLAIM_LATE_MS = 20_000;
 export const DAILY_LOCK_MS = 15 * 60_000;
 const RESCAN_RETRY_MS = 10 * 60_000;
 const RESCAN_ACTIVE_MS = 30 * 60_000;
@@ -501,6 +503,15 @@ export async function runOpenApp(
   const tick = `tab:${randomUUID()}`;
   const claim = await deps.queue.claimUser({ uid: o.uid, tick, now, dueOnly: !o.load, signups: deps.config.signups });
   if (claim.users.length !== 1 || claim.users[0].uid !== o.uid) return { ran: false, reason: "busy" };
+  // The claim rides the retrying store client (3 attempts of 15 s) and its 50 s lease counts from
+  // `now`. One that lands this late leaves less of it than a 15 s step and its release need, and
+  // a cron tick could claim the user mid-step (71739 finding 5): hand the lease back untouched.
+  const u = claim.users[0];
+  if (Date.now() - started > TAB_CLAIM_LATE_MS) {
+    const same: Release = { state: u.state as Release["state"], nextProbeAt: u.nextProbeAt, failures: u.failures, lastError: u.lastError, lastOkAt: null, lastHarvestAt: null };
+    await deps.queue.releaseLease(u.uid, tick, now + (Date.now() - started), same).catch(() => {});
+    return { ran: false, reason: "busy" };
+  }
   const served = toServe(deps, claim);
   await serve(deps, claim, served, tick, now, () => now + (Date.now() - started), o.load);
   return { ran: true, outcome: served[0].outcome?.code, trigger: served[0].outcome?.trigger ?? null };
