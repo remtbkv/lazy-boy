@@ -13,7 +13,7 @@
 //     worker failed to serve. Once the worker is silent past WORKER_SILENT_MS the route is the
 //     tick again and serves everyone due. With cron-job.org pinging every 2 minutes, no user waits
 //     more than 5 minutes past their due time while the worker is down
-//     (tests/lane71797-standby-handoff.test.ts).
+//     (tests/lane71797-takeover.test.ts; the standby's rules, tests/lane71797-standby-handoff.test.ts).
 import type { Claim, ClaimedUser, Release } from "@/lib/app-db";
 import type { TickQueue } from "@/lib/sync/tick";
 
