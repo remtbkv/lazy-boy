@@ -10,6 +10,8 @@ import { useEffect, useRef, useState } from "react";
 // it decodes — so covers arriving at different times read as a smooth fill, not a broken grid.
 // `priority` eager-loads + high-prioritizes the covers in the first view (the rest stay lazy)
 // so what you actually see loads immediately instead of being deferred.
+// Spotify's artwork rules (Design guidelines, "Using our content"; 71779 C2): 4px corners, and the
+// whole image, never cropped (a cover that is not square sits inside the square on the muted fill).
 export function PlaylistThumb({
   src,
   priority = false,
@@ -40,7 +42,7 @@ export function PlaylistThumb({
   if (!src || failed === src) {
     return (
       <div
-        className={`flex aspect-square w-full items-center justify-center rounded-md bg-gradient-to-br from-secondary to-muted text-muted-foreground ${className}`}
+        className={`flex aspect-square w-full items-center justify-center rounded-[4px] bg-gradient-to-br from-secondary to-muted text-muted-foreground ${className}`}
       >
         <svg viewBox="0 0 24 24" className="size-1/3" fill="currentColor" fillRule="evenodd" aria-hidden>
           <path d="M6 3h15v15.167a3.5 3.5 0 1 1-3.5-3.5H19V5H8v13.167a3.5 3.5 0 1 1-3.5-3.5H6V3zm0 13.667H4.5a1.5 1.5 0 1 0 1.5 1.5v-1.5zm13 0h-1.5a1.5 1.5 0 1 0 1.5 1.5v-1.5z" />
@@ -51,7 +53,7 @@ export function PlaylistThumb({
 
   return (
     <div
-      className={`relative aspect-square w-full overflow-hidden rounded-md bg-muted ${loaded ? "" : "animate-pulse"} ${className}`}
+      className={`relative aspect-square w-full overflow-hidden rounded-[4px] bg-muted ${loaded ? "" : "animate-pulse"} ${className}`}
     >
       <img
         ref={ref}
@@ -62,7 +64,7 @@ export function PlaylistThumb({
         decoding="async"
         onLoad={() => setLoaded(true)}
         onError={() => setFailed(src)}
-        className={`size-full object-cover transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`}
+        className={`size-full object-contain transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`}
       />
     </div>
   );

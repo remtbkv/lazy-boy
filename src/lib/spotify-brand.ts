@@ -17,3 +17,4 @@ export const SPOTIFY_ICON_MIN_PX = 21;
 
 export const SPOTIFY_HOME_URL = "https://open.spotify.com";
 export const spotifyTrackUrl = (id: string) => `${SPOTIFY_HOME_URL}/track/${encodeURIComponent(id)}`;
+export const spotifyPlaylistUrl = (id: string) => `${SPOTIFY_HOME_URL}/playlist/${encodeURIComponent(id)}`;

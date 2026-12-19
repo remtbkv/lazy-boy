@@ -2,12 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ExternalLink } from "lucide-react";
 import { SortMenu } from "@/components/sort-menu";
 import { PlaylistThumb } from "@/components/playlist-thumb";
 import { SearchIsland } from "../search-island";
 import type { StoredPlaylist } from "@/lib/db";
 import { fuzzyFilter } from "@/lib/filter";
 import { useTabReset } from "@/lib/tab-reset";
+import { spotifyPlaylistUrl } from "@/lib/spotify-brand";
 
 type Sort = "recents" | "name" | "songs";
 const SORTS: { key: Sort; label: string }[] = [
@@ -129,17 +131,31 @@ export function PlaylistsGrid({
         // bordered box. Copied wholesale so the squares match the original view.
         <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {shown.map((p, i) => (
-            <li key={p.id}>
+            <li key={p.id} className="relative">
               <Link
                 href={`/playlists/${p.id}`}
                 className="group block rounded-lg border border-border bg-card p-3 transition-colors hover:border-white/25 hover:bg-accent/40"
               >
                 <PlaylistThumb src={p.image} name={p.name} priority={i < 8} />
                 <p className="mt-3 truncate text-sm font-medium select-text">{p.name}</p>
-                <p className="truncate text-xs tabular-nums text-muted-foreground">
+                <p className="truncate pr-7 text-xs tabular-nums text-muted-foreground">
                   {p.trackCount} songs
                 </p>
               </Link>
+              {/* The tile's link back to Spotify (Developer Policy II.4; 71779 C2): a sibling of
+                  the tile's Link, since a link cannot hold one, set in the text row beside the
+                  song count, never over the cover. */}
+              <a
+                href={spotifyPlaylistUrl(p.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Listen on Spotify"
+                title="Listen on Spotify"
+                data-listen-on-spotify
+                className="absolute right-2 bottom-2 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <ExternalLink className="size-4" />
+              </a>
             </li>
           ))}
         </ul>

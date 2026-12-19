@@ -589,9 +589,9 @@ function ActionSheet({
             {preview.kept.map((t) => (
               <div key={t.id} className="flex w-full items-center gap-3 px-5 py-3 text-left sm:py-2.5">
                 {t.albumImage ? (
-                  <img src={t.albumImage} alt="" className="size-12 shrink-0 rounded-md object-cover sm:size-10" />
+                  <img src={t.albumImage} alt="" className="size-12 shrink-0 rounded-[4px] object-contain sm:size-10" />
                 ) : (
-                  <span className="size-12 shrink-0 rounded-md bg-secondary sm:size-10" />
+                  <span className="size-12 shrink-0 rounded-[4px] bg-secondary sm:size-10" />
                 )}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[16px] font-medium sm:text-sm">{t.title}</span>
@@ -641,9 +641,9 @@ function ActionSheet({
                   )}
                 >
                   {p.image ? (
-                    <img src={p.image} alt="" className="size-12 shrink-0 rounded-md object-cover sm:size-10" />
+                    <img src={p.image} alt="" className="size-12 shrink-0 rounded-[4px] object-contain sm:size-10" />
                   ) : (
-                    <span className="size-12 shrink-0 rounded-md bg-secondary sm:size-10" />
+                    <span className="size-12 shrink-0 rounded-[4px] bg-secondary sm:size-10" />
                   )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[16px] font-medium sm:text-sm">{p.name}</span>

@@ -427,12 +427,15 @@ hour-old cache and the probe cadences in §6's table are not built here (Phase 3
   and Retry-After on a 429 (docs/NOW_PLAYING_LATENCY.md). The bar interpolates the progress
   locally each second between polls. Renders only when there's genuine active playback. No active device → nothing shown.
 - **Track right-click menu** (`components/track-context-menu.tsx`): on a track list's rows
-  (`track-list.tsx`), Add to queue / Save to Liked Songs / Remove from playlist (the user's own
-  playlists) / Share (copies the track's open.spotify.com link); on search and day-list rows
-  (`identity-track-menu.tsx`), Play now / Play from <playlist> / Add to queue. Every menu ends with
-  Listen on Spotify, a link to `https://open.spotify.com/track/<id>` in a new tab (70992-1). Via
+  (`track-list.tsx`), Add to queue / Save to Liked Songs (its toast says "Added to Liked Songs",
+  Spotify's wording) / Remove from playlist (the user's own playlists) / Share (copies the track's
+  open.spotify.com link); on search and day-list rows (`identity-track-menu.tsx`), Play now / Play
+  from <playlist> / Add to queue. Every menu ends with Listen on Spotify, a link to
+  `https://open.spotify.com/track/<id>` in a new tab (70992-1; 71779 C2). Via
   `playTrackAction` / `playFromPlaylistAction` / `addToQueueAction` / `saveToLikedAction` /
-  `removeFromPlaylistAction`.
+  `removeFromPlaylistAction`. The playlist page and each playlists-grid tile link to
+  `https://open.spotify.com/playlist/<id>`, and the header's now-playing chip links to its song on a
+  pointer device (lib/spotify-brand.ts).
 
 ## Shared client helpers (keep these DRY)
 

@@ -67,8 +67,10 @@ html:has(#den-root) body {
    fit — which shifts everything to its right as songs change. We pin the
    title/artist box to a constant width (long titles clip / scroll on hover, short ones
    don't shrink the slot) and kill the width transition. The chip's inner markup is
-   [art span][text span] inside a button; the text span is the second/last one. */
-.den-np button > span:last-child {
+   [art span][text span] inside a button (touch) or a link to the song on Spotify (pointer,
+   71779 C2); the text span is the second/last one. */
+.den-np button > span:last-child,
+.den-np a > span:last-child {
   width: 158px !important; /* 10% off the previous 176px (11rem), rounded to a whole pixel */
   transition: none !important;
 }

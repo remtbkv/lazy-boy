@@ -1919,9 +1919,9 @@ function Art({
 }) {
   const cls = sizeCls ?? (size === 9 ? "size-9" : size === 10 ? "size-10" : "size-11");
   return image ? (
-    <img src={image} alt="" loading="lazy" className={`${cls} shrink-0 rounded-md object-cover`} />
+    <img src={image} alt="" loading="lazy" className={`${cls} shrink-0 rounded-[4px] object-contain`} />
   ) : (
-    <span className={`${cls} shrink-0 rounded-md bg-secondary`} />
+    <span className={`${cls} shrink-0 rounded-[4px] bg-secondary`} />
   );
 }
 

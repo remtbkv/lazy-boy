@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
@@ -13,6 +13,7 @@ import { PlaylistThumb } from "@/components/playlist-thumb";
 import { PlaylistTracksSync } from "@/components/playlist-tracks-sync";
 import { TrackList } from "@/components/track-list";
 import { Skeleton } from "@/components/ui/skeleton";
+import { spotifyPlaylistUrl } from "@/lib/spotify-brand";
 
 export default async function PlaylistDetailPage({
   params,
@@ -128,6 +129,18 @@ export default async function PlaylistDetailPage({
               {trackCount} tracks
               {totalMs > 0 ? ` · ${formatListenTime(totalMs)}` : null}
             </p>
+            {/* The link back the cover and name must carry (Developer Policy II.4; Design
+                guidelines "Linking to Spotify", whose words these are; 71779 C2). */}
+            <a
+              href={spotifyPlaylistUrl(id)}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-listen-on-spotify
+              className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
+            >
+              <ExternalLink className="size-4" />
+              Listen on Spotify
+            </a>
           </div>
         </div>
 

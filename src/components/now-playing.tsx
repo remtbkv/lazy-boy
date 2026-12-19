@@ -4,11 +4,12 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "@/lib/toast";
 import { HoverScroll } from "@/components/hover-scroll";
 import { useNowPlaying } from "@/components/now-playing-context";
+import { spotifyTrackUrl } from "@/lib/spotify-brand";
 
-// Compact now-playing chip in the header (left of the avatar). Purely a display of what's
-// playing — album art, title/artist, and a thin in-track progress bar. On touch a tap
-// toggles play/pause (the art's accent ring shows the state); long titles clip and slide on
-// hover to reveal the rest. The box width is fixed so changing songs doesn't shift the
+// Compact now-playing chip in the header (left of the avatar). A display of what's
+// playing — album art, title/artist, and a thin in-track progress bar. With a pointer it
+// links to the song on Spotify; on touch a tap toggles play/pause (the art's accent ring
+// shows the state); long titles clip and slide on hover to reveal the rest. The box width is fixed so changing songs doesn't shift the
 // header (den.css pins it further).
 export function NowPlaying() {
   const { playing, toggle: ctxToggle } = useNowPlaying();
@@ -127,22 +128,11 @@ export function NowPlaying() {
       <div className={`${cls} bg-muted`} />
     );
 
-  return (
-    <div className="relative">
-      {/* Resting display: album art (accent ring while playing) + title/artist + a thin
-          in-track progress bar. No chip-wide hover state — it's just a display (long titles
-          still slide on hover of the text itself). */}
-      <Chip
-        // Touch: a tap toggles play/pause (the art ring shows state), so it is a toggle button and
-        // says which state it is in. On a device that can hover it is a display (control playback
-        // in Spotify), so it is no button: a focusable button whose Enter did nothing (lane 71787,
-        // finding 10).
-        {...(canHover
-          ? { as: "div" as const, role: "group" }
-          : { as: "button" as const, type: "button" as const, disabled: pending, "aria-pressed": isPlaying, onClick: toggle })}
-        aria-label={`Now playing: ${track.title} by ${track.artist}`}
-        className="-m-[2.5px] flex min-h-[44px] min-w-[44px] cursor-default items-center justify-center gap-2.5 rounded-xl px-1 py-1 text-left sm:m-0 sm:min-h-0 sm:min-w-0 sm:gap-3 sm:px-2.5 sm:py-2"
-      >
+  // The chip's box, the same as a link (pointer) or a toggle button (touch): 44px of tap target on the phone.
+  const chipCls =
+    "-m-[2.5px] flex min-h-[44px] min-w-[44px] items-center justify-center gap-2.5 rounded-xl px-1 py-1 text-left sm:m-0 sm:min-h-0 sm:min-w-0 sm:gap-3 sm:px-2.5 sm:py-2";
+  const body = (
+    <>
         {/* Phone playing state: a thin accent ring on the WRAPPER, held off the art by the
             wrapper's own padding (the old 2px shadow sat directly on the img and read as
             part of the cover), breathing while the song runs — den.css .np-live. The
@@ -155,7 +145,7 @@ export function NowPlaying() {
           }
         >
           {art(
-            "size-8 rounded-md object-cover sm:size-9" +
+            "size-8 rounded-[4px] object-contain sm:size-9" +
               (isPlaying ? "" : " opacity-60 sm:opacity-100"),
           )}
         </span>
@@ -177,7 +167,43 @@ export function NowPlaying() {
             />
           </span>
         </span>
-      </Chip>
+    </>
+  );
+
+  return (
+    <div className="relative">
+      {/* Resting display: album art (accent ring while playing) + title/artist + a thin
+          in-track progress bar. No chip-wide hover state — it's just a display (long titles
+          still slide on hover of the text itself). */}
+      {canHover ? (
+        // Pointer devices: the chip is the playing song's link back to Spotify (Developer
+        // Policy II.4; Design guidelines "Playing views": "Always link to the Spotify app";
+        // 71779 C2). Playback is controlled in Spotify. A link's Enter opens it, where the
+        // button it replaced did nothing (lane 71787, finding 10).
+        <a
+          href={spotifyTrackUrl(track.id)}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Now playing: ${track.title} by ${track.artist}. Listen on Spotify`}
+          className={chipCls}
+        >
+          {body}
+        </a>
+      ) : (
+        // Touch: a tap toggles play/pause (the art ring shows state), so it is a toggle button
+        // and says which state it is in (lane 71787, finding 10). The header's Spotify icon
+        // beside the chip links to the song (chrome.tsx SpotifyAttribution).
+        <button
+          type="button"
+          aria-label={`Now playing: ${track.title} by ${track.artist}`}
+          aria-pressed={isPlaying}
+          disabled={pending}
+          onClick={toggle}
+          className={`cursor-default ${chipCls}`}
+        >
+          {body}
+        </button>
+      )}
 
       {/* Hidden sizer: the natural widths of the two lines drive the shared box width. */}
       <div
@@ -189,18 +215,5 @@ export function NowPlaying() {
         <span className="block text-[11px]">{track.artist}</span>
       </div>
     </div>
-  );
-}
-
-// The chip's outer element: a toggle button on touch, a plain group where the device can hover.
-function Chip({
-  as,
-  children,
-  ...rest
-}: { as: "div" | "button"; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLElement>) {
-  return as === "button" ? (
-    <button {...(rest as React.ButtonHTMLAttributes<HTMLButtonElement>)}>{children}</button>
-  ) : (
-    <div {...(rest as React.HTMLAttributes<HTMLDivElement>)}>{children}</div>
   );
 }

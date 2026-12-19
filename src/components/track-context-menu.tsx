@@ -14,6 +14,7 @@ import type { Track } from "@/lib/spotify";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { settleAction } from "@/lib/home-recovery";
 import { playThenShow } from "@/lib/np-change";
+import { spotifyTrackUrl } from "@/lib/spotify-brand";
 
 // "Play from <playlist>" lists at most this many before it stops being a menu.
 const PLAY_FROM_MAX = 3;
@@ -206,7 +207,8 @@ export function TrackContextMenu({
           icon={<CirclePlus className="size-4" />}
           label="Save to Liked Songs"
           disabled={pending}
-          onClick={() => run(() => saveToLikedAction(track.id), "Saved to Liked Songs", "Saving to Liked Songs…")}
+          // Spotify's own wording for a like (Design guidelines, "Liking a song"; 71779 C2).
+          onClick={() => run(() => saveToLikedAction(track.id), "Added to Liked Songs", "Saving to Liked Songs…")}
         />
       )}
       {removeFrom ? (
@@ -225,11 +227,12 @@ export function TrackContextMenu({
         />
       ) : null}
       {playOnly ? null : <Item icon={<ShareIcon />} label="Share" onClick={share} />}
-      {/* On every menu, playOnly included: each song reaches Spotify from its menu (COMMON.md §3,
-          finding 70992-1). Every Track has a Spotify id (normTrack drops local files and episodes). */}
+      {/* On every menu, playOnly included: each song reaches Spotify from its menu (COMMON.md §3;
+          finding 70992-1 on main, e683d0b5; 71779 C2 on this line). Every Track has a Spotify id
+          (normTrack drops local files and episodes). */}
       <a
         role="menuitem"
-        href={`https://open.spotify.com/track/${track.id}`}
+        href={spotifyTrackUrl(track.id)}
         target="_blank"
         rel="noopener noreferrer"
         onClick={onClose}
