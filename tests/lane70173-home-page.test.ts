@@ -33,12 +33,20 @@ vi.mock("@/lib/require-user", () => ({ requirePageUser: async () => ({ uid: "aaa
 vi.mock("@/lib/auth", () => ({ auth: async () => ({ user: { name: state.name } }) }));
 // Lane 71548 (7806-5): the page also reads the cookie alone for the times it renders.
 vi.mock("@/lib/tz", () => ({ tzOffsetMinutes: async () => state.tz, cookieTzOffsetMinutes: async () => state.tz }));
+// Lane 71710 (converge): production reads capture and the recently-played cooldown from the app
+// database in one statement (capture-read.ts), where main read getCaptureHealth and
+// getSpotifyCooldownUntil from the user's store.
+vi.mock("@/lib/capture-read", () => ({
+  readCapture: async () => ({
+    health: { ok: false, staleForMs: 3_600_000, reason: "stale" },
+    rpCooldownUntil: state.cooldownUntil,
+  }),
+}));
 vi.mock("@/lib/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/db")>();
   const store = {
     getHomePayload: () => state.payload(),
     getHistoryManifest: () => state.manifest(),
-    getCaptureHealth: async () => ({ ok: false, staleForMs: 3_600_000, reason: "stale" }),
     getDailyStats: async (tz: number, days: number) => {
       state.calls.push(`getDailyStats(${tz}, ${days})`);
       return state.daily;
@@ -50,7 +58,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
     },
     rebuildHomePayload: async () => {},
   };
-  return { ...real, forUser: () => store, getSpotifyCooldownUntil: async () => state.cooldownUntil };
+  return { ...real, forUser: () => store };
 });
 
 type El = ReactElement<Record<string, unknown> & { children?: unknown }>;
@@ -164,8 +172,10 @@ describe("70173: Home's loader", () => {
     vi.spyOn(Math, "random").mockReturnValue((i + 0.5) / lines.length);
     const root = await home();
     const h1 = all(root).find((e) => e.type === "h1");
-    console.log(`[70173 home greeting] h1="${h1?.props.children}"`);
-    expect(h1?.props.children).toBe(lines[i].replace("{name}", "Rem"));
+    // production's h1 holds <StableText text={greeting} /> (2bc26885)
+    const text = named(h1?.props.children, "StableText")?.props.text;
+    console.log(`[70173 home greeting] h1="${text}"`);
+    expect(text).toBe(lines[i].replace("{name}", "Rem"));
   });
 
   // Lane 70675 (finding 70669-1): lane70633-lock-viewport-mutant-gaps pins the component, and

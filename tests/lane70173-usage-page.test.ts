@@ -34,8 +34,12 @@ vi.mock("@/lib/require-user", () => ({ requirePageUser: async () => ({ uid: "aaa
 vi.mock("@/lib/tz", () => ({ tzOffsetMinutes: async () => state.tz }));
 vi.mock("@/lib/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/db")>();
-  return { ...real, forUser: () => ({ getCaptureHealth: () => state.capture() }) };
+  return { ...real, forUser: () => ({}) };
 });
+// Lane 71710 (converge): production's /usage reads capture from the app database (capture-read.ts readCapture).
+vi.mock("@/lib/capture-read", () => ({
+  readCapture: async () => ({ health: await state.capture(), rpCooldownUntil: 0 }),
+}));
 vi.mock("@/app/(app)/usage/telemetry", () => ({
   loadUsageTelemetry: async (days: number) => {
     state.days.push(days);

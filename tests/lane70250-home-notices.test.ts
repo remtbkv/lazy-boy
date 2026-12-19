@@ -23,7 +23,8 @@ const UNTIL = Date.UTC(2099, 0, 1, 13, 5);
 
 describe("CaptureHealthNotice", () => {
   it("says nothing while capture is healthy", () => {
-    const ok = captureHealth(NOW, new Date(NOW - 60_000).toISOString(), true);
+    // production's inputs: the app database's last_ok_at, a token row, the users status (lane 71710)
+    const ok = captureHealth(NOW, { lastOkAt: NOW - 60_000, hasToken: true, status: "active" });
     expect(ok.ok).toBe(true);
     expect(html(createElement(CaptureHealthNotice, { health: ok }))).toBe("");
   });
@@ -33,7 +34,7 @@ describe("CaptureHealthNotice", () => {
   });
 
   it("shows a stopped capture with its age", () => {
-    const stale = captureHealth(NOW, new Date(NOW - 5 * 3_600_000).toISOString(), true);
+    const stale = captureHealth(NOW, { lastOkAt: NOW - 5 * 3_600_000, hasToken: true, status: "active" });
     expect(stale.ok).toBe(false);
     const out = html(createElement(CaptureHealthNotice, { health: stale }));
     expect(out).toContain("History capture stopped 5 h ago");

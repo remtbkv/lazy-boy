@@ -3,8 +3,18 @@
 // Before, recordPlays returned on an empty batch ahead of the stamp, so an account with no
 // recent plays (a friend's first days) read "History capture stopped" after 2 h however
 // healthy the harvests were. A failed read stamps nothing.
+// Lane 71710 (converge): production judges capture from the app database's sync_state.last_ok_at, which
+// each successful cron step stamps (capture-read.ts, app-db.ts releaseLease), so the two capture-health
+// reads of meta.last_sync went; the stamp itself, which an empty answer still writes, is pinned as before.
 import { describe, expect, it } from "vitest";
-import { syncRecentPlays } from "@/lib/sync/history";
+import { recordRecentPlays } from "@/lib/sync/history";
+// Lane 71710: production split main's syncRecentPlays. The cron's step reads recently-played
+// (step.ts, after the bucket's cooldown check) and recordRecentPlays records what it read; this
+// stands in for the pair.
+const syncRecentPlays = async (
+  sp: Parameters<typeof recordRecentPlays>[0],
+  store: Parameters<typeof recordRecentPlays>[1],
+) => ({ added: await recordRecentPlays(sp, store, await sp.recentlyPlayed(50)) });
 import { ownerStore } from "./owner-store";
 
 const store = ownerStore();
@@ -25,7 +35,6 @@ describe("an empty recently-played answer (fake Spotify, real store)", () => {
     try {
       // Signed in, never harvested: stale.
       expect(await store.getLastSync()).toBeNull();
-      expect((await store.getCaptureHealth()).reason).toBe("stale");
 
       const before = Date.now();
       const { added } = await syncRecentPlays(fakeSp(async () => []), store);
@@ -33,7 +42,6 @@ describe("an empty recently-played answer (fake Spotify, real store)", () => {
       const stamp = await store.getLastSync();
       expect(stamp).not.toBeNull();
       expect(Date.parse(stamp as string)).toBeGreaterThanOrEqual(before);
-      expect(await store.getCaptureHealth()).toMatchObject({ ok: true, reason: null });
 
       // A read that fails (Spotify 5xx, network) is no harvest: the stamp stays where it was.
       await expect(

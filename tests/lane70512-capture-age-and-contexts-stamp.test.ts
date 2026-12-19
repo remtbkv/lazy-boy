@@ -9,8 +9,13 @@
 //    tests stub the store, so the real read's absent-row answer was unpinned.
 // Known answers over the throwaway local SQLite file (tests/setup.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ownerStore } from "./owner-store";
+import { createClient } from "@libsql/client";
+import { appDatabaseUrl } from "@/lib/app-db";
+import { readCapture } from "@/lib/capture-read";
+import type { Uid } from "@/lib/identity";
+import { ownerStore, ownerUid } from "./owner-store";
 import { rawClient, resetStore } from "./adversarial/helpers";
+import { seedAdmin } from "./lane71710-admin-seed";
 
 const store = ownerStore();
 const H = 3_600_000;
@@ -24,23 +29,31 @@ async function setMetaRaw(key: string, value: string): Promise<void> {
   });
 }
 
-describe("lane 70512: getCaptureHealth measures the stamp's age against now", () => {
+// Lane 71710 (converge): production reads capture from the app database (capture-read.ts readCapture:
+// sync_state.last_ok_at, stale past 30 min), where main read the user store's meta.last_sync (stale
+// past 2 h). The known answers move onto it: 3 h old is stale, aged 3 h; 10 min old is ok, aged 10 min.
+async function lastOkAt(at: number): Promise<void> {
+  const app = createClient({ url: appDatabaseUrl(), intMode: "number" });
+  try {
+    await app.execute({ sql: "UPDATE sync_state SET last_ok_at = ? WHERE uid = ?", args: [at, ownerUid()] });
+  } finally {
+    app.close();
+  }
+}
+
+describe("lane 70512: readCapture measures the stamp's age against now", () => {
   beforeEach(async () => {
-    await resetStore();
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(NOW));
-    await store.setSpotifyTokens({ accessToken: "a", refreshToken: "r", expiresAt: 0 });
-  });
-  afterEach(() => vi.useRealTimers());
-
-  it("a last_sync 3 h old is stale, aged 3 h", async () => {
-    await setMetaRaw("last_sync", new Date(NOW - 3 * H).toISOString());
-    expect(await store.getCaptureHealth()).toEqual({ ok: false, staleForMs: 3 * H, reason: "stale" });
+    await seedAdmin();
   });
 
-  it("a last_sync 1 h old is ok, aged 1 h", async () => {
-    await setMetaRaw("last_sync", new Date(NOW - H).toISOString());
-    expect(await store.getCaptureHealth()).toEqual({ ok: true, staleForMs: H, reason: null });
+  it("a last_ok_at 3 h old is stale, aged 3 h", async () => {
+    await lastOkAt(NOW - 3 * H);
+    expect((await readCapture(ownerUid() as Uid, NOW)).health).toEqual({ ok: false, staleForMs: 3 * H, reason: "stale" });
+  });
+
+  it("a last_ok_at 10 min old is ok, aged 10 min", async () => {
+    await lastOkAt(NOW - 10 * 60_000);
+    expect((await readCapture(ownerUid() as Uid, NOW)).health).toEqual({ ok: true, staleForMs: 10 * 60_000, reason: null });
   });
 });
 
