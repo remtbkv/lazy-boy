@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { processEnv } from "./child-env";
 
 const root = path.resolve(__dirname, "..");
 const scratch = mkdtempSync(path.join(tmpdir(), "lb71254-np-"));
@@ -87,7 +88,7 @@ function run(args: string[], env: Record<string, string>) {
   const r = spawnSync(process.execPath, [NP, ...args], {
     cwd: root,
     encoding: "utf8",
-    env: { PATH: process.env.PATH!, HOME: scratch, OWNER_UID: U, ...env },
+    env: processEnv({ PATH: process.env.PATH!, HOME: scratch, OWNER_UID: U, ...env }),
   });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, out: `${r.stdout}${r.stderr}` };
 }

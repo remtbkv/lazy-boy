@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { processEnv } from "./child-env";
 
 const root = path.resolve(__dirname, "..");
 const scratch = mkdtempSync(path.join(tmpdir(), "lb70141-np-"));
@@ -21,7 +22,7 @@ function run(args: string[]) {
     cwd: root,
     encoding: "utf8",
     // No store URL: --user is checked before anything opens, so main exits 2 on its own.
-    env: { PATH: process.env.PATH!, HOME: scratch },
+    env: processEnv({ PATH: process.env.PATH!, HOME: scratch }),
   });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 }

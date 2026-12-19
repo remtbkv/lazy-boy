@@ -19,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { processEnv } from "./child-env";
 import { allTimeStats, isSkip, listenedMs } from "@/lib/skip-rule";
 import { ownerStore, ownerUid } from "./owner-store";
 import { play, rawClient, resetStore } from "./adversarial/helpers";
@@ -228,7 +229,7 @@ describe("71489-1: a rollback's re-opened rows keep a stale listened_ms after ro
     await oldBuildInsert("tB", "2026-11-10T10:03:00.000Z");
     await oldBuildPasses();
     await rollForward("2026-11-10T11:00:00.000Z");
-    const env = { PATH: process.env.PATH!, HOME: process.env.TMPDIR ?? "/nonexistent", OWNER_UID: ownerUid(), TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL!, VERIFY_RECHECK_MS: "0" };
+    const env = processEnv({ PATH: process.env.PATH!, HOME: process.env.TMPDIR ?? "/nonexistent", OWNER_UID: ownerUid(), TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL!, VERIFY_RECHECK_MS: "0" });
     const run = (script: string) => {
       const r = spawnSync(process.execPath, [path.join(root, "scripts", script), "--user", ownerUid()], { cwd: root, encoding: "utf8", env });
       return `${r.stdout}${r.stderr}`;

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { processEnv } from "./child-env";
 import { ownerStore, ownerUid } from "./owner-store";
 
 const DB = process.env.TURSO_DATABASE_URL!;
@@ -25,7 +26,7 @@ function run(extra: Record<string, string> = {}) {
   const r = spawnSync(process.execPath, [NP, ...args], {
     cwd: root,
     encoding: "utf8",
-    env: { PATH: process.env.PATH!, HOME: scratch, OWNER_UID: ownerUid(), TURSO_DATABASE_URL: DB, ...extra },
+    env: processEnv({ PATH: process.env.PATH!, HOME: scratch, OWNER_UID: ownerUid(), TURSO_DATABASE_URL: DB, ...extra }),
   });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 }

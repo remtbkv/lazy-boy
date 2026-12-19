@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { processEnv } from "./child-env";
 
 const root = path.resolve(__dirname, "..");
 const scratch = mkdtempSync(path.join(tmpdir(), "lb71254-vd-"));
@@ -46,7 +47,7 @@ function run(env: Record<string, string> = { VERIFY_RECHECK_MS: "0" }) {
   const r = spawnSync(process.execPath, [VD, "--user", U], {
     cwd: root,
     encoding: "utf8",
-    env: { PATH: process.env.PATH!, HOME: scratch, OWNER_UID: U, TURSO_DATABASE_URL: DB, ...env },
+    env: processEnv({ PATH: process.env.PATH!, HOME: scratch, OWNER_UID: U, TURSO_DATABASE_URL: DB, ...env }),
   });
   return { status: r.status, stdout: r.stdout, out: `${r.stdout}${r.stderr}`, ms: Date.now() - t0 };
 }

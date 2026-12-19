@@ -16,6 +16,7 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { processEnv } from "./child-env";
 
 const root = path.resolve(__dirname, "..");
 const example = readFileSync(path.join(root, ".env.example"), "utf8");
@@ -38,7 +39,7 @@ function setup(dir: string) {
   const r = spawnSync(process.execPath, [path.join(root, "scripts", "setup.mjs")], {
     cwd: dir,
     encoding: "utf8",
-    env: { PATH: process.env.PATH!, HOME: dir },
+    env: processEnv({ PATH: process.env.PATH!, HOME: dir }),
   });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 }
