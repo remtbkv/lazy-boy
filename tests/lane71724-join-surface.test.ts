@@ -83,9 +83,8 @@ describe("1a. request spam", () => {
     expect(await count("SELECT count(*) AS n FROM sync_state")).toBe(0);
   });
 
-  // Pinned red (it.fails) on converge/final by lane 71721: finding F2 is Rem's call (a per-client limit
-  // changes what a second requester sees). Turn back into `it` when that change lands.
-  it.fails("one client's burst does not lock a friend on another IP out of the form (no per-client cap)", async () => {
+  // Was pinned red (it.fails) by lane 71721 until lane 71760's F2 landed (lane 71758).
+  it("one client's burst does not lock a friend on another IP out of the form (no per-client cap)", async () => {
     // A stranger at one address posts eight requests with eight made-up e-mails, spread over two hours so the
     // app-wide hourly window does not stop them. A friend then asks from their own address.
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -161,9 +160,8 @@ describe("1c. duplicate requests", () => {
     expect(await q("SELECT id FROM requests WHERE id IN (SELECT value FROM json_each(:ids))", { ids: JSON.stringify(named) })).toEqual([{ id }]);
   });
 
-  // Pinned red (it.fails) on converge/final by lane 71721: finding F3 is Rem's call (the duplicate
-  // answer is copy and behavior a person sees). Turn back into `it` when that change lands.
-  it.fails("an address's open request is not disclosed to a stranger who types that address", async () => {
+  // Was pinned red (it.fails) by lane 71721 until lane 71760's F3 landed (lane 71758).
+  it("an address's open request is not disclosed to a stranger who types that address", async () => {
     // A friend asked. A stranger who knows their e-mail posts it: the answer must not differ from what any new
     // address gets, or the form tells anyone whether that person asked to join Lazy Boy.
     await post(form("friend@example.com"));

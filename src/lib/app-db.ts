@@ -222,8 +222,9 @@ export async function moveStatus(uid: string, from: UserStatus, to: UserStatus, 
 // ── requests and invites (Phase 4a; RULINGS Oct 15 12:46 PM, PLAN.md §12.1) ────────────────
 // The form's insert is the one statement a stranger can reach, so it is bounded in SQL: shut
 // under SIGNUPS=owner, at most JOIN_PER_HOUR new requests an hour app-wide, at most
-// JOIN_PENDING_CAP waiting, none once SEATS people hold places, one open request per address.
-// It never creates a database; `invite.mjs --approve` provisions on the Mac (§12.1).
+// JOIN_PENDING_CAP waiting, none once SEATS people hold places, one open request per address, one
+// waiting request per client (join-client.ts; 71724 F2). It never creates a database;
+// `invite.mjs --approve` provisions on the Mac (§12.1).
 
 export const JOIN_PER_HOUR = 5;
 export const JOIN_PENDING_CAP = 8;
@@ -240,7 +241,15 @@ const UNPRINTABLE = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
 export type JoinRefusal = "closed" | "terms" | "email" | "name" | "duplicate" | "busy" | "waiting" | "full";
 export type JoinResult = { ok: true; id: string } | { ok: false; reason: JoinRefusal };
 
-export async function createJoinRequest(o: { email: string; name: string; agreed: boolean; now: number }): Promise<JoinResult> {
+/** `clientKey`: join-client.ts joinClientKey of the request's X-Forwarded-For; null sets no
+ *  per-client limit (the app-wide caps still hold). */
+export async function createJoinRequest(o: {
+  email: string;
+  name: string;
+  agreed: boolean;
+  now: number;
+  clientKey?: string | null;
+}): Promise<JoinResult> {
   if (signupsMode() !== "invite") return { ok: false, reason: "closed" };
   if (!o.agreed) return { ok: false, reason: "terms" };
   const email = o.email.trim().toLowerCase();
@@ -257,6 +266,7 @@ export async function createJoinRequest(o: { email: string; name: string; agreed
     perHour: JOIN_PER_HOUR,
     cap: JOIN_PENDING_CAP,
     seats: SEATS,
+    ck: o.clientKey ?? null,
   };
   const [state, ins] = await (await appClient()).batch(
     [
@@ -264,18 +274,20 @@ export async function createJoinRequest(o: { email: string; name: string; agreed
         sql: `SELECT (SELECT count(*) FROM users WHERE status <> 'deleted') AS held,
                      (SELECT count(*) FROM requests WHERE status = 'pending') AS pending,
                      (SELECT count(*) FROM requests WHERE created_at > :hour) AS recent,
-                     (SELECT count(*) FROM requests WHERE email = :email AND status IN ('pending', 'approved', 'claimed')) AS dup`,
-        args: { hour: args.hour, email },
+                     (SELECT count(*) FROM requests WHERE email = :email AND status IN ('pending', 'approved', 'claimed')) AS dup,
+                     (SELECT count(*) FROM requests WHERE client_key = :ck AND status = 'pending') AS mine`,
+        args: { hour: args.hour, email, ck: args.ck },
       },
       {
-        sql: `INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version)
-              SELECT :id, :email, :name, 'pending', :now, :now, :tv
+        sql: `INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version, client_key)
+              SELECT :id, :email, :name, 'pending', :now, :now, :tv, :ck
               WHERE (SELECT count(*) FROM users WHERE status <> 'deleted') < :seats
                 AND (SELECT count(*) FROM requests WHERE status = 'pending') < :cap
                 AND (SELECT count(*) FROM requests WHERE created_at > :hour) < :perHour
                 -- A connected friend's address (lane 71737 F7). The unique index covers only open
                 -- requests, and a second one, with no uid, would outlive their deletion by 14 days.
                 AND NOT EXISTS (SELECT 1 FROM requests WHERE email = :email AND status = 'claimed')
+                AND (SELECT count(*) FROM requests WHERE client_key = :ck AND status = 'pending') = 0
               ON CONFLICT DO NOTHING`,
         args,
       },
@@ -288,8 +300,9 @@ export async function createJoinRequest(o: { email: string; name: string; agreed
   // new address would get now, and `duplicate` only where a new one would have been stored, which
   // the form answers as it answers a stored request (71724 F3).
   if (Number(s.held) >= SEATS) return { ok: false, reason: "full" };
-  // Places are free but the queue is at its cap: "full" would contradict /join's counter.
-  if (Number(s.pending) >= JOIN_PENDING_CAP) return { ok: false, reason: "waiting" };
+  // Places are free but the queue is at its cap, or this client's request is already in it: "full"
+  // would contradict /join's counter.
+  if (Number(s.pending) >= JOIN_PENDING_CAP || Number(s.mine) > 0) return { ok: false, reason: "waiting" };
   if (Number(s.recent) >= JOIN_PER_HOUR) return { ok: false, reason: "busy" };
   if (Number(s.dup) > 0) return { ok: false, reason: "duplicate" };
   return { ok: false, reason: "busy" };

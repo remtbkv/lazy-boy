@@ -122,6 +122,16 @@ export const APP_SCHEMA: readonly SchemaStep[] = [
     kind: "additive",
     statements: [`CREATE INDEX IF NOT EXISTS idx_events_code_at ON events (code, at)`],
   },
+  {
+    // The form's per-client limit (71724 F2): the keyed hash of the network a request came from
+    // (src/lib/join-client.ts), so a client holds at most one pending request. NULL on rows from
+    // before this step, on a request with no usable address, and once `invite.mjs --approve` has
+    // approved it. Additive: older code names its columns and never reads this one.
+    // Step 5 since lane 71758: 71805's tab_at (3) and 71738's index (4) landed first.
+    version: 5,
+    kind: "additive",
+    statements: [`ALTER TABLE requests ADD COLUMN client_key TEXT`],
+  },
 ];
 
 export const APP_SCHEMA_VERSION = APP_SCHEMA[APP_SCHEMA.length - 1].version;

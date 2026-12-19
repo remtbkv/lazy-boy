@@ -113,9 +113,8 @@ describe("3. each entry point in each mode", () => {
     }
   });
 
-  // Pinned red (it.fails) on converge/final by lane 71721: finding F4 changes the screen an approved
-  // friend sees under SIGNUPS=owner, so it is Rem's call. Turn back into `it` when that change lands.
-  it.fails("/join with an approved request's cookie under owner: the closed notice and no Connect form (PHASE4A.md §2 item 1)", async () => {
+  // Was pinned red (it.fails) by lane 71721 until lane 71760's F4 landed (lane 71758).
+  it("/join with an approved request's cookie under owner: the closed notice and no Connect form (PHASE4A.md §2 item 1)", async () => {
     const { rid } = await approvedRequest();
     ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(rid, NOW));
     setMode("invite");

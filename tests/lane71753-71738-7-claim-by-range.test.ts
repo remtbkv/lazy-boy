@@ -56,7 +56,7 @@ afterEach(() => {
 
 describe("71738 row 7: the claim reads by range, events by its index", () => {
   it("the app schema's step 4 adds idx_events_code_at (step 3 is 71805's tab_at)", async () => {
-    expect(app.APP_SCHEMA_VERSION).toBe(4);
+    expect(app.APP_SCHEMA_VERSION).toBeGreaterThanOrEqual(4); // 5 since 71760 F2 added requests.client_key
     const idx = await db.raw().execute("SELECT sql FROM sqlite_master WHERE name = 'idx_events_code_at'");
     expect(String(idx.rows[0].sql)).toMatch(/ON events \(code, at\)/);
   });

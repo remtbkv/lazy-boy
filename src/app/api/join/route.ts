@@ -5,6 +5,7 @@
 // A plain form post (no script needed), answered 303 back to /join either way, except a cross-site
 // post (403, nothing read or stored).
 import { createJoinRequest } from "@/lib/app-db";
+import { joinClientKey } from "@/lib/join-client";
 import { decoyRequestCookieHeader, requestCookieHeader } from "@/lib/request-cookie";
 
 export const dynamic = "force-dynamic";
@@ -46,6 +47,7 @@ export async function POST(req: Request) {
       name: form.get("name") ?? "",
       agreed: form.get("agree") === "on",
       now,
+      clientKey: joinClientKey(req.headers.get("x-forwarded-for")),
     });
   } catch (e) {
     console.error(`[join] request not stored: ${String(e)}`);

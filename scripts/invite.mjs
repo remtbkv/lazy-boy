@@ -15,7 +15,9 @@
 // --approve refuses once five people hold places (Spotify's User Management cap, Rem included);
 // inserts the users row as `provisioning`, which reserves the uid; creates `lb-u-<uid>` in group
 // `default`, applies the user schema and writes the four meta keys (PLAN §4.5); then sets the row
-// `invited` and the request `approved` with the join link's token hash. A crash leaves a
+// `invited` and the request `approved` with the join link's token hash, dropping the form's
+// per-client key (requests.client_key, app schema step 3: the app must be deployed first, since
+// that step lands at the deployment's first open of the app database). A crash leaves a
 // `provisioning` row that --approve on the same request resumes and --revoke removes. The 14-day
 // expiry of an unclaimed invite runs in the daily chores. The platform token comes from the
 // Keychain item `lazyboy-turso-platform`, into memory only; it is never printed.
@@ -123,7 +125,7 @@ async function approve(deps, rid) {
       [
         { sql: "UPDATE users SET status = 'invited', status_at = :now WHERE uid = :uid AND status = 'provisioning'", args: { uid, now } },
         {
-          sql: `UPDATE requests SET status = 'approved', status_at = :now, join_hash = :h
+          sql: `UPDATE requests SET status = 'approved', status_at = :now, join_hash = :h, client_key = NULL
                 WHERE id = :rid AND uid = :uid AND status IN ('pending', 'approved')
                   AND EXISTS (SELECT 1 FROM users WHERE uid = :uid AND status = 'invited')`,
           args: { uid, rid, now, h: joinTokenHash(token) },
