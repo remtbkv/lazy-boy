@@ -1985,6 +1985,9 @@ the cost control.
   returns no email, nothing reads `product`, and no request uses `market=from_token` (C §10.2). It
   waits until a dev sign-in shows `/v1/me` still returns `account_id` with the smaller set, since no
   fetched page says which scope the field needs, and takes effect at each user's next consent.
+  Dec 19, 2026 (lane 71794, Spotify-terms change 71779 C9): `user-read-playback-position` is no longer
+  requested; Spotify's scopes page lists no endpoint that needs it and its one field, `resume_point` on
+  episodes, is read nowhere. The two profile scopes still wait on the probe above.
 - `src/lib/owner.ts` goes in Phase 4a, when the canary needs to get past it, after everything it guards
   against is gone (01c S18). Rem's Premium subscription becomes a dependency of every user: "If the
   owner's Premium subscription lapses, the app will stop working" (migration guide, quoted in 01f §1.2).
