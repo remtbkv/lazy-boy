@@ -496,7 +496,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/admin/requests/[id]/route.ts",
     kind: "route",
     gate: "const refused = approverRefusal(req);",
-    does: "the approver's move on one join request (rem_ok, reject, allowlisted, allowlist_blocked, approve, which provisions the friend's database); answers the request's id and state",
+    does: "the approver's move on one join request (allowlisted, allowlist_blocked, approve, which provisions the friend's database; rem_ok and reject only under APPROVAL_CHANNEL email); answers the request's id and state",
     cells: approverCells(),
     before: async () => {
       process.env.APPROVER_SECRET = APPROVER_TEST_SECRET;
@@ -925,6 +925,34 @@ export const ENTRIES: Entry[] = [
       friendB: { target: "deny", rule: "requirePageUser refuses a uid that is not OWNER_UID; past it, /usage is the admin's (notFound() otherwise)" },
     }),
     invoke: async () => (await import("@/app/(app)/usage/page")).default(),
+  },
+  // Lane 71796 (A1): Rem's decisions on join requests, behind his session and the admin flag.
+  {
+    id: "page /admin/requests",
+    file: "src/app/(app)/admin/requests/page.tsx",
+    kind: "page",
+    gate: "if (!user.admin) notFound();",
+    does: "renders the admin's list of open join requests (name, e-mail, state) with Approve, Added and Decline",
+    cells: userCells("requirePageUser: no session → redirect('/login') before any read", {
+      friendA: { target: "deny", rule: "requirePageUser refuses a uid that is not OWNER_UID; past it, /admin/requests is the admin's (notFound() otherwise)" },
+      friendB: { target: "deny", rule: "requirePageUser refuses a uid that is not OWNER_UID; past it, /admin/requests is the admin's (notFound() otherwise)" },
+    }),
+    invoke: async () => (await import("@/app/(app)/admin/requests/page")).default(),
+  },
+  {
+    id: "action decideRequestAction",
+    file: "src/app/(app)/admin/requests/actions.ts",
+    kind: "action",
+    gate: "if (!gate.admin) return { ok: false, error: \"Not found\" };",
+    does: "Rem's Approve, Added or Decline on one join request (admin-requests.ts); Added provisions the friend's database as the approval does",
+    cells: userCells("the session gate refuses → { ok: false } before anything is read", {
+      friendA: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
+      friendB: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
+    }),
+    invoke: async () => {
+      const mod = await import("@/app/(app)/admin/requests/actions");
+      return mod.decideRequestAction("aaaaaaaaaaaa", "decline");
+    },
   },
   {
     id: "page /disconnect",

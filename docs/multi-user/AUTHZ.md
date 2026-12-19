@@ -2,7 +2,7 @@
 
 Generated from `tests/isolation/authz-registry.ts` and the code by `tests/isolation/authz-doc.ts`; do not edit by hand. `npm test` fails when this file is stale; `AUTHZ_WRITE=1 npx vitest run tests/isolation/authz-map.test.ts` rewrites it. Every cell below is a test (`tests/isolation/authz-{route,auth,action,page}.test.ts`) that runs the entry point through the real Auth.js (a real cookie, src/lib/auth.ts's own callbacks) against a throwaway store seeded with Rem's rows and the scripted Spotify.
 
-75 entry points × 12 principals = 900 cells: 354 allow, 466 deny, 80 isolated. 0 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 26 red-team checks (0 pinned).
+77 entry points × 12 principals = 924 cells: 356 allow, 488 deny, 80 isolated. 0 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 26 red-team checks (0 pinned).
 
 `AUTHZ_TARGET=1 npx vitest run tests/isolation/authz-` runs every pinned cell and check against its target instead: what fails is what the phases still owe.
 
@@ -90,6 +90,8 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 | page /playlists | D | A | I | I | D | D | D | D | D | D | D | D |
 | page /playlists/[id] | D | A | I | I | D | D | D | D | D | D | D | D |
 | page /usage | D | A | D | D | D | D | D | D | D | D | D | D |
+| page /admin/requests | D | A | D | D | D | D | D | D | D | D | D | D |
+| action decideRequestAction | D | A | D | D | D | D | D | D | D | D | D | D |
 | page /disconnect | D | A | I | I | D | D | D | D | D | D | D | D |
 | page /friends | A | A | A | A | A | A | A | A | A | A | A | A |
 | layout (app) | D | A | I | I | D | D | D | D | D | D | D | D |
@@ -271,16 +273,16 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### GET /api/admin/requests
 
-- File: `src/app/api/admin/requests/route.ts`. Gate today: `src/app/api/admin/requests/route.ts:14`.
+- File: `src/app/api/admin/requests/route.ts`. Gate today: `src/app/api/admin/requests/route.ts:15`.
 - Does, when allowed: the approver's list: the join requests in one state, as their id, name, e-mail, time and state; no users, token or listening row.
-- Calls (from the source): via `listRequests`, `approverRefusal`, `isRequestState`.
+- Calls (from the source): via `listRequests`, `approverRefusal`, `isRequestState`, `approvalChannel`.
 - `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: D — approverRefusal() (src/lib/approver-auth.ts) reads only `x-approver-secret`, compared with APPROVER_SECRET in constant time; no principal here carries it, and a cookie or a cron bearer is not it → 401
 
 ### POST /api/admin/requests/[id]
 
-- File: `src/app/api/admin/requests/[id]/route.ts`. Gate today: `src/app/api/admin/requests/[id]/route.ts:27`.
-- Does, when allowed: the approver's move on one join request (rem_ok, reject, allowlisted, allowlist_blocked, approve, which provisions the friend's database); answers the request's id and state.
-- Calls (from the source): via `moveRequest`, `approverRefusal`, `approveRequest`, `isRequestAction`.
+- File: `src/app/api/admin/requests/[id]/route.ts`. Gate today: `src/app/api/admin/requests/[id]/route.ts:28`.
+- Does, when allowed: the approver's move on one join request (allowlisted, allowlist_blocked, approve, which provisions the friend's database; rem_ok and reject only under APPROVAL_CHANNEL email); answers the request's id and state.
+- Calls (from the source): via `moveRequest`, `approverRefusal`, `approveRequest`, `isRequestAction`, `approvalChannel`.
 - `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: D — approverRefusal() (src/lib/approver-auth.ts) reads only `x-approver-secret`, compared with APPROVER_SECRET in constant time; no principal here carries it, and a cookie or a cron bearer is not it → 401
 
 ### GET /api/cron/store-bench
@@ -791,6 +793,32 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: D — requirePageUser refuses a uid that is not OWNER_UID; past it, /usage is the admin's (notFound() otherwise)
+- `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
+- `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`: D — carries no session cookie; user entry points read only the cookie, so auth() is null and the Authorization header is never consulted
+- `staleSecret`, `forged`: D — the JWE does not decrypt under the current AUTH_SECRET, so Auth.js answers no session (auth() null)
+- `staleLogout`: D — Log out bumped session_epoch (account.ts), so the copy's `ep` no longer matches and the identity read refuses it; its token row is gone too
+
+### page /admin/requests
+
+- File: `src/app/(app)/admin/requests/page.tsx`. Gate today: `src/app/(app)/admin/requests/page.tsx:27`.
+- Does, when allowed: renders the admin's list of open join requests (name, e-mail, state) with Approve, Added and Decline.
+- Calls (from the source): via `decisionsFor`, `listRequests`, `requirePageUser`, `allowlistMode`.
+- `anon`: D — requirePageUser: no session → redirect('/login') before any read
+- `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
+- `friendA`, `friendB`: D — requirePageUser refuses a uid that is not OWNER_UID; past it, /admin/requests is the admin's (notFound() otherwise)
+- `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
+- `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`: D — carries no session cookie; user entry points read only the cookie, so auth() is null and the Authorization header is never consulted
+- `staleSecret`, `forged`: D — the JWE does not decrypt under the current AUTH_SECRET, so Auth.js answers no session (auth() null)
+- `staleLogout`: D — Log out bumped session_epoch (account.ts), so the copy's `ep` no longer matches and the identity read refuses it; its token row is gone too
+
+### action decideRequestAction
+
+- File: `src/app/(app)/admin/requests/actions.ts`. Gate today: `src/app/(app)/admin/requests/actions.ts:16`.
+- Does, when allowed: Rem's Approve, Added or Decline on one join request (admin-requests.ts); Added provisions the friend's database as the approval does.
+- Calls (from the source): via `decideRequest`, `isAdminDecision`, `requireActionUser`.
+- `anon`: D — the session gate refuses → { ok: false } before anything is read
+- `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
+- `friendA`, `friendB`: D — requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`: D — carries no session cookie; user entry points read only the cookie, so auth() is null and the Authorization header is never consulted
 - `staleSecret`, `forged`: D — the JWE does not decrypt under the current AUTH_SECRET, so Auth.js answers no session (auth() null)
