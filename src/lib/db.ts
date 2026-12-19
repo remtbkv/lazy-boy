@@ -2320,36 +2320,48 @@ async function readDailyStats(u: UserDb, offsetMin = 0, days = 14): Promise<DayS
 
 /** The day cards of every play at or after `cutoff` (an ISO instant), newest `days` first:
  *  readDailyStats's read, and the payload rebuild's window (windowedDaily). */
-async function readDailyFrom(u: UserDb, offsetMin: number, cutoff: string, days: number): Promise<DayStats[]> {
+async function readDailyFrom(u: UserDb, offsetMin: number, windowFrom: string, days: number): Promise<DayStats[]> {
   const client = await u.client();
   // Uses idx_plays_played_at. Listened ms = the run from the previous play, capped at song length,
   // computed in JS (see the note above SELECT_PLAY for why the window function isn't used). The fetch
   // reaches back to the last play before the cutoff, so the window's first play has its
   // predecessor; that play itself is not counted.
-  const res = await client.execute({
-    // LEFT and INNER measured indistinguishable here, rows identical (primary 66/104ms LEFT
-    // vs 68/47ms INNER, medians n=15×2, 2026-08-01) — the old "INNER was 150ms-1.5s+" figure
-    // did not reproduce. LEFT is kept as the default style, not for performance.
-    sql: `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs,
-                 p.skipped AS skipped
-          FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
-          WHERE ${NOT_BACKFILL}
-            AND p.played_at >= COALESCE(
-                  (SELECT MAX(p3.played_at) FROM plays p3
-                   WHERE p3.played_at < :cutoff
-                     AND (p3.context_type IS NULL OR p3.context_type <> 'backfill')),
-                  :cutoff)
-          ORDER BY p.played_at ASC, p.track_id ASC`,
-    args: { cutoff },
-  });
-  const rows = plainRows(res.rows) as unknown as {
-    playedAt: string;
-    trackId: string;
-    durationMs: number | null;
-    skipped: number | null;
-  }[];
-  // The window's real row count, so this one is modeled off what was actually scanned.
-  afterResponse(() => ledgerAdd("day_strip", dailyStatsRows(rows.length)));
+  type WindowRow = { playedAt: string; trackId: string; durationMs: number | null; skipped: number | null };
+  const readWindow = async (from: string): Promise<WindowRow[]> => {
+    const res = await client.execute({
+      // LEFT and INNER measured indistinguishable here, rows identical (primary 66/104ms LEFT
+      // vs 68/47ms INNER, medians n=15×2, 2026-08-01) — the old "INNER was 150ms-1.5s+" figure
+      // did not reproduce. LEFT is kept as the default style, not for performance.
+      sql: `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs,
+                   p.skipped AS skipped
+            FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
+            WHERE ${NOT_BACKFILL}
+              AND p.played_at >= COALESCE(
+                    (SELECT MAX(p3.played_at) FROM plays p3
+                     WHERE p3.played_at < :cutoff
+                       AND (p3.context_type IS NULL OR p3.context_type <> 'backfill')),
+                    :cutoff)
+            ORDER BY p.played_at ASC, p.track_id ASC`,
+      args: { cutoff: from },
+    });
+    const got = plainRows(res.rows) as unknown as WindowRow[];
+    // The window's real row count, so this one is modeled off what was actually scanned.
+    afterResponse(() => ledgerAdd("day_strip", dailyStatsRows(got.length)));
+    return got;
+  };
+  let cutoff = windowFrom;
+  let rows = await readWindow(cutoff);
+  // Nothing in the window but its predecessor: a user with no play since the window began. The predecessor is their
+  // newest real play, so the window is measured back from it instead, to the same local midnight readDailyStats
+  // uses, and the strip is their last listening days rather than empty (finding 71783-F1, lane 71788). The second
+  // read runs for such a user only.
+  if (rows.length && rows.every((r) => r.playedAt < cutoff)) {
+    const edgeOffMs = clampOffset(offsetMin) * 60_000;
+    const newest = Date.parse(rows[rows.length - 1].playedAt);
+    const edgeDay = new Date(newest - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);
+    cutoff = new Date(Date.parse(`${edgeDay}T00:00:00.000Z`) - edgeOffMs).toISOString();
+    rows = await readWindow(cutoff);
+  }
   // Minutes to add to UTC for the user's local day (clamped, integer), same convention as
   // localDay() — toISOString() formats in UTC, so shifting first gives the local calendar day.
   const offMs = Math.max(-720, Math.min(840, Math.round(offsetMin) || 0)) * 60000;
