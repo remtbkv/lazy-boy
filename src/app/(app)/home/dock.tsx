@@ -27,6 +27,14 @@ type Playlist = { id: string; name: string; trackCount: number; image: string | 
 
 type ActionKey = "resume" | "clean" | "queue" | "merge" | "subtract";
 
+/** Save queue's success toast. A walk cut short saved only the songs before the stop, and the
+ *  rest are still queued on the device (finding 71785-1; wording pending Rem). */
+export function queueSavedText(r: { name: string; count: number; partial?: true }): string {
+  return r.partial
+    ? `Saved the first ${r.count} songs to "${r.name}". The rest are still in your queue.`
+    : `Saved to "${r.name}"`;
+}
+
 // How each action picks playlists:
 //   single  — exactly one (Resume, Clean)
 //   ordered — several, and the CLICK ORDER matters (Merge) → numbered badges
@@ -249,7 +257,7 @@ function QueuePopover({
       // every song it passes "end" and list it (NOW_PLAYING_2S §1.3).
       const r = await holdDuring(() => settleAction(saveQueueAction()));
       await leave();
-      if (r.ok) toast.success(`Saved to "${r.name}"`);
+      if (r.ok) toast.success(queueSavedText(r));
       else toast.error(r.error);
     });
   };
@@ -431,7 +439,7 @@ function ActionSheet({
         }
         case "queue": {
           const r = await holdDuring(() => settleAction(saveQueueAction()));
-          after = () => (r.ok ? toast.success(`Saved to "${r.name}"`) : toast.error(r.error));
+          after = () => (r.ok ? toast.success(queueSavedText(r)) : toast.error(r.error));
           break;
         }
         case "merge": {
