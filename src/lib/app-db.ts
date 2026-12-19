@@ -835,7 +835,10 @@ const viewStatements = ({ day, signups, recent }: ClaimArgs): InStatement[] => [
                FROM app_meta c WHERE c.key = 'cooldown:recently-played') AS rp_probation`,
     args: { day, signups },
   },
-  "SELECT key, value FROM app_meta WHERE key LIKE 'cooldown:%'",
+  // A range on the primary key, not LIKE, which SQLite cannot serve from it ('cooldown;' is the
+  // first key past every 'cooldown:<bucket>'): a search, not a scan of every app_meta row
+  // (lane 71738 row 7; health_red:<ms> rows pile up there while health is red).
+  "SELECT key, value FROM app_meta WHERE key >= 'cooldown:' AND key < 'cooldown;'",
   { sql: "SELECT uid, last_ok_at FROM sync_state WHERE last_ok_at >= :recent", args: { recent } },
 ];
 

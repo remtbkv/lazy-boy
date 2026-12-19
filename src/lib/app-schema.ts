@@ -114,6 +114,14 @@ export const APP_SCHEMA: readonly SchemaStep[] = [
     kind: "additive",
     statements: [`ALTER TABLE sync_state ADD COLUMN tab_at INTEGER`],
   },
+  {
+    // Lane 71738 row 7: the owner alarm and the grant reads ask `events` by code and time on every
+    // tick (app-db.ts readOwnerAlarm, readGrantCase); without this they scan the whole table.
+    // Step 4 since lane 71758: 71805's tab_at landed as step 3 first.
+    version: 4,
+    kind: "additive",
+    statements: [`CREATE INDEX IF NOT EXISTS idx_events_code_at ON events (code, at)`],
+  },
 ];
 
 export const APP_SCHEMA_VERSION = APP_SCHEMA[APP_SCHEMA.length - 1].version;
