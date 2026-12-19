@@ -35,6 +35,28 @@ describe("71085-4: artAll counts every cover visible when the line is logged (se
     expect(field(real.logs[0].line, "artAll")).toBe("400ms"); // the second cover's load, not the first's (100ms)
   });
 
+  it("by hand: the rows complete while the second cover is still loading: the line waits for it", () => {
+    const s = byTime([
+      dom(1000, { k: "present", v: true }),
+      dom(1000, { k: "query", v: "rain" }),
+      dom(1000, { k: "rows", v: "1" }),
+      dom(1000, { k: "hydrated", v: "0" }),
+      dom(1000, { k: "addImg", img: { id: 1, complete: false, nw: 0, top: 10, bottom: 74 } }),
+      { t: "start", at: 1000, q: "rain", index: "fallback" },
+      ...frames(1000, 30), // 1016 .. 1480
+      { t: "img", at: 1100, id: 1, kind: "load" },
+      dom(1300, { k: "rows", v: "2" }),
+      dom(1300, { k: "addImg", img: { id: 2, complete: false, nw: 0, top: 80, bottom: 144 } }),
+      dom(1400, { k: "hydrated", v: "1" }), // stats lands while cover 2 is loading
+      { t: "img", at: 1600, id: 2, kind: "load" },
+      ...frames(1480, 20),
+    ]);
+    const real = runReal(s, startSearchProbe);
+    process.stdout.write(`lane71618 71085-4 still loading: ${JSON.stringify(real.logs.map((l) => l.line))}\n`);
+    expect(real.logs).toHaveLength(1);
+    expect(field(real.logs[0].line, "artAll")).toBe("600ms"); // was 100ms, logged with cover 2 on screen and loading
+  });
+
   it("lane 71085's shrunk case (seed 71085, case 14) with frames after it: a cached cover seen in the finishing frame", () => {
     const s: Act[] = [
       { t: "start", at: 1001, q: "r", index: "fallback" },
