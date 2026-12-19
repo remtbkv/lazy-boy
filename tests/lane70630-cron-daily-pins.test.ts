@@ -19,19 +19,34 @@ const spy = vi.hoisted(() => {
 const chore = (name: string) => async () => {
   spy.calls.push(name);
 };
+// Lane 71710 (converge/final): production's route reads and stamps app_meta.daily_at, holds
+// lock:daily and runs the chores (daily-chores.ts) for the admin's store (adminStore, null when no
+// users row names an admin, the "no owner" answer); stubbed here, daily_at a mark like the rest.
+const store = {
+  recomputeAllTimeStats: chore("recomputeAllTimeStats"),
+  rebuildHomePayload: chore("rebuildHomePayload"),
+  checkPlayedAtConvention: chore("checkPlayedAtConvention"),
+  setHealthMark: async (key: string) => {
+    if (spy.failMarks.has(key)) throw new Error(`store unreachable writing ${key}`);
+    spy.marks.push(key);
+  },
+};
 vi.mock("@/lib/db", () => ({
   pruneApiLog: chore("pruneApiLog"),
   pruneClientMetrics: chore("pruneClientMetrics"),
-  forUser: () => ({
-    recomputeAllTimeStats: chore("recomputeAllTimeStats"),
-    rebuildHomePayload: chore("rebuildHomePayload"),
-    checkPlayedAtConvention: chore("checkPlayedAtConvention"),
-    setHealthMark: async (key: string) => {
-      if (spy.failMarks.has(key)) throw new Error(`store unreachable writing ${key}`);
-      spy.marks.push(key);
-    },
-  }),
 }));
+vi.mock("@/lib/identity-read", () => ({ adminStore: async () => (process.env.OWNER_UID ? store : null) }));
+vi.mock("@/lib/app-db", () => ({
+  getAppMeta: async () => null,
+  setAppMeta: async (key: string) => {
+    if (spy.failMarks.has(key)) throw new Error(`store unreachable writing ${key}`);
+    spy.marks.push(key);
+  },
+  acquireAppLock: async () => "lock-owner",
+  releaseAppLock: async () => {},
+}));
+vi.mock("@/lib/sync/tick", () => ({ DAILY_LOCK_MS: 600_000 }));
+vi.mock("@/lib/daily-4a", () => ({ runPhase4aChores: async () => ({}) }));
 vi.mock("@/lib/usage-check", () => ({
   runUsageCheck: async () => {
     spy.calls.push("runUsageCheck");

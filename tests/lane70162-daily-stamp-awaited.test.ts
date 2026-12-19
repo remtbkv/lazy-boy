@@ -13,20 +13,26 @@ const spy = vi.hoisted(() => {
 });
 
 const ok = async () => undefined;
+// Lane 71710 (converge/final): production stamps app_meta.daily_at (setAppMeta) after running the
+// chores for the admin's store (adminStore); the stamp is the delayed write here.
+const store = { recomputeAllTimeStats: ok, rebuildHomePayload: ok, checkPlayedAtConvention: ok, setHealthMark: ok };
 vi.mock("@/lib/db", () => ({
   pruneApiLog: async () => undefined,
   pruneClientMetrics: async () => undefined,
-  forUser: () => ({
-    recomputeAllTimeStats: ok,
-    rebuildHomePayload: ok,
-    checkPlayedAtConvention: ok,
-    // A store write that answers on a later turn of the event loop, as a network store does.
-    setHealthMark: async (key: string) => {
-      await new Promise((r) => setTimeout(r, spy.markDelayMs));
-      spy.marks.push(key);
-    },
-  }),
 }));
+vi.mock("@/lib/identity-read", () => ({ adminStore: async () => store }));
+vi.mock("@/lib/app-db", () => ({
+  getAppMeta: async () => null,
+  // A store write that answers on a later turn of the event loop, as a network store does.
+  setAppMeta: async (key: string) => {
+    await new Promise((r) => setTimeout(r, spy.markDelayMs));
+    spy.marks.push(key);
+  },
+  acquireAppLock: async () => "lock-owner",
+  releaseAppLock: async () => {},
+}));
+vi.mock("@/lib/sync/tick", () => ({ DAILY_LOCK_MS: 600_000 }));
+vi.mock("@/lib/daily-4a", () => ({ runPhase4aChores: async () => ({}) }));
 vi.mock("@/lib/usage-check", () => ({ runUsageCheck: async () => ({ status: 200, body: { ok: true } }) }));
 vi.mock("@/lib/budget/daily", () => ({ runBudgetChore: async () => undefined }));
 

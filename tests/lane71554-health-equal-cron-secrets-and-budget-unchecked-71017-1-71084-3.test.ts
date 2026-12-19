@@ -17,19 +17,26 @@ const sim = vi.hoisted(() => ({
   recorded: ["normal"] as string[],
 }));
 vi.mock("@/lib/cron-auth", () => ({ cronCaller: (h: string | null) => (h === "Bearer ext" ? "ext" : null) }));
-vi.mock("@/lib/identity", () => ({ phase1Owner: () => "ownerownerow" }));
-vi.mock("@/lib/db", () => ({
-  forUser: () => ({
-    getCaptureHealth: () => Promise.resolve({ ok: true, staleForMs: 0, reason: null }),
-    getHealthMarks: () =>
-      Promise.resolve({
-        daily_at: String(Date.now() - 3_600_000),
-        quota_pace: JSON.stringify({ at: Date.now() - 3_600_000, ahead: false }),
-        isolation_seen: null,
-      }),
-    setHealthMark: () => Promise.resolve(),
+// Lane 71710 (converge/final): production's route reads the admin's store through adminStore, the
+// owner's capture through readCapture and the isolation events and daily stamp from the app
+// database (readHealth); stubbed healthy, as main's owner-store stub was.
+vi.mock("@/lib/identity-read", () => ({
+  adminStore: async () => ({
+    uid: "ownerownerow",
+    getHealthMarks: () => Promise.resolve({ quota_pace: JSON.stringify({ at: Date.now() - 3_600_000, ahead: false }) }),
   }),
-  isolationEventsAfter: () => Promise.resolve({ count: 0, newest: null }),
+}));
+vi.mock("@/lib/capture-read", () => ({
+  readCapture: async () => ({ health: { ok: true, staleForMs: 0, reason: null } }),
+}));
+vi.mock("@/lib/app-db", () => ({
+  readHealth: async (now: number) => ({
+    dailyAt: now - 3_600_000,
+    app: { events: {}, stuckDeletions: 0, reconnect: 0, backoff: 0, removed: 0 },
+  }),
+  recordHealthRed: async () => {},
+}));
+vi.mock("@/lib/db", () => ({
   getBudgetMode: () => (sim.modeThrows ? Promise.reject(new Error("core store down")) : Promise.resolve(sim.stored)),
   readBudgetDay: () =>
     sim.recordThrows
