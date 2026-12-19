@@ -3773,10 +3773,17 @@ async function storeLikedFillPage(
   return writeSavedRows(u, upserts, deletes, meta, fields);
 }
 
-/** The open Liked read, or null when none is open. */
+/** The open Liked read, or null when none is open. A value that does not parse is no read: the
+ *  next one starts from the top rather than every rescan throwing on it. */
 async function getLikedFill(u: UserDb): Promise<LikedFill | null> {
   const v = await getMeta(u, "liked_fill");
-  return v ? (JSON.parse(v) as LikedFill) : null;
+  if (!v) return null;
+  try {
+    const f = JSON.parse(v) as LikedFill;
+    return Number.isInteger(f.offset) && Array.isArray(f.tie) ? f : null;
+  } catch {
+    return null;
+  }
 }
 
 async function writeSavedRows(

@@ -167,8 +167,10 @@ export async function syncLibrary(
 }
 
 /** The scan lease's hold: a holder that has not renewed in this long has lost it. Each write
- *  renews it, and a page or a playlist takes well under this. */
-export const SCAN_HOLD_MS = 60_000;
+ *  renews it; the longest gap is one playlist's read (a 10,000-track playlist is 100 pages, about
+ *  45 s at the background pace). A dead holder's lease costs at most this, under the cron's
+ *  10-minute retry. */
+export const SCAN_HOLD_MS = 5 * 60_000;
 
 export type ScanLease = { renew: () => Promise<boolean>; release: () => Promise<void> };
 
@@ -292,6 +294,8 @@ async function fillLiked(sp: Spotify, store: UserStore, run: LikedRun, open: Lik
     // Its first page's raw total and top, as savedTracksHead reports them (71012-1, 71051-1).
     fill ??= newLikedFill(page.total, page.topAddedAt);
     const last = page.next === null;
+    // An empty page that is not the end would be read again forever: stop, keep the read open.
+    if (page.tracks.length === 0 && !last) return null;
     const step = likedFillStep(fill, [...rows.values()], page.tracks.map(likedRow), from, last);
     if (!(await run.held())) return null;
     const up = new Set(step.upserts.map((r) => r.trackId));

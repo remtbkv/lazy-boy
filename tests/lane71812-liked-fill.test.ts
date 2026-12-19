@@ -275,10 +275,13 @@ describe("the client's scan and the cron's rescan never run together (71740 A6)"
     expect(await stepStoreOf(ownerStore(), "rem-spotify").rescanLibrary(cron.sp, Date.now() + TICK_LEFT_MS)).toBe("done");
     expect(cron.calls.length).toBeGreaterThan(0);
 
-    // A holder that stops renewing (its instance died) loses the lease after the hold, and its
-    // late renew fails, so its scan stops at its next page rather than overlapping the new one.
+    // A holder that stops renewing (its instance died) keeps the lease for the 5-minute hold, then
+    // loses it, and its late renew fails, so its scan stops at its next page rather than
+    // overlapping the new one.
     const dead = await take(ownerStore());
     expect(dead).not.toBeNull();
+    vi.setSystemTime(Date.now() + 4 * 60_000);
+    expect(await take(ownerStore())).toBeNull();
     vi.setSystemTime(Date.now() + 61_000);
     const next = await take(ownerStore());
     expect(next).not.toBeNull();
@@ -287,6 +290,17 @@ describe("the client's scan and the cron's rescan never run together (71740 A6)"
     await dead!.release();
     expect(await take(ownerStore())).toBeNull();
     await next!.release();
+  });
+
+  it("an unreadable liked_fill is no open read: the next rescan reads from the top and finishes", async () => {
+    await ownerStore().storeLikedFillPage([], [], { offset: 50, lo: null, tie: [], total: 3, top: null }, false);
+    const { rawClient } = await import("./adversarial/helpers");
+    await (await rawClient()).execute("UPDATE meta SET value = 'not json' WHERE key = 'liked_fill'");
+    const state = { liked: likes(3) };
+    const { sp } = fakeSpotify(state);
+    await rescan(sp, T0);
+    expect(await storedIds()).toEqual(ids(state.liked));
+    expect(await ownerStore().getLikedFill()).toBeNull();
   });
 
   it("a scan that loses its lease mid-read stops before its next write", async () => {
