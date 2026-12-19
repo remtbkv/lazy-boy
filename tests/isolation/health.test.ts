@@ -148,6 +148,9 @@ describe("/api/cron/health", () => {
     );
     await setBudgetMode("normal");
     await meterFlush([{ day: new Date().toISOString().slice(0, 10), route: "/api/cron/sync", uid: "-", invocations: 1, cpuUs: 1, wallMs: 1, bytes: 0 }]);
+    // Both pingers called the tick a minute ago (lane 71789, 71784 F6).
+    await setAppMeta("tick_at:zenbook", String(Date.now() - 60_000));
+    await setAppMeta("tick_at:ext", String(Date.now() - 60_000));
   }
 
   it("with every input measurable it checks them all: green, nothing unchecked", async () => {

@@ -23,7 +23,12 @@ vi.mock("@/lib/cron-auth", () => ({ cronCaller: (h: string | null) => (h === "Be
 vi.mock("@/lib/identity-read", () => ({
   adminStore: async () => ({
     uid: "ownerownerow",
-    getHealthMarks: () => Promise.resolve({ quota_pace: JSON.stringify({ at: Date.now() - 3_600_000, ahead: false }) }),
+    getHealthMarks: () =>
+      Promise.resolve({
+        quota_pace: JSON.stringify({ at: Date.now() - 3_600_000, ahead: false }),
+        // The daily convention check's last result (lane 71789, 71784 F5).
+        played_at_convention: JSON.stringify({ inverted: false, at: new Date(Date.now() - 3_600_000).toISOString() }),
+      }),
   }),
 }));
 vi.mock("@/lib/capture-read", () => ({
@@ -32,7 +37,9 @@ vi.mock("@/lib/capture-read", () => ({
 vi.mock("@/lib/app-db", () => ({
   readHealth: async (now: number) => ({
     dailyAt: now - 3_600_000,
+    // Both pingers a minute ago (lane 71789, 71784 F6).
     app: { events: {}, stuckDeletions: 0, reconnect: 0, backoff: 0, removed: 0 },
+    pingers: { zenbook: now - 60_000, ext: now - 60_000 },
   }),
   recordHealthRed: async () => {},
   // No token row under another key (71765 F5's count, measured with the stubbed TOKEN_KEYS).

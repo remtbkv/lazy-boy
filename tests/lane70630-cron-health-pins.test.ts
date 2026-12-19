@@ -67,6 +67,13 @@ async function healthy(): Promise<void> {
   }
   await setAppMeta("daily_at", String(Date.now() - 3_600_000));
   await ownerStore().setHealthMark("quota_pace", JSON.stringify({ at: Date.now() - 3_600_000, ahead: false }));
+  // The daily convention check's last result, and both pingers a minute ago (lane 71789, 71784 F5/F6).
+  await ownerStore().setHealthMark(
+    "played_at_convention",
+    JSON.stringify({ pairs: 30, later: 20, earlier: 1, inverted: false, at: new Date(Date.now() - 3_600_000).toISOString() }),
+  );
+  await setAppMeta("tick_at:zenbook", String(Date.now() - 60_000));
+  await setAppMeta("tick_at:ext", String(Date.now() - 60_000));
   await setBudgetMode("normal");
   await meterFlush([{ day: new Date().toISOString().slice(0, 10), route: "/api/cron/sync", uid: "-", invocations: 1, cpuUs: 1, wallMs: 1, bytes: 0 }]);
 }

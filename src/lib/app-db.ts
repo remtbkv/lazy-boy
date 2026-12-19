@@ -549,7 +549,9 @@ export async function endSessionsAndCapture(uid: Uid): Promise<void> {
 /** The health check's read of the app database: events not yet reported, by code, marked
  *  reported in the same batch so each e-mails once; the users stuck in a state someone must act on
  *  (counts, friends only for the reconnect, backoff and removed clocks); and `daily_at`. */
-export async function readHealth(now: number): Promise<{ app: AppHealth; dailyAt: number | null }> {
+export async function readHealth(
+  now: number,
+): Promise<{ app: AppHealth; dailyAt: number | null; pingers: { zenbook: number | null; ext: number | null } }> {
   const args = { day: now - 24 * 3_600_000, six: now - 6 * 3_600_000, week: now - 7 * 24 * 3_600_000 };
   const [ev, , st] = await (await appClient()).batch(
     [
@@ -563,7 +565,9 @@ export async function readHealth(now: number): Promise<{ app: AppHealth; dailyAt
                    WHERE u.is_admin = 0 AND u.status = 'active' AND s.state = 'backoff'
                      AND COALESCE(s.last_ok_at, 0) < :six) AS backoff,
                 (SELECT count(*) FROM users WHERE is_admin = 0 AND status = 'removed' AND status_at < :week) AS removed,
-                (SELECT value FROM app_meta WHERE key = 'daily_at') AS daily_at`,
+                (SELECT value FROM app_meta WHERE key = 'daily_at') AS daily_at,
+                (SELECT value FROM app_meta WHERE key = 'tick_at:zenbook') AS tick_zenbook,
+                (SELECT value FROM app_meta WHERE key = 'tick_at:ext') AS tick_ext`,
         args,
       },
     ],
@@ -579,6 +583,7 @@ export async function readHealth(now: number): Promise<{ app: AppHealth; dailyAt
       removed: Number(x.removed),
     },
     dailyAt: x.daily_at == null ? null : Number(x.daily_at),
+    pingers: { zenbook: numOrNull(x.tick_zenbook), ext: numOrNull(x.tick_ext) },
   };
 }
 
@@ -804,6 +809,7 @@ const GLOBAL_KEYS = [
   /^lock:spotify_refresh:[a-z2-7]{12}$/,
   /^tick_at$/,
   /^claim_at$/, // the last tick whose claim answered; the open tab's fallback reads it (sync/tick.ts)
+  /^tick_at:(zenbook|ext)$/, // each pinger's last call of the tick, refused or not (stampTick, §7.10)
   /^daily_at$/,
   /^lock:daily$/,
   /^budget_mode$/, // the app-wide budget mode the daily chores record (src/lib/budget/, CAPACITY §6)
@@ -941,15 +947,28 @@ export async function readOwnerAlarm(now: number): Promise<OwnerAlarmRow> {
 }
 
 /** The stamp (§7.2 step 1): true when this call may tick; false when another tick ran within
- *  `windowMs` (45 s from Phase 3, 90 s for the interim pinger, §7.9). Inserted if absent. */
-export async function stampTick(now: number, windowMs: number): Promise<boolean> {
-  const r = await onTickClient((c) =>
-    c.execute({
-      sql: `INSERT INTO app_meta (key, value) VALUES ('tick_at', :v)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value
-            WHERE CAST(app_meta.value AS INTEGER) < :now - :window`,
-      args: { v: String(now), now, window: windowMs },
-    }),
+ *  `windowMs` (45 s from Phase 3, 90 s for the interim pinger, §7.9). Inserted if absent.
+ *  `pinger` also stamps `tick_at:<pinger>` in the same batch, whether or not the tick may run,
+ *  so the health check sees each pinger reach the app (lane 71784 F6). */
+export async function stampTick(now: number, windowMs: number, pinger?: "zenbook" | "ext"): Promise<boolean> {
+  const stamp = {
+    sql: `INSERT INTO app_meta (key, value) VALUES ('tick_at', :v)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value
+          WHERE CAST(app_meta.value AS INTEGER) < :now - :window`,
+    args: { v: String(now), now, window: windowMs },
+  };
+  if (!pinger) return (await onTickClient((c) => c.execute(stamp))).rowsAffected === 1;
+  const [r] = await onTickClient((c) =>
+    c.batch(
+      [
+        stamp,
+        {
+          sql: "INSERT INTO app_meta (key, value) VALUES (:k, :v) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+          args: { k: `tick_at:${pinger}`, v: String(now) },
+        },
+      ],
+      "write",
+    ),
   );
   return r.rowsAffected === 1;
 }

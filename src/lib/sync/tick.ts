@@ -471,7 +471,8 @@ async function tick(deps: TickDeps, zenbook: boolean, after: (work: Promise<unkn
   };
 
   try {
-    if (!(await deps.queue.stampTick(now, deps.config.stampWindowMs))) return answer({ skipped: "recent tick" });
+    // Each pinger's own stamp rides along (tick_at:zenbook / tick_at:ext), for the health check.
+    if (!(await deps.queue.stampTick(now, deps.config.stampWindowMs, zenbook ? "zenbook" : "ext"))) return answer({ skipped: "recent tick" });
   } catch (e) {
     console.error(`[tick] stamp: ${String(e).slice(0, 500)}`);
     return answer({ skipped: "store" });

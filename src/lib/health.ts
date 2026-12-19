@@ -26,6 +26,9 @@
 //     red at every check until the daily chore has moved them, so a key rotation reads as
 //     unfinished until it is (71736 F5); TOKEN_KEYS unset or malformed, or the count failing,
 //     = unchecked.
+//   - each pinger (the Zenbook's timer, cron-job.org): red when its own stamp (`tick_at:zenbook`,
+//     `tick_at:ext`, written on every call of the tick, refused or not) is over 30 minutes old,
+//     so the app running on one pinger alone is an e-mail; never stamped yet = unchecked.
 // The owner's capture uses capture-health.ts's rule over his sync_state row (capture-read.ts):
 // red when he has no usable grant, or when his last successful cron step is over 30 minutes
 // old. Each step stamps `last_ok_at` whether or not it harvested, so a quiet evening stays green.
@@ -58,6 +61,9 @@ export type HealthInputs = {
   cronSecretsEqual?: boolean;
   /** Token blobs not under TOKEN_KEYS' first key; null = not measurable; absent = not gathered. */
   offFirstKey?: number | null;
+  /** Since each pinger last called the tick (`app_meta` `tick_at:<pinger>`); null = never
+   *  stamped; absent = not given. */
+  pingerAgeMs?: { zenbook: number | null; ext: number | null };
   /** Phase 4a's conditions, from the app database (app-db.ts readHealth); absent before it. */
   app?: AppHealth;
 };
@@ -90,6 +96,9 @@ export type HealthReason =
   | "budget"
   | "meter"
   | "cron-secrets"
+  /** One pinger has not called the tick for over 30 minutes: capture runs on the other alone. */
+  | "pinger-zenbook"
+  | "pinger-ext"
   | "deletion"
   | "reconnect"
   | "backoff"
@@ -101,6 +110,8 @@ export type HealthVerdict = { ok: boolean; reasons: HealthReason[]; unchecked: s
 
 export const DAILY_STALE_MS = 26 * 3_600_000;
 export const METER_QUIET_MS = 6 * 3_600_000;
+/** Each pinger calls every 2 minutes; 30 minutes quiet is a stopped one (lane 71784 F6). */
+export const PINGER_QUIET_MS = 30 * 60_000;
 
 // The event codes that mean one user's data, token or database met another's (§6.5).
 export const ISOLATION_CODES = ["owner-mismatch", "cache-stamp", "token-owner", "decrypt"];
@@ -134,6 +145,13 @@ export function healthVerdict(i: HealthInputs): HealthVerdict {
   if (i.cronSecretsEqual) reasons.push("cron-secrets");
   if (i.offFirstKey === null) unchecked.push("token-key");
   else if (i.offFirstKey !== undefined && i.offFirstKey > 0) reasons.push("token-key");
+  if (i.pingerAgeMs) {
+    for (const p of ["zenbook", "ext"] as const) {
+      const age = i.pingerAgeMs[p];
+      if (age === null) unchecked.push(`pinger-${p}`);
+      else if (age > PINGER_QUIET_MS) reasons.push(`pinger-${p}`);
+    }
+  }
   if (i.app) {
     const codes = Object.keys(i.app.events).filter((c) => i.app!.events[c] > 0);
     if (codes.some((c) => GRANT_CODES.includes(c))) reasons.push("grant");

@@ -98,6 +98,10 @@ export async function GET(req: Request) {
     budgetMode,
     meterAgeMs: meter ? (meter.lastAt === null ? Number.POSITIVE_INFINITY : now - meter.lastAt) : null,
     offFirstKey,
+    pingerAgeMs: {
+      zenbook: app.pingers.zenbook === null ? null : now - app.pingers.zenbook,
+      ext: app.pingers.ext === null ? null : now - app.pingers.ext,
+    },
     app: app.app,
   });
   if (!v.ok) await recordHealthRed(now, v.reasons).catch((e) => console.error(`[health] red verdict not recorded: ${String(e)}`));
