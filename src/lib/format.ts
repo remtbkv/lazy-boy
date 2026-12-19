@@ -43,9 +43,12 @@ export function timeAgo(iso: string): string {
   return `${Math.floor(d / 30)}mo ago`;
 }
 
-/** Exact local timestamp for hover titles, e.g. "Jun 1, 2026, 4:30 PM". */
-export function exactTime(iso: string): string {
+/** Exact local timestamp for hover titles, e.g. "Jun 1, 2026, 4:30 PM". `timeZone`: an IANA zone
+ *  for server code naming something for a user (Save queue, lane 71740 A9); without it the
+ *  runtime's own zone, which is UTC on the server. */
+export function exactTime(iso: string, timeZone?: string): string {
   return new Date(iso).toLocaleString(undefined, {
+    timeZone,
     month: "short",
     day: "numeric",
     year: "numeric",

@@ -271,7 +271,9 @@ export async function saveQueueAction(): Promise<
     const store = forUser(user.uid);
     // Per user: an account has one device queue, and two walks would each skip part of it.
     return await withActionLock(store, "save-queue", "Save queue is already running.", async () => {
-      const r = await spotifyClient(user.uid, refreshingToken(user.uid), false, "action:saveQueue").saveQueue();
+      // The playlist is named in the user's own zone (service.ts saveQueue; lane 71740 A9).
+      const zone = await store.getUserTz().catch(() => null);
+      const r = await spotifyClient(user.uid, refreshingToken(user.uid), false, "action:saveQueue").saveQueue(zone);
       await recordNewPlaylist(store, r.id, r.name, r.count);
       revalidatePath("/playlists");
       return { ok: true, name: r.name, count: r.count };

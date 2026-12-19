@@ -181,7 +181,7 @@ export class Service {
    *  song until the sentinel is immediately followed by the re-queued current track,
    *  and restore the position + volume. Paced with small sleeps so fast skipping isn't
    *  rate-limited. */
-  async saveQueue(): Promise<{ id: string; name: string; count: number }> {
+  async saveQueue(timeZone: string | null = null): Promise<{ id: string; name: string; count: number }> {
     const SENTINEL_ID = "6sVK7RXMHRGxAefiqEGEbP"; // "bittersweet" by $up1 — Rem's own song too (2017+, bibimbap)
     const SENTINEL_URI = `spotify:track:${SENTINEL_ID}`;
     const MAX = 100; // Spotify queues cap around 100
@@ -309,8 +309,10 @@ export class Service {
     // save itself isn't refused on the back of all the rapid skipping.
     await sleep(800);
     // Stamp each save with the local date/time so every queue snapshot is a
-    // distinct playlist (e.g. "Saved queue — Jun 2, 2026, 3:25 PM").
-    const name = `Saved queue — ${exactTime(new Date().toISOString())}`;
+    // distinct playlist (e.g. "Saved queue — Jun 2, 2026, 3:25 PM"), in the zone the user's
+    // browser published (`timeZone`, the caller's store read); without one, the runtime's (UTC
+    // on the server), which named a Tokyo friend's 12:25 PM save 3:25 AM (lane 71740 A9).
+    const name = `Saved queue — ${exactTime(new Date().toISOString(), timeZone ?? undefined)}`;
     // The walk has emptied the device's queue, so this playlist is the only copy: write it on
     // the patient client, which waits out a 429 the fast one would throw on (finding 7898-1).
     // A refusal here is not a player error: rethrown as a plain Error with the same message, so
