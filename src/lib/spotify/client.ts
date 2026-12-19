@@ -120,6 +120,12 @@ function reasonOf(text: string): string | null {
 export type OwnedToken = { uid: string; accessToken: string };
 export type TokenSource = string | OwnedToken | (() => Promise<string | OwnedToken>);
 
+/** How a client meets a rate limit: `true` rides it out (background bulk work), `false` waits
+ *  a few seconds at most (interactive), `"tick"` never waits (the cron's step: its next tick is
+ *  two minutes away and the step has 15 s, so a sleep only turns a rate limit into a timeout,
+ *  lane 71784 F2). */
+export type Patience = boolean | "tick";
+
 /** A paginated read stopped at its caller's deadline: nothing it read is returned. */
 export class DeadlineError extends Error {
   constructor(path: string) {
@@ -138,10 +144,13 @@ export class TokenOwnerError extends Error {
 
 export class HttpClient {
   // `patient` = ride out rate limits (background bulk work). Default false so
-  // interactive callers fail fast.
+  // interactive callers fail fast. `noWait` = the cron's step (Patience "tick"): a 429 or the
+  // shared cooldown fails at once, with no sleep and no retry.
+  private readonly patient: boolean;
+  private readonly noWait: boolean;
   constructor(
     private token: TokenSource,
-    private patient = false,
+    patience: Patience = false,
     /** WHO is calling and why — written into api_log per request, so a 429 can be
      *  attributed to its traffic source, not just its endpoint (Rem, 2026-08-16). */
     private source: string = "untagged",
@@ -151,7 +160,10 @@ export class HttpClient {
     /** The least time between two sends of this client, parallel ones included: a library scan's
      *  pace (lane 71750, 71735 row 7), so no 30 s holds more than 30 000 / paceMs of its calls. */
     private paceMs = 0,
-  ) {}
+  ) {
+    this.patient = patience === true;
+    this.noWait = patience === "tick";
+  }
 
   private nextSendAt = 0;
 
@@ -213,7 +225,7 @@ export class HttpClient {
         const cooldown = cooldownUntil - Date.now();
         if (cooldown <= 0) break;
         const capMs = (this.patient ? RETRY_AFTER_CAP_S.patient : RETRY_AFTER_CAP_S.fast) * 1000;
-        if (!this.patient && cooldown > capMs) {
+        if (this.noWait || (!this.patient && cooldown > capMs)) {
           throw new SpotifyError(429, "Spotify is rate-limiting — try again shortly.");
         }
         if (this.patient && cooldown > PATIENT_MAX_COOLDOWN_WAIT_MS + 250) { // + the window's 250 ms pad (a 429's ask + 250)
@@ -282,8 +294,9 @@ export class HttpClient {
       logCall({ method, path, status: res.status, retryAfter: rawRetryAfter, source: this.source, uid: this.owner, reason });
 
       // Rate limited: respect Retry-After (capped per-wait) and retry. Interactive
-      // callers give up quickly (UI degrades); patient callers ride it out.
-      const rlMax = this.patient ? RATE_LIMIT_RETRIES.patient : RATE_LIMIT_RETRIES.fast;
+      // callers give up quickly (UI degrades); patient callers ride it out; the cron's step
+      // returns the first 429 (the cooldown below is still set).
+      const rlMax = this.noWait ? 0 : this.patient ? RATE_LIMIT_RETRIES.patient : RATE_LIMIT_RETRIES.fast;
       const rlCap = this.patient ? RETRY_AFTER_CAP_S.patient : RETRY_AFTER_CAP_S.fast;
       if (res.status === 429) {
         const retryAfter = Math.min(rawRetryAfter ?? 1, rlCap);

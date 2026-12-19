@@ -189,7 +189,7 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   if (playerTurn?.go) {
     try {
       const seen = await playerTurn.run(() =>
-        spotifyClient(ctx.uid, ctx.token, false, "cron-probe").resources.playerState(),
+        spotifyClient(ctx.uid, ctx.token, "tick", "cron-probe").resources.playerState(),
       );
       // Spotify lists no private-session plays (GOTCHAS "Player simulation"), so a private
       // session reads as no active device: its first probe is a stop, whose tail harvest takes
@@ -257,7 +257,9 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
     rpTurn.pass();
     return outcome("store-error", { probe, cooldown });
   }
-  const sp = spotifyClient(ctx.uid, ctx.token, false, `harvest:${trigger}`);
+  // "tick": a short rate limit answers at once as "rate-limited" (nobody's failure; the trigger
+  // stays pending for the next tick) instead of sleeping past the step's deadline (71784 F2).
+  const sp = spotifyClient(ctx.uid, ctx.token, "tick", `harvest:${trigger}`);
   let plays: RecentPlay[];
   try {
     plays = await rpTurn.run(() => sp.recentlyPlayed(50));

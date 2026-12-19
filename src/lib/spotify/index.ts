@@ -3,11 +3,11 @@
 //   const playlists = await sp.myPlaylists()
 import type { Uid } from "@/lib/identity";
 import { Service } from "./service";
-import type { TokenSource } from "./client";
+import type { Patience, TokenSource } from "./client";
 
 // `patient` opts the client into riding out rate limits — only for background bulk
 // work (e.g. cleaning a playlist). Interactive callers omit it so they fail fast
-// and let the UI degrade rather than hang.
+// and let the UI degrade rather than hang. The cron's step passes "tick": no wait at all.
 // `token` is the request's access token for interactive use, or a getter returning a
 // currently-valid one for background work that can outlive a single token (see
 // actions.ts → refreshingToken).
@@ -15,7 +15,13 @@ import type { TokenSource } from "./client";
 // otherwise) and each api_log row is tagged with them.
 // `paceMs` spaces every send of this client at least that far apart (the library scans,
 // LIBRARY_SCAN_PACE_MS in sync/library.ts); 0, the default, sends at once.
-export function spotifyClient(owner: Uid, token: TokenSource, patient = false, source = "untagged", paceMs = 0): Service {
+export function spotifyClient(
+  owner: Uid,
+  token: TokenSource,
+  patient: Patience = false,
+  source = "untagged",
+  paceMs = 0,
+): Service {
   return new Service(token, patient, source, owner, paceMs);
 }
 

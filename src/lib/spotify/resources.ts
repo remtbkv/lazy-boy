@@ -1,7 +1,7 @@
 // Typed Spotify endpoints + normalization to domain types. Built on HttpClient.
 // Everything above this layer works with Track/Playlist, never raw Spotify JSON.
 
-import { HttpClient, SpotifyError, type TokenSource } from "./client";
+import { HttpClient, SpotifyError, type Patience, type TokenSource } from "./client";
 import type {
   Playlist,
   RawPlaylist,
@@ -87,7 +87,7 @@ function savedOf(items: RawSavedTrackItem[]): Track[] {
 
 export class Resources {
   readonly http: HttpClient;
-  constructor(token: TokenSource, patient = false, source = "untagged", owner: string | null = null, paceMs = 0) {
+  constructor(token: TokenSource, patient: Patience = false, source = "untagged", owner: string | null = null, paceMs = 0) {
     this.http = new HttpClient(token, patient, source, owner, paceMs);
   }
 

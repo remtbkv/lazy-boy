@@ -2,7 +2,7 @@
 // operations the UI calls. Specs in docs/FEATURES.md.
 
 import { Resources } from "./resources";
-import { SpotifyError, type TokenSource } from "./client";
+import { SpotifyError, type Patience, type TokenSource } from "./client";
 import { FORBIDDEN_PLAYLIST } from "./messages";
 import {
   dedupeByKey,
@@ -32,9 +32,10 @@ export class Service {
   // `patient` rides out rate limits for background bulk work (e.g. cleaning a
   // playlist); forwarded to Resources/HttpClient. Interactive callers omit it so
   // they fail fast and let the UI degrade rather than hang.
-  constructor(token: TokenSource, patient = false, source = "untagged", owner: string | null = null, paceMs = 0) {
+  constructor(token: TokenSource, patient: Patience = false, source = "untagged", owner: string | null = null, paceMs = 0) {
     this.resources = new Resources(token, patient, source, owner, paceMs);
-    this.patientResources = patient ? this.resources : new Resources(token, true, source, owner, paceMs);
+    // A tick client's patient half is a patient one: "tick" only changes how the step's own calls meet a 429.
+    this.patientResources = patient === true ? this.resources : new Resources(token, true, source, owner, paceMs);
   }
 
   me() {
