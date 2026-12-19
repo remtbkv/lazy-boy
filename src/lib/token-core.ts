@@ -150,7 +150,7 @@ export async function refreshAccessToken(refreshToken: string): Promise<SpotifyT
   }
 }
 
-export const isFresh = (t: SpotifyTokens) => Date.now() / 1000 < t.expiresAt - 60;
+export const isFresh = (t: Pick<SpotifyTokens, "expiresAt">) => Date.now() / 1000 < t.expiresAt - 60;
 
 export type TokenCoreOptions = {
   /** Phase 4a (PLAN.md §5.4 step 1): a dead grant stops the user (needs_reconnect, then the

@@ -5,9 +5,16 @@ import NextAuth, { customFetch } from "next-auth";
 import Spotify from "next-auth/providers/spotify";
 import { cookies } from "next/headers";
 import { cache } from "react";
-import { mintUid, ownerUid, type IdentityVerdict, type Uid } from "@/lib/identity";
+import { mintUid, ownerUid, type Uid } from "@/lib/identity";
 import { stopDeadGrant } from "@/lib/app-db";
-import { readIdentity, resolveSignIn, signedInUser, signInRedirect, type SignInProfile } from "@/lib/identity-read";
+import {
+  readIdentityWithToken,
+  resolveSignIn,
+  signedInUser,
+  signInRedirect,
+  type IdentityRead,
+  type SignInProfile,
+} from "@/lib/identity-read";
 import { REQUEST_COOKIE, verifyRequestCookie } from "@/lib/request-cookie";
 import { spotifyScopes } from "@/lib/scopes";
 import { gateJwt, sessionFields, signInClaims } from "@/lib/session-gate";
@@ -57,10 +64,15 @@ const core = createTokenCore(withAdminTokenMove(appTokenStore(), ownerUid), { on
 // The box holds the PROMISE, and every write/refresh republishes it, so a later read in the
 // same request sees the fresh tokens instead of the pre-refresh snapshot. It is keyed by uid,
 // so two users can never share a box even where cache() is a pass-through.
-// Outside a request (the cron path) cache() has no dispatcher and is a pass-through: each
-// call gets a fresh box, i.e. a plain direct read. Anything that polls or double-checks the
-// DB across instances (the token core's refresh paths, getValidAccessToken) deliberately
-// reads DIRECTLY — those need real-time state, not this request's snapshot.
+// Outside a render cache() has no dispatcher and is a pass-through: each call gets a fresh box,
+// i.e. a plain direct read. That is the cron path, and every route handler and server action
+// too (lane 71786 F3), so neither box below is what keeps those to one read each: the session
+// callback takes the jwt callback's identity read through `identityOfToken`, and the jwt callback
+// checks a token's freshness on the `expires_at` the identity statement already read, leaving
+// the token row to whoever asks for the token (spotifyAccessTokenFor, one read).
+// Anything that polls or double-checks the DB across instances (the token core's refresh
+// paths, getValidAccessToken) deliberately reads DIRECTLY — those need real-time state, not
+// this request's snapshot.
 const tokenBox = cache((_uid: Uid) => ({ p: null as Promise<UserTokens | null> | null }));
 function readTokensShared(uid: Uid): Promise<UserTokens | null> {
   const box = tokenBox(uid);
@@ -78,9 +90,14 @@ function publishTokens(uid: Uid, t: UserTokens | null): void {
 // under SIGNUPS (identity-read.ts); a read that throws, or token keys that fail their
 // sentinel, is the "unavailable" outcome.
 const identityFor = cache(
-  (uid: unknown, ep: unknown, authTime: unknown): Promise<IdentityVerdict> =>
-    readIdentity({ uid, ep, auth_time: authTime }),
+  (uid: unknown, ep: unknown, authTime: unknown): Promise<IdentityRead> =>
+    readIdentityWithToken({ uid, ep, auth_time: authTime }),
 );
+// The jwt callback's identity read, for the session callback of the same auth() call. Auth.js
+// hands that callback the very object the jwt callback returned (@auth/core
+// lib/actions/session.js), so this holds where identityFor's cache() memoizes nothing: in a
+// route handler or a server action the session callback read the row a second time (F3).
+const identityOfToken = new WeakMap<object, Promise<IdentityRead>>();
 
 /** The Spotify access token for THIS request — server-only, and deliberately NOT a field on
  *  the session.
@@ -230,10 +247,19 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       // — an unknown uid, a stale epoch, a sign-in over 30 days old) signs the request out.
       // Unavailable keeps the cookie exactly as it is and sets no uid, so nothing below runs
       // and requireUser() answers a retryable error.
-      const verdict = await identityFor(t.uid, t.ep, t.auth_time);
+      const read = identityFor(t.uid, t.ep, t.auth_time);
+      const { verdict, tokenExpiresAt } = await read;
       if (!gateJwt(t, verdict)) return null;
+      identityOfToken.set(t, read);
       if (verdict.kind !== "allowed") return t;
       const uid = verdict.uid;
+      // Still valid (>60s headroom) by the expires_at the identity statement read beside the row:
+      // nothing to refresh, so the token row waits for whoever asks for the token (F3). No row
+      // (null) takes the read below, which is also where the admin's token move runs.
+      if (tokenExpiresAt !== null && isFresh({ expiresAt: tokenExpiresAt })) {
+        delete t.error;
+        return t;
+      }
 
       let stored: UserTokens | null;
       try {
@@ -291,7 +317,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       // not a credential), and nothing else. The Spotify access token used to be set here —
       // server code now takes it from spotifyAccessTokenFor() instead, which reads the same
       // request-scoped box this callback used to read.
-      Object.assign(session, sessionFields(await identityFor(t.uid, t.ep, t.auth_time), t.auth_time));
+      const { verdict } = await (identityOfToken.get(token) ?? identityFor(t.uid, t.ep, t.auth_time));
+      Object.assign(session, sessionFields(verdict, t.auth_time));
       session.error = t.error;
       return session;
     },

@@ -338,6 +338,8 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/user-cache.ts: names": "wrapper names, process-wide on purpose: no user data",
     "src/lib/app-db.ts: g": "the one app-database client, keyed by its URL: global by meaning, holds no user data",
     "src/lib/token-keys.ts: verdict": "the key check's verdict for the configured keys and database: per deployment, no user data",
+    "src/lib/auth.ts: identityOfToken":
+      "WeakMap keyed by the one JWT object an auth() call decoded: its own jwt callback's identity read, for its own session callback; dropped with the object (lane 71786 F3)",
     "src/lib/playlists-sync.ts: currentSync": "Map<Uid, task id>",
     "src/lib/user-bucket.ts: windows": "per (limit name, uid) call counts, one window each (user-bucket.test.ts)",
     "src/lib/now-playing-memo.ts: memo": "Map<Uid, last 200 answer>, about 5 s each (now-playing-memo.test.ts)",

@@ -45,11 +45,20 @@ export const appIdentityLookup = async (uid: string): Promise<AppIdentityRow | n
  *  every request, so a restore that moved the user reaches this process at their next one
  *  (§4.2, §12.5). */
 export async function readIdentity(claims: SessionClaims, now = Date.now()): Promise<IdentityVerdict> {
+  return (await readIdentityWithToken(claims, now)).verdict;
+}
+
+/** readIdentity, plus what the same statement read of an allowed user's token row: its
+ *  `expires_at`, null when there is no row. The jwt callback checks the token's freshness on it
+ *  instead of reading the row a second time (lane 71786 F3). */
+export type IdentityRead = { verdict: IdentityVerdict; tokenExpiresAt: number | null };
+export async function readIdentityWithToken(claims: SessionClaims, now = Date.now()): Promise<IdentityRead> {
   const read: { row?: AppIdentityRow | null } = {};
   const lookup: IdentityLookup = async (uid) => (read.row = await appIdentityLookup(uid));
   const v = await checkIdentity(claims, lookup, { now, signups: signupsMode() });
   if (v.kind === "allowed" && read.row) forUserAt(v.uid, read.row.dbName);
-  return v;
+  const row = v.kind === "allowed" ? read.row : null;
+  return { verdict: v, tokenExpiresAt: row?.blob != null && row.expiresAt != null ? row.expiresAt : null };
 }
 
 /** The admin's data, for the paths that act for him with no session until Phase 3's claim
