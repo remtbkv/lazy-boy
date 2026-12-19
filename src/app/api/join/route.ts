@@ -5,7 +5,7 @@
 // A plain form post (no script needed), answered 303 back to /join either way, except a cross-site
 // post (403, nothing read or stored).
 import { createJoinRequest } from "@/lib/app-db";
-import { requestCookieHeader } from "@/lib/request-cookie";
+import { decoyRequestCookieHeader, requestCookieHeader } from "@/lib/request-cookie";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +51,10 @@ export async function POST(req: Request) {
     console.error(`[join] request not stored: ${String(e)}`);
     return back("?error=unavailable");
   }
+  const secure = new URL(req.url).protocol === "https:";
+  // An address that already has an open request is answered as a stored one, with a decoy cookie
+  // that names no request, so the form tells no stranger who has asked to join (71724 F3).
+  if (!r.ok && r.reason === "duplicate") return back("", decoyRequestCookieHeader(now, secure));
   if (!r.ok) return back(`?error=${r.reason}`);
-  return back("", requestCookieHeader(r.id, now, new URL(req.url).protocol === "https:"));
+  return back("", requestCookieHeader(r.id, now, secure));
 }

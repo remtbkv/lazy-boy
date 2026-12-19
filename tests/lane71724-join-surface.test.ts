@@ -148,10 +148,17 @@ describe("1b. oversized and odd input", () => {
 
 describe("1c. duplicate requests", () => {
   it("ten concurrent posts for one address (case and space variants) store one row and hand out one cookie", async () => {
+    // Lane 71760 amended this check for F3: the nine posts that find the address taken are answered as a stored
+    // request is, a decoy cookie included, so counting Set-Cookie headers would count the decoys. One cookie for
+    // the stored request is what this check pins (app-schema.ts: "a resubmission cannot hand out a second cookie
+    // for it"), and every other cookie names no request.
     const variants = ["dup@example.com", "DUP@example.com", " dup@example.com", "Dup@Example.Com "];
     const rs = await Promise.all(Array.from({ length: 10 }, (_, i) => post(form(variants[i % variants.length]))));
-    expect(rs.filter((r) => r.headers.get("set-cookie")).length).toBe(1);
     expect(await count()).toBe(1);
+    const [{ id }] = await q("SELECT id FROM requests");
+    const named = rs.map((r) => verifyRequestCookie(cookieOf(r), Date.now()));
+    expect(named.filter((x) => x === id).length).toBe(1);
+    expect(await q("SELECT id FROM requests WHERE id IN (SELECT value FROM json_each(:ids))", { ids: JSON.stringify(named) })).toEqual([{ id }]);
   });
 
   // Pinned red (it.fails) on converge/final by lane 71721: finding F3 is Rem's call (the duplicate

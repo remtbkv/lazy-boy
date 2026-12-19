@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { requestState, seatsHeld, type RequestState } from "@/lib/app-db";
 import { signupsMode } from "@/lib/identity";
-import { REQUEST_COOKIE, verifyRequestCookie } from "@/lib/request-cookie";
+import { isDecoyRequestCookie, REQUEST_COOKIE, verifyRequestCookie } from "@/lib/request-cookie";
 import { JoinView } from "./join-view";
 
 export const dynamic = "force-dynamic";
@@ -10,8 +10,13 @@ export const dynamic = "force-dynamic";
 // With a request cookie it shows where that request stands, and only that; without one, what a
 // friend gets and the request form.
 async function cookieRequestState(): Promise<RequestState> {
-  const rid = verifyRequestCookie((await cookies()).get(REQUEST_COOKIE)?.value, Date.now());
-  return rid ? requestState(rid).catch(() => null) : null;
+  const value = (await cookies()).get(REQUEST_COOKIE)?.value;
+  const rid = verifyRequestCookie(value, Date.now());
+  if (!rid) return null;
+  // A decoy (the form's answer to an address already asked for, 71724 F3) shows as a new request
+  // shows. Its id is read like any other, so the page costs the same either way.
+  const state = await requestState(rid).catch(() => null);
+  return value && isDecoyRequestCookie(value) ? "pending" : state;
 }
 
 export default async function JoinPage({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {

@@ -284,10 +284,14 @@ export async function createJoinRequest(o: { email: string; name: string; agreed
   );
   if (ins.rowsAffected === 1) return { ok: true, id: args.id };
   const s = state.rows[0];
-  if (Number(s.dup) > 0) return { ok: false, reason: "duplicate" };
+  // The caps before the address: an address that already has an open request gets the refusal a
+  // new address would get now, and `duplicate` only where a new one would have been stored, which
+  // the form answers as it answers a stored request (71724 F3).
   if (Number(s.held) >= SEATS) return { ok: false, reason: "full" };
   // Places are free but the queue is at its cap: "full" would contradict /join's counter.
   if (Number(s.pending) >= JOIN_PENDING_CAP) return { ok: false, reason: "waiting" };
+  if (Number(s.recent) >= JOIN_PER_HOUR) return { ok: false, reason: "busy" };
+  if (Number(s.dup) > 0) return { ok: false, reason: "duplicate" };
   return { ok: false, reason: "busy" };
 }
 

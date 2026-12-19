@@ -18,11 +18,40 @@ function mac(secret: string, body: string): string {
   return createHmac("sha256", key).update(body).digest("base64url");
 }
 
+const expiresS = (nowMs: number) => Math.floor(nowMs / 1000) + REQUEST_COOKIE_TTL_S;
+
 export function signRequestCookie(requestId: string, nowMs: number, secret = process.env.AUTH_SECRET): string {
   if (!secret) throw new Error("request cookie: AUTH_SECRET is unset");
   if (!ID_RE.test(requestId)) throw new Error("request cookie: not a request id");
-  const body = `v1.${requestId}.${Math.floor(nowMs / 1000) + REQUEST_COOKIE_TTL_S}`;
+  const body = `v1.${requestId}.${expiresS(nowMs)}`;
   return `${body}.${mac(secret, body)}`;
+}
+
+// The decoy (71724 F3): the form answers an address that already has an open request as it answers
+// a new one, a cookie included, so it tells no stranger who has asked to join. The decoy's id is an
+// HMAC of its expiry under a key of its own: it names no request (claimInvite finds nothing, as for
+// a pending request), and only the deployment's secret tells it from a real one, which /join uses to
+// show it as a request that is in.
+const B32 = "abcdefghijklmnopqrstuvwxyz234567";
+function decoyId(exp: string, secret: string): string {
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "lazyboy:request-decoy:v1", 32));
+  const d = createHmac("sha256", key).update(exp).digest();
+  let id = "";
+  for (let i = 0; i < 12; i++) id += B32[d[i] & 31];
+  return id;
+}
+
+/** The Set-Cookie value of a decoy, for the form's answer to an address already asked for. */
+export function decoyRequestCookieHeader(nowMs: number, secure: boolean): string {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error("request cookie: AUTH_SECRET is unset");
+  return requestCookieHeader(decoyId(String(expiresS(nowMs)), secret), nowMs, secure);
+}
+
+/** Whether a cookie verifyRequestCookie accepted is a decoy. */
+export function isDecoyRequestCookie(value: string, secret = process.env.AUTH_SECRET): boolean {
+  const [, id, exp] = value.split(".");
+  return Boolean(secret && id && exp) && id === decoyId(exp, secret!);
 }
 
 /** The request id a cookie names, or null if it is unsigned, altered, expired or not ours. */
