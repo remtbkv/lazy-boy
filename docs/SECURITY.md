@@ -111,7 +111,9 @@ cross-user exposure are at the end.
   before the token is written. The owner-only guard `src/lib/owner.ts` was removed in Phase 4a.
 - **Scripts name their user.** Every script that reads or writes a user's database requires
   `--user <uid>`, checked before it opens anything, and refuses a database that names another
-  owner (`scripts/script-user.mjs`).
+  owner (`scripts/script-user.mjs`). A uid other than `OWNER_UID` opens the database its app
+  database `users` row names, and one that is unknown, `provisioning`, `deleting` or `deleted`
+  is refused before any user database opens.
 
 ## Before production — checklist
 

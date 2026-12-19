@@ -10,13 +10,19 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
-import { checkScriptDb, scriptUserOrExit, withoutUser } from "./script-user.mjs";
+import { checkScriptDb, scriptStoreOrExit, scriptUserOrExit, withoutUser } from "./script-user.mjs";
 
-const USER = scriptUserOrExit(process.argv.slice(2));
+const USER = await scriptUserOrExit(process.argv.slice(2));
 const ARGS = withoutUser(process.argv.slice(2));
 const MODE = ARGS[0] || "main";
-const URL_PRIMARY = process.env.TURSO_DATABASE_URL;
-const AUTH = process.env.TURSO_AUTH_TOKEN;
+// main, idx and search measure against data/replica.db, Rem's local copy, whoever --user names.
+if (!USER.admin && !["cold", "sync", "day"].includes(MODE)) {
+  console.error(`mode ${MODE} measures data/replica.db, Rem's local copy; for ${USER.uid} run cold, sync or day`);
+  process.exit(2);
+}
+const STORE = await scriptStoreOrExit(USER);
+const URL_PRIMARY = STORE.url;
+const AUTH = STORE.authToken;
 if (!URL_PRIMARY) throw new Error("TURSO_DATABASE_URL missing");
 
 const REPO = "/Users/remtbkv/projects/lazyboy";

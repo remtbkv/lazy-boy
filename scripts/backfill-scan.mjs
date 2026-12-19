@@ -19,15 +19,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { segCountStmts } from "./import-tail.mjs";
-import { checkScriptDb, scriptUserOrExit } from "./script-user.mjs";
+import { checkScriptDb, scriptStoreOrExit, scriptUserOrExit } from "./script-user.mjs";
 
-const USER = scriptUserOrExit(process.argv.slice(2));
+const USER = await scriptUserOrExit(process.argv.slice(2));
 const RUN = process.argv.includes("--run");
 const SENTINEL = "2026-05-30T00:00:00.000Z";
 const BACKUP_DIR = path.join(homedir(), "Downloads", "lazyboy-scan-backup");
 
-const url = process.env.TURSO_DATABASE_URL;
-const authToken = process.env.TURSO_AUTH_TOKEN;
+const { url, authToken } = await scriptStoreOrExit(USER);
 if (!url) throw new Error("TURSO_DATABASE_URL missing — run with --env-file=.env.local");
 const db = createClient({ url, authToken });
 await checkScriptDb(db, USER, url);

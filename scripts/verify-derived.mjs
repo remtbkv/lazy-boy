@@ -19,12 +19,13 @@
 // its own: the bar is BOTH sides — fail on every injected corruption AND pass on clean data.
 // A verifier that always passes, or always fails, meets neither half.
 import { createClient } from "@libsql/client";
-import { checkScriptDb, scriptUserOrExit } from "./script-user.mjs";
+import { checkScriptDb, scriptStoreOrExit, scriptUserOrExit } from "./script-user.mjs";
 
-const USER = scriptUserOrExit(process.argv.slice(2));
+const USER = await scriptUserOrExit(process.argv.slice(2));
+const STORE = await scriptStoreOrExit(USER);
 
-const URL_PRIMARY = process.env.TURSO_DATABASE_URL;
-const AUTH = process.env.TURSO_AUTH_TOKEN;
+const URL_PRIMARY = STORE.url;
+const AUTH = STORE.authToken;
 if (!URL_PRIMARY) throw new Error("TURSO_DATABASE_URL missing (run with --env-file=.env.local)");
 
 const DEMO = process.argv.includes("--demo");

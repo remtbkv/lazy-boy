@@ -35,7 +35,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { checkScriptDb, scriptUserOrExit, withoutUser } from "./script-user.mjs";
+import { checkScriptDb, scriptStoreOrExit, scriptUserOrExit, withoutUser } from "./script-user.mjs";
 import { importTailStmts, insertedRuns } from "./import-tail.mjs";
 
 // The gaps neither store captured (journald on the Zenbook, lazyboy-review D2): bounded by
@@ -48,9 +48,9 @@ const DEFAULT_WINDOWS = [
 const MIN_MS_PLAYED = 30_000;
 const SAME_PLAY_MS = 5_000;
 
-const USER = scriptUserOrExit(process.argv.slice(2));
+const USER = await scriptUserOrExit(process.argv.slice(2));
 const args = withoutUser(process.argv.slice(2));
-let dbUrl = process.env.TURSO_DATABASE_URL;
+let dbUrl = null;
 const windowArgs = [];
 const inputs = [];
 for (let i = 0; i < args.length; i++) {
@@ -66,6 +66,13 @@ const windows = (windowArgs.length ? windowArgs : DEFAULT_WINDOWS).map((w) => {
   }
   return { start, end };
 });
+// DEFAULT_WINDOWS are Rem's capture gaps; a friend's import names its own span.
+if (!USER.admin && windowArgs.length === 0) {
+  console.error(`${USER.uid} is not the admin: the default windows are Rem's capture gaps; name the span with --window <start>/<end>`);
+  process.exit(2);
+}
+let authToken = process.env.TURSO_AUTH_TOKEN;
+if (inputs.length > 0 && !dbUrl) ({ url: dbUrl, authToken } = await scriptStoreOrExit(USER));
 if (inputs.length === 0 || !dbUrl) {
   console.error(
     "usage: import-extended-history.mjs <export dir or file>... --user <uid> [--window <start>/<end>]... [--db <url>]",
@@ -103,7 +110,7 @@ for (const r of rows) {
 
 const client = createClient({
   url: dbUrl,
-  authToken: dbUrl.startsWith("file:") ? undefined : process.env.TURSO_AUTH_TOKEN,
+  authToken: dbUrl.startsWith("file:") ? undefined : authToken,
   intMode: "number",
 });
 await checkScriptDb(client, USER, dbUrl);

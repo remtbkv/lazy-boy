@@ -15,7 +15,7 @@
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
-import { checkScriptDb, scriptUserOrExit } from "./script-user.mjs";
+import { checkScriptDb, scriptStoreOrExit, scriptUserOrExit } from "./script-user.mjs";
 
 /** Nearest-rank percentile (p a fraction), as db.ts's. */
 export function percentile(values, p) {
@@ -138,7 +138,8 @@ export function joinVerdicts(handoffs, plays) {
 }
 
 async function main() {
-  const user = scriptUserOrExit(process.argv.slice(2));
+  const user = await scriptUserOrExit(process.argv.slice(2));
+  const store = await scriptStoreOrExit(user);
   const at = process.argv.indexOf("--since");
   let since = at >= 0 ? process.argv[at + 1] : new Date(Date.now() - 7 * 86_400_000).toISOString();
   if (since === undefined || Number.isNaN(Date.parse(since))) {
@@ -147,14 +148,17 @@ async function main() {
   }
   // ts is stored as toISOString() and compared as text, so compare it to the same form (70920-1).
   since = new Date(Date.parse(since)).toISOString();
-  const core = createClient({ url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN });
-  // Blank, unset or the core URL: the log tables sit in Rem's database (db.ts's separateTelemetry).
+  const core = createClient({ url: store.url, authToken: store.authToken });
+  // Blank, unset or the core URL: the log tables sit in Rem's database (db.ts's separateTelemetry),
+  // the admin's at TURSO_DATABASE_URL even when --user names a friend (lane 71764's resolved store).
   const telemetryUrl = process.env.TELEMETRY_DATABASE_URL;
   const telemetry =
     !!telemetryUrl && telemetryUrl !== process.env.TURSO_DATABASE_URL
       ? createClient({ url: telemetryUrl, authToken: process.env.TELEMETRY_AUTH_TOKEN })
-      : core;
-  await checkScriptDb(core, user, process.env.TURSO_DATABASE_URL);
+      : store.url === process.env.TURSO_DATABASE_URL
+        ? core
+        : createClient({ url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN });
+  await checkScriptDb(core, user, store.url);
   const metrics = (
     await telemetry.execute({
       sql: `SELECT ts, session, event, value, meta FROM client_metrics

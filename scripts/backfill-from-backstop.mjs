@@ -37,7 +37,7 @@ import { createClient } from "@libsql/client";
 import { importTailStmts, insertedRuns } from "./import-tail.mjs";
 import { checkScriptDb, scriptUserOrExit, withoutUser } from "./script-user.mjs";
 
-const USER = scriptUserOrExit(process.argv.slice(2), { adminOnly: true });
+const USER = await scriptUserOrExit(process.argv.slice(2), { adminOnly: true });
 const args = withoutUser(process.argv.slice(2));
 const dbFlag = args.indexOf("--db");
 const dbUrl = dbFlag >= 0 ? args[dbFlag + 1] : process.env.TURSO_DATABASE_URL;

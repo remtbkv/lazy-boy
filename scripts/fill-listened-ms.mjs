@@ -25,14 +25,15 @@
 // rules with, so the fill cannot drift from the store.
 import { createClient } from "@libsql/client";
 import { listenedMs } from "../src/lib/skip-rule.ts";
-import { checkScriptDb, scriptUserOrExit } from "./script-user.mjs";
+import { checkScriptDb, scriptStoreOrExit, scriptUserOrExit } from "./script-user.mjs";
 
-const USER = scriptUserOrExit(process.argv.slice(2));
-const URL = process.env.TURSO_DATABASE_URL;
+const USER = await scriptUserOrExit(process.argv.slice(2));
+const STORE = await scriptStoreOrExit(USER);
+const URL = STORE.url;
 if (!URL) throw new Error("TURSO_DATABASE_URL missing (run with --env-file=.env.local)");
 const DRY = process.argv.includes("--dry-run");
 const BATCH = 500;
-const client = createClient({ url: URL, authToken: process.env.TURSO_AUTH_TOKEN, intMode: "number" });
+const client = createClient({ url: URL, authToken: STORE.authToken, intMode: "number" });
 await checkScriptDb(client, USER, URL);
 
 // PLAN_LANES.md "P2: the column, the rule, the totals": the same text db.ts's schema step 2 creates.

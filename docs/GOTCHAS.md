@@ -616,9 +616,18 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   migrate script has run (PLAN §4.5), so ship the script run with the deploy. On a local file
   the open applies it and raises `min_reader` before `schema_version`, so the previous build
   refuses that file (finding 70113-1, lane 8594; PHASE1.md).
-- **Every store script needs `--user <OWNER_UID>`** (`scripts/script-user.mjs`), checked before
+- **Every store script needs `--user <uid>`** (`scripts/script-user.mjs`), checked before
   it opens anything, and refuses a database whose `owner_uid` names someone else. The
-  backstop replay runs for the admin alone.
+  backstop replay runs for the admin alone. `OWNER_UID` opens `lazyboy` at TURSO_DATABASE_URL
+  without reading the app database; any other uid is read from the app database's `users` row
+  and opens that row's `db_name`, and an unknown, `provisioning`, `deleting` or `deleted` uid
+  exits 2 (lane 71764). With a remote TURSO_DATABASE_URL that row and the friend's database
+  come from production's `lazyboy-app` through the Keychain platform token, as `invite.mjs`
+  does; with a `file:` one (dev, every test) they are local files (`app.db` beside it or a
+  `file:` APP_DATABASE_URL, and STORE_URL_TEMPLATE), so a test never reaches Turso.
+  `phase1-meta-keys.mjs` is admin-only too; a friend's `import-extended-history.mjs` needs
+  `--window` (the default windows are Rem's gaps), and `bench-reads.mjs` runs only `cold`,
+  `sync` and `day` for a friend. The scripts are Rem's: agents never run them for a friend.
 - **`OWNER_UID` unset** refuses every sign-in, and the cron, the daily chores and the bench
   answer 503 "no owner", and the health check answers 500 with `reasons: ["store"]`.
 - **The per-user cache boxes and memos are keyed by (uid, db_name)**: `seqBox`, the ordered
