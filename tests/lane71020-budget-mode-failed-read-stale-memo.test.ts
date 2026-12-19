@@ -9,44 +9,36 @@
 //
 // The seam is lanes 70414/70871's: a Proxy over the owner's client answers the budget_mode SELECT and INSERT from
 // an in-memory value, and here parks each SELECT until the test answers or fails it. Time is a fake Date.
-import { createClient } from "@libsql/client";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { getBudgetMode, setBudgetMode } from "@/lib/db";
 import { currentMode } from "@/lib/budget/mode";
 import { resetStore } from "./adversarial/helpers";
 
 type Parked = { resolve: (v: unknown) => void; reject: (e: unknown) => void };
-const sim = { value: null as string | null, down: false, park: false, parked: [] as Parked[] };
-const rows = () => ({ rows: sim.value === null ? [] : [{ value: sim.value }], columns: ["value"], rowsAffected: 0 });
+const sim = vi.hoisted(() => ({ value: null as string | null, down: false, park: false, parked: [] as Parked[] }));
+// Lane 71710 (converge/final): production keeps budget_mode in the app database's app_meta (db.ts
+// getBudgetMode reads getAppMeta), so the seam is a mock of app-db's getAppMeta and setAppMeta for that
+// key; every other key goes to the real module.
+vi.mock("@/lib/app-db", async (orig) => {
+  const real = await orig<typeof import("@/lib/app-db")>();
+  return {
+    ...real,
+    getAppMeta: async (key: string) => {
+      if (key !== "budget_mode") return real.getAppMeta(key);
+      if (sim.park) return (await new Promise((resolve, reject) => sim.parked.push({ resolve, reject }))) as string | null;
+      if (sim.down) throw new Error("store unavailable (stub)");
+      return sim.value;
+    },
+    setAppMeta: async (key: string, value: string) => {
+      if (key !== "budget_mode") return real.setAppMeta(key, value);
+      if (sim.down) throw new Error("store unavailable (stub)");
+      sim.value = value;
+    },
+  };
+});
 
 beforeAll(async () => {
   await resetStore();
-  const real = createClient({ url: process.env.TURSO_DATABASE_URL as string, intMode: "number" });
-  const wrapped = new Proxy(real, {
-    get(target, prop, recv) {
-      if (prop === "execute") {
-        return async (stmt: { sql?: string; args?: unknown } | string) => {
-          const args = typeof stmt === "string" ? [] : stmt.args;
-          if (Array.isArray(args) && args[0] === "budget_mode" && typeof stmt !== "string") {
-            if (stmt.sql?.startsWith("SELECT")) {
-              if (sim.park) return new Promise((resolve, reject) => sim.parked.push({ resolve, reject }));
-              if (sim.down) throw new Error("store unavailable (stub)");
-              return rows();
-            }
-            if (stmt.sql?.startsWith("INSERT")) {
-              if (sim.down) throw new Error("store unavailable (stub)");
-              sim.value = String(args[1]);
-              return { rows: [], columns: [], rowsAffected: 1 };
-            }
-          }
-          return target.execute(stmt as never);
-        };
-      }
-      const v = Reflect.get(target, prop, recv);
-      return typeof v === "function" ? v.bind(target) : v;
-    },
-  });
-  (globalThis as unknown as { __lbUserClients?: Map<string, unknown> }).__lbUserClients = new Map([["lazyboy", wrapped]]);
   vi.useFakeTimers({ toFake: ["Date"] });
 });
 
@@ -104,7 +96,7 @@ describe("71020-1: a failed read answers the memo as it stands, not the memo it 
     sim.park = true;
     const { p: a } = await startParked(() => currentMode()); // read A goes out (its store retries are slow)
     const { p: b } = await startParked(() => currentMode()); // read B goes out
-    sim.parked[1].resolve(rows()); // B reads freeze
+    sim.parked[1].resolve(sim.value); // B reads freeze
     expect(await b).toBe("freeze");
     sim.parked[0].reject(new Error("store unavailable (stub)")); // A fails: the outage has started
     sim.parked = [];

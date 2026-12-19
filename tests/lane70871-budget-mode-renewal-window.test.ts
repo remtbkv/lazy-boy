@@ -11,42 +11,40 @@
 //
 // Real store (tests/setup.ts's throwaway file). The one stub wraps the owner's client (the admin database in
 // Phase 1) so the budget_mode read can be made to fail and counted, as in lane 70414's test.
-import { createClient } from "@libsql/client";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getBudgetMode } from "@/lib/db";
 import { currentMode } from "@/lib/budget/mode";
-import { rawClient, resetStore } from "./adversarial/helpers";
+import { resetStore } from "./adversarial/helpers";
 
-const store = { down: false, modeReads: 0 };
-
-beforeAll(() => {
-  const real = createClient({ url: process.env.TURSO_DATABASE_URL as string, intMode: "number" });
-  const wrapped = new Proxy(real, {
-    get(target, prop, recv) {
-      if (prop === "execute") {
-        return async (stmt: { sql?: string; args?: unknown } | string) => {
-          const args = typeof stmt === "string" ? [] : stmt.args;
-          if (Array.isArray(args) && args[0] === "budget_mode" && typeof stmt !== "string" && stmt.sql?.startsWith("SELECT")) {
-            store.modeReads++;
-            if (store.down) throw new Error("store unavailable (stub)");
-          }
-          return target.execute(stmt as never);
-        };
-      }
-      const v = Reflect.get(target, prop, recv);
-      return typeof v === "function" ? v.bind(target) : v;
+// Lane 71710 (converge/final): production keeps budget_mode in the app database's app_meta (db.ts
+// getBudgetMode reads getAppMeta), so the seam is a mock of app-db's getAppMeta and setAppMeta for that
+// key; every other key goes to the real module.
+const store = vi.hoisted(() => ({ down: false, modeReads: 0, mode: null as string | null }));
+vi.mock("@/lib/app-db", async (orig) => {
+  const real = await orig<typeof import("@/lib/app-db")>();
+  return {
+    ...real,
+    getAppMeta: async (key: string) => {
+      if (key !== "budget_mode") return real.getAppMeta(key);
+      store.modeReads++;
+      if (store.down) throw new Error("store unavailable (stub)");
+      return store.mode;
     },
-  });
-  (globalThis as unknown as { __lbUserClients?: Map<string, unknown> }).__lbUserClients = new Map([
-    ["lazyboy", wrapped],
-  ]);
+    setAppMeta: async (key: string, value: string) => {
+      if (key !== "budget_mode") return real.setAppMeta(key, value);
+      store.mode = value;
+    },
+  };
 });
+
+
 
 const T0 = Date.parse("2026-12-11T10:00:00Z");
 const at = (min: number, sec = 0) => vi.setSystemTime(T0 + min * 60_000 + sec * 1000);
 
 beforeEach(async () => {
   store.down = false;
+  store.mode = null;
   await resetStore();
   (globalThis as unknown as { __lbBudgetMode?: unknown }).__lbBudgetMode = undefined;
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -59,8 +57,7 @@ afterEach(() => {
 
 describe("70871: each failed read renews the memo for 10 minutes from that read", () => {
   it("a first failed read 30 minutes after the last good one holds the store off until minute 40", async () => {
-    const c = await rawClient();
-    await c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('budget_mode', 'freeze')");
+    store.mode = "freeze";
     expect(await getBudgetMode()).toBe("freeze");
     store.down = true;
     at(30, 0);

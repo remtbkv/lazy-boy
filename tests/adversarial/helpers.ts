@@ -50,6 +50,16 @@ export async function resetStore(): Promise<void> {
   await c.executeMultiple(
     TABLES.map((t) => (t === "meta" ? `DELETE FROM meta WHERE key NOT IN (${OPEN_KEYS});` : `DELETE FROM ${t};`)).join("\n"),
   );
+  // Lane 71710: production keeps the app-wide budget mode in the app database's app_meta (db.ts
+  // getBudgetMode), where main kept it in this meta table, which the line above clears.
+  const { appDatabaseUrl, getAppMeta } = await import("@/lib/app-db");
+  await getAppMeta("schema_version"); // the first open creates the app database
+  const app = createClient({ url: appDatabaseUrl(), intMode: "number" });
+  try {
+    await app.execute("DELETE FROM app_meta WHERE key = 'budget_mode'");
+  } finally {
+    app.close();
+  }
 }
 
 export const DAY_MS = 86_400_000;
