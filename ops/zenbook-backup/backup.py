@@ -16,7 +16,10 @@ replaces PLAN.md section 12.4's four-day copies of friends). So, every night:
    (no free page keeps a deleted row) before it is compressed and uploaded:
    - the admin's database (`users` row with is_admin = 1, so the name is read, not assumed), its
      /dump over HTTPS with a read-only token, checked with integrity_check, against count(*) per
-     table taken on Turso around the dump, and its `meta.owner_uid` against the admin's uid;
+     table taken on Turso around the dump, and its `meta.owner_uid` against the admin's uid; of the
+     log tables it holds while TELEMETRY_DATABASE_URL is unset, only rows whose uid is the admin's
+     or NULL are kept (a log table there without `user_id` is kept whole: no build that tagged a
+     friend wrote it);
    - `lazyboy-app`, the same way, keeping only the admin's rows: `users`, `user_tokens`,
      `sync_state`, `events` and `requests` by uid, `app_meta` without lock rows and without keys
      that name another uid. A table this file does not know fails the copy (nothing unreviewed
@@ -191,10 +194,13 @@ def keep_admin_app_rows(c, admin_uid):
         raise RuntimeError("app copy: users holds %r after the filter, not the admin alone" % (n,))
 
 
-def keep_admin_telemetry(c, admin_uid):
-    """The telemetry copy: rows whose uid is the admin's or NULL (written before Phase 1 tagged them)."""
+def keep_admin_telemetry(c, admin_uid, strict=True):
+    """The telemetry copy: rows whose uid is the admin's or NULL (written before Phase 1 tagged them).
+    `strict=False` is the admin's own database, which holds the log tables only while
+    TELEMETRY_DATABASE_URL is unset (lane 71737 F6): a log table there with no user_id was written
+    by a build that tagged no one, before any friend, so it is kept, not failed."""
     for t in TELEMETRY_PER_USER:
-        if t in tables(c) and "user_id" not in columns(c, t):
+        if strict and t in tables(c) and "user_id" not in columns(c, t):
             raise RuntimeError("telemetry %s has no user_id: friends' rows cannot be told apart" % t)
     for t in tables(c):
         for col in ("user_id", "uid"):
@@ -381,7 +387,8 @@ def main():
         rem = "%s/%s" % (TURSO_REMOTE, db)
         url, token = os.environ["LAZYBOY_TURSO_URL"], os.environ["LAZYBOY_TURSO_RO_TOKEN"]
         jobs.append(("turso:" + db, d, rem, ADMIN_KEEP,
-                     lambda db=db, url=url, token=token, d=d, rem=rem, uid=uid: turso(db, url, token, d, rem, owner=uid)))
+                     lambda db=db, url=url, token=token, d=d, rem=rem, uid=uid:
+                     turso(db, url, token, d, rem, owner=uid, keep=lambda c: keep_admin_telemetry(c, uid, strict=False))))
         d = os.path.join(TURSO_ROOT, APP_DB)
         rem = "%s/%s" % (TURSO_REMOTE, APP_DB)
         url, token = os.environ["LAZYBOY_APP_URL"], os.environ["LAZYBOY_APP_RO_TOKEN"]
