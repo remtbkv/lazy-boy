@@ -281,9 +281,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### GET /api/cron/health
 
-- File: `src/app/api/cron/health/route.ts`. Gate today: `src/app/api/cron/health/route.ts:20`.
+- File: `src/app/api/cron/health/route.ts`. Gate today: `src/app/api/cron/health/route.ts:21`.
 - Does, when allowed: the hourly health check: the owner's capture health, the daily stamp, the pace verdict, isolation events, the budget mode and the CPU meter's last write; replies ok/reasons/unchecked and nothing about anyone's listening.
-- Calls (from the source): store `getBudgetMode`, `readBudgetDay`, `readMeter`; via `readHealth`, `recordHealthRed`, `readCapture`, `worstMode`, `cronCaller`, `healthVerdict`, `isolationCount`, `adminStore`.
+- Calls (from the source): store `getBudgetMode`, `readBudgetDay`, `readMeter`; via `readHealth`, `recordHealthRed`, `readCapture`, `worstMode`, `cronCaller`, `healthVerdict`, `isolationCount`, `adminStore`, `blobsOffFirstKey`.
 - `anon`: D — cronCaller() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $CRON_SECRET` (the Zenbook) or `Bearer $CRON_SECRET_EXT` (cron-job.org), timing-safe, an unset secret matching nobody; a cookie is not a secret; no header → 401
 - `rem`: D — cronCaller() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $CRON_SECRET` (the Zenbook) or `Bearer $CRON_SECRET_EXT` (cron-job.org), timing-safe, an unset secret matching nobody; a cookie is not a secret; Rem's cookie → 401
 - `friendA`, `friendB`, `revoked`, `staleSecret`, `staleLogout`, `forged`: D — cronCaller() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $CRON_SECRET` (the Zenbook) or `Bearer $CRON_SECRET_EXT` (cron-job.org), timing-safe, an unset secret matching nobody; a cookie is not a secret; a cookie → 401
