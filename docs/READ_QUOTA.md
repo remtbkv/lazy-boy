@@ -230,7 +230,7 @@ so a cache HIT costs nothing and is counted as nothing. The readers:
 |---|---|
 | `sync_tick_steady` / `sync_tick_landed` | `/api/cron/sync`, split on whether the tick landed a play (the landed cost no longer includes the all-time recompute, which `alltime_recompute` charges when it runs; lane 70200) |
 | `alltime_recompute` | `recomputeAllTimeStats`' full plays scan, charged inside the read (`orderedRealPlays`) from every caller: a landed tick whose gate opened, the daily heal, a duration arrival, the library sync, a cold all-time card (finding 70146-6) |
-| `sync_onload` | `POST /api/sync`, the open tab's on-load sync |
+| `sync_onload` | `POST /api/sync`, the open tab's on-load sync; not charged since the converge (lane 71710): production's `POST /api/sync` runs `runOpenApp`, which charges no reader, and the name left `LEDGER_READERS` |
 | `history_refresh` | `refreshHistoryAction` — the sync plus its own head/delta check only |
 | `history_payload` / `library_payload` | the two search payloads, on actual rebuild |
 | `alltime_list` | `readAllTimePlays`, on actual rebuild |

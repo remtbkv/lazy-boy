@@ -59,6 +59,9 @@ const SCAN_PLUS_PROBE = 2;
  *  the on-load POST when the debounce lets it through. That POST's onload-sync claim (the meta
  *  upsert, db.ts:3417-3422, and a lost claim's single-key read-back, :3428) is outside the 159
  *  and unledgered: `sync_onload` charges a won claim's sync alone, and a lost claim nothing.
+ *  Since the converge (lane 71710) `POST /api/sync` runs production's runOpenApp, which charges no
+ *  reader, so `sync_onload` left LEDGER_READERS; older ledger rows under it still render, after the
+ *  listed names.
  *
  *  MEASURED, not modeled: 159 rows, from the 15-second counter-vs-tick timeline run against
  *  the live counter on 2026-08-07 11:50 AM–12:00 PM ET (docs/READ_QUOTA.md's "Measurement
@@ -316,7 +319,6 @@ export const USAGE_CHECK_ROWS = 30;
 export const LEDGER_READERS = [
   "sync_tick_steady",
   "sync_tick_landed",
-  "sync_onload",
   "history_refresh",
   "alltime_recompute",
   "contexts_full_pass",
