@@ -10,6 +10,11 @@ import { afterResponse } from "@/lib/after-response";
 
 const BASE = "https://api.spotify.com/v1";
 const MAX_RETRIES = 3;
+// A network error or a 10 s timeout on a GET: a patient client sends it again up to MAX_RETRIES
+// times, a fast one once (4 sends took 43 s, against "fail fast" below), and nobody re-sends a
+// recently-played read: each send counts against the app's scarce daily quota, and the tick
+// harvests again two minutes on (lane 71805, audit 71804 F4).
+const FAST_TRANSIENT_RETRIES = 1;
 // 429 handling depends on who's calling. Interactive paths (opening a playlist,
 // walking the queue to save it, now-playing) must FAIL FAST and let the UI degrade — never
 // hang for minutes. Background bulk work (cleaning a playlist scans the whole
@@ -239,7 +244,8 @@ export class HttpClient {
         // track from 0, a re-sent seek yanks the head back (audit 2026-08-19, T2.11).
         // Everything else (GET, playlist PUT/DELETE) is safe to re-send.
         const playerMutation = method !== "GET" && path.startsWith("/me/player");
-        if (method !== "POST" && !playerMutation && transient++ < MAX_RETRIES) {
+        const transientMax = path.includes("recently-played") ? 0 : this.patient ? MAX_RETRIES : FAST_TRANSIENT_RETRIES;
+        if (method !== "POST" && !playerMutation && transient++ < transientMax) {
           await sleep(transient * 500);
           continue;
         }
@@ -314,6 +320,10 @@ export class HttpClient {
           );
           return res;
         }
+        // A fast caller sleeps at most its cap and then gives up while the window left is over
+        // the cap, so a Retry-After over twice the cap can only end in that refusal: return the
+        // 429 now instead of after a 5.25 s sleep (lane 71805, audit 71804 F4).
+        if (!this.patient && (rawRetryAfter ?? 0) > 2 * rlCap) return res;
         if (rateLimited < rlMax) {
           rateLimited++;
           await sleep((retryAfter + 0.25) * 1000);

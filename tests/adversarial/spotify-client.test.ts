@@ -185,16 +185,16 @@ describe("the hard-ban boundary (HARD_BAN_S = 120)", () => {
   });
 
   it("Retry-After 120 is NOT a hard ban: no persisted cooldown, and it retries", async () => {
+    // A fast caller is refused at the 429 itself: 120 s is over twice its 5 s cap, so no wait it
+    // allows could end in a send (lane 71805, audit 71804 F4; it slept 5.25 s first before).
     script(rl("120"), ok({ v: 1 }));
     const c = new HttpClient("tok");
     const t = track(c.get("/x"));
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(t.state.settled).toBe(false); // still sleeping out the per-wait cap
-    expect(app.extendCooldown).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(0);
     await t.done;
     expect(t.state.error).toBeInstanceOf(SpotifyError);
-    expect(String((t.state.error as Error).message)).toMatch(/try again shortly/);
+    expect((t.state.error as SpotifyError).status).toBe(429);
+    expect(app.extendCooldown).not.toHaveBeenCalled();
     expect(fetchCalls).toHaveLength(1);
   });
 
@@ -329,9 +329,11 @@ describe("retry budgets", () => {
 // ------------------------------------------------------------ network errors
 
 describe("network errors and non-idempotent methods", () => {
-  it("a GET is retried MAX_RETRIES times then surfaces the network error", async () => {
+  // A patient client re-sends a GET MAX_RETRIES times, a fast one once (lane 71805, audit 71804
+  // F4; tests/lane71805-client-fast-waits.test.ts).
+  it("a patient GET is retried MAX_RETRIES times then surfaces the network error", async () => {
     script(...times(4, boom()));
-    const c = new HttpClient("tok");
+    const c = new HttpClient("tok", true);
     const t = track(c.get("/x"));
     await vi.advanceTimersByTimeAsync(10_000);
     await t.done;
@@ -339,9 +341,19 @@ describe("network errors and non-idempotent methods", () => {
     expect(fetchCalls).toHaveLength(4);
   });
 
+  it("a fast GET is retried once then surfaces the network error", async () => {
+    script(...times(4, boom()));
+    const c = new HttpClient("tok");
+    const t = track(c.get("/x"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await t.done;
+    expect(t.state.error).toBeInstanceOf(TypeError);
+    expect(fetchCalls).toHaveLength(2);
+  });
+
   it("a GET recovers on a retry", async () => {
     script(boom(), boom(), ok({ v: 1 }));
-    const c = new HttpClient("tok");
+    const c = new HttpClient("tok", true);
     const t = track(c.get<{ v: number }>("/x"));
     await vi.advanceTimersByTimeAsync(10_000);
     await t.done;
