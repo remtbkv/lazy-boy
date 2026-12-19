@@ -257,10 +257,13 @@ export function playlistRewriteRows(
 
 /** `readPlaysByDay` — one local day. The redundant UTC range bound lets
  *  `idx_plays_played_at` seek the day's ~90 rows instead of scanning the table, and the
- *  `source` subquery probes once per output row. ~180 at the typical day size. A frozen day
+ *  `source` subquery, per output row, reads every play of that song ever (idx_plays_track),
+ *  billed like the all-time list's subquery at 1.5 rows a play (its 3.5 less the scan and
+ *  probe). `sourcePlays` is those plays summed over the day's songs; the caller models it
+ *  (finding 70146-4). ~180 at the typical day size before the source term. A frozen day
  *  served from the cache costs zero and is never ledgered. */
-export function dayPlaysRows(playsInDay: number = TYPICAL_PLAYS_PER_DAY): number {
-  return SCAN_PLUS_PROBE * playsInDay;
+export function dayPlaysRows(playsInDay: number = TYPICAL_PLAYS_PER_DAY, sourcePlays: number = 0): number {
+  return SCAN_PLUS_PROBE * playsInDay + 1.5 * sourcePlays;
 }
 
 /** `readDailyStats` — the day strip. An indexed window of (days + 2) days with a `tracks`

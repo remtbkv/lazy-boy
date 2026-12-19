@@ -2411,8 +2411,12 @@ async function readPlaysByDay(u: UserDb, day: string, offsetMin = 0): Promise<Tr
   });
   // A frozen day served from the cache never reaches here and is correctly charged nothing.
   // The returned rows are grouped per song, so the day's typical play count models the scan
-  // better than res.rows.length would.
-  afterResponse(() => ledgerAdd("day_plays", dayPlaysRows()));
+  // better than res.rows.length would. Each returned song's `source` subquery reads all of that
+  // song's plays, modeled at the store's plays per track (finding 70146-4).
+  const songs = res.rows.length;
+  afterResponse(() =>
+    modeledPlaysPerTrack(u).then((perTrack) => ledgerAdd("day_plays", dayPlaysRows(undefined, songs * perTrack))),
+  );
   return plainRows(res.rows) as unknown as TrackStats[];
 }
 
@@ -4612,7 +4616,8 @@ export async function readBudgetDay(): Promise<BudgetDayRow[]> {
 const STORE_SIZE_MEMO_MS = 60_000;
 const PLAYS_ROWS_KEY = "plays_rows";
 // Per (uid, db_name): each user's history has its own size.
-const storeSizeMemo = new Map<string, { at: number; plays: number }>();
+// `tracks` is the all-time stats' unique tracks when the lookup read them (modeledPlaysPerTrack).
+const storeSizeMemo = new Map<string, { at: number; plays: number; tracks?: number }>();
 
 async function modeledPlaysCount(u: UserDb): Promise<number> {
   const key = openKey(u.uid, u.dbName);
@@ -4621,6 +4626,7 @@ async function modeledPlaysCount(u: UserDb): Promise<number> {
     return memo.plays;
   }
   let plays: number = CALIBRATION.plays;
+  let tracks: number | undefined;
   try {
     const client = await u.client();
     const res = await client.execute({
@@ -4630,7 +4636,9 @@ async function modeledPlaysCount(u: UserDb): Promise<number> {
     const value = (k: string) => res.rows.find((r) => String(r.key) === k)?.value;
     const counts = value(PLAYS_ROWS_KEY);
     const stats = value("alltime_stats");
-    const counted = stats ? Number((JSON.parse(String(stats)) as AllTimeStats).plays) : 0;
+    const parsed = stats ? (JSON.parse(String(stats)) as AllTimeStats) : null;
+    const counted = parsed ? Number(parsed.plays) : 0;
+    tracks = parsed ? Number(parsed.uniqueTracks) : undefined;
     // A counted size wins even at 0; only a store never counted falls back (finding 70201-2).
     if (counts != null) plays = Number(counts);
     else if (counted > 0) plays = counted;
@@ -4642,8 +4650,17 @@ async function modeledPlaysCount(u: UserDb): Promise<number> {
   // all-time recompute's own charge looks the size up while that recompute is still writing
   // `alltime_stats` (lane 70200), so memoizing the fallback would size every linear charge of
   // the next minute off the calibration store.
-  storeSizeMemo.set(key, { at: Date.now(), plays });
+  storeSizeMemo.set(key, { at: Date.now(), plays, tracks });
   return plays;
+}
+
+/** Plays rows per unique track, for the day read's `source` term (finding 70146-4): each
+ *  song's subquery reads all of that song's plays, modeled at the store's average. 1 (one play
+ *  a song, the old "once per output row") when the all-time stats were not read. */
+async function modeledPlaysPerTrack(u: UserDb): Promise<number> {
+  const plays = await modeledPlaysCount(u);
+  const tracks = storeSizeMemo.get(openKey(u.uid, u.dbName))?.tracks ?? 0;
+  return tracks > 0 ? plays / tracks : 1;
 }
 
 /** Share of plays carrying a playback context, from the calibration store (6,951 / 7,194).
@@ -4665,7 +4682,8 @@ async function countPlaysRows(u: UserDb): Promise<void> {
     const contexted = Number(res.rows[0]?.contexted ?? 0);
     charge = contextsFullPassRows(n, contexted) + playsRowCountRows(n);
     // 0 too: an empty store's size is 0, not the calibration's (finding 70201-2).
-    storeSizeMemo.set(openKey(u.uid, u.dbName), { at: Date.now(), plays: n });
+    const k = openKey(u.uid, u.dbName);
+    storeSizeMemo.set(k, { at: Date.now(), plays: n, tracks: storeSizeMemo.get(k)?.tracks });
     await setMeta(u, PLAYS_ROWS_KEY, String(n)).catch(() => {});
   } catch {
     const plays = await modeledPlaysCount(u);
