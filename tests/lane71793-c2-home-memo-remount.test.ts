@@ -221,19 +221,8 @@ async function mount(manifest: unknown) {
   render();
   await flush();
 }
-/** The tab comes back into view: every visibilitychange listener runs (document.visibilityState is "visible"). */
-async function becomeVisible() {
-  for (const f of H.listeners.get("visibilitychange") ?? []) f();
-  await flush();
-}
 const island = () => named(tree, "SearchIsland")[0].props as { onQuery: (q: string) => void };
-async function type(q: string) {
-  island().onQuery(q);
-  render();
-  await flush(200);
-}
 const songs = () => named(tree, "SongResult").length;
-const sentinel = () => all(tree).find((e) => e.type === "div" && e.props.className === "h-px" && e.props.ref);
 
 beforeEach(() => {
   vi.useFakeTimers();
