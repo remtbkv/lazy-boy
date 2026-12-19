@@ -22,9 +22,10 @@ const NOW = Date.now();
 let db: ReturnType<typeof freshAppDb>;
 const q = async (sql: string, args: Record<string, string | number> = {}) => (await db.raw().execute({ sql, args })).rows;
 
+// Lane 71775: an approved request is on Spotify's list by then, so its 403 names the address.
 const APPROVED_403 =
-  "Spotify didn't let this account in yet. Either Rem hasn't finished adding you, or the Spotify account open in this " +
-  "browser uses a different e-mail than the one you gave. Check spotify.com/account, then try again or tell Rem.";
+  "The e-mail you typed doesn't match your Spotify account. Connect the Spotify account that uses the address you " +
+  "gave, or ask again below with the one your Spotify account uses.";
 const WAITING_403 = "Rem hasn't added you yet. He'll send a link when you're in.";
 const NO_REQUEST_403 = "Lazy Boy is invite-only, and Spotify doesn't know this account yet. Ask to join first.";
 

@@ -16,15 +16,56 @@ const ERRORS: Record<string, string> = {
   unavailable: "Something went wrong on our side. Try again in a minute.",
 };
 
+/** Spotify's 403 on an approved request (lane 71775): the approval comes only after the approver put
+ *  the typed address on Spotify's User Management list, so a refusal now means the account signing
+ *  in uses another address. */
+export const EMAIL_MISMATCH = "The e-mail you typed doesn't match your Spotify account.";
+
 // `spotify`: Spotify's 403 at sign-in for a browser holding a request cookie (auth.ts
 // signInDecision), worded by where that request stands. A cookie whose request is gone gets
 // /login's no-request line, above the form.
 function spotifyRefusal(state: RequestState): string {
   if (state === "pending") return "Rem hasn't added you yet. He'll send a link when you're in.";
   if (state === null) return "Lazy Boy is invite-only, and Spotify doesn't know this account yet. Ask to join first.";
+  return `${EMAIL_MISMATCH} Connect the Spotify account that uses the address you gave, or ask again below with the one your Spotify account uses.`;
+}
+
+// The request form: /join without a request, and under an approved request Spotify refused (a
+// second request with the right address; the first holds its place until its 14 days run out).
+function RequestForm() {
   return (
-    "Spotify didn't let this account in yet. Either Rem hasn't finished adding you, or the Spotify account open in " +
-    "this browser uses a different e-mail than the one you gave. Check spotify.com/account, then try again or tell Rem."
+    <form method="post" action="/api/join" className="space-y-3 text-left">
+      <label className="block text-sm">
+        Your Spotify e-mail
+        <input
+          name="email"
+          type="email"
+          required
+          maxLength={254}
+          aria-describedby="join-email-help"
+          className="mt-1 w-full rounded-md border px-3 py-2"
+        />
+        <span id="join-email-help" className="mt-1 block text-xs text-muted-foreground">
+          The one you log in to Spotify with. Not sure? Check spotify.com/account.
+        </span>
+      </label>
+      <label className="block text-sm">
+        Your name (optional)
+        <input name="name" maxLength={80} aria-describedby="join-name-help" className="mt-1 w-full rounded-md border px-3 py-2" />
+        <span id="join-name-help" className="mt-1 block text-xs text-muted-foreground">
+          So Rem knows who&apos;s asking.
+        </span>
+      </label>
+      <label className="flex items-start gap-2 text-sm">
+        <input name="agree" type="checkbox" required className="mt-1" />
+        <span className="[&_a]:underline [&_a]:underline-offset-4">
+          I have read and accept the <Link href="/privacy">Privacy Policy</Link> and the <Link href="/terms">Terms</Link>.
+        </span>
+      </label>
+      <Button type="submit" size="lg" className="w-full font-medium">
+        Ask to join
+      </Button>
+    </form>
   );
 }
 
@@ -130,6 +171,12 @@ export function JoinView({
             <Consent />
           </form>
         )}
+        {state === "approved" && error === "spotify" && (
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">Ask again with the e-mail your Spotify account uses:</p>
+            <RequestForm />
+          </div>
+        )}
         {state === "claimed" && (
           <p className="text-sm">
             Your account is connected. <Link href="/login">Sign in</Link>.
@@ -142,39 +189,7 @@ export function JoinView({
               room for four friends.
             </p>
             {/* The form before the detail, so a phone screen opens on it (lane 71715 §1.2). */}
-            <form method="post" action="/api/join" className="space-y-3 text-left">
-              <label className="block text-sm">
-                Your Spotify e-mail
-                <input
-                  name="email"
-                  type="email"
-                  required
-                  maxLength={254}
-                  aria-describedby="join-email-help"
-                  className="mt-1 w-full rounded-md border px-3 py-2"
-                />
-                <span id="join-email-help" className="mt-1 block text-xs text-muted-foreground">
-                  The one you log in to Spotify with. Not sure? Check spotify.com/account.
-                </span>
-              </label>
-              <label className="block text-sm">
-                Your name (optional)
-                <input name="name" maxLength={80} aria-describedby="join-name-help" className="mt-1 w-full rounded-md border px-3 py-2" />
-                <span id="join-name-help" className="mt-1 block text-xs text-muted-foreground">
-                  So Rem knows who&apos;s asking.
-                </span>
-              </label>
-              <label className="flex items-start gap-2 text-sm">
-                <input name="agree" type="checkbox" required className="mt-1" />
-                <span className="[&_a]:underline [&_a]:underline-offset-4">
-                  I have read and accept the <Link href="/privacy">Privacy Policy</Link> and the{" "}
-                  <Link href="/terms">Terms</Link>.
-                </span>
-              </label>
-              <Button type="submit" size="lg" className="w-full font-medium">
-                Ask to join
-              </Button>
-            </form>
+            <RequestForm />
             {held !== null && (
               <p className="text-sm font-medium">
                 {held} of {SEATS} spots taken
