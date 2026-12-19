@@ -343,7 +343,13 @@ export function createTokenCore(store: TokenStore, opts: TokenCoreOptions = {}) 
       await assertTokenOwner(fresh, uid);
       return fresh;
     } catch (e) {
-      if (!(e instanceof RefreshError && e.terminal)) throw e;
+      if (!(e instanceof RefreshError && e.terminal)) {
+        // A row gone while the refresh ran (the deletion job's first step, a sign-out) leaves no
+        // grant to answer: null, as a read with no row answers. Any other failure is transient and
+        // throws, so a caller never reads it as signed out (8024-4).
+        if (e instanceof RefreshError && !(await getStored(uid))) return null;
+        throw e;
+      }
       // Against the token the failed call sent: a joined refresh may have sent another (70967-2).
       await deadGrant(uid, e.attemptedRefreshToken ?? stored.refreshToken);
       // The dead-grant step keeps a fresh row (a sign-in or another refresh landed meanwhile):
