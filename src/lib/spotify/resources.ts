@@ -87,8 +87,8 @@ function savedOf(items: RawSavedTrackItem[]): Track[] {
 
 export class Resources {
   readonly http: HttpClient;
-  constructor(token: TokenSource, patient = false, source = "untagged", owner: string | null = null) {
-    this.http = new HttpClient(token, patient, source, owner);
+  constructor(token: TokenSource, patient = false, source = "untagged", owner: string | null = null, paceMs = 0) {
+    this.http = new HttpClient(token, patient, source, owner, paceMs);
   }
 
   /** Whole library in native order. It used to sit in a 60-second process-wide cache, the one

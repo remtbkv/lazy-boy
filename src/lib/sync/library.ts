@@ -18,6 +18,12 @@ const LIKED_FULL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 // costs that sweep + a one-item Liked probe and nothing else.
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** The client kick's scan and the cron's rescan: every Spotify call at least 500 ms after the
+ *  last, so one scan sends at most 60 in any 30 s (lane 71750, 71735 row 7; the busiest 30 s the
+ *  app has run without a 429 held 56, PLAN §7.1). Both pass it as the client's pace and as
+ *  syncLibrary's `paceMs`. */
+export const LIBRARY_SCAN_PACE_MS = 500;
+
 export async function syncLibrary(
   sp: Spotify,
   store: UserStore,

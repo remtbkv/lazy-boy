@@ -9,17 +9,18 @@
 // so newly-cached data appears as it lands.
 import "server-only";
 import { getValidAccessTokenFor, spotifyAccessTokenFor } from "@/lib/auth";
-import { getAppMeta } from "@/lib/app-db";
+import { claimKickRescan, getAppMeta } from "@/lib/app-db";
 import { currentMode } from "@/lib/budget/mode";
 import { forUser } from "@/lib/db";
 import { spotifyClient } from "@/lib/spotify";
-import { syncLibrary } from "@/lib/sync/library";
-import type { Uid } from "@/lib/identity";
+import { LIBRARY_SCAN_PACE_MS, syncLibrary } from "@/lib/sync/library";
+import { signupsMode, type Uid } from "@/lib/identity";
 import type { Gate } from "@/lib/session-gate";
 import { getTaskFor, runTask, type Task } from "@/lib/tasks/registry";
 
-// Gentle pacing between playlist-track fetches keeps the burst under Spotify's rate limit.
-const SYNC_PACE_MS = 150;
+// How long the kick's claim on the user's library holds off the cron's rescan (tick.ts takes the
+// same claim, held 10 minutes, RESCAN_RETRY_MS): longer than a paced first scan of a large library.
+const KICK_HOLD_MS = 10 * 60_000;
 
 // One sync at a time per user. Overlapping triggers (one per page as you navigate) collapse
 // onto that user's running task instead of each kicking off a fresh scan; keyed by uid so one
@@ -83,18 +84,26 @@ export async function startLibrarySync(user: Gate): Promise<
     }
   }
 
+  // The cron's rescan and this kick take the same claim (sync_state.next_rescan_at), so the two
+  // never scan one library together; another instance's kick holds it too (lane 71750, 71735
+  // finding 8). The running answer is a skip: the scan that holds it fills the store.
+  if (!(await claimKickRescan({ uid, now: Date.now(), retryAt: Date.now() + KICK_HOLD_MS, signups: signupsMode() }))) {
+    return { skipped: "running" };
+  }
+
   // Patient client: a background sync should ride out Spotify's rate-limit cooldowns and
-  // finish, not fail fast like an interactive call. Combined with pacing, it stays gentle.
+  // finish, not fail fast like an interactive call. Paced like the cron's rescan: every call at
+  // least LIBRARY_SCAN_PACE_MS after the last.
   // Token getter, not the session's fixed token — a cold full-library scan can outlive
   // the ~1h access token (GOTCHAS: background tasks get a getter, or they 401 mid-run).
   const sp = spotifyClient(uid, async () => {
     const t = await getValidAccessTokenFor(uid);
     if (!t) throw new Error("Spotify session expired — log out and back in.");
     return t;
-  }, true, "library-scan-bg");
+  }, true, "library-scan-bg", LIBRARY_SCAN_PACE_MS);
   const task: Task = runTask(
     "library-sync",
-    (onProgress) => syncLibrary(sp, store, onProgress, { paceMs: SYNC_PACE_MS }),
+    (onProgress) => syncLibrary(sp, store, onProgress, { paceMs: LIBRARY_SCAN_PACE_MS }),
     uid,
   );
   currentSync.set(uid, task.id);

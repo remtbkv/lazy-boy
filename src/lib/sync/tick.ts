@@ -33,6 +33,7 @@ import { DAILY_STALE_MS } from "@/lib/health";
 import { EARLY_MS, backoffMs, nextDue, syncStateFor, type HarvestTrigger } from "@/lib/harvest-policy";
 import type { Uid } from "@/lib/identity";
 import { spotifyClient, type OwnedToken } from "@/lib/spotify";
+import { LIBRARY_SCAN_PACE_MS } from "@/lib/sync/library";
 import { NoTokenError, runStep, type StepCode, type StepOutcome, type StepStore, type StepView } from "@/lib/sync/step";
 import type { UserTokens } from "@/lib/token-core";
 
@@ -301,6 +302,10 @@ async function serve(
   }
 }
 
+/** The cron rescan's Spotify client: patient, paced like the client kick's scan (sync/library.ts). */
+export const rescanClient = (uid: Uid, token: () => Promise<OwnedToken>) =>
+  spotifyClient(uid, token, true, "cron-library-scan", LIBRARY_SCAN_PACE_MS);
+
 /** At most one library rescan (§7.7), for the most overdue user whose step succeeded, and none
  *  while the library bucket cools down (a long ban on it, client.ts). The budget's mode sets a
  *  floor under the next one's distance (2 hours in economy) or stops them (freeze), CAPACITY §6. */
@@ -313,7 +318,7 @@ async function maybeRescan(deps: TickDeps, claim: Claim, served: Served[], now: 
     .sort((a, b) => (a.user.nextRescanAt ?? 0) - (b.user.nextRescanAt ?? 0));
   const s = due[0];
   if (!s || !(await deps.queue.claimRescan(s.user.uid, now, now + RESCAN_RETRY_MS))) return null;
-  await s.store!.rescanLibrary(spotifyClient(s.user.uid, s.token, true, "cron-library-scan"), deadline);
+  await s.store!.rescanLibrary(rescanClient(s.user.uid, s.token), deadline);
   const every = syncStateFor(s.outcome!.probe, now) === "active" ? RESCAN_ACTIVE_MS : RESCAN_IDLE_MS;
   await deps.queue.scheduleRescan(s.user.uid, now + Math.max(every, floorMs));
   return s.user.uid;

@@ -986,6 +986,31 @@ export async function claimRescan(uid: Uid | string, now: number, retryAt: numbe
   return r.rowsAffected === 1;
 }
 
+/** The client kick's claim on a library scan (lane 71750, 71735 row 7): the user's queue row made
+ *  if missing, as claimUser makes it, then claimRescan's compare-and-set, so the kick and the
+ *  cron's rescan never scan one library at once. False while a rescan holds it (or is not due),
+ *  or when the user is not leasable. */
+export async function claimKickRescan(o: { uid: Uid; now: number; retryAt: number; signups: "owner" | "invite" }): Promise<boolean> {
+  const { uid, now, signups } = o;
+  const live = `EXISTS (SELECT 1 FROM users u WHERE u.uid = :uid AND ${ACTIVE_LEASABLE})`;
+  const rs = await (await appClient()).batch(
+    [
+      {
+        sql: `INSERT INTO sync_state (uid, state, next_probe_at) SELECT :uid, 'idle', :now WHERE ${live}
+              ON CONFLICT(uid) DO NOTHING`,
+        args: { uid, now, signups },
+      },
+      {
+        sql: `UPDATE sync_state SET next_rescan_at = :retry
+              WHERE uid = :uid AND (next_rescan_at IS NULL OR next_rescan_at <= :now)`,
+        args: { uid, now, retry: o.retryAt },
+      },
+    ],
+    "write",
+  );
+  return rs[1].rowsAffected === 1;
+}
+
 export async function scheduleRescan(uid: Uid | string, at: number): Promise<void> {
   await one({ sql: "UPDATE sync_state SET next_rescan_at = :at WHERE uid = :uid", args: { uid, at } });
 }

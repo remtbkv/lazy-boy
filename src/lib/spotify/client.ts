@@ -133,7 +133,22 @@ export class HttpClient {
     /** The user this client acts for: every token must name them, and every api_log row
      *  carries them. Null only for a client built without a user (the unit tests). */
     private owner: string | null = null,
+    /** The least time between two sends of this client, parallel ones included: a library scan's
+     *  pace (lane 71750, 71735 row 7), so no 30 s holds more than 30 000 / paceMs of its calls. */
+    private paceMs = 0,
   ) {}
+
+  private nextSendAt = 0;
+
+  /** Waits for this send's slot. The slot is taken before the wait, so callers that arrive
+   *  together leave one `paceMs` apart. */
+  private async paced(): Promise<void> {
+    if (this.paceMs <= 0) return;
+    const now = Date.now();
+    const at = Math.max(now, this.nextSendAt);
+    this.nextSendAt = at + this.paceMs;
+    if (at > now) await sleep(at - now);
+  }
 
   private async bearer(): Promise<string> {
     const t = typeof this.token === "function" ? await this.token() : this.token;
@@ -195,6 +210,7 @@ export class HttpClient {
       if (counted !== null && (sends > 0 || !path.includes("recently-played"))) {
         await countRpCall(counted, quotaDay(Date.now())).catch((e) => console.error(`[spotify] brake count: ${String(e)}`));
       }
+      await this.paced();
       sends++;
       let res: Response;
       try {

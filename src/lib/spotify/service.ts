@@ -31,9 +31,9 @@ export class Service {
   // `patient` rides out rate limits for background bulk work (e.g. cleaning a
   // playlist); forwarded to Resources/HttpClient. Interactive callers omit it so
   // they fail fast and let the UI degrade rather than hang.
-  constructor(token: TokenSource, patient = false, source = "untagged", owner: string | null = null) {
-    this.resources = new Resources(token, patient, source, owner);
-    this.patientResources = patient ? this.resources : new Resources(token, true, source, owner);
+  constructor(token: TokenSource, patient = false, source = "untagged", owner: string | null = null, paceMs = 0) {
+    this.resources = new Resources(token, patient, source, owner, paceMs);
+    this.patientResources = patient ? this.resources : new Resources(token, true, source, owner, paceMs);
   }
 
   me() {

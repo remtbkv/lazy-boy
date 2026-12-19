@@ -13,8 +13,10 @@ import type { TokenSource } from "./client";
 // actions.ts → refreshingToken).
 // `owner` is the user the client acts for: each token must name them (TokenOwnerError
 // otherwise) and each api_log row is tagged with them.
-export function spotifyClient(owner: Uid, token: TokenSource, patient = false, source = "untagged"): Service {
-  return new Service(token, patient, source, owner);
+// `paceMs` spaces every send of this client at least that far apart (the library scans,
+// LIBRARY_SCAN_PACE_MS in sync/library.ts); 0, the default, sends at once.
+export function spotifyClient(owner: Uid, token: TokenSource, patient = false, source = "untagged", paceMs = 0): Service {
+  return new Service(token, patient, source, owner, paceMs);
 }
 
 export { DeadlineError, SpotifyError, TokenOwnerError, spotifyCooldownMs } from "./client";

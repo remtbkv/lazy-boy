@@ -7,16 +7,12 @@ import { cronCaller } from "@/lib/cron-auth";
 import { forUserAt, type UserStore } from "@/lib/db";
 import { signupsMode } from "@/lib/identity";
 import { recordRecentPlays } from "@/lib/sync/history";
-import { syncLibrary } from "@/lib/sync/library";
+import { LIBRARY_SCAN_PACE_MS, syncLibrary } from "@/lib/sync/library";
 import type { StepStore } from "@/lib/sync/step";
 import { appQueue, PHASE3_TICK, type TickDeps } from "@/lib/sync/tick";
 
 // The tick's production wiring (multi-user PLAN §7.2): /api/cron/sync and /api/sync run
 // sync/tick.ts with these, the tests with their own (tests/isolation/tick-harness.ts).
-
-// A background rescan's pause between playlist fetches, under Spotify's 30-second limit
-// (playlists-sync.ts paces the client's kick the same way).
-const RESCAN_PACE_MS = 150;
 
 /** Phase 1's UserStore as the step's store: the probe in the user's `meta`, a harvest recorded
  *  as the single-user sync recorded it, the rescan as syncLibrary with the tick's deadline and
@@ -33,7 +29,7 @@ export function stepStoreOf(store: UserStore, spotifyId: string): StepStore {
       afterResponse(() => store.ledgerSyncCall(added > 0 ? "sync_tick_landed" : "sync_tick_steady", added));
       return { added };
     },
-    rescanLibrary: (sp, deadline) => syncLibrary(sp, store, undefined, { paceMs: RESCAN_PACE_MS, deadline, meId: spotifyId }),
+    rescanLibrary: (sp, deadline) => syncLibrary(sp, store, undefined, { paceMs: LIBRARY_SCAN_PACE_MS, deadline, meId: spotifyId }),
   };
 }
 
