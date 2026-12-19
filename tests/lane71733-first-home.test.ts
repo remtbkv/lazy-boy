@@ -1,7 +1,7 @@
 // Lane 71733 (lane 71715's onboarding design, L4, §1.6): Home's first-run band shows while the
 // account has no recorded play and is gone once it has one; an empty day list says how plays arrive.
 // DenHome rendered to static markup, its server actions stubbed (nothing here reads a store).
-import { createElement } from "react";
+import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { TrackStats } from "@/lib/db";
@@ -35,16 +35,20 @@ async function home(plays: number, tracks: TrackStats[], dayPlays = plays) {
   const { DenHome } = await import("@/app/(app)/home/den-home");
   const { UserProvider } = await import("@/components/user-context");
   const daily = dayPlays ? [{ day: DAY, plays: dayPlays, durationMs: 180_000 }] : [];
+  // The child goes as createElement's third argument (react/no-children-prop); the cast drops
+  // `children` from the props type so tsc does not ask for it in the second.
+  const Provider = UserProvider as FunctionComponent<{ uid: string }>;
   const html = renderToStaticMarkup(
-    createElement(UserProvider, {
-      uid: "uuuuuuuuuuuu",
-      children: createElement(DenHome, {
+    createElement(
+      Provider,
+      { uid: "uuuuuuuuuuuu" },
+      createElement(DenHome, {
         daily: daily as never,
         allTime: { plays, durationMs: plays * 180_000, since: plays ? `${DAY}T15:00:00.000Z` : null },
         initialDay: DAY,
         initialTracks: tracks,
       }),
-    }),
+    ),
   );
   return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 }
