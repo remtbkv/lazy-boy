@@ -1037,10 +1037,11 @@ export function DenHome({
       // mint happens purely in the browser, so a wrong row on screen is undiagnosable from
       // the store alone — the 2026-08-19 phantom took store archaeology to rule paths out.
       // One event per song change while the tab is open; meta carries the inputs the
-      // guards judged.
+      // guards judged. A private-session song's row carries no value: like its meta
+      // (handoffBeaconMeta), it keeps only that it was private and how long it played (/privacy).
       const vsEnd = p.endAt === null ? undefined : Date.now() - p.endAt;
       const verdict = (v: string) =>
-        recordAppEvent("handoff", handoffBeaconMeta(v, p, { ran, endedAt, pred: predId, now: Date.now(), vsEndMs: vsEnd }), vsEnd);
+        recordAppEvent("handoff", handoffBeaconMeta(v, p, { ran, endedAt, pred: predId, now: Date.now(), vsEndMs: vsEnd }), p.privateSession ? undefined : vsEnd);
       // The guards live in src/lib/handoff.ts (pure, known-answer tested — they killed
       // three separate phantom-play bugs and must never regress silently again).
       const localToday = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
