@@ -11,15 +11,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const spy = vi.hoisted(() => {
   process.env.CRON_SECRET = "s3cret";
-  return { benches: [] as string[] };
+  return { benches: [] as string[], noAdmin: false };
 });
-vi.mock("@/lib/db", () => ({
-  forUser: () => ({
-    benchStore: async (store: string) => {
-      spy.benches.push(store);
-      return { store, host: "file", probes: {} };
-    },
-  }),
+// Lane 71710 (converge): production reaches the owner's store through the app database's admin row
+// (identity-read.ts adminStore, null when there is none), where main read OWNER_UID.
+vi.mock("@/lib/identity-read", () => ({
+  adminStore: async () =>
+    spy.noAdmin
+      ? null
+      : {
+          benchStore: async (store: string) => {
+            spy.benches.push(store);
+            return { store, host: "file", probes: {} };
+          },
+        },
 }));
 
 const bench = await import("@/app/api/cron/store-bench/route");
@@ -32,8 +37,7 @@ describe("/api/cron/store-bench, the promises no test held (lane 70630)", () => 
   });
 
   it("B01: with no owner configured it answers 503 \"no owner\" and runs no bench", async () => {
-    const owner = process.env.OWNER_UID;
-    delete process.env.OWNER_UID;
+    spy.noAdmin = true; // production: no admin row in the app database
     try {
       const res = await call();
       expect({ status: res.status, body: await res.json(), benches: spy.benches }).toEqual({
@@ -42,7 +46,7 @@ describe("/api/cron/store-bench, the promises no test held (lane 70630)", () => 
         benches: [],
       });
     } finally {
-      process.env.OWNER_UID = owner;
+      spy.noAdmin = false;
     }
   });
 

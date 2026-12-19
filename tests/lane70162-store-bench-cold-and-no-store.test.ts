@@ -8,8 +8,9 @@ import { describe, expect, it, vi } from "vitest";
 vi.hoisted(() => {
   process.env.CRON_SECRET = "s3cret";
 });
-vi.mock("@/lib/db", () => ({
-  forUser: () => ({
+// Lane 71710 (converge): production reaches the owner's store through the admin row (adminStore).
+vi.mock("@/lib/identity-read", () => ({
+  adminStore: async () => ({
     benchStore: async (store: string) => ({ store, host: "file", probes: {} }),
   }),
 }));
