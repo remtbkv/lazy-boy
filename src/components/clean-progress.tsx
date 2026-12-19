@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { cleanActiveKey, clearCleanActive, readCleanActive } from "@/lib/clean-progress";
+import { cleanActiveKey, clearCleanActive, readCleanActives } from "@/lib/clean-progress";
 import { exitDone, originFrom, type Point } from "@/lib/dock-motion";
 import type { Task } from "@/lib/tasks/registry";
 import { clearIfSignedOut } from "@/lib/user-storage";
@@ -18,10 +18,13 @@ type ReconcileResult = { changed: boolean; name: string; added: number; removed:
 // the result. A small "Tidying up…" pill shows while it runs: it grows out of the dock pill the
 // clean was started from and fades back out when the reconcile ends (den.css, "The dock's
 // motion"), where it used to appear and vanish in one frame.
+//
+// Every clean in the stored list is polled, each with its own miss count: a second clean started
+// while the first still tidies no longer hides the first one's result (lane 71787, finding 6).
 export function CleanProgressWatcher() {
   const uid = useUid();
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
-  const misses = useRef(0);
+  const misses = useRef(new Map<string, number>());
   const [active, setActive] = useState(false);
   // Mounted while active and through its exit after; `from` is the dock pill (clean:active's detail).
   const [shown, setShown] = useState(false);
@@ -46,7 +49,7 @@ export function CleanProgressWatcher() {
       // Fresh miss budget for the NEXT clean: the component never unmounts, so a counter
       // left at 3 made the next clean's first cross-instance 404 clear it instantly —
       // reintroducing the bug the counter fixed (wave-3 adversarial review, H1).
-      misses.current = 0;
+      misses.current.clear();
       setActive(false);
     }
 
@@ -61,12 +64,20 @@ export function CleanProgressWatcher() {
     }
 
     async function poll() {
-      const a = readCleanActive(uid);
-      if (!a) {
+      const list = readCleanActives(uid);
+      if (!list.length) {
         stop();
         return;
       }
-      const res = await fetch(`/api/tasks/${a.taskId}`).catch(() => null);
+      for (const a of list) {
+        if (Date.now() < holdUntil) break;
+        await pollOne(a.taskId);
+      }
+      if (!readCleanActives(uid).length) stop();
+    }
+
+    async function pollOne(taskId: string) {
+      const res = await fetch(`/api/tasks/${taskId}`).catch(() => null);
       if (!res) return; // transient blip — keep polling
       clearIfSignedOut(res, uid);
       if (res.status === 404) {
@@ -74,14 +85,15 @@ export function CleanProgressWatcher() {
         // instance 404s while the reconcile is running fine, and clearing on the first
         // miss dropped the pill and the completion toast (audit 2026-08-19 wave 2, E1).
         // Only three consecutive misses (≈ the task genuinely gone or swept) clear it.
-        misses.current += 1;
-        if (misses.current >= 3) {
-          clearCleanActive(uid);
-          stop();
+        const n = (misses.current.get(taskId) ?? 0) + 1;
+        misses.current.set(taskId, n);
+        if (n >= 3) {
+          clearCleanActive(uid, taskId);
+          misses.current.delete(taskId);
         }
         return;
       }
-      misses.current = 0;
+      misses.current.delete(taskId);
       if (res.status === 503) {
         const retryAfterS = Number(res.headers.get("Retry-After"));
         if (Number.isFinite(retryAfterS) && retryAfterS > 0) holdUntil = Date.now() + retryAfterS * 1000;
@@ -95,8 +107,7 @@ export function CleanProgressWatcher() {
         if (r?.changed) {
           toast.success(`Tidied "${r.name}" after refresh — added ${r.added}, removed ${r.removed}`);
         }
-        clearCleanActive(uid);
-        stop();
+        clearCleanActive(uid, taskId);
       } else if (task.status === "error") {
         // Phase 1 already succeeded, but a failed reconcile can leave the cleaned playlist
         // stale or its backup half-rewritten (replaceItems clears before it refills), so
@@ -104,13 +115,12 @@ export function CleanProgressWatcher() {
         toast.error(
           `Couldn't finish tidying the cleaned playlist after refresh${task.error ? ` (${task.error})` : ""} — check it and its backup.`,
         );
-        clearCleanActive(uid);
-        stop();
+        clearCleanActive(uid, taskId);
       }
     }
 
     function ensureRunning() {
-      if (readCleanActive(uid) && !timer.current) {
+      if (readCleanActives(uid).length && !timer.current) {
         setActive(true);
         tick();
         timer.current = setInterval(tick, 1000);
