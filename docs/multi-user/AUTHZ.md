@@ -777,7 +777,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 - File: `src/app/(app)/playlists/[id]/page.tsx`. Gate today: `src/app/(app)/playlists/[id]/page.tsx:30`.
 - Does, when allowed: renders one playlist's cached tracks; a cold playlist is fetched with Rem's grant and cached.
-- Calls (from the source): store `forUser`; Spotify `playlist`, `playlistTracks`; via `requirePageUser`, `getSpotify`, `duplicatePositions`, `formatListenTime`.
+- Calls (from the source): store `forUser`; Spotify `playlist`, `playlistTracks`; via `requirePageUser`, `getSpotify`, `duplicatePositions`, `formatListenTime`, `spotifyPlaylistUrl`.
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
