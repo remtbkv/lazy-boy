@@ -38,11 +38,11 @@ describe("70684: /reconnect's sign-in button posts to the login action", () => {
 });
 
 describe("70684: /signed-out says what it promises", () => {
-  it("heads the page 'You're logged out' and links the Privacy Policy", async () => {
+  it("heads the page 'You're logged out' and says how to delete the history (production: Disconnect)", async () => {
     const { default: SignedOut } = await import("@/app/(auth)/signed-out/page");
     const html = renderToStaticMarkup(createElement(SignedOut));
     expect(html).toMatch(/<h1[^>]*>You(&#x27;|&apos;|')re logged out<\/h1>/);
-    expect(html).toMatch(/<a href="\/privacy">Privacy Policy<\/a>/);
-    expect(text(html)).toContain("To have it deleted, see the Privacy Policy.");
+    // Production's page names its Disconnect flow where main linked the Privacy Policy (lane 71710 converge).
+    expect(text(html)).toContain("To delete it, sign in and choose Disconnect.");
   });
 });

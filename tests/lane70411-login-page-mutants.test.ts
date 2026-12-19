@@ -73,17 +73,17 @@ describe("70411: /login's error text", () => {
     expect(t).not.toContain("SpotifyNotRegistered");
   });
 
-  it("an errored session with ?error=AccessDenied shows the single-user message", async () => {
+  it("an errored session with ?error=AccessDenied shows the no-place-yet message (production's invite text, lane 71710; main said single-user)", async () => {
     authMock.mockResolvedValue({ ...LIVE, error: "RefreshAccessTokenError" });
     const t = alertText(await render({ error: "AccessDenied" }));
-    expect(t).toBe("Lazy Boy is single-user for now: only its owner's Spotify account can connect.");
+    expect(t).toBe("This Spotify account has no place on Lazy Boy yet. Ask Rem for one with the request form at /join.");
   });
 
   it("a repeated ?error= shows the first value's message", async () => {
     authMock.mockResolvedValue(null);
     const t = alertText(await render({ error: ["AccessDenied", "Configuration"] }));
     console.log(`70411 repeated error alert: ${t}`);
-    expect(t).toBe("Lazy Boy is single-user for now: only its owner's Spotify account can connect.");
+    expect(t).toBe("This Spotify account has no place on Lazy Boy yet. Ask Rem for one with the request form at /join.");
   });
 
   it("an unknown code is named in the fallback", async () => {

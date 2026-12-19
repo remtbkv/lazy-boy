@@ -85,18 +85,19 @@ describe("/reconnect says what happened and what to do, then offers the sign-in"
     const html = renderToStaticMarkup(createElement(Reconnect));
     expect(state.authCalls).toBe(0);
     expect(html).toContain("<h1");
-    expect(html).toContain("Lazy Boy needs you to sign in again");
+    // Production's reviewed text (lane 71710 converge; main's own wording differed).
+    expect(html).toContain("Spotify needs you to sign in again");
     expect(html).toContain(
-      "Lazy Boy no longer has a working Spotify sign-in for your account, so it has stopped recording your listening.",
+      "Spotify stopped accepting Lazy Boy&#x27;s sign-in for your account, so Lazy Boy has stopped recording your",
     );
     expect(html).toContain("Your history so far is kept.");
     expect(html).toContain("Sign in again to pick up where you left off.");
     expect(html).toContain(
-      "Songs you played in the meantime come back as far as Spotify&#x27;s recently played list reaches: your last 50.",
+      "Songs you played in the meantime come back only as far as Spotify&#x27;s recently played list reaches: your last 50.",
     );
     // the sign-in: a form posting to the login action, with one submit button
     expect(html).toMatch(/<form[^>]*>[\s\S]*<button[^>]*type="submit"[^>]*>Sign in again<\/button>[\s\S]*<\/form>/);
-    // main deletes nothing on a dead grant (no day-4 deletion on this line), so the page may not say so
-    expect(html).not.toMatch(/delete|four days|day 4/i);
+    // production deletes a friend who removed the app at Spotify on day 4 (decision 21), and the page says so
+    expect(html).toContain("a friend&#x27;s data is deleted after four days.");
   });
 });

@@ -7,6 +7,8 @@
 // The page claims only what Log out does at main: actions.ts deletes the signed-in user's token row (db.ts
 // clearSpotifyTokens), which stops the cron's capture. It does not claim "every browser": a cookie that still
 // carries a grant moves it back into the store on its next request (auth.ts's migration, finding 70461-3, open).
+// Lane 71710 (converge): production's Log out reads the session and awaits account.ts logOutFrom, which ends every
+// browser and the capture, so its page says "every browser" and this file now expects it.
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
@@ -22,6 +24,8 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("next/server", () => ({ after: (fn: () => unknown) => void h.after.push(fn) }));
+const acct = vi.hoisted(() => ({ logOutFrom: vi.fn(async (_g: unknown) => {}) }));
+vi.mock("@/lib/account", async (orig) => ({ ...(await orig<typeof import("@/lib/account")>()), logOutFrom: acct.logOutFrom }));
 vi.mock("@/lib/require-user", async () => {
   const { ownerUid } = await import("./owner-store");
   return { requireActionUser: async () => ({ uid: ownerUid(), admin: true }) };
@@ -40,11 +44,15 @@ const APP = path.resolve(__dirname, "../src/app");
 describe("70461-1: Log out lands on a page that says recording stopped", () => {
   it("logout signs out to /signed-out, not a bare /login", async () => {
     const { logout } = await import("@/app/(app)/actions");
+    const { ownerUid } = await import("./owner-store");
+    h.auth.mockImplementationOnce(async () => ({ user: {}, uid: ownerUid(), admin: true, expires: "2099-01-01" }) as never);
     await logout();
     expect(h.signOut).toHaveBeenCalledTimes(1);
     expect(h.signOut.mock.calls[0][0]).toEqual({ redirectTo: "/signed-out" });
-    // The token row delete that stops capture is still queued (actions.ts after()).
-    expect(h.after).toHaveLength(1);
+    // What stops capture ran first, awaited (production's account.ts logOutFrom; main queued a row delete in after()).
+    expect(acct.logOutFrom).toHaveBeenCalledTimes(1);
+    expect(acct.logOutFrom.mock.invocationCallOrder[0]).toBeLessThan(h.signOut.mock.invocationCallOrder[0]);
+    h.auth.mockClear();
   });
 
   it("the page lives outside the (app) group, whose layout redirects anyone without a session", () => {
@@ -60,8 +68,8 @@ describe("70461-1: Log out lands on a page that says recording stopped", () => {
     expect(text).toContain("stopped recording your listening history");
     expect(html).toMatch(/<a[^>]*href="\/login"[^>]*>sign in<\/a>/);
     expect(text).toContain("Your history so far is kept");
-    // Not true at main while 70461-3 is open (see the header).
-    expect(text).not.toContain("every browser");
+    // True on production, whose Log out ends every browser (see the header); main left it out while 70461-3 was open.
+    expect(text).toContain("every browser");
     expect(h.auth).not.toHaveBeenCalled();
   });
 });
