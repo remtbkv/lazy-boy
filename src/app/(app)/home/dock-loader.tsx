@@ -12,6 +12,12 @@ import { ActionDock } from "./dock";
 // cold-start scan on every Home mount (finding 70155-1).
 const EMPTY: DockData = { playlists: [], backupPref: false, syncedAt: undefined };
 
+/** A sheet opened on a list older than this asks for it again. Home stays open for hours, and
+ *  the list was read once at mount: a playlist made since (in Spotify, or by Merge) was missing
+ *  from the picker, and a new user's empty first answer stayed for the visit (lane 71787,
+ *  finding 2). */
+export const DOCK_STALE_MS = 60_000;
+
 export function DockLoader() {
   const [data, setData] = useState<DockData>(EMPTY);
   // A failed load used to leave every sheet on "Loading your playlists…" for the visit (burn
@@ -19,6 +25,9 @@ export function DockLoader() {
   const [failed, setFailed] = useState(false);
   const alive = useRef(true);
   const loading = useRef(false);
+  // When the last answer landed (0: none yet) and whether it was empty, for onOpen.
+  const loadedAt = useRef(0);
+  const empty = useRef(true);
 
   const load = () => {
     if (loading.current) return;
@@ -28,6 +37,8 @@ export function DockLoader() {
       .then(
         (d) => {
           if (!alive.current) return;
+          loadedAt.current = Date.now();
+          empty.current = d.playlists.length === 0;
           setData(d);
           // The one part of Home that is genuinely a second round trip, so it gets its own
           // mark (read by src/lib/metrics-client.ts, shown on /usage). Marked on arrival
@@ -44,6 +55,12 @@ export function DockLoader() {
       });
   };
 
+  // A sheet is opening: ask again when there is no answer yet, the last one was empty (a new
+  // user's library scan may have landed since), or it is over DOCK_STALE_MS old.
+  const onOpen = () => {
+    if (loadedAt.current === 0 || empty.current || Date.now() - loadedAt.current > DOCK_STALE_MS) load();
+  };
+
   useEffect(() => {
     alive.current = true;
     load();
@@ -52,5 +69,7 @@ export function DockLoader() {
     };
   }, []);
 
-  return <ActionDock {...data} loadFailed={failed} onRetry={load} />;
+  // onLibraryChanged: the cold-start watcher (PlaylistsSync) refreshes the server components as
+  // the first scan lands; this list is client state, so it asks again then too.
+  return <ActionDock {...data} loadFailed={failed} onRetry={load} onOpen={onOpen} onLibraryChanged={load} />;
 }

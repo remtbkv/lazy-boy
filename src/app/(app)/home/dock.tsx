@@ -67,7 +67,16 @@ export function ActionDock({
   syncedAt,
   loadFailed = false,
   onRetry,
-}: DockData & { loadFailed?: boolean; onRetry?: () => void }) {
+  onOpen,
+  onLibraryChanged,
+}: DockData & {
+  loadFailed?: boolean;
+  onRetry?: () => void;
+  /** A sheet is opening: DockLoader asks for the list again when it is missing, empty or stale. */
+  onOpen?: () => void;
+  /** The cold-start scan landed (PlaylistsSync's watcher). */
+  onLibraryChanged?: () => void;
+}) {
   const [open, setOpen] = useState<ActionKey | null>(null);
   // Once the pill row is scrolled, the LEFT edge also clips a pill mid-letter — without a
   // fade there it read as the page itself being chopped (Rem, 2026-08-13). The left fade
@@ -93,7 +102,9 @@ export function ActionDock({
       return;
     }
     // The library fetch failed earlier: opening a sheet is the moment it's needed, so retry.
+    // Otherwise the loader decides whether the list it holds is still good (lane 71787, finding 2).
     if (loadFailed) onRetry?.();
+    else onOpen?.();
     setFrom(pointOf(e.currentTarget));
     setOpen(key);
   };
@@ -148,7 +159,7 @@ export function ActionDock({
       </div>
 
       {/* Headless: kicks the background library scan when the cache is stale, renders nothing. */}
-      <PlaylistsSync syncedAt={syncedAt} />
+      <PlaylistsSync syncedAt={syncedAt} onRefresh={onLibraryChanged} />
 
       {queueAnchor ? (
         <QueuePopover anchor={queueAnchor} onClose={() => setQueueAnchor(null)} />
