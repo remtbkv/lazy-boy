@@ -296,7 +296,9 @@ every friend with one redeploy.
   after the job) and expires the uid's entries in Vercel's Data Cache (the `u:<uid>` tag userCache
   puts on each). It refuses the admin, any row not naming one of the uid's databases, the row's
   own database unless its `owner_uid` is the uid, and any database of the uid's whose `owner_uid`
-  is someone else's (T11). Backups hold no friend's data to delete (`ops/zenbook-backup`: the
+  is someone else's (T11). A refusal of the name or the owner records a `deletion-refused` event
+  for the uid, which the health check reports as `event`: the deletion asked for has not run
+  (lane 71730, 71712-5). Backups hold no friend's data to delete (`ops/zenbook-backup`: the
   nightly job deletes any `lb-u-` copy first and checks that none is left). The browser that
   disconnects clears its copies before the action runs.
 - **When it cannot read** Turso's list or a database's owner (an owner missing, NULL or with no

@@ -2587,8 +2587,10 @@ async function getHomePayload(u: UserDb): Promise<HomePayload | null> {
  *  newest-play half is what repairs a sync cut off after its plays landed (finding 7994-2): its
  *  rerun inserts nothing, so only this sees the payload is behind. The offset half (finding
  *  70115-3) is what moves the day buckets after /api/sync stores a new browser offset (a trip)
- *  or New York's DST changes, when no play lands; the stored offset is one more meta row by
- *  key, read in the same statement. */
+ *  or the zone's DST changes, when no play lands; the stored offset and zone are two more meta
+ *  rows by key, read in the same statement. The zone is the user's (`user_tz`, New York until a
+ *  browser publishes one), as rebuildHomePayload reads it: against New York's offset a friend in
+ *  Chicago (-360 to -300) was never current and rebuilt on every harvest (lane 71738 row 8). */
 async function homePayloadCurrent(u: UserDb): Promise<boolean> {
   const client = await u.client();
   const res = await client.execute({
@@ -2596,14 +2598,16 @@ async function homePayloadCurrent(u: UserDb): Promise<boolean> {
                  json_extract(value, '$.maxPlayId') AS built,
                  json_extract(value, '$.tzOffsetMinutes') AS builtOffset,
                  (SELECT MAX(id) FROM plays) AS newest,
-                 (SELECT value FROM meta WHERE key = 'user_tz_offset') AS storedOffset
+                 (SELECT value FROM meta WHERE key = 'user_tz_offset') AS storedOffset,
+                 (SELECT value FROM meta WHERE key = 'user_tz') AS zone
           FROM meta WHERE key = ?`,
     args: [HOME_PAYLOAD_KEY],
   });
   const row = res.rows[0];
   if (!row || String(row.shape) !== HOME_PAYLOAD_SHAPE) return false;
   const stored = parseTzOffset(row.storedOffset === null ? null : String(row.storedOffset));
-  const want = payloadTzOffset(stored, zoneOffsetMinutes(HOME_TZ));
+  const zone = row.zone === null ? null : String(row.zone);
+  const want = payloadTzOffset(stored, zoneOffsetMinutes(zone && isZone(zone) ? zone : HOME_TZ));
   if (row.builtOffset === null || Number(row.builtOffset) !== want) return false;
   return row.newest === null || (row.built !== null && Number(row.newest) <= Number(row.built));
 }

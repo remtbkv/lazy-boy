@@ -33,6 +33,8 @@ vi.mock("@/lib/db", () => ({
 // The admin's store (multi-user Phase 2: the cron and the chores run for the admin, at the
 // database his users row names).
 vi.mock("@/lib/identity-read", () => ({
+  // No friend: the per-user half runs for the admin alone (lane 71754's file tests friends).
+  friendStores: async () => [],
   adminStore: async () => ({
     uid: "ownerownerow",
     recomputeAllTimeStats: spy.chore("recomputeAllTimeStats"),

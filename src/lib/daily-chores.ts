@@ -8,14 +8,17 @@
 //
 // Each chore is isolated: one failing never stops the rest, and every chore's outcome comes back.
 // It notifies nobody (R6): the usage check's breach verdict is recorded in the outcome and the
-// ledger, not raised. The per-user chores run for the admin's store, which the caller passes;
-// Phase 4a's (daily-4a.ts: deletion retries, day 4 of `revoked`, the 14-day invite expiry, the
+// ledger, not raised. The per-user chores run for the admin's store, which the caller passes,
+// then for every other user the claim can lease, at the database their `users` row names (lanes
+// 71738 row 9, 71740 A4: before, a friend never got P2's drift heal, P3's segment recount or the
+// payload rebuild that carries the healed totals to Home). Phase 4a's (daily-4a.ts: deletion retries, day 4 of `revoked`, the 14-day invite expiry, the
 // sweeps, re-enabling the cron-job.org jobs; no dormant move and no twelve-month deletion, RULINGS
 // Oct 15) run after them. The caller stamps `app_meta.daily_at` when the run finishes, which the
 // hourly health check (§7.10) and the tick read.
 import "server-only";
 import { runPhase4aChores } from "@/lib/daily-4a";
 import { pruneApiLog, pruneClientMetrics, type UserStore } from "@/lib/db";
+import { friendStores } from "@/lib/identity-read";
 import { runUsageCheck } from "@/lib/usage-check";
 import { runBudgetChore } from "@/lib/budget/daily";
 
@@ -54,7 +57,39 @@ const CHORES: Chore[] = [
   ["runBudgetChore", () => runBudgetChore()],
 ];
 
-/** Every daily chore once, each isolated, Phase 4a's after the owner's; their outcomes by name. */
+// The chores that read and heal one user's own data; every active user gets these.
+const PER_USER = new Set(["recomputeAllTimeStats", "rebuildHomePayload"]);
+
+/** The per-user chores for every leasable user but the admin, each user and chore isolated.
+ *  The outcome counts users, and a failure's log line names the uid and the chore, never data. */
+async function friendsChores(admin: UserStore): Promise<string | null> {
+  let users: UserStore[];
+  try {
+    users = (await friendStores()).filter((s) => s.uid !== admin.uid);
+  } catch (e) {
+    console.error("[cron/daily] active users unread", e);
+    return `failed: ${e instanceof Error ? e.message : String(e)}`;
+  }
+  if (users.length === 0) return null;
+  let failed = 0;
+  for (const store of users) {
+    let ok = true;
+    for (const [name, run] of CHORES) {
+      if (!PER_USER.has(name)) continue;
+      try {
+        await run(store);
+      } catch (e) {
+        ok = false;
+        console.error(`[cron/daily] ${name} failed for ${store.uid}`, e);
+      }
+    }
+    if (!ok) failed++;
+  }
+  return `${users.length - failed} ok, ${failed} failed`;
+}
+
+/** Every daily chore once, each isolated, the friends' per-user chores after the admin's and
+ *  Phase 4a's after those; their outcomes by name. */
 export async function runDailyChores(store: UserStore): Promise<Record<string, string>> {
   const chores: Record<string, string> = {};
   for (const [name, run] of CHORES) {
@@ -67,5 +102,7 @@ export async function runDailyChores(store: UserStore): Promise<Record<string, s
       chores[name] = `failed: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
+  const friends = await friendsChores(store);
+  if (friends !== null) chores.friends = friends;
   return { ...chores, ...(await runPhase4aChores()) };
 }

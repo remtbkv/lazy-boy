@@ -35,7 +35,8 @@ vi.mock("@/lib/db", () => ({
   pruneApiLog: chore("pruneApiLog"),
   pruneClientMetrics: chore("pruneClientMetrics"),
 }));
-vi.mock("@/lib/identity-read", () => ({ adminStore: async () => (process.env.OWNER_UID ? store : null) }));
+// No friend: the per-user half runs for the admin alone (lane 71754's file tests friends).
+vi.mock("@/lib/identity-read", () => ({ adminStore: async () => (process.env.OWNER_UID ? store : null), friendStores: async () => [] }));
 vi.mock("@/lib/app-db", () => ({
   getAppMeta: async () => null,
   setAppMeta: async (key: string) => {

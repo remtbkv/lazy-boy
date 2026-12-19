@@ -13,6 +13,7 @@
 //   can bind is the admin's, once (§11.4 step 1).
 import "server-only";
 import {
+  activeUserDbs,
   bindAdminAccount,
   claimInvite,
   clearDeletionStalled,
@@ -62,7 +63,15 @@ export async function adminStore(): Promise<UserStore | null> {
   return row?.isAdmin ? forUserAt(uid, row.dbName) : null;
 }
 
-export type SignInProfile = { id?: unknown; account_id?: unknown };
+/** Every other user the daily chores' per-user half runs for (lanes 71738 row 9, 71740 A4):
+ *  each user the claim can lease under this deployment's SIGNUPS but the admin, at the database
+ *  their `users` row names, as the tick opens them. Throws when the read does. */
+export async function friendStores(): Promise<UserStore[]> {
+  const rows = await activeUserDbs(signupsMode());
+  return rows.filter((u) => !u.isAdmin).map((u) => forUserAt(u.uid, u.dbName));
+}
+
+export type SignInProfile ={ id?: unknown; account_id?: unknown };
 export type SignInRefusal = "NoAccountId" | "AccountDisabled" | "AccountDeleted" | "AccessDenied";
 export type SignInOutcome =
   | { kind: "allowed"; user: UserRow }
