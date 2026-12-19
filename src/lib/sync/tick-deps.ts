@@ -5,11 +5,13 @@ import { meteredAfter, meterTickCounts } from "@/lib/budget/request-meter";
 import { currentMode } from "@/lib/budget/mode";
 import { cronCaller } from "@/lib/cron-auth";
 import { forUserAt, type UserStore } from "@/lib/db";
-import { signupsMode } from "@/lib/identity";
+import { ownerUid, signupsMode } from "@/lib/identity";
 import { recordRecentPlays } from "@/lib/sync/history";
 import { LIBRARY_SCAN_PACE_MS, leasedSyncLibrary, takeScanLease } from "@/lib/sync/library";
 import type { StepStore } from "@/lib/sync/step";
 import { appQueue, PHASE3_TICK, type TickDeps } from "@/lib/sync/tick";
+import { rollbackOn } from "@/lib/token-move";
+import { tokensFromBlob } from "@/lib/token-store-app";
 
 // The tick's production wiring (multi-user PLAN §7.2): /api/cron/sync and /api/sync run
 // sync/tick.ts with these, the tests with their own (tests/isolation/tick-harness.ts).
@@ -44,6 +46,9 @@ export function liveTickDeps(dailyChores: TickDeps["dailyChores"] = async () => 
     queue: appQueue,
     storeFor: (u) => stepStoreOf(forUserAt(u.uid, u.dbName), u.spotifyId),
     tokenFor: tokenForTick,
+    // Not for the admin under LB_TOKEN_ROLLBACK=1: his first token read in a process writes his
+    // plaintext row back (token-move.ts), and only the store's read does that.
+    tokenFromClaim: async (uid, blob, expiresAt) => (rollbackOn() && uid === ownerUid() ? null : tokensFromBlob(uid, blob, expiresAt)),
     // meteredAfter hands the tick to after() as a callback, not the promise, so the queue stays
     // open while it runs and each afterResponse() the tick makes after the reply joins it (lane
     // 71726); the work's CPU lands in the route's (after) row (lane 71734 R0).

@@ -104,6 +104,9 @@ export type TickDeps = {
   /** auth.ts tokenForTick: throws every failure; a dead grant after stopping the user and
    *  discarding the row (token-core.ts). */
   tokenFor: (uid: Uid) => Promise<UserTokens | null>;
+  /** The tokens in the blob the claim read (token-store-app.ts tokensFromBlob, lane 71734 R3); null
+   *  or a throw sends the step to `tokenFor`. Absent: every step reads through `tokenFor`. */
+  tokenFromClaim?: (uid: Uid, blob: string, expiresAt: number) => Promise<UserTokens | null>;
   after: (work: Promise<unknown>) => void;
   /** The meter's per-day counts of the tick's work (request-meter.ts meterTickCounts, lane 71734
    *  R0): steps run, steps that harvested (a recently-played call), rescans. The cron tick only. */
@@ -156,11 +159,25 @@ const failed = (code: StepCode): StepOutcome => ({
   cooldown: null,
 });
 
-/** A getter bound to one uid: one token read per step, reused while it has a minute left. */
-function boundToken(uid: Uid, read: TickDeps["tokenFor"]): () => Promise<OwnedToken> {
+/** A getter bound to one claimed user: one token read per step, reused while it has a minute
+ *  left. It starts from the blob the claim read with the lease when that has over a minute left
+ *  (lane 71734 R3), so a fresh user's step reads no `user_tokens` row; a blob that does not
+ *  decrypt, or names someone else, or no `fromClaim`, takes the read below, whose failures
+ *  give the step its codes as before. */
+function boundToken(user: ClaimedUser, read: TickDeps["tokenFor"], fromClaim?: TickDeps["tokenFromClaim"]): () => Promise<OwnedToken> {
+  const uid = user.uid;
   let held: UserTokens | null = null;
+  let claimTried = false;
   return async () => {
     if (held && Date.now() / 1000 < held.expiresAt - 60) return { uid: held.uid, accessToken: held.accessToken };
+    if (!claimTried && fromClaim && user.blob !== null && user.expiresAt !== null && Date.now() / 1000 < user.expiresAt - 60) {
+      claimTried = true;
+      const c = await fromClaim(uid, user.blob, user.expiresAt).catch(() => null);
+      if (c && c.uid === uid && Date.now() / 1000 < c.expiresAt - 60) {
+        held = c;
+        return { uid: c.uid, accessToken: c.accessToken };
+      }
+    }
     const t = await read(uid);
     if (!t) throw new NoTokenError();
     if (t.uid !== uid) throw new Error("token owner mismatch");
@@ -210,7 +227,7 @@ function releaseFor(u: ClaimedUser, o: StepOutcome, now: number): Release {
 type Served = { user: ClaimedUser; store: StepStore | null; token: () => Promise<OwnedToken>; outcome: StepOutcome | null };
 
 const toServe = (deps: TickDeps, claim: Claim): Served[] =>
-  claim.users.map((user) => ({ user, store: null, token: boundToken(user.uid, deps.tokenFor), outcome: null }));
+  claim.users.map((user) => ({ user, store: null, token: boundToken(user, deps.tokenFor, deps.tokenFromClaim), outcome: null }));
 
 /** Run the claimed users' steps, filling in each outcome as it lands (so a reply sent before the
  *  last one shows the rest as pending), and release each from its outcome. `clock` is the tick's

@@ -21,7 +21,7 @@ import {
 } from "@/lib/app-db";
 import type { Uid } from "@/lib/identity";
 import { reportIsolation } from "@/lib/isolation";
-import type { TokenStore } from "@/lib/token-core";
+import type { TokenStore, UserTokens } from "@/lib/token-core";
 import { DecryptError, decryptTokens, encryptTokens, type TokenKey } from "@/lib/token-crypto";
 import { tokenKeysReady } from "@/lib/token-keys";
 
@@ -34,6 +34,16 @@ async function decryptOrReport(keys: TokenKey[], uid: Uid, blob: string) {
     if (e instanceof DecryptError) await reportIsolation("decrypt", uid);
     throw e;
   }
+}
+
+/** The tokens in a blob the tick's claim already read with its lease (lane 71734 R3), so the step
+ *  makes no second `user_tokens` read. It throws whatever the keys or the blob throw and records
+ *  nothing: the caller falls back to the store's own read, which reports a blob that does not
+ *  decrypt (above). `expiresAt` is the row's, as `get` answers it. */
+export async function tokensFromBlob(uid: Uid, blob: string, expiresAt: number): Promise<UserTokens> {
+  const keys = await tokenKeysReady();
+  const t = decryptTokens(keys, uid, blob);
+  return { uid, accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt };
 }
 
 export function appTokenStore(): TokenStore {
