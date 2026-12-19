@@ -120,6 +120,20 @@ cross-user exposure are at the end.
   `ops/zenbook-backup/backup.py` reads nothing under `~/lazyboy-approver`
   (tests/lane71796-approver-push.test.ts pins it). Rem's password never goes to the Zenbook
   (`ops/zenbook-approver/login-on-mac.mjs`).
+- **The tick lease** (`/api/cron/lease`, `src/lib/tick-lease.ts`, lane 71797). It answers only
+  `Authorization: Bearer $TICK_SECRET` (`leaseAuthorized`, constant time), and opens to nobody when
+  `TICK_SECRET` is unset or equal to `CRON_SECRET` or `CRON_SECRET_EXT`. It hands the Zenbook tick
+  worker a 2-hour Turso group token (`mintGroupToken`, the platform API), the telemetry store's
+  token, and the current access token of each asked user the claim's rule leases (active;
+  the admin alone under `SIGNUPS=owner`), each checked to belong to the uid it is filed under.
+  Refresh tokens, `TOKEN_KEYS`, the platform token and the Spotify client secret never leave
+  Vercel. Each lease is written to lazyboy-app's `events` (`lease`, `lease-store`) before
+  anything is handed out; when that write fails, nothing is. Rotating `TICK_SECRET` cuts the
+  worker off at its next lease. A group token it already holds cannot be revoked alone and
+  lapses within 2 hours; an access token, within the hour.
+- **`TICK_SECRET` holders:** Vercel production env (`TICK_SECRET`, Sensitive) and the Zenbook's
+  `~/lazyboy-tick/secret.env` (mode 600), which the worker deletes from its environment at
+  start. Nowhere else: it opens only `/api/cron/lease`.
 - **CSRF.** Auth.js protects its routes; Next.js server actions are POST-only with origin checks. The
   POST route handlers (`/api/sync`, `/api/playlists/sync`, `/api/playlists/[id]/tracks`,
   `/api/metrics`) check no origin: they rely on the session cookie's `SameSite=Lax` (Auth.js's default, not overridden in

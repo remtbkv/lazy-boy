@@ -79,7 +79,10 @@ src/app/api/sync/        the open app's sync (POST): the cron's step for the ses
 src/app/api/cron/sync/   the tick (lib/sync/tick.ts, wired in tick-deps.ts): two pingers, the
                          Zenbook's timer on even minutes and cron-job.org on odd ones, one tick
                          per 45 s; Vercel cron at 07:00 UTC as the last-resort backstop; at most
-                         one library rescan per tick (budget/modes.ts slows it in economy and freeze)
+                         one library rescan per tick (budget/modes.ts slows it in economy and freeze).
+                         Once the Zenbook tick worker runs (ops/zenbook-tick), the route is its standby:
+                         while app_meta.worker_at is under 5 min old it stamps nothing and serves
+                         only users 3+ min overdue (lib/sync/handoff.ts)
 src/app/api/cron/daily/  the daily chores (lib/daily-chores.ts; Vercel cron, 09:00 UTC, or a tick
                          when app_meta.daily_at is 26 h old): all-time heal + Home payload
                          rebuild, api_log/client_metrics prunes, the played_at convention check,
@@ -107,6 +110,10 @@ src/app/api/cron/health/ the hourly health check (cron-job.org, failure e-mail):
                          capture, isolation events (lazyboy-app's `events`, each reported once),
                          the daily stamp, Turso's pace, the budget mode, a quiet CPU meter,
                          token blobs under a key other than TOKEN_KEYS' first (lib/health.ts)
+src/app/api/cron/lease/  the tick worker's lease (lib/tick-lease.ts): TICK_SECRET alone opens it
+                         (no cron secret does); a 2 h Turso group token, the telemetry token and
+                         the asked active users' current access tokens, never a refresh token or
+                         TOKEN_KEYS; each lease logged in lazyboy-app's `events` first
 src/lib/auth.ts          Auth.js config; the session names a uid (multi-user Phases 1-2)
 src/lib/token-core.ts    Spotify token refresh (centralized), keyed by uid, writes conditional on
                          the row read; token-store-app.ts is its store (user_tokens, encrypted by
@@ -233,6 +240,10 @@ ops/zenbook-approver/    the join-request approver for the Zenbook (lanes 71775/
                          `npm ci && node --test`, outside the root npm test
                          [lane 71796: on-ping.sh, notify.sh (ntfy push), login-on-mac.mjs; no
                          timer, ops/zenbook-cron/ping.sh starts it; README.md]
+ops/zenbook-tick/        the tick worker (design c, lane 71797): runs lib/sync/tick.ts itself on the
+                         Zenbook, bundled by build.mjs, on credentials leased from /api/cron/lease
+                         and held in memory; its only secret is TICK_SECRET. README.md: install,
+                         enable, stop
 scripts/backfill-from-backstop.mjs  replay the Zenbook backstop recorder's captured plays
                          into the primary (the loss-repair path; recorder lives on the
                          Zenbook at ~/lazyboy-recorder, lazyboy-recorder.timer, hourly from
