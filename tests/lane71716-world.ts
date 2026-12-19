@@ -299,6 +299,9 @@ function removeDbFile(name: string): void {
 async function tursoFetch(url: string, init: RequestInit | undefined, method: string): Promise<Response> {
   const p = url.replace("https://api.turso.tech/v1/organizations/remtbkv", "");
   turso.calls.push({ method, path: p });
+  if (method === "GET" && p === "/databases") {
+    return Response.json({ databases: [...turso.dbs].map(([Name, d]) => ({ Name, ...d })) });
+  }
   const one = /^\/databases\/([^/?]+)$/.exec(p);
   if (method === "GET" && one) {
     const name = decodeURIComponent(one[1]);
