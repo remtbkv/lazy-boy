@@ -137,6 +137,21 @@ export class Service {
     return this.resources.savedTracksHead();
   }
 
+  /** Create a playlist and fill it. When the fill fails, the half-filled playlist is
+   *  unfollowed (best-effort) and the fill's error goes on: no playlist is left on Spotify that
+   *  the store has no row for, which the next scan would list and Clean would count as
+   *  library (finding 71785-4). Merge, Save diff and Clean's Phase 1 write through this. */
+  async createFilled(name: string, uris: string[]): Promise<{ id: string; name: string }> {
+    const created = await this.resources.createPlaylist(name);
+    try {
+      await this.resources.addItems(created.id, uris);
+    } catch (e) {
+      await this.resources.unfollowPlaylist(created.id).catch(() => {});
+      throw e;
+    }
+    return created;
+  }
+
   /** Union of the user's entire library (liked + every owned playlist), deduped.
    *  `exceptPlaylistId` lets "clean" exclude the target itself. */
   async libraryTracks(exceptPlaylistId?: string, onProgress?: Progress): Promise<Track[]> {
@@ -186,8 +201,7 @@ export class Service {
     }
     const merged = mergeUnique(lists);
     // The joined name can pass Spotify's 100 characters; record the clamped name the create sent.
-    const created = await this.resources.createPlaylist(names.join(" + "));
-    await this.resources.addItems(created.id, merged.map((t) => t.uri));
+    const created = await this.createFilled(names.join(" + "), merged.map((t) => t.uri));
     return { id: created.id, name: created.name, count: merged.length, leftOut };
   }
 
@@ -417,8 +431,7 @@ export class Service {
 
   /** Create a playlist from an explicit set of URIs (used to save a compare diff). */
   async createFromUris(name: string, uris: string[]): Promise<{ id: string; name: string; count: number }> {
-    const created = await this.resources.createPlaylist(name);
-    await this.resources.addItems(created.id, uris);
+    const created = await this.createFilled(name, uris);
     return { id: created.id, name: created.name, count: uris.length };
   }
 }

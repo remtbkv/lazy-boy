@@ -97,13 +97,18 @@ export async function cleanPhase1(
     };
   }
 
-  const cleanedId = await sp.createPlaylist(name);
-  await sp.addItems(cleanedId, kept.map((t) => t.uri));
+  // A fill that fails unfollows what this clean created, so a failed clean leaves no playlist
+  // the store does not know (finding 71785-4). The target is never written, so nothing is lost.
+  const cleanedId = (await sp.createFilled(name, kept.map((t) => t.uri))).id;
 
   let backupId: string | null = null;
   if (backup && removed.length > 0) {
-    backupId = await sp.createPlaylist(backupName);
-    await sp.addItems(backupId, removed.map((t) => t.uri));
+    try {
+      backupId = (await sp.createFilled(backupName, removed.map((t) => t.uri))).id;
+    } catch (e) {
+      await sp.resources.unfollowPlaylist(cleanedId).catch(() => {});
+      throw e;
+    }
   }
 
   const deduped = targetTracks.length - kept.length - removed.length;

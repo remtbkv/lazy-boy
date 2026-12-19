@@ -52,7 +52,9 @@ describe("70528-1: actions.ts exports no dead playlist action", () => {
 
   it("the delete chain under the action is gone: Service.deletePlaylist, Resources.unfollowPlaylist, deletePlaylistFromDb", () => {
     expect("deletePlaylist" in Service.prototype).toBe(false);
-    expect("unfollowPlaylist" in Resources.prototype).toBe(false);
+    // Land 71758: Resources.unfollowPlaylist is back as Service.createFilled's cleanup of a playlist whose fill
+    // failed (lane 71790, finding 71785-4); no action reaches it.
+    expect("unfollowPlaylist" in Resources.prototype).toBe(true);
     expect("deletePlaylistFromDb" in ownerStore()).toBe(false);
   });
 });
