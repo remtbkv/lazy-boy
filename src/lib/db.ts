@@ -753,7 +753,13 @@ async function migrateCore(client: Client): Promise<void> {
 async function migrateListenedMs(client: Client): Promise<void> {
   const playsInfo = await client.execute("PRAGMA table_info(plays)");
   if (!playsInfo.rows.some((r) => String(r.name) === "listened_ms")) {
-    await client.execute("ALTER TABLE plays ADD COLUMN listened_ms INTEGER");
+    // Two cold instances opening at deploy can both read no column; the one whose ALTER lands
+    // second finds the column there, which is the state it wanted (audit 71800 finding 7).
+    try {
+      await client.execute("ALTER TABLE plays ADD COLUMN listened_ms INTEGER");
+    } catch (e) {
+      if (!/duplicate column name/i.test(String(e))) throw e;
+    }
   }
   await client.execute(
     "CREATE INDEX IF NOT EXISTS idx_plays_listened_null ON plays (played_at) WHERE listened_ms IS NULL AND (context_type IS NULL OR context_type <> 'backfill')",
