@@ -16,6 +16,8 @@ const H = vi.hoisted(() => ({
   resets: [] as string[],
   effects: [] as (() => void | (() => void))[],
   listeners: new Map<string, ((e: unknown) => void)[]>(),
+  state: [] as unknown[],
+  si: 0,
 }));
 
 vi.mock("react", async (orig) => {
@@ -26,6 +28,12 @@ vi.mock("react", async (orig) => {
       H.effects.push(fn);
     },
     useRef: (init: unknown) => ({ current: init }),
+    // C5 (lane 71799) gave DenChrome state: one slot per useState call, kept across renders of a test.
+    useState: (init: unknown) => {
+      const k = H.si++;
+      if (!(k in H.state)) H.state[k] = typeof init === "function" ? (init as () => unknown)() : init;
+      return [H.state[k], (u: unknown) => (H.state[k] = typeof u === "function" ? (u as (p: unknown) => unknown)(H.state[k]) : u)];
+    },
   };
 });
 vi.mock("next/navigation", () => ({
@@ -63,6 +71,7 @@ function walk(node: unknown, out: El[] = []): El[] {
 async function render(at: string) {
   H.path = at;
   H.effects = [];
+  H.si = 0;
   const { DenChrome } = await import("../src/app/(app)/chrome");
   const tree = DenChrome({ name: "Tester", image: null });
   for (const fn of H.effects) fn();
@@ -77,6 +86,7 @@ function press(key: string) {
 beforeEach(() => {
   H.pushed = [];
   H.resets = [];
+  H.state = [];
   H.listeners = new Map();
   vi.stubGlobal("window", {
     addEventListener: (t: string, fn: (e: unknown) => void) => H.listeners.set(t, [...(H.listeners.get(t) ?? []), fn]),
