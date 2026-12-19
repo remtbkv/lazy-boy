@@ -114,6 +114,9 @@ export const DELETION_SQL = {
   withdraw:`DELETE FROM users WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
   withdrawRequest: `DELETE FROM requests WHERE uid = :uid AND status IN ('pending', 'approved')`,
   refusedEvent: "INSERT INTO events (at, uid, code) VALUES (:now, :uid, 'deletion-refused')",
+  // In step 1's batch, once: only the call whose markDeleting moved the row (status_at = :now) records it.
+  leftEvent: `INSERT INTO events (at, uid, code) SELECT :now, :uid, 'friend-left'
+              WHERE EXISTS (SELECT 1 FROM users WHERE uid = :uid AND status = 'deleting' AND status_at = :now)`,
 } as const;
 
 // The telemetry store's statements (§4.1, §12.3 step 3, §12.5). Every table with a `user_id`
@@ -246,6 +249,9 @@ export async function runDeletion(uid: string, deps: DeletionDeps, from?: string
       s(DELETION_SQL.dropLock, { uid, lock: lockKey(uid) }),
       s(DELETION_SQL.dropRequest, { uid }),
       s(DELETION_SQL.clearStalled, { uid }),
+      // The request row just dropped held the friend's e-mail, and Spotify's allowlist still holds
+      // it: the health check reports `friend-left` (`event`) so Rem frees the seat (71802-1).
+      s(DELETION_SQL.leftEvent, { uid, now }),
     ]);
     if (moved.rowsAffected !== 1) return { kind: "refused", reason: "status" };
     row = { ...row, status: "deleting", statusAt: now };
