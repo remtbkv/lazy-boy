@@ -68,7 +68,7 @@ const IF_DELETING = "EXISTS (SELECT 1 FROM users WHERE uid = :uid AND status = '
 export const DELETION_SQL = {
   readUser: "SELECT uid, db_name, is_admin, status, status_at, account_id FROM users WHERE uid = :uid",
   markDeleting: `UPDATE users SET status = 'deleting', status_at = :now, session_epoch = session_epoch + 1
-                 WHERE uid = :uid AND status = :from AND is_admin = 0`,
+                 WHERE uid = :uid AND status = :from AND status_at = :at AND is_admin = 0`,
   dropQueue: `DELETE FROM sync_state WHERE uid = :uid AND ${IF_DELETING}`,
   dropTokens: `DELETE FROM user_tokens WHERE uid = :uid AND ${IF_DELETING}`,
   dropLock: `DELETE FROM app_meta WHERE key = :lock AND ${IF_DELETING}`,
@@ -132,13 +132,18 @@ async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refus
   return { exists: owner !== null };
 }
 
+/** The row as a caller read it before the job ran (the daily chores' day-4 list): the deletion
+ *  starts only from exactly this status and status_at, so a sign-in since then wins (71712-1). */
+export type DeletionExpect = { status: string; statusAt: number };
+
 /** Delete one user's account and data (§12.3). Resumable: call again until it answers done. */
-export async function runDeletion(uid: string, deps: DeletionDeps): Promise<DeletionOutcome> {
+export async function runDeletion(uid: string, deps: DeletionDeps, expect?: DeletionExpect): Promise<DeletionOutcome> {
   let row = await readRow(deps, uid);
   if (!row) return { kind: "refused", reason: "unknown" };
   if (row.admin) return { kind: "refused", reason: "admin" };
   if (row.status === "deleted") return { kind: "done" };
   if (!DELETABLE.includes(row.status)) return { kind: "refused", reason: "status" };
+  if (expect && (row.status !== expect.status || row.statusAt !== expect.statusAt)) return { kind: "refused", reason: "status" };
   let g: Awaited<ReturnType<typeof guard>>;
   try {
     g = await guard(deps, uid, row);
@@ -147,12 +152,13 @@ export async function runDeletion(uid: string, deps: DeletionDeps): Promise<Dele
   }
   if ("refused" in g) return { kind: "refused", reason: g.refused };
 
-  // Step 1, by compare-and-set from the status read: a sign-in that moved the row first wins. A
-  // retry finds the row already `deleting` and leaves its clock alone.
+  // Step 1, by compare-and-set from the status and status_at read (the caller's, when it read the
+  // row first): a sign-in that moved the row first wins. A retry finds the row already `deleting`
+  // and leaves its clock alone.
   if (row.status !== "deleting") {
     const now = deps.now();
     const [moved] = await deps.exec([
-      s(DELETION_SQL.markDeleting, { uid, now, from: row.status }),
+      s(DELETION_SQL.markDeleting, { uid, now, from: expect?.status ?? row.status, at: expect?.statusAt ?? row.statusAt }),
       s(DELETION_SQL.dropQueue, { uid }),
       s(DELETION_SQL.dropTokens, { uid }),
       s(DELETION_SQL.dropLock, { uid, lock: lockKey(uid) }),

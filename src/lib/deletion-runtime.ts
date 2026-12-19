@@ -4,7 +4,7 @@
 // the daily chores call it; `user.mjs --remove` runs the same module from the Mac.
 import "server-only";
 import { execDeletionStatements } from "@/lib/app-db";
-import { runDeletion, withdrawInvite, type DeletionDeps, type DeletionOutcome } from "@/lib/deletion";
+import { runDeletion, withdrawInvite, type DeletionDeps, type DeletionExpect, type DeletionOutcome } from "@/lib/deletion";
 import { appendLifecycle, deleteUserTelemetry } from "@/lib/telemetry-lifecycle";
 import { destroyUserDatabase, userDatabaseOwner } from "@/lib/turso-platform";
 import { expireUserCache } from "@/lib/user-cache";
@@ -20,7 +20,7 @@ export function runtimeDeletionDeps(): DeletionDeps {
   };
 }
 
-export const deleteAccount = (uid: string): Promise<DeletionOutcome> => runDeletion(uid, runtimeDeletionDeps());
+export const deleteAccount = (uid: string, expect?: DeletionExpect): Promise<DeletionOutcome> => runDeletion(uid, runtimeDeletionDeps(), expect);
 export const withdrawExpiredInvite = (uid: string): Promise<DeletionOutcome> => withdrawInvite(uid, runtimeDeletionDeps());
 
 /** What outlives the job's steps, for a user it has finished (status `deleted`): telemetry rows a

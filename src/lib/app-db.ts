@@ -415,7 +415,8 @@ export async function recordHealthRed(now: number, reasons: string[]): Promise<v
 
 export type DailyCandidates = {
   deleting: string[];
-  revokedDue: string[];
+  /** Revoked three days ago, with the status_at read here: the deletion starts only from it (71712-1). */
+  revokedDue: { uid: string; statusAt: number }[];
   /** Due, but another user (or the admin) also got invalid_grant within the window of this one's
    *  first failure, or a `grant-wide` event fell in it: the same app-wide event (§5.4 step 3),
    *  however the failures were ordered, so these are unscheduled rather than deleted. */
@@ -435,7 +436,7 @@ export async function dailyCandidates(
     [
       "SELECT uid FROM users WHERE status = 'deleting' AND is_admin = 0 ORDER BY uid",
       {
-        sql: `SELECT u.uid, EXISTS (SELECT 1 FROM events e
+        sql: `SELECT u.uid, u.status_at, EXISTS (SELECT 1 FROM events e
                                     WHERE e.at BETWEEN u.status_at - :window AND u.status_at + :window
                                       AND (e.code = 'grant-wide' OR (e.code = 'invalid-grant' AND e.uid <> u.uid))) AS wide
               FROM users u WHERE u.status = 'revoked' AND u.is_admin = 0 AND u.status_at <= :revoked ORDER BY u.uid`,
@@ -454,7 +455,7 @@ export async function dailyCandidates(
   const uids = (r: ResultSet) => r.rows.map((x) => String(x.uid));
   return {
     deleting: uids(del),
-    revokedDue: rev.rows.filter((x) => Number(x.wide) === 0).map((x) => String(x.uid)),
+    revokedDue: rev.rows.filter((x) => Number(x.wide) === 0).map((x) => ({ uid: String(x.uid), statusAt: Number(x.status_at) })),
     revokedWide: rev.rows.filter((x) => Number(x.wide) !== 0).map((x) => String(x.uid)),
     invitesExpired: uids(inv),
     grantWideRecent: Number(wide.rows[0].n),

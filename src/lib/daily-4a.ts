@@ -5,7 +5,8 @@
 //   - deletion retries: every `deleting` user through the deletion job until it answers done;
 //   - day 4 of `revoked` (§5.4 step 5): a friend whose grant was confirmed revoked three days
 //     after the first failure is deleted, unless a `grant-wide` event stands (no automatic
-//     deletion during an app-wide event) or they signed in again (the job's compare-and-set); one
+//     deletion during an app-wide event) or they signed in again (the job's compare-and-set, on
+//     the status and status_at the candidate list read, so a sign-in after the list counts); one
 //     whose first failure had another user's (or the admin's) within 24 hours either side was part
 //     of an app-wide event however the failures were ordered, and goes back to needs_reconnect;
 //   - the 14-day invite expiry: an unclaimed invite withdrawn, its empty database destroyed;
@@ -18,7 +19,7 @@
 import "server-only";
 import { dailyCandidates, dailySweeps, moveStatus } from "@/lib/app-db";
 import { ensureCronJobsEnabled } from "@/lib/cronjob-jobs";
-import { DELETED_ROW_SWEEP_MS, LEASE_WINDOW_MS, type DeletionOutcome } from "@/lib/deletion";
+import { DELETED_ROW_SWEEP_MS, LEASE_WINDOW_MS, type DeletionExpect, type DeletionOutcome } from "@/lib/deletion";
 import { deleteAccount, purgeDeparted, withdrawExpiredInvite } from "@/lib/deletion-runtime";
 import { GRANT_WIDE_HOLD_MS, GRANT_WINDOW_MS, REVOKED_DELETE_AFTER_MS } from "@/lib/grant-policy";
 
@@ -26,7 +27,7 @@ export type Chore = [name: string, run: () => Promise<unknown>];
 
 export type DailyDeps = {
   now: () => number;
-  deleteAccount: (uid: string) => Promise<DeletionOutcome>;
+  deleteAccount: (uid: string, expect?: DeletionExpect) => Promise<DeletionOutcome>;
   withdrawInvite: (uid: string) => Promise<DeletionOutcome>;
   /** A departed friend's late telemetry rows and Data Cache entries (deletion-runtime.ts). */
   purgeDeparted: (uid: string) => Promise<void>;
@@ -72,7 +73,15 @@ export function phase4aChores(deps: DailyDeps = runtime): Chore[] {
         const waiting: string[] = [];
         const retried = await each(c.deleting, deps.deleteAccount, waiting);
         for (const uid of c.revokedWide) await moveStatus(uid, "revoked", "needs_reconnect", now);
-        const day4 = c.grantWideRecent > 0 ? (c.revokedDue.length ? "held:grant-wide" : "none") : await each(c.revokedDue, deps.deleteAccount, waiting);
+        // From the status and status_at the list read: a friend who signed in since (the retries
+        // above take seconds) is `active` again, and the job refuses (71712-1).
+        const dueAt = new Map(c.revokedDue.map((r) => [r.uid, r.statusAt]));
+        const day4 =
+          c.grantWideRecent > 0
+            ? c.revokedDue.length
+              ? "held:grant-wide"
+              : "none"
+            : await each([...dueAt.keys()], (uid) => deps.deleteAccount(uid, { status: "revoked", statusAt: dueAt.get(uid)! }), waiting);
         const invites = await each(c.invitesExpired, deps.withdrawInvite);
         // A deletion this run started waits out the lease window before its last step; finish it
         // in this run, once, rather than leave it `deleting` until tomorrow's, past the health
