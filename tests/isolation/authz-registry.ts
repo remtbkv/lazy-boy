@@ -795,6 +795,14 @@ export const ENTRIES: Entry[] = [
     gate: "const user = await requireActionUser();",
     does: "dedupes a playlist into a new one on Rem's account (and a backup); takes a clean:<id> lock; a background reconcile task",
     cells: userCells("requireActionUser: no session → { ok: false } before any read"),
+    // Clean refuses until the library's first full scan has stamped library_synced_at (lane 71740
+    // A7), and the seed leaves the library stale on purpose, so this entry stamps Rem's before the
+    // snapshot: an allowed call then reaches Clean's work, as it does for the real Rem.
+    before: async () => {
+      const db = await import("@/lib/db");
+      const { mintUid } = await import("@/lib/identity");
+      await db.forUserAt(mintUid(OWNER_UID as string), "lazyboy").setLibrarySyncedAt();
+    },
     invoke: async () => action("startCleanAction", REM_PLAYLIST),
   },
   {
