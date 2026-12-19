@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { afterResponse } from "@/lib/after-response";
 import { auth } from "@/lib/auth";
 import { readCapture } from "@/lib/capture-read";
 import { forUser, type HomePayload, type UserStore } from "@/lib/db";
@@ -53,9 +54,13 @@ async function readHomeInline(store: UserStore): Promise<HomeData> {
   // Serial by necessity: which day to open depends on which days have plays.
   const initialDay = daily[0]?.day ?? todayLocal;
   const initialTracks = await store.getPlaysByDay(initialDay, tz);
-  void store.rebuildHomePayload().catch((e) => {
-    console.error("[home-payload] rebuild from render failed", e);
-  });
+  // In after(), not `void`: the rebuild's ledger rows (afterResponse, after its reads) came once
+  // the page was out and no after() queue held them, so they were lost (lane 71726).
+  afterResponse(() =>
+    store.rebuildHomePayload().catch((e) => {
+      console.error("[home-payload] rebuild from render failed", e);
+    }),
+  );
   return { daily, allTime, initialDay, initialTracks };
 }
 
