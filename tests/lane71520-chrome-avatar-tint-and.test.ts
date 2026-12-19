@@ -26,6 +26,7 @@ vi.mock("react", async (orig) => {
     ...real,
     useEffect: run,
     useLayoutEffect: run,
+    useCallback: (fn: unknown) => fn,
     useRef: (init: unknown) => ({ current: init }),
     useState: (init: unknown) => [init, (v: unknown) => void h.setters.push(v)],
   };
@@ -62,6 +63,7 @@ let storageWrites: string[] = [];
 
 function stubEnv() {
   vi.stubGlobal("window", {
+    location: { pathname: "/home", search: "", origin: "http://127.0.0.1:3000" },
     innerWidth: 1280,
     scrollY: 0,
     addEventListener: () => {},
@@ -81,6 +83,8 @@ function stubEnv() {
   vi.stubGlobal("cancelAnimationFrame", () => {});
   vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: (k: string) => void storageWrites.push(k) });
   vi.stubGlobal("document", {
+    addEventListener: () => {},
+    removeEventListener: () => {},
     activeElement: null,
     querySelector: () => null,
     createElement: () => ({

@@ -30,13 +30,14 @@ vi.mock("react", async (orig) => {
     ...real,
     useEffect: run,
     useLayoutEffect: run,
+    useCallback: (fn: unknown) => fn,
     useRef: (init: unknown) => ({ current: init === null && h.nullRef ? h.nullRef : init }),
     useState: (init: unknown) => [init, (v: unknown) => void h.setters.push(v)],
   };
 });
 vi.mock("next/navigation", () => ({
   usePathname: () => h.pathname,
-  useRouter: () => ({ prefetch: () => {}, push: (href: string) => void h.pushes.push(href) }),
+  useRouter: () => ({ prefetch: () => {}, push: (href: string) => void h.pushes.push(href), replace: (href: string) => void h.pushes.push(`replace ${href}`) }),
 }));
 vi.mock("@/app/(app)/actions", () => ({ logout: async () => {} }));
 vi.mock("@/components/now-playing", () => ({ NowPlaying: () => null }));
@@ -72,6 +73,7 @@ let rafs: (() => void)[] = [];
 
 function stubWindow(width: number, scrollY = 0) {
   const win = {
+    location: { get pathname() { return h.pathname; }, search: "", origin: "http://127.0.0.1:3000" },
     innerWidth: width,
     scrollY,
     addEventListener: (type: string, fn: never) => {
@@ -89,6 +91,8 @@ function stubWindow(width: number, scrollY = 0) {
 
 function stubDocument(active: Partial<HTMLElement> | null = null, dialog = false) {
   vi.stubGlobal("document", {
+    addEventListener: () => {},
+    removeEventListener: () => {},
     activeElement: active,
     querySelector: (sel: string) => (sel === '[role="dialog"]' && dialog ? {} : null),
   });
@@ -124,6 +128,9 @@ describe("70213: chrome.tsx arrow keys move between the tabs", () => {
     stubDocument();
     mountAt("/home");
     expect(press("ArrowRight")).toBe(true);
+    // Lane 71710: production moves each press from the last press's choice (lib/tab-nav.ts), so
+    // the second press starts from a fresh mount on Home.
+    mountAt("/home");
     press("ArrowLeft");
     expect(h.pushes).toEqual(["/playlists"]);
   });
@@ -133,6 +140,7 @@ describe("70213: chrome.tsx arrow keys move between the tabs", () => {
     stubDocument();
     mountAt("/playlists/37i9dQZF1DXcBWIGoYBM5M");
     press("ArrowLeft");
+    mountAt("/playlists/37i9dQZF1DXcBWIGoYBM5M"); // lane 71710: a fresh mount, as above
     press("ArrowRight");
     expect(h.pushes).toEqual(["/home", "/friends"]);
   });
@@ -256,6 +264,8 @@ describe("70213: chrome.tsx account menu", () => {
     vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: (k: string) => void writes.push(k) });
     const pixel = [200, 100, 50, 255];
     vi.stubGlobal("document", {
+    addEventListener: () => {},
+    removeEventListener: () => {},
       activeElement: null,
       querySelector: () => null,
       createElement: () => ({
@@ -282,6 +292,8 @@ describe("70213: chrome.tsx account menu", () => {
     const writes: string[] = [];
     vi.stubGlobal("sessionStorage", { getItem: () => null, setItem: (k: string) => void writes.push(k) });
     vi.stubGlobal("document", {
+    addEventListener: () => {},
+    removeEventListener: () => {},
       activeElement: null,
       querySelector: () => null,
       createElement: () => ({

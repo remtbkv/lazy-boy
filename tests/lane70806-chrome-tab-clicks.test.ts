@@ -24,6 +24,7 @@ vi.mock("react", async (orig) => {
     ...real,
     useEffect: run,
     useLayoutEffect: run,
+    useCallback: (fn: unknown) => fn,
     useRef: (init: unknown) => ({ current: init }),
     useState: (init: unknown) => [init, () => {}],
   };
@@ -59,6 +60,7 @@ let keydown: ((e: Partial<KeyboardEvent>) => void) | null = null;
 
 function stubBrowser() {
   vi.stubGlobal("window", {
+    location: { get pathname() { return h.pathname; }, search: "", origin: "http://127.0.0.1:3000" },
     innerWidth: 1280,
     scrollY: 0,
     addEventListener: (type: string, fn: never) => {
@@ -69,7 +71,7 @@ function stubBrowser() {
   });
   vi.stubGlobal("requestAnimationFrame", () => 0);
   vi.stubGlobal("cancelAnimationFrame", () => {});
-  vi.stubGlobal("document", { activeElement: null, querySelector: () => null });
+  vi.stubGlobal("document", { activeElement: null, querySelector: () => null, addEventListener: () => {}, removeEventListener: () => {} });
 }
 
 function mountAt(pathname: string) {
