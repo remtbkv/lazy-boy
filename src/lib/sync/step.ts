@@ -188,7 +188,13 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   const playerTurn = !ctx.dormant && now >= (view.cooldowns.player ?? 0) ? await turnAt(view, "player") : null;
   if (playerTurn?.go) {
     try {
-      obs = await playerTurn.run(() => spotifyClient(ctx.uid, ctx.token, false, "cron-probe").resources.playerState());
+      const seen = await playerTurn.run(() =>
+        spotifyClient(ctx.uid, ctx.token, false, "cron-probe").resources.playerState(),
+      );
+      // Spotify lists no private-session plays (GOTCHAS "Player simulation"), so a private
+      // session reads as no active device: its first probe is a stop, whose tail harvest takes
+      // the plays before it, and its track changes fire nothing (lane 71784 F1).
+      obs = seen && !seen.privateSession ? { trackId: seen.trackId, isPlaying: seen.isPlaying, progressMs: seen.progressMs } : null;
       probeOk = true;
     } catch (e) {
       const code = spotifyFailure(e) ?? tokenFailure(e);
