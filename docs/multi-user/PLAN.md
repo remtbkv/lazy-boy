@@ -1136,6 +1136,11 @@ C's counting and scale 1's per-user cap):
 3. A user whose count reaches their share, 426 ÷ N (N = the users the claim can lease), moves to one
    harvest per 15 minutes of playback for the rest of the quota day. Light listeners never reach it,
    and a heavy listener cannot spend anyone else's share.
+   [Lane 71731, Dec 19, 2026, branch brake/71731, not landed: item 3 now applies only while the app's
+   total for the quota day is at or past 85% of 426 (362.1 calls, `SHARE_POOL_BAR` in `brake.ts`);
+   under it nobody slows. Past it, a user's cap starts at 426 ÷ N and falls linearly to 0 at 426, so
+   the heaviest slow first and the lightest last. Reason: with the cap alone, Rem's ~170-call day
+   passes 426 ÷ 3 = 142 with two friends, so he went to 15 minutes on ordinary days (decision 28).]
 4. When the app's total reaches 426, every user moves to one per 30 minutes of playback.
 5. In every mode, completeness (25 changes), the session tail and its retry, and the 2-hour backstop
    still fire, so no play leaves the 50-play window unseen (F3), and opening the app still harvests

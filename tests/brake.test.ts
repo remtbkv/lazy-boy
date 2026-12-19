@@ -35,13 +35,18 @@ describe("the share and the modes", () => {
 
   it("track-change harvests until a user reaches their share, then 15-minute batches for them alone", () => {
     expect(brakeMode({ mine: 212, total: 300, users: 2, on: true })).toBe("normal");
-    expect(brakeMode({ mine: 213, total: 300, users: 2, on: true })).toBe("share");
+    // Lane 71731: under the pool bar (85% of 426) a user past their share is not slowed either.
+    expect(brakeMode({ mine: 213, total: 300, users: 2, on: true })).toBe("normal");
+    expect(brakeMode({ mine: 213, total: 363, users: 2, on: true })).toBe("share");
     // The other user, under their share, is not slowed by the first one's day.
     expect(brakeMode({ mine: 87, total: 300, users: 2, on: true })).toBe("normal");
+    expect(brakeMode({ mine: 150, total: 363, users: 2, on: true })).toBe("normal");
   });
 
   it("30-minute batches for everyone once the app's total reaches 426", () => {
-    expect(brakeMode({ mine: 10, total: 425, users: 5, on: true })).toBe("normal");
+    // Lane 71731: one call short of 426 the share cap has fallen to 1.3, so 10 is "share", not "all".
+    expect(brakeMode({ mine: 10, total: 425, users: 5, on: true })).toBe("share");
+    expect(brakeMode({ mine: 1, total: 425, users: 5, on: true })).toBe("normal");
     expect(brakeMode({ mine: 10, total: 426, users: 5, on: true })).toBe("all");
     expect(brakeMode({ mine: 400, total: 426, users: 2, on: true })).toBe("all");
     expect(brakeMode({ mine: 426, total: 426, users: 1, on: true })).toBe("all");

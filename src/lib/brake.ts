@@ -4,10 +4,14 @@
 //
 // Every recently-played and `/me` call increments the caller's `sync_state.rp_calls` for the quota
 // day, awaited before the call, so a lost write cannot undercount (a re-sent one overcounts, the
-// safe side). A user whose count reaches their share of the app's daily budget moves to one
-// harvest per 15 minutes for the rest of the quota day; once the app's total reaches the budget,
-// everyone moves to one per 30. Completeness, the session tail and its retry, the backstop and
-// opening the app fire in every mode (harvest-policy.ts orders them ahead of the batch).
+// safe side). While the app's total for the quota day is under SHARE_POOL_BAR, nobody is slowed
+// (lane 71731: a per-user share alone put Rem at 15 minutes on ordinary days once a second friend
+// joined). Past the bar, a user whose count reaches shareCap moves to one harvest per 15 minutes
+// for the rest of the quota day (the total only rises within it); the cap is their share of the
+// app's daily budget at the bar and falls to 0 at the budget, so the heaviest slow first and the
+// lightest last. Once the app's total reaches the budget, everyone moves to one per 30.
+// Completeness, the session tail and its retry, the backstop and opening the app fire in every
+// mode (harvest-policy.ts orders them ahead of the batch).
 //
 // It counted from Phase 3 and is switched on with the first friend (Phase 4a): BRAKE_ON.
 
@@ -38,11 +42,23 @@ export function shareOf(users: number): number {
   return APP_DAILY_BUDGET / users;
 }
 
+/** The share of the app's budget the pool must pass before anyone is slowed: 85%, so 362.1 calls,
+ *  about half the lowest ban line (~725, 01f §1.4), and above five users at 70 each (350). */
+export const SHARE_POOL_FRACTION = 0.85;
+export const SHARE_POOL_BAR = APP_DAILY_BUDGET * SHARE_POOL_FRACTION;
+
+/** Past the bar, the count at which one user slows: their share at the bar, falling linearly to 0
+ *  at the budget, so the cap reaches heavier users at a lower pool total. */
+export function shareCap(total: number, users: number): number {
+  return (shareOf(users) * (APP_DAILY_BUDGET - total)) / (APP_DAILY_BUDGET - SHARE_POOL_BAR);
+}
+
 export type BrakeMode = "normal" | "share" | "all";
 
 export function brakeMode(i: { mine: number; total: number; users: number; on: boolean }): BrakeMode {
   if (!i.on || i.users < 1) return "normal";
   if (i.total >= APP_DAILY_BUDGET) return "all";
-  if (i.mine >= shareOf(i.users)) return "share";
+  if (i.total < SHARE_POOL_BAR) return "normal";
+  if (i.mine >= shareCap(i.total, i.users)) return "share";
   return "normal";
 }
