@@ -4,6 +4,7 @@
 //
 //   sendApprovalRequest({id, name, email}) -> {messageId}
 //   readDecisions({known?, since?}) -> [{id, decision: "ok" | "no", messageId}]
+//   sendNotice({subject, text}) -> {messageId}   (lane 71778: no [LB- tag, so no reply counts)
 //
 // A reply counts only when all of these hold; anything else is skipped and logged (the reason
 // and the IMAP uid, never a name or an address):
@@ -177,6 +178,26 @@ export async function sendApprovalRequest(request, { config } = {}) {
   const tx = nodemailer.createTransport(smtpOptions(cfg));
   try {
     const info = await tx.sendMail({ from: { name: "Lazy Boy", address: cfg.user }, to: cfg.remAddr, subject, text });
+    if (info.rejected?.length) throw new Error("mail: the server refused the recipient");
+    return { messageId: info.messageId };
+  } finally {
+    tx.close();
+  }
+}
+
+/** A mail to REM_ADDR that asks for no reply (lane 71778: approver.mjs's block and no-seat
+ *  notices). Its subject must be one line and carry no `[LB-` tag, so a reply to it is never
+ *  read as a decision. Throws when the subject breaks that or the server refuses the mail.
+ *  @param {{subject: string, text: string}} notice
+ *  @param {{config?: MailConfig}} [opts]
+ *  @returns {Promise<{messageId: string}>} */
+export async function sendNotice({ subject, text }, { config } = {}) {
+  const s = String(subject ?? "").replace(INVISIBLE_RE, " ").replace(/\s+/g, " ").trim();
+  if (!s || /\[LB-/i.test(s)) throw new Error("mail: a notice needs a subject without a request tag");
+  const cfg = config ?? loadMailConfig();
+  const tx = nodemailer.createTransport(smtpOptions(cfg));
+  try {
+    const info = await tx.sendMail({ from: { name: "Lazy Boy", address: cfg.user }, to: cfg.remAddr, subject: s, text: String(text ?? "") });
     if (info.rejected?.length) throw new Error("mail: the server refused the recipient");
     return { messageId: info.messageId };
   } finally {
