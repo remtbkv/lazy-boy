@@ -1305,7 +1305,10 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // read covers all the (track, played_at) pairs that could already exist.
   const minAt = plays.reduce((m, p) => (p.playedAt < m ? p.playedAt : m), plays[0].playedAt);
   // In the same read batch: the newest stored real play, the predecessor of a tail append (P2,
-  // PLAN §8.3: one indexed read), and the all-time dirty flag, so a tick finds it.
+  // PLAN §8.3: one indexed read), and the all-time dirty flag, so a tick finds it. The index is
+  // named: unnamed, the planner scanned and sorted every plays row on each harvest (audit 71800
+  // finding 3); named, it walks idx_plays_played_at back from the newest play and stops at its
+  // tie group (catalog rows sit at the 2026-05-30 sentinel, older than any harvested play).
   const [existingRes, newestRes, dirtyRes] = await client.batch(
     [
       {
@@ -1315,7 +1318,7 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
         args: [minAt],
       },
       {
-        sql: `SELECT p.played_at AS playedAt, p.track_id AS trackId FROM plays p
+        sql: `SELECT p.played_at AS playedAt, p.track_id AS trackId FROM plays p INDEXED BY idx_plays_played_at
               WHERE ${NOT_BACKFILL} ORDER BY p.played_at DESC, p.track_id DESC LIMIT 1`,
         args: [],
       },
