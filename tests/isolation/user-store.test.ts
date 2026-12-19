@@ -137,7 +137,8 @@ describe("T1: every UserStore method touches only its own user's database", () =
           expect(out.includes(`${me}-only`), `${name} as ${me} returned none of its own data (positive control)`).toBe(true);
         }
         // 70410: every case provisions and seeds two databases on disk (pair()); the file's first pays the cold open.
-      }, 60_000);
+        // 71433-2: 120 s, since "acquireLock as A" took 54.6 s of 60 s in a 4-worker full run.
+      }, 120_000);
     }
   }
 });

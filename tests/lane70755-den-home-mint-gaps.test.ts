@@ -23,7 +23,7 @@
 // day-strip.ts, budget/sync-interval.ts, han-fold.ts. Stubbed: the history server actions (no
 // store), the search payload pair and its IndexedDB copy (no fetch), the now-playing provider
 // (no Spotify), the toast, the metrics beacon, the child components.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Slot = {
   kind: string;
@@ -260,6 +260,11 @@ async function answerRefresh(i: number, v: unknown) {
   await flush();
 }
 const NOT_OK = { ok: false };
+
+// 71433-4: load the module graph once under its own timeout, so the first case's time is not spent on the cold transform.
+beforeAll(async () => {
+  await import("@/app/(app)/home/den-home");
+}, 120_000);
 
 beforeEach(() => {
   vi.useFakeTimers();

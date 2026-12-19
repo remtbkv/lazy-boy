@@ -28,5 +28,7 @@ export default defineConfig({
     pool: "forks",
     server: { deps: { inline: ["next-auth", "@auth/core"] } },
     testTimeout: 15000,
+    // 71433-1: hooks that seed, spawn or import ran past the 10 s default under load (70427-3, 71318-1); tradeoff: a hung hook now reports after 120 s, not 10 s.
+    hookTimeout: 120_000,
   },
 });
