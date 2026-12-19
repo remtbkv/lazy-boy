@@ -2207,7 +2207,7 @@ restore re-issues (§4.5). The runbook, per kind of database (migration 1):
 - **A user's database** (Rem's or a friend's): create it from point-in-time or a dump; check its
   `owner_uid`, and destroy a copy that fails the check then and there (`turso db destroy`), since the
   deletion job refuses all of a uid's databases while one names someone else; write a new
-  `store_epoch`; set the user's `sync_state` to `paused`; move `users.db_name`; delete the old
+  `store_epoch` (`scripts/phase1-meta-keys.mjs --apply --new-epoch --db <url>`); set the user's `sync_state` to `paused`; move `users.db_name`; delete the old
   database's `owner_uid`, so any process still holding it refuses it at the next open; resume. For Rem's, also point the Zenbook's
   `~/lazyboy-backup/env` (`LAZYBOY_TURSO_URL`, `LAZYBOY_TURSO_RO_TOKEN`) and the deployment's
   `TURSO_DATABASE_NAME` at the new database: the nightly copy refuses a URL that is not the database
