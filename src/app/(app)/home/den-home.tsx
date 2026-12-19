@@ -11,6 +11,7 @@ import { DAILY_STATS_DAYS, iso, type HistoryPayload } from "@/lib/history-days";
 import { lazyDays, rowsFromMemory } from "./memory-rows";
 import { manifestKey, readHomeMemo, writeHomeMemo } from "./home-memo";
 import { matchSongs, recencyOrder, tier } from "./song-match";
+import { entriesFromSet, setBody, setOk, type SetBody } from "./search-set";
 import {
   foldHandoff,
   handoffBeaconMeta,
@@ -671,6 +672,8 @@ export function DenHome({
   // A set from this tab's memo was built by the network pair too.
   const fresh = useRef(memoAtMount !== null);
   const markIdb = useRef(false);
+  /** Set once the stored set record answered (search-set.ts): the stored halves then build no second set. */
+  const fromSet = useRef(false);
   const libReq = useRef<Promise<LibraryPayload | null> | null>(null);
   // The memo's history, when it came back, is the history half as of the page's manifest: not requested again.
   const histReq = useRef<Promise<HistoryPayload | null> | null>(
@@ -722,6 +725,8 @@ export function DenHome({
     const applySettle = (
       s: ReturnType<typeof settleWithStored<LibraryPayload, HistoryPayload>>,
       h: HistoryPayload | null,
+      // The pair's own settle: its set is stored for the next visit's mount (search-set.ts).
+      keepSet = false,
     ) => {
       indexStatus.current = s.status;
       if (s.clearLib) libReq.current = null;
@@ -731,7 +736,13 @@ export function DenHome({
       fresh.current = true;
       markIdb.current = false;
       setPlaysKnown(s.playsKnown);
-      setEntries(buildEntries(s.lib, s.hist));
+      const built = buildEntries(s.lib, s.hist);
+      setEntries(built);
+      if (keepSet && s.status === "memory") {
+        const u = uidRef.current;
+        const known = s.playsKnown;
+        onIdle(() => void writeStored(idbKV(u), slotFor(u, "set"), null, JSON.stringify(setBody(u, built, known))));
+      }
       // The history half also feeds the day list (buildDays). Only set on success: a failed
       // history fetch must leave an earlier payload — and the days derived from it — standing.
       if (h) setHistory(h);
@@ -779,7 +790,7 @@ export function DenHome({
       // says so rather than rendering its silence as "never".
       // settleWithStored adds the browser's copy: it answers a half the network failed to
       // deliver (the retry still runs for that half).
-      applySettle(settleWithStored(l, h, stored.current.lib, stored.current.hist), h);
+      applySettle(settleWithStored(l, h, stored.current.lib, stored.current.hist), h, true);
     });
   };
 
@@ -811,6 +822,17 @@ export function DenHome({
       });
     }
     const seg = segments.current;
+    // The set the last visit's network pair built, one record (search-set.ts): search answers from it as soon as
+    // it is read, with no parse of the halves, merge or build. The halves below are still read, for a half the
+    // network then fails to deliver, but build no second set over it.
+    void readStored<SetBody>(kv, slotFor(key, "set"), setOk).then((b) => {
+      if (!b || fresh.current || indexStatus.current === "idb") return;
+      indexStatus.current = "idb";
+      markIdb.current = true;
+      fromSet.current = true;
+      setPlaysKnown(b.k);
+      setEntries(entriesFromSet(b));
+    });
     void Promise.all([
       readStored<LibraryPayload>(kv, slotFor(key, "library"), libraryOk),
       seg ? seg.read() : readStored<HistoryPayload>(kv, slotFor(key, "history"), historyOk),
@@ -818,7 +840,7 @@ export function DenHome({
       stored.current = { lib: l, hist: h };
       // Same rules as the network pair: nothing or nothing but empties → no set from it.
       const s = settlePayloads(l, h);
-      if (!s.build || fresh.current) return;
+      if (!s.build || fresh.current || fromSet.current) return;
       indexStatus.current = "idb";
       markIdb.current = true;
       setPlaysKnown(s.playsKnown);
