@@ -9,6 +9,7 @@ import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/sea
 import { patchHistoryPayload } from "@/lib/history-patch";
 import { DAILY_STATS_DAYS, iso, type HistoryPayload } from "@/lib/history-days";
 import { lazyDays, rowsFromMemory } from "./memory-rows";
+import { manifestKey, readHomeMemo, writeHomeMemo } from "./home-memo";
 import {
   foldHandoff,
   handoffBeaconMeta,
@@ -350,6 +351,10 @@ export function DenHome({
   manifest?: HistoryManifest | null;
 }) {
   const uid = useUid();
+  // What this tab built the last time Home was mounted for this user (home-memo.ts, lane 71793): a return to Home
+  // starts with it, so search answers and the days group from memory at the first frame, not after the browser's
+  // copy is read, the idle wait, the parse and the rebuild. The history comes back only under the same manifest.
+  const [memoAtMount] = useState(() => readHomeMemo<Entry>(uid, manifest));
   // ---- Day selection (client cache, one action call per uncached day) ----
   const [daily, setDaily] = useState(initialDaily);
   const [allTime, setAllTime] = useState(initialAllTime);
@@ -371,7 +376,7 @@ export function DenHome({
   // grouped out of it, so after the first second on the page neither one is waiting on the
   // store. A day is grouped only when it is shown or warmed (memory-rows.ts lazyDays, buildDay
   // per day), not every day of the history on each payload or patch (multi-user PLAN §9.2).
-  const [history, setHistory] = useState<HistoryPayload | null>(null);
+  const [history, setHistory] = useState<HistoryPayload | null>(memoAtMount?.history ?? null);
   const memoryDays = useMemo(() => (history ? lazyDays(history) : null), [history]);
   /** A day's rows out of memory, or null when the payload cannot answer for that day — it
    *  hasn't loaded, it's the all-time view, or it's the payload's own newest day (which can be
@@ -661,17 +666,21 @@ export function DenHome({
   // be hours old, and a day derived from it could replace a fresher day the page already holds
   // (today from the server, a day from the session cache). Search results may be minutes stale
   // until the fresh pair lands; the days are never stale.
-  const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [entries, setEntries] = useState<Entry[] | null>(memoAtMount?.entries ?? null);
   /** What the browser's copy held at mount: answers a half the network then fails to deliver. */
   const stored = useRef<{ lib: LibraryPayload | null; hist: HistoryPayload | null }>({
     lib: null,
     hist: null,
   });
   /** Set once the network pair has built `entries`; a slower IndexedDB read must not undo it. */
-  const fresh = useRef(false);
+  // A set from this tab's memo was built by the network pair too.
+  const fresh = useRef(memoAtMount !== null);
   const markIdb = useRef(false);
   const libReq = useRef<Promise<LibraryPayload | null> | null>(null);
-  const histReq = useRef<Promise<HistoryPayload | null> | null>(null);
+  // The memo's history, when it came back, is the history half as of the page's manifest: not requested again.
+  const histReq = useRef<Promise<HistoryPayload | null> | null>(
+    memoAtMount?.history ? Promise.resolve(memoAtMount.history) : null,
+  );
   // With a manifest on the page the history half is the monthly segments (search-pair.ts SegmentHistory, P3, lane
   // 71486): one browser record per segment, the missing or moved ones requested at mount, parsed and merged on idle.
   // Without one (its read failed), the single history body, as before P3. A stored segment that matches the page's
@@ -681,12 +690,14 @@ export function DenHome({
   const segments = useRef<SegmentHistory | null>(null);
   // The page's manifest, read by the mount effect below (a later render's prop is the same page's).
   const mountManifest = useRef(manifest);
+  // The manifest `history` was loaded under, for the memo; "" once a refresh moved it (not tracked further).
+  const memoManifest = useRef(manifestKey(manifest));
   // Whether `entries` can be trusted about PLAYS. False when the library half loaded and the
   // history half did not: the set then finds songs but knows nothing about listening, and a
   // row that renders "Never played" off it is stating a fact it does not have. Rem hit exactly
   // that on 2026-08-22 — /api/search/history was 500ing (store-fetch.ts) and every artist he
   // had played for months read "Never played".
-  const [playsKnown, setPlaysKnown] = useState(true);
+  const [playsKnown, setPlaysKnown] = useState(memoAtMount?.playsKnown ?? true);
   // When a failed half may be retried. A failed half used to be permanent for the visit —
   // the refs are the idempotence guard, so a null result stuck (the library half until the
   // burn review 2026-10-03, U1). Bounded so a run of keystrokes can't turn one failure into a
@@ -694,7 +705,7 @@ export function DenHome({
   const retryAt = useRef(0);
   const RETRY_MS = 30_000;
   // Where a query would be answered from right now. Only the perf readout reads it.
-  const indexStatus = useRef<IndexStatus>("fallback");
+  const indexStatus = useRef<IndexStatus>(memoAtMount ? "memory" : "fallback");
   // The page's user, for the payload check below, through a ref: loadIndex runs from effects
   // that must not re-run (see its note), and the uid does not change within a page.
   const uidRef = useRef(uid);
@@ -827,6 +838,16 @@ export function DenHome({
     markIdb.current = false;
     performance.mark("lb:index-idb");
   }, [entries]);
+  // Marked at a mount that starts with this tab's set (home-memo.ts): search answered from the first frame.
+  useEffect(() => {
+    if (memoAtMount) performance.mark("lb:index-memo");
+  }, [memoAtMount]);
+  // What this mount holds, kept for the next one: only a set the network pair built (or this tab's memo), never one
+  // built from the browser's copy alone.
+  useEffect(() => {
+    if (!entries || !fresh.current) return;
+    writeHomeMemo<Entry>({ uid, manifest: memoManifest.current, entries, playsKnown, history });
+  }, [uid, entries, playsKnown, history]);
 
   // Fetched on IDLE after Home has painted, not on focus. Focus was too late in the one case
   // that matters: on a cold data cache the server has to build the index (~2.7s against the
@@ -957,6 +978,7 @@ export function DenHome({
         : await refreshHistoryAction(want, daily.length, since);
       // Segments that moved: the history half comes again, and only the moved ones are requested.
       if (seg && r.manifest && seg.setManifest(r.manifest)) {
+        memoManifest.current = "";
         histReq.current = null;
         loadIndex();
       }
