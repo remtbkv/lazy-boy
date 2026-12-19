@@ -102,6 +102,7 @@ export const DELETION_SQL = {
   clearStalled: `DELETE FROM events WHERE ${STALLED} AND ${IF_DELETING}`,
   withdraw: `DELETE FROM users WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
   withdrawRequest: `DELETE FROM requests WHERE uid = :uid AND status IN ('pending', 'approved')`,
+  refusedEvent: "INSERT INTO events (at, uid, code) VALUES (:now, :uid, 'deletion-refused')",
 } as const;
 
 // The telemetry store's statements (§4.1, §12.3 step 3, §12.5). Every table with a `user_id`
@@ -202,7 +203,12 @@ export async function runDeletion(uid: string, deps: DeletionDeps): Promise<Dele
     await deps.exec([s(DELETION_SQL.stalled, { uid, now: deps.now() })]);
     return { kind: "pending", step: "check" };
   }
-  if ("refused" in g) return { kind: "refused", reason: g.refused };
+  if ("refused" in g) {
+    // A deletion someone asked for (a Disconnect, day 4, user.mjs) that the guard will not run:
+    // the health check reports the code (`event`) so it reaches Rem (71712-5). Best effort.
+    await deps.exec([s(DELETION_SQL.refusedEvent, { uid, now: deps.now() })]).catch(() => {});
+    return { kind: "refused", reason: g.refused };
+  }
 
   // Step 1, by compare-and-set from the status read: a sign-in that moved the row first wins. A
   // retry finds the row already `deleting` and leaves its clock alone.
