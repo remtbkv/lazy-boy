@@ -117,20 +117,32 @@ export function JoinView({
         )}
         {state === null && !closed && (
           <>
-            <WhatYouGet />
-            {held !== null && (
-              <p className="text-sm font-medium">
-                {held} of {SEATS} spots taken
-              </p>
-            )}
+            <p className="text-sm text-muted-foreground">
+              Lazy Boy keeps your Spotify listening history and tidies your playlists. It&apos;s Rem&apos;s app, with
+              room for four friends.
+            </p>
+            {/* The form before the detail, so a phone screen opens on it (lane 71715 §1.2). */}
             <form method="post" action="/api/join" className="space-y-3 text-left">
               <label className="block text-sm">
-                The e-mail on your Spotify account
-                <input name="email" type="email" required maxLength={254} className="mt-1 w-full rounded-md border px-3 py-2" />
+                Your Spotify e-mail
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  maxLength={254}
+                  aria-describedby="join-email-help"
+                  className="mt-1 w-full rounded-md border px-3 py-2"
+                />
+                <span id="join-email-help" className="mt-1 block text-xs text-muted-foreground">
+                  The one you log in to Spotify with. Not sure? Check spotify.com/account.
+                </span>
               </label>
               <label className="block text-sm">
                 Your name (optional)
-                <input name="name" maxLength={80} className="mt-1 w-full rounded-md border px-3 py-2" />
+                <input name="name" maxLength={80} aria-describedby="join-name-help" className="mt-1 w-full rounded-md border px-3 py-2" />
+                <span id="join-name-help" className="mt-1 block text-xs text-muted-foreground">
+                  So Rem knows who&apos;s asking.
+                </span>
               </label>
               <label className="flex items-start gap-2 text-sm">
                 <input name="agree" type="checkbox" required className="mt-1" />
@@ -143,6 +155,12 @@ export function JoinView({
                 Ask to join
               </Button>
             </form>
+            {held !== null && (
+              <p className="text-sm font-medium">
+                {held} of {SEATS} spots taken
+              </p>
+            )}
+            <WhatYouGet />
           </>
         )}
       </div>
