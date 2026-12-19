@@ -954,6 +954,19 @@ export async function stampTab(uid: Uid | string, now: number): Promise<void> {
   });
 }
 
+/** The join requests the Zenbook's ping hears about (lane 71796, lane 71780's section 7, A3): `join`
+ *  counts the ones waiting on Rem (pending, and allowlist_blocked, where the robot fell back to his
+ *  own add), `robot` the ones the approver can move (rem_ok, allowlisted). One scalar read of
+ *  `requests`, counts only: no name, e-mail or id. */
+export async function countOpenRequests(): Promise<{ join: number; robot: number }> {
+  const r = await onTickClient((c) =>
+    c.execute(`SELECT coalesce(sum(status IN ('pending', 'allowlist_blocked')), 0) AS j,
+                      coalesce(sum(status IN ('rem_ok', 'allowlisted')), 0) AS r
+                 FROM requests WHERE status IN ('pending', 'allowlist_blocked', 'rem_ok', 'allowlisted')`),
+  );
+  return { join: Number(r.rows[0]?.j ?? 0), robot: Number(r.rows[0]?.r ?? 0) };
+}
+
 /** A user the claim leased, joined to where their data lives and their token row. */
 export type ClaimedUser = {
   uid: Uid;

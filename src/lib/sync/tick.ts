@@ -52,6 +52,7 @@ export type TickQueue = Pick<
   typeof appDb,
   | "readOwnerAlarm"
   | "stampTick"
+  | "countOpenRequests"
   | "claimDueUsers"
   | "claimUser"
   | "releaseLease"
@@ -461,6 +462,10 @@ async function tick(deps: TickDeps, zenbook: boolean, after: (work: Promise<unkn
   } catch {
     return answer({ skipped: "store" });
   }
+  // Lane 71796 (A3): the Zenbook's ping carries the waiting join requests home, `join` for Rem's
+  // push and `robot` for the approver, each only above zero, on ticks that ran; read beside the
+  // claim, and a failed read leaves them out.
+  const waiting = zenbook ? deps.queue.countOpenRequests().catch(() => null) : Promise.resolve(null);
   const tick = randomUUID();
   let claim: Claim;
   try {
@@ -502,8 +507,10 @@ async function tick(deps: TickDeps, zenbook: boolean, after: (work: Promise<unkn
   const steps = stepReports(served);
   // A friend's rescan is named nowhere either: its cadence says whether they were active.
   const rescan = served.some((s) => s.user.isAdmin && s.user.uid === extra.rescan) ? extra : {};
+  const w = await waiting;
+  const counts = { ...(w && w.join > 0 ? { join: w.join } : {}), ...(w && w.robot > 0 ? { robot: w.robot } : {}) };
   return {
-    ...answer({ steps: zenbookSteps(served, steps), ...rescan, ...(daily ? { daily } : {}), ...(done ? {} : { after: true }) }),
+    ...answer({ steps: zenbookSteps(served, steps), ...rescan, ...(daily ? { daily } : {}), ...(done ? {} : { after: true }), ...counts }),
     detail: { steps, ...extra },
   };
 }
