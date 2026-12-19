@@ -105,6 +105,57 @@ export function clearThisBrowser(pageUid?: string): string[] {
   }
 }
 
+/** A user-data name that is not the page user's: another user's per-user name, or a bare name
+ *  written before Phase 1. */
+function isOtherUsersKey(key: string, pageUid: string): boolean {
+  if (!isUserDataKey(key)) return false;
+  return !USER_DATA_NAMES.some((n) => (n.endsWith(":") ? key.startsWith(`${n}@${pageUid}`) : key === `${n}@${pageUid}`));
+}
+
+/** Remove every user-data key in the given stores that is not the page user's. Keys removed. */
+export function clearOtherUsersStorage(stores: KeyedStorage[], pageUid: string): string[] {
+  const removed: string[] = [];
+  for (const s of stores) {
+    const keys: string[] = [];
+    for (let i = 0; i < s.length; i++) {
+      const k = s.key(i);
+      if (k !== null && isOtherUsersKey(k, pageUid)) keys.push(k);
+    }
+    for (const k of keys) {
+      s.removeItem(k);
+      removed.push(k);
+    }
+  }
+  return removed;
+}
+
+/** Delete every user-data IndexedDB database that is not the page user's: the bare name by name,
+ *  others' from indexedDB.databases(), which a browser without it cannot list (as in
+ *  clearUserDatabases). Names deleted. */
+export async function clearOtherUsersDatabases(idb: Databases, pageUid: string): Promise<string[]> {
+  const listed = idb.databases ? (await idb.databases()).map((d) => d.name ?? "") : [];
+  const names = [...new Set(["lb-search", ...listed.filter((n) => isOtherUsersKey(n, pageUid))])];
+  for (const n of names) idb.deleteDatabase(n);
+  return names;
+}
+
+/** The (app) shell's first effect (lane 71737 F3): a browser that signs someone in keeps no other
+ *  user's data, whichever page the sign-in started from (/join and /reconnect clear too, but a
+ *  session can begin where nothing cleared: a previous user's session lapsed or ended on another
+ *  device). The page user's own names stay. */
+export function clearOtherUsers(pageUid: string): string[] {
+  try {
+    if (typeof indexedDB !== "undefined") void clearOtherUsersDatabases(indexedDB, pageUid).catch(() => {});
+  } catch {
+    /* IndexedDB unreachable: nothing stored there to clear */
+  }
+  try {
+    return clearOtherUsersStorage([localStorage, sessionStorage], pageUid);
+  } catch {
+    return [];
+  }
+}
+
 /** For the app's own fetchers: clear this browser's user data if the response says the
  *  session is gone. Anything else (a 5xx, a 503, a plain 401) clears nothing. */
 export function clearIfSignedOut(

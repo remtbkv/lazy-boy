@@ -263,7 +263,7 @@ export async function createJoinRequest(o: { email: string; name: string; agreed
         sql: `SELECT (SELECT count(*) FROM users WHERE status <> 'deleted') AS held,
                      (SELECT count(*) FROM requests WHERE status = 'pending') AS pending,
                      (SELECT count(*) FROM requests WHERE created_at > :hour) AS recent,
-                     (SELECT count(*) FROM requests WHERE email = :email AND status IN ('pending', 'approved')) AS dup`,
+                     (SELECT count(*) FROM requests WHERE email = :email AND status IN ('pending', 'approved', 'claimed')) AS dup`,
         args: { hour: args.hour, email },
       },
       {
@@ -272,6 +272,9 @@ export async function createJoinRequest(o: { email: string; name: string; agreed
               WHERE (SELECT count(*) FROM users WHERE status <> 'deleted') < :seats
                 AND (SELECT count(*) FROM requests WHERE status = 'pending') < :cap
                 AND (SELECT count(*) FROM requests WHERE created_at > :hour) < :perHour
+                -- A connected friend's address (lane 71737 F7). The unique index covers only open
+                -- requests, and a second one, with no uid, would outlive their deletion by 14 days.
+                AND NOT EXISTS (SELECT 1 FROM requests WHERE email = :email AND status = 'claimed')
               ON CONFLICT DO NOTHING`,
         args,
       },
@@ -465,9 +468,11 @@ export async function dailyCandidates(
 
 /** The sweeps, one write batch: `deleted` rows older than `deletedRowTtlMs`; token and queue rows (and refresh
  *  locks) whose uid has no users row (security R3); requests still pending after 14 days (they hold
- *  an e-mail); the health check's red records past 30 days. Counts per sweep. */
+ *  an e-mail); the health check's red records past 30 days; events whose uid has no users row once the
+ *  health check has alarmed them (lane 71737 F2: a deleted friend's uid outlived the account; the
+ *  `deleted` event goes after the row's last day, the alarm first). Counts per sweep. */
 export async function dailySweeps(now: number, deletedRowTtlMs: number): Promise<Record<string, number>> {
-  const names = ["deletedRows", "orphanTokens", "orphanQueue", "orphanLocks", "pendingRequests", "healthRecords"];
+  const names = ["deletedRows", "orphanTokens", "orphanQueue", "orphanLocks", "pendingRequests", "healthRecords", "orphanEvents"];
   const rs = await (await appClient()).batch(
     [
       { sql: "DELETE FROM users WHERE status = 'deleted' AND is_admin = 0 AND status_at <= :deleted", args: { deleted: now - deletedRowTtlMs } },
@@ -477,6 +482,7 @@ export async function dailySweeps(now: number, deletedRowTtlMs: number): Promise
          AND substr(key, length('lock:spotify_refresh:') + 1) NOT IN (SELECT uid FROM users)`,
       { sql: "DELETE FROM requests WHERE status = 'pending' AND created_at <= :pending", args: { pending: now - INVITE_TTL_MS } },
       { sql: "DELETE FROM app_meta WHERE key LIKE 'health_red:%' AND key < :reds", args: { reds: `health_red:${now - 30 * 86_400_000}` } },
+      "DELETE FROM events WHERE alarmed = 1 AND uid IS NOT NULL AND uid NOT IN (SELECT uid FROM users)",
     ],
     "write",
   );

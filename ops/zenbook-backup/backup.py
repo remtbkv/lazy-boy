@@ -9,12 +9,17 @@ replaces PLAN.md section 12.4's four-day copies of friends). So, every night:
    of a database that is not the admin's is deleted at any age, here and on OneDrive. That is every
    file or directory whose name holds `lb-u-`, wherever it sits in ~/lazyboy-backup or the three
    remotes (the paths step 3 checks): a friend's database has that name by construction and the
-   admin's never does, so the prune needs no store to answer. Then each target's age prune as before.
+   admin's never does, so the prune needs no store to answer. Then every unfiltered raw copy (`*.db`)
+   and count file (`*.check`) an interrupted run left in the copy directories is deleted. Then each
+   target's age prune as before.
 2. Copies, each checked and stripped of `meta`'s `spotify_tokens%` and `lock:%` rows, then VACUUMed
    (no free page keeps a deleted row) before it is compressed and uploaded:
    - the admin's database (`users` row with is_admin = 1, so the name is read, not assumed), its
      /dump over HTTPS with a read-only token, checked with integrity_check, against count(*) per
-     table taken on Turso around the dump, and its `meta.owner_uid` against the admin's uid;
+     table taken on Turso around the dump, and its `meta.owner_uid` against the admin's uid; of the
+     log tables it holds while TELEMETRY_DATABASE_URL is unset, only rows whose uid is the admin's
+     or NULL are kept (a log table there without `user_id` is kept whole: no build that tagged a
+     friend wrote it);
    - `lazyboy-app`, the same way, keeping only the admin's rows: `users`, `user_tokens`,
      `sync_state`, `events` and `requests` by uid, `app_meta` without lock rows and without keys
      that name another uid. A table this file does not know fails the copy (nothing unreviewed
@@ -122,6 +127,22 @@ def prune_friends():
                                             (" FAILED " + "; ".join(failed)) if failed else ""))
 
 
+def drop_raw_leftovers():
+    """Delete every unfiltered raw copy (`*.db`) and count check file (`*.check`) an earlier run left
+    in the copy directories (lane 71737 F5). A run killed between a dump and the filter's
+    `os.remove(raw)` leaves one; the per-copy cleanup in main() runs only on an exception in the
+    same process, and the age prune removes only `*.db.gz`. A raw copy of `lazyboy-app` or of the
+    telemetry file holds every friend's rows."""
+    dirs = [os.path.join(TURSO_ROOT, n) for n in (os.listdir(TURSO_ROOT) if os.path.isdir(TURSO_ROOT) else [])]
+    dirs += [os.path.join(HOME, "snapshots"), os.path.join(HOME, "backstop")]
+    gone = []
+    for d in dirs:
+        for p in glob.glob(os.path.join(d, "*.db")) + glob.glob(os.path.join(d, "*.check")):
+            os.remove(p)
+            gone.append(os.path.basename(p))
+    log("raw leftovers: %d removed%s" % (len(gone), (" (" + ", ".join(sorted(gone)) + ")") if gone else ""))
+
+
 def prune(name, local_dir, remote, keep_days):
     os.makedirs(local_dir, exist_ok=True)
     cutoff, gone = now() - KEEP_LOCAL_DAYS * 86400, 0
@@ -173,10 +194,13 @@ def keep_admin_app_rows(c, admin_uid):
         raise RuntimeError("app copy: users holds %r after the filter, not the admin alone" % (n,))
 
 
-def keep_admin_telemetry(c, admin_uid):
-    """The telemetry copy: rows whose uid is the admin's or NULL (written before Phase 1 tagged them)."""
+def keep_admin_telemetry(c, admin_uid, strict=True):
+    """The telemetry copy: rows whose uid is the admin's or NULL (written before Phase 1 tagged them).
+    `strict=False` is the admin's own database, which holds the log tables only while
+    TELEMETRY_DATABASE_URL is unset (lane 71737 F6): a log table there with no user_id was written
+    by a build that tagged no one, before any friend, so it is kept, not failed."""
     for t in TELEMETRY_PER_USER:
-        if t in tables(c) and "user_id" not in columns(c, t):
+        if strict and t in tables(c) and "user_id" not in columns(c, t):
             raise RuntimeError("telemetry %s has no user_id: friends' rows cannot be told apart" % t)
     for t in tables(c):
         for col in ("user_id", "uid"):
@@ -347,6 +371,7 @@ def check_no_friend_files():
 def main():
     os.makedirs(HOME, exist_ok=True)
     prune_friends()  # first, before anything is read or dumped, whatever fails after it
+    drop_raw_leftovers()
     failed = 0
     try:
         admin = admin_identity()
@@ -362,7 +387,8 @@ def main():
         rem = "%s/%s" % (TURSO_REMOTE, db)
         url, token = os.environ["LAZYBOY_TURSO_URL"], os.environ["LAZYBOY_TURSO_RO_TOKEN"]
         jobs.append(("turso:" + db, d, rem, ADMIN_KEEP,
-                     lambda db=db, url=url, token=token, d=d, rem=rem, uid=uid: turso(db, url, token, d, rem, owner=uid)))
+                     lambda db=db, url=url, token=token, d=d, rem=rem, uid=uid:
+                     turso(db, url, token, d, rem, owner=uid, keep=lambda c: keep_admin_telemetry(c, uid, strict=False))))
         d = os.path.join(TURSO_ROOT, APP_DB)
         rem = "%s/%s" % (TURSO_REMOTE, APP_DB)
         url, token = os.environ["LAZYBOY_APP_URL"], os.environ["LAZYBOY_APP_RO_TOKEN"]

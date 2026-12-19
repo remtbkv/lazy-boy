@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { requirePageUser } from "@/lib/require-user";
 import { UserProvider } from "@/components/user-context";
+import { ClearOtherUsers } from "@/components/clear-other-users";
 import { CleanProgressWatcher } from "@/components/clean-progress";
 import { SyncOnLoad } from "@/components/sync-on-load";
 import { TimezoneCookie } from "@/components/timezone-cookie";
@@ -59,6 +60,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div id="den-root" className="flex min-h-dvh flex-col">
       <UserProvider uid={user.uid}>
+        <ClearOtherUsers />
         <NowPlayingProvider>
           <DenChrome name={name} image={image} />
           {/* BEFORE {children}, deliberately: effects flush in tree order, so the collector's
