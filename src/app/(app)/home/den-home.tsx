@@ -1390,10 +1390,11 @@ export function DenHome({
     <>
       <section className="flex min-h-0 flex-1 flex-col gap-4">
         {/* First Home (lane 71715 §1.6): while the account has no recorded play. It reads the
-            live day strip as well as the all-time count: the strip re-keys on every write, while
-            the count's meta row skips a recompute within 10 min of the last (db.ts
-            maybeRecomputeAllTimeStats), and Home's own first render stamped one, so the count alone
-            would keep the band up after the first sync's plays are on the strip. */}
+            live day strip as well as the all-time count: the count (P2, db.ts
+            ALLTIME_RECOMPUTE_SQL and the accumulator) counts only plays already ruled not skipped
+            (skipped = 0), while the strip also counts a play still waiting for its verdict (db.ts
+            readDailyStats leaves out only skipped = 1), so the count alone could keep the band up
+            after the first sync's plays are on the strip. */}
         {allTime.plays === 0 && daily.length === 0 && (
           <p className="den-home-band shrink-0 text-[13px] text-muted-foreground">
             Welcome. Your last 50 plays are coming in now and your playlists take a minute or two. From here on,

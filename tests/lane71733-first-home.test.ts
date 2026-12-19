@@ -68,8 +68,8 @@ describe("first Home (§1.6)", () => {
   });
 
   it("the first sync's plays on the day strip end the band while the all-time count still reads 0", async () => {
-    // The count's meta row skips a recompute within 10 min of the last, and Home's first render
-    // stamped one (db.ts maybeRecomputeAllTimeStats): the strip moves first.
+    // The count holds only plays ruled not skipped (skipped = 0); the strip also holds a play still
+    // waiting for its verdict (db.ts readDailyStats): the strip can move first.
     const h = await home(0, [track], 1);
     expect(h).not.toContain("Welcome.");
   });
