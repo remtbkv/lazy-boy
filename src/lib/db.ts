@@ -648,7 +648,8 @@ const TELEMETRY_SCHEMA = `
     );
     CREATE INDEX IF NOT EXISTS idx_client_metrics_ts ON client_metrics (ts);
     -- The CPU meter (src/lib/budget/request-meter.ts): one row per (UTC day, route, user), each
-    -- flush adding its counts. user_id is "-" for no user.
+    -- flush adding its counts. user_id is "-" for no user. steps, harvests and rescans are the
+    -- cron tick's work, on its own rows only (user_id "-"); zero elsewhere (migrateTelemetry).
     CREATE TABLE IF NOT EXISTS cpu_meter (
       day TEXT NOT NULL,
       route TEXT NOT NULL,
@@ -658,6 +659,9 @@ const TELEMETRY_SCHEMA = `
       wall_ms INTEGER NOT NULL DEFAULT 0,
       bytes INTEGER NOT NULL DEFAULT 0,
       updated_at INTEGER NOT NULL,
+      steps INTEGER NOT NULL DEFAULT 0,
+      harvests INTEGER NOT NULL DEFAULT 0,
+      rescans INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (day, route, user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_cpu_meter_updated ON cpu_meter (updated_at);
@@ -770,6 +774,12 @@ async function migrateTelemetry(client: Client): Promise<void> {
   const metricsInfo = await client.execute("PRAGMA table_info(client_metrics)");
   if (!metricsInfo.rows.some((r) => String(r.name) === "user_id")) {
     await client.execute("ALTER TABLE client_metrics ADD COLUMN user_id TEXT");
+  }
+  // The cron tick's steps, harvests and rescans a day, beside its CPU (lane 71734 R0).
+  const meterInfo = await client.execute("PRAGMA table_info(cpu_meter)");
+  const meterCols = new Set(meterInfo.rows.map((r) => String(r.name)));
+  for (const col of ["steps", "harvests", "rescans"]) {
+    if (!meterCols.has(col)) await client.execute(`ALTER TABLE cpu_meter ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
   }
 }
 
@@ -4619,15 +4629,30 @@ export async function meterFlush(rows: MeterSample[]): Promise<void> {
   const at = Date.now();
   await client.batch(
     rows.map((r) => ({
-      sql: `INSERT INTO cpu_meter (day, route, user_id, invocations, cpu_us, wall_ms, bytes, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      sql: `INSERT INTO cpu_meter (day, route, user_id, invocations, cpu_us, wall_ms, bytes, updated_at, steps, harvests, rescans)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(day, route, user_id) DO UPDATE SET
               invocations = invocations + excluded.invocations,
               cpu_us = cpu_us + excluded.cpu_us,
               wall_ms = wall_ms + excluded.wall_ms,
               bytes = bytes + excluded.bytes,
-              updated_at = excluded.updated_at`,
-      args: [r.day, r.route, r.uid, r.invocations, Math.round(r.cpuUs), Math.round(r.wallMs), Math.round(r.bytes), at],
+              updated_at = excluded.updated_at,
+              steps = steps + excluded.steps,
+              harvests = harvests + excluded.harvests,
+              rescans = rescans + excluded.rescans`,
+      args: [
+        r.day,
+        r.route,
+        r.uid,
+        r.invocations,
+        Math.round(r.cpuUs),
+        Math.round(r.wallMs),
+        Math.round(r.bytes),
+        at,
+        r.steps ?? 0,
+        r.harvests ?? 0,
+        r.rescans ?? 0,
+      ],
     })),
     "write",
   );

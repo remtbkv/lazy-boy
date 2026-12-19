@@ -1,7 +1,7 @@
 import "server-only";
-import { after } from "next/server";
 import { afterResponse } from "@/lib/after-response";
 import { tokenForTick } from "@/lib/auth";
+import { meteredAfter, meterTickCounts } from "@/lib/budget/request-meter";
 import { currentMode } from "@/lib/budget/mode";
 import { cronCaller } from "@/lib/cron-auth";
 import { forUserAt, type UserStore } from "@/lib/db";
@@ -44,11 +44,11 @@ export function liveTickDeps(dailyChores: TickDeps["dailyChores"] = async () => 
     queue: appQueue,
     storeFor: (u) => stepStoreOf(forUserAt(u.uid, u.dbName), u.spotifyId),
     tokenFor: tokenForTick,
-    // As a callback, not the promise: the queue Next runs after() callbacks in stays open while
-    // the tick runs, so each afterResponse() the tick makes after the reply (api_log, the ledger)
-    // joins it and the function lives until that write is done. Handed the promise, only
-    // waitUntil held the tick, and a write started near its end was lost (lane 71726).
-    after: (work) => after(() => work),
+    // meteredAfter hands the tick to after() as a callback, not the promise, so the queue stays
+    // open while it runs and each afterResponse() the tick makes after the reply joins it (lane
+    // 71726); the work's CPU lands in the route's (after) row (lane 71734 R0).
+    after: meteredAfter,
+    countTick: meterTickCounts,
     dailyChores,
     budgetMode: currentMode,
     config: { ...PHASE3_TICK, signups: signupsMode() },

@@ -30,7 +30,16 @@ import { meterFlush } from "@/lib/db";
 import { MeterAggregate } from "@/lib/budget/meter";
 
 export type MeterStart = { cpu: NodeJS.CpuUsage; at: number };
-type Open = { route: string; uid: string; start: MeterStart; bytes: number };
+/** `later`: the work the request handed to meteredAfter, and whether each has settled; `afterRow`
+ *  the row that work's CPU lands in once the request's own record has closed. */
+type Open = {
+  route: string;
+  uid: string;
+  start: MeterStart;
+  bytes: number;
+  later?: { settled: boolean }[];
+  afterRow?: Open;
+};
 
 // One per process, on globalThis: Next bundles route handlers and pages separately, and each
 // bundle gets its own copy of this module, so module-level state would mean one aggregate per
@@ -40,9 +49,10 @@ type Open = { route: string; uid: string; start: MeterStart; bytes: number };
 // `bookedUs` is how much of the process's CPU (process.cpuUsage()'s running total) some row
 // already holds, and `inflight` the requests metered but not yet finished. Each finish tops the
 // rows up to the process's own total as "(unattributed)": CPU no request's window held. The
-// largest part is after() work, which starts beside the meter's own after() and so after its
-// reading (cron-job.org's tick, background scans), then routes no gate meters and work between
-// requests. The top-up stops where the oldest in-flight request began, whose own record will
+// largest part was after() work, which starts beside the meter's own after() and so after its
+// reading (cron-job.org's tick, background scans); work handed on through meteredAfter (the
+// tick's, since lane 71734 R0) now has its own `<route> (after)` row, so what stays here is
+// other after() work, routes no gate meters and work between requests. The top-up stops where the oldest in-flight request began, whose own record will
 // hold what follows; so the rows never hold less than the process spent, and the top-up never
 // counts a microsecond a request's record also counts.
 // `starting` holds the readings hooks took whose request is not metered yet: requireUser takes
@@ -158,26 +168,72 @@ export function meteredBody(body: string): string {
   return body;
 }
 
+/** after() for work a metered request hands on (the cron tick, the daily chores): the CPU that
+ *  work spends once the request's own record has closed lands in `<route> (after)` (lane 71734
+ *  R0), not in "(unattributed)", where cron-job.org's whole tick used to go. Outside a metered
+ *  request it is plain after(). Never throws past after() itself. */
+export function meteredAfter(work: Promise<unknown>): void {
+  // As callbacks, not the promise: the queue Next runs after() callbacks in stays open while the
+  // work runs, so each afterResponse() it makes joins it (lane 71726).
+  after(() => work);
+  try {
+    const scope = requestScope();
+    const rec = scope && open.get(scope);
+    if (!rec) return;
+    const l = { settled: false };
+    (rec.later ??= []).push(l);
+    // Settled as soon as the work settles, so work done before the request closes stays in its
+    // row; after() gets the callback (lane 71726).
+    const settled = work.then(
+      () => settleLater(rec, l),
+      () => settleLater(rec, l),
+    );
+    after(() => settled);
+  } catch {
+    /* uncounted: its CPU falls to "(unattributed)" as before */
+  }
+}
+
+async function settleLater(rec: Open, l: { settled: boolean }): Promise<void> {
+  l.settled = true;
+  const row = rec.afterRow;
+  if (!row || rec.later!.some((x) => !x.settled)) return;
+  rec.afterRow = undefined;
+  await close(row, 0);
+}
+
+/** Record `rec` from its start to now, top up "(unattributed)", flush when due. */
+async function close(rec: Open, invocations: number): Promise<void> {
+  shared.inflight.delete(rec);
+  const cpuNow = process.cpuUsage();
+  const total = cpuTotal(cpuNow);
+  const cpuUs = total - cpuTotal(rec.start.cpu);
+  const now = Date.now();
+  const day = utcDay(now);
+  appMeter.record({
+    day,
+    route: rec.route,
+    uid: rec.uid,
+    invocations,
+    cpuUs,
+    wallMs: Math.round(performance.now() - rec.start.at),
+    bytes: rec.bytes,
+  });
+  shared.bookedUs += cpuUs;
+  // Work this request handed to meteredAfter and that is still running: its own row starts here,
+  // before the top-up, which then stops where it starts.
+  if (rec.later?.some((x) => !x.settled)) {
+    rec.afterRow = { route: `${rec.route} (after)`, uid: rec.uid, start: { cpu: cpuNow, at: performance.now() }, bytes: 0 };
+    shared.inflight.add(rec.afterRow);
+  }
+  topUp(day, total);
+  if (appMeter.due(now)) await appMeter.flush(meterFlush, now);
+  else if (invocations > 0 && !shared.trailing) await trailingFlush(rec.start.at);
+}
+
 async function finish(rec: Open): Promise<void> {
   try {
-    shared.inflight.delete(rec);
-    const total = cpuTotal(process.cpuUsage());
-    const cpuUs = total - cpuTotal(rec.start.cpu);
-    const now = Date.now();
-    const day = utcDay(now);
-    appMeter.record({
-      day,
-      route: rec.route,
-      uid: rec.uid,
-      invocations: 1,
-      cpuUs,
-      wallMs: Math.round(performance.now() - rec.start.at),
-      bytes: rec.bytes,
-    });
-    shared.bookedUs += cpuUs;
-    topUp(day, total);
-    if (appMeter.due(now)) await appMeter.flush(meterFlush, now);
-    else if (!shared.trailing) await trailingFlush(rec.start.at);
+    await close(rec, 1);
   } catch {
     /* counts that could not be taken are lost; the request is long answered */
   }
@@ -203,6 +259,19 @@ async function trailingFlush(startedAt: number): Promise<void> {
     }
   } finally {
     shared.trailing = false;
+  }
+}
+
+/** The cron tick's work, on its route's row for the day with no user: how many steps ran, how
+ *  many of them harvested, and whether a library rescan ran (lane 71734 R0). Never per user: a
+ *  harvest count by uid would say when that person listened. Outside a request, nothing. */
+export function meterTickCounts(c: { steps: number; harvests: number; rescans: number }): void {
+  try {
+    const scope = requestScope();
+    if (!scope || scope.isStaticGeneration) return;
+    appMeter.record({ day: utcDay(Date.now()), route: scope.route, uid: "-", invocations: 0, cpuUs: 0, wallMs: 0, bytes: 0, ...c });
+  } catch {
+    /* uncounted */
   }
 }
 

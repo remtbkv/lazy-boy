@@ -105,6 +105,9 @@ export type TickDeps = {
    *  discarding the row (token-core.ts). */
   tokenFor: (uid: Uid) => Promise<UserTokens | null>;
   after: (work: Promise<unknown>) => void;
+  /** The meter's per-day counts of the tick's work (request-meter.ts meterTickCounts, lane 71734
+   *  R0): steps run, steps that harvested (a recently-played call), rescans. The cron tick only. */
+  countTick?: (c: { steps: number; harvests: number; rescans: number }) => void;
   /** The daily route's chores (§7.11), idempotent and resumable. */
   dailyChores: () => Promise<void>;
   /** The budget's app-wide mode (src/lib/budget/mode.ts currentMode, CAPACITY §6). */
@@ -434,6 +437,11 @@ async function tick(deps: TickDeps, zenbook: boolean, after: (work: Promise<unkn
       });
       if (uid) extra.rescan = uid;
     }
+    deps.countTick?.({
+      steps: served.filter((s) => s.outcome).length,
+      harvests: served.filter((s) => s.outcome?.trigger).length,
+      rescans: extra.rescan ? 1 : 0,
+    });
   })();
   const done = await withDeadline(work.then(() => true), replyAt, () => false);
   if (!done) after(work);

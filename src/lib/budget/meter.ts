@@ -21,6 +21,11 @@ export type MeterSample = {
   wallMs: number;
   /** Response body bytes, where the route reported them (request-meter.ts meteredBody). */
   bytes: number;
+  /** The cron tick's work (request-meter.ts meterTickCounts): steps run, harvests that ran and
+   *  library rescans, on the tick's row (uid "-"); absent elsewhere. */
+  steps?: number;
+  harvests?: number;
+  rescans?: number;
 };
 
 export const FLUSH_EVERY_MS = 60_000;
@@ -46,6 +51,13 @@ export class MeterAggregate {
             cpuUs: cur.cpuUs + s.cpuUs,
             wallMs: cur.wallMs + s.wallMs,
             bytes: cur.bytes + s.bytes,
+            ...(cur.steps !== undefined || s.steps !== undefined
+              ? {
+                  steps: (cur.steps ?? 0) + (s.steps ?? 0),
+                  harvests: (cur.harvests ?? 0) + (s.harvests ?? 0),
+                  rescans: (cur.rescans ?? 0) + (s.rescans ?? 0),
+                }
+              : {}),
           }
         : { ...s },
     );
