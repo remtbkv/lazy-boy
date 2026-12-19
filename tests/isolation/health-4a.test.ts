@@ -137,7 +137,7 @@ describe("Phase 4a's conditions", () => {
       budgetMode: "normal",
       meterAgeMs: 0,
     } as const;
-    const app = { events: {}, stuckDeletions: 0, reconnect: 0, backoff: 0, removed: 0 };
+    const app = { events: {}, stuckDeletions: 0, reconnect: 0, backoff: 0, friendCapture: 0, removed: 0 };
     expect(healthVerdict({ ...base, app })).toEqual({ ok: true, reasons: [], unchecked: [] });
     expect(healthVerdict({ ...base, app: { ...app, events: { drift: 1 } } }).reasons).toEqual(["event"]);
     // A Disconnect whose owner read failed (deletion.ts, 71737 F1) reaches Rem as an unknown code.

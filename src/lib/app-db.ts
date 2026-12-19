@@ -550,11 +550,14 @@ export async function endSessionsAndCapture(uid: Uid): Promise<void> {
 
 /** The health check's read of the app database: events not yet reported, by code, marked
  *  reported in the same batch so each e-mails once; the users stuck in a state someone must act on
- *  (counts, friends only for the reconnect, backoff and removed clocks); and `daily_at`. */
+  *  (counts, friends only for the reconnect, backoff, capture and removed clocks); and `daily_at`.
+ *  The capture clock (finding 71806-F1) watches the outcome, whatever stopped the steps: an active
+ *  friend who holds a token (Log out deletes it) and is not paused, with no successful step for
+ *  two hours, timed from their activation when they never had one. */
 export async function readHealth(
   now: number,
 ): Promise<{ app: AppHealth; dailyAt: number | null; pingers: { zenbook: number | null; ext: number | null } }> {
-  const args = { day: now - 24 * 3_600_000, six: now - 6 * 3_600_000, week: now - 7 * 24 * 3_600_000 };
+  const args = { day: now - 24 * 3_600_000, six: now - 6 * 3_600_000, two: now - 2 * 3_600_000, week: now - 7 * 24 * 3_600_000 };
   const [ev, , st] = await (await appClient()).batch(
     [
       "SELECT code, count(*) AS n FROM events WHERE alarmed = 0 GROUP BY code",
@@ -566,6 +569,10 @@ export async function readHealth(
                 (SELECT count(*) FROM sync_state s JOIN users u ON u.uid = s.uid
                    WHERE u.is_admin = 0 AND u.status = 'active' AND s.state IN ('backoff', 'paused')
                      AND COALESCE(s.last_ok_at, 0) < :six) AS backoff,
+                (SELECT count(*) FROM users u JOIN user_tokens t ON t.uid = u.uid
+                   LEFT JOIN sync_state s ON s.uid = u.uid
+                   WHERE u.is_admin = 0 AND u.status = 'active' AND COALESCE(s.state, '') <> 'paused'
+                     AND COALESCE(s.last_ok_at, u.status_at) < :two) AS friend_capture,
                 (SELECT count(*) FROM users WHERE is_admin = 0 AND status = 'removed' AND status_at < :week) AS removed,
                 (SELECT value FROM app_meta WHERE key = 'daily_at') AS daily_at,
                 (SELECT value FROM app_meta WHERE key = 'tick_at:zenbook') AS tick_zenbook,
@@ -582,6 +589,7 @@ export async function readHealth(
       stuckDeletions: Number(x.stuck),
       reconnect: Number(x.reconnect),
       backoff: Number(x.backoff),
+      friendCapture: Number(x.friend_capture),
       removed: Number(x.removed),
     },
     dailyAt: x.daily_at == null ? null : Number(x.daily_at),

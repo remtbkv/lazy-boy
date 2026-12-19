@@ -78,6 +78,9 @@ export type AppHealth = {
   reconnect: number;
   /** A friend in `backoff`, or left `paused` (the restore runbook, §12.5), with no success for over six hours. */
   backoff: number;
+  /** An active friend holding a token, not paused, with no successful step for over two hours,
+   *  whatever stopped the steps (finding 71806-F1). */
+  friendCapture: number;
   /** A friend `removed` from the allowlist for over seven days: Rem's `user.mjs --remove`. */
   removed: number;
 };
@@ -102,6 +105,7 @@ export type HealthReason =
   | "deletion"
   | "reconnect"
   | "backoff"
+  | "friend-capture"
   | "removed"
   /** A day whose player calls passed the most the app had run without a 429 (player-day.ts). */
   | "player-day"
@@ -160,6 +164,7 @@ export function healthVerdict(i: HealthInputs): HealthVerdict {
     if (i.app.stuckDeletions > 0) reasons.push("deletion");
     if (i.app.reconnect > 0) reasons.push("reconnect");
     if (i.app.backoff > 0) reasons.push("backoff");
+    if (i.app.friendCapture > 0) reasons.push("friend-capture");
     if (i.app.removed > 0) reasons.push("removed");
   }
   return { ok: reasons.length === 0, reasons, unchecked };
