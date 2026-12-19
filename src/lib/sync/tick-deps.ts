@@ -9,6 +9,7 @@ import { ownerUid, signupsMode } from "@/lib/identity";
 import { recordRecentPlays } from "@/lib/sync/history";
 import { LIBRARY_SCAN_PACE_MS, leasedSyncLibrary, takeScanLease } from "@/lib/sync/library";
 import type { StepStore } from "@/lib/sync/step";
+import { standbyQueue } from "@/lib/sync/handoff";
 import { appQueue, PHASE3_TICK, type TickDeps } from "@/lib/sync/tick";
 import { rollbackOn } from "@/lib/token-move";
 import { tokensFromBlob } from "@/lib/token-store-app";
@@ -43,7 +44,9 @@ export function liveTickDeps(dailyChores: TickDeps["dailyChores"] = async () => 
   return {
     now: Date.now,
     caller: cronCaller,
-    queue: appQueue,
+    // The Zenbook's tick worker's standby (sync/handoff.ts): while it serves, this route claims
+    // only users it left overdue, and stamps nothing.
+    queue: standbyQueue(appQueue),
     storeFor: (u) => stepStoreOf(forUserAt(u.uid, u.dbName), u.spotifyId),
     tokenFor: tokenForTick,
     // Not for the admin under LB_TOKEN_ROLLBACK=1: his first token read in a process writes his

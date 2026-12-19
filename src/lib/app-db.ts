@@ -812,6 +812,7 @@ const GLOBAL_KEYS = [
   /^tick_at:(zenbook|ext)$/, // each pinger's last call of the tick, refused or not (stampTick, §7.10)
   /^daily_at$/,
   /^lock:daily$/,
+  /^worker_at$/, // the Zenbook tick worker's last claim that answered; the route's standby reads it (sync/handoff.ts)
   /^budget_mode$/, // the app-wide budget mode the daily chores record (src/lib/budget/, CAPACITY §6)
   /^sentinel:v[0-9]+$/, // one encrypted sentinel per TOKEN_KEYS key (§5.3)
   /^token_copy:[a-z2-7]{12}$/, // the runtime's copy of a plaintext token row ran (§11.4 step 3)
@@ -1113,10 +1114,18 @@ function toClaim(leased: ResultSet, [view, cooldowns, ok]: ResultSet[]): Claim {
  *  `SIGNUPS=owner`) for 50 s; returns them joined to `db_name` and their token row; and reads the
  *  tick's view. A leased user is not due, so two ticks, or a tick and an open tab, never work on
  *  one user at once. */
-export async function claimDueUsers(o: { tick: string; now: number; signups: "owner" | "invite"; quotaDay?: string }): Promise<Claim> {
+export async function claimDueUsers(o: {
+  tick: string;
+  now: number;
+  signups: "owner" | "invite";
+  quotaDay?: string;
+  /** The route's standby while the Zenbook's worker lives (sync/handoff.ts): only users due at
+   *  least this long ago, the ones the worker has not served. */
+  overdueMs?: number;
+}): Promise<Claim> {
   const args = claimArgs(o);
   const { tick, now, signups, until } = args;
-  const due = now + DUE_EARLY_MS;
+  const due = o.overdueMs === undefined ? now + DUE_EARLY_MS : now - o.overdueMs;
   const rs = await onTickClient((c) =>
     c.batch(
       [
