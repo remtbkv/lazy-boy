@@ -92,12 +92,16 @@ export function TrackContextMenu({
 
   useEffect(() => armMenuClosers(onClose), [onClose]);
 
+  // The menu closes at once, so a toast says the action is out until its answer replaces it (same
+  // id): with nothing on screen a slow "Add to queue" got pressed twice (lane 71787, finding 12).
   function run(
     fn: () => Promise<{ ok: boolean; error?: string }>,
     okMessage: string,
+    pendingMessage: string,
     onOk?: () => void,
   ) {
     onClose();
+    toast.loading(pendingMessage, okMessage);
     // settleAction: a transport failure (deploy skew, a dropped connection) rejects, and a
     // rejection inside a transition goes to the error boundary instead of a toast.
     start(async () => {
@@ -106,7 +110,7 @@ export function TrackContextMenu({
         toast.success(okMessage);
         onOk?.();
       } else {
-        toast.error(r.error ?? "Something went wrong");
+        toast.error(r.error ?? "Something went wrong", okMessage);
       }
     });
   }
@@ -153,7 +157,7 @@ export function TrackContextMenu({
           icon={<Play className="size-4" />}
           label="Play now"
           disabled={pending}
-          onClick={() => run(playAndShow(() => playTrackAction(track.uri)), `Playing ${track.title}`)}
+          onClick={() => run(playAndShow(() => playTrackAction(track.uri)), `Playing ${track.title}`, `Starting ${track.title}…`)}
         />
       ) : null}
       {(playFrom ?? []).slice(0, PLAY_FROM_MAX).map((p) => (
@@ -163,7 +167,7 @@ export function TrackContextMenu({
           label={`Play from ${p.name}`}
           disabled={pending}
           onClick={() =>
-            run(playAndShow(() => playFromPlaylistAction(p.id, p.uri ?? track.uri)), `Playing from ${p.name}`)
+            run(playAndShow(() => playFromPlaylistAction(p.id, p.uri ?? track.uri)), `Playing from ${p.name}`, `Starting ${p.name}…`)
           }
         />
       ))}
@@ -171,14 +175,14 @@ export function TrackContextMenu({
         icon={<ListPlus className="size-4" />}
         label="Add to queue"
         disabled={pending}
-        onClick={() => run(() => addToQueueAction(track.uri), "Added to queue")}
+        onClick={() => run(() => addToQueueAction(track.uri), "Added to queue", "Adding to queue…")}
       />
       {playOnly ? null : (
         <Item
           icon={<CirclePlus className="size-4" />}
           label="Save to Liked Songs"
           disabled={pending}
-          onClick={() => run(() => saveToLikedAction(track.id), "Saved to Liked Songs")}
+          onClick={() => run(() => saveToLikedAction(track.id), "Saved to Liked Songs", "Saving to Liked Songs…")}
         />
       )}
       {removeFrom ? (
@@ -190,6 +194,7 @@ export function TrackContextMenu({
           run(
             () => removeFromPlaylistAction(removeFrom.playlistId, track.uri, removeFrom.position, removeFrom.copies),
             "Removed from playlist",
+            "Removing from playlist…",
             () => onRemoved?.(),
           )
         }
