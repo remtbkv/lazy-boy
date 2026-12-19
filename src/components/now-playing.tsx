@@ -132,15 +132,15 @@ export function NowPlaying() {
       {/* Resting display: album art (accent ring while playing) + title/artist + a thin
           in-track progress bar. No chip-wide hover state — it's just a display (long titles
           still slide on hover of the text itself). */}
-      <button
-        type="button"
+      <Chip
+        // Touch: a tap toggles play/pause (the art ring shows state), so it is a toggle button and
+        // says which state it is in. On a device that can hover it is a display (control playback
+        // in Spotify), so it is no button: a focusable button whose Enter did nothing (lane 71787,
+        // finding 10).
+        {...(canHover
+          ? { as: "div" as const, role: "group" }
+          : { as: "button" as const, type: "button" as const, disabled: pending, "aria-pressed": isPlaying, onClick: toggle })}
         aria-label={`Now playing: ${track.title} by ${track.artist}`}
-        disabled={pending}
-        // Touch: a tap toggles play/pause (the art ring shows state). No-op on desktop —
-        // it's a display; control playback in Spotify.
-        onClick={() => {
-          if (!canHover) toggle();
-        }}
         className="-m-[2.5px] flex min-h-[44px] min-w-[44px] cursor-default items-center justify-center gap-2.5 rounded-xl px-1 py-1 text-left sm:m-0 sm:min-h-0 sm:min-w-0 sm:gap-3 sm:px-2.5 sm:py-2"
       >
         {/* Phone playing state: a thin accent ring on the WRAPPER, held off the art by the
@@ -177,7 +177,7 @@ export function NowPlaying() {
             />
           </span>
         </span>
-      </button>
+      </Chip>
 
       {/* Hidden sizer: the natural widths of the two lines drive the shared box width. */}
       <div
@@ -189,5 +189,18 @@ export function NowPlaying() {
         <span className="block text-[11px]">{track.artist}</span>
       </div>
     </div>
+  );
+}
+
+// The chip's outer element: a toggle button on touch, a plain group where the device can hover.
+function Chip({
+  as,
+  children,
+  ...rest
+}: { as: "div" | "button"; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLElement>) {
+  return as === "button" ? (
+    <button {...(rest as React.ButtonHTMLAttributes<HTMLButtonElement>)}>{children}</button>
+  ) : (
+    <div {...(rest as React.HTMLAttributes<HTMLDivElement>)}>{children}</div>
   );
 }
