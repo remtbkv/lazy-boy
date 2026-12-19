@@ -232,7 +232,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       // retried (PLAN.md §5.1, 01e A18).
       if (account) {
         const claims = signInClaims(await signedInUser(profile ?? {}), Date.now());
-        if (!claims) return null;
+        // The row signIn admitted stopped being active (or SIGNUPS changed) before this re-read.
+        // Null here would clear the cookies and still redirect to /home, which lands on /login
+        // with no message; a throw lands on /login with an error code and its line (lane 71786 F7).
+        if (!claims) throw new Error("sign-in: the account's row is no longer active");
         t.uid = claims.uid;
         t.ep = claims.ep;
         t.auth_time = claims.auth_time;
