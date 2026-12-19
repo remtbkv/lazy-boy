@@ -123,12 +123,14 @@ async function readRow(deps: DeletionDeps, uid: string): Promise<Row | null> {
 }
 
 /** The refusals every path shares: the admin, a database the row does not name as `lb-u-<uid>`,
- *  a database whose `owner_uid` is someone else's. Returns whether the database still exists. */
-async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refused: DeletionRefusal } | { exists: boolean }> {
+ *  a database whose `owner_uid` is someone else's or missing. Returns whether the database still
+ *  exists. `ownerlessIsOwn`: a `provisioning` row's withdrawal, whose crashed `invite.mjs --approve`
+ *  created the database and stopped before writing the owner key it writes last (71712-2). */
+async function guard(deps: DeletionDeps, uid: string, row: Row, ownerlessIsOwn = false): Promise<{ refused: DeletionRefusal } | { exists: boolean }> {
   if (row.admin) return { refused: "admin" };
   if (row.db !== userDb(uid)) return { refused: "name" };
   const owner = await deps.ownerOf(row.db);
-  if (owner !== null && owner !== uid) return { refused: "owner-mismatch" };
+  if (owner !== null && owner !== uid && !(ownerlessIsOwn && owner === "")) return { refused: "owner-mismatch" };
   return { exists: owner !== null };
 }
 
@@ -214,7 +216,7 @@ export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<D
   if (row.status !== "provisioning" && row.status !== "invited") return { kind: "refused", reason: "status" };
   let g: Awaited<ReturnType<typeof guard>>;
   try {
-    g = await guard(deps, uid, row);
+    g = await guard(deps, uid, row, row.status === "provisioning");
     if ("refused" in g) return { kind: "refused", reason: g.refused };
     if (g.exists) await deps.destroy(row.db);
   } catch {
