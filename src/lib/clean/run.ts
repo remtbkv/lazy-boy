@@ -145,7 +145,11 @@ export async function reconcileClean(
   await syncLibrary(sp, store);
   const target = await sp.playlist(ctx.targetId);
   const targetFresh = await sp.playlistTracks(ctx.targetId);
-  if (targetFresh.length) await store.storePlaylistTracks(ctx.targetId, targetFresh, target.snapshot);
+  // An empty target (emptied on Spotify in the seconds this runs) would mirror into taking
+  // every kept song out of "Cleaned: X" and replacing the backup with nothing; both stay as
+  // Phase 1 wrote them (finding 71785-9).
+  if (targetFresh.length === 0) return { changed: false, name: ctx.name, added: 0, removed: 0 };
+  await store.storePlaylistTracks(ctx.targetId, targetFresh, target.snapshot);
 
   // Exclude this clean's own output by ID, not just name: a rename between phases or a
   // name clamp made the name-based exclusion miss, and the reconcile then counted the
