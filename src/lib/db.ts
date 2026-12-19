@@ -51,6 +51,7 @@ import {
 } from "@/lib/history-segments";
 import { isMode, type Mode } from "@/lib/budget/modes";
 import type { MeterSample } from "@/lib/budget/meter";
+import { deferTelemetry } from "@/lib/budget/telemetry-queue";
 import {
   CALIBRATION,
   STEADY_SYNC_TICK_ROWS,
@@ -4325,7 +4326,6 @@ export async function logSpotifyRequest(entry: {
   /** A 429's `reason` (QUOTA_EXCEEDED); null otherwise. */
   reason?: string | null;
 }): Promise<void> {
-  const client = await getTelemetryClient();
   // Store just the endpoint path (no host, no query string) — enough to see which calls
   // dominate, without bloating rows or storing query params.
   let p = entry.path;
@@ -4337,14 +4337,22 @@ export async function logSpotifyRequest(entry: {
   // Successful now-playing polls ARE logged now (they used to be skipped to save Turso
   // row-writes): they are the app's dominant Spotify traffic, and a rate-limit analysis
   // that can't see the dominant source is blind (Rem, 2026-08-16). Self-hosted store —
-  // the writes cost nothing.
-  await client.execute({
+  // the writes cost nothing in rows; each round trip costs Vercel CPU, so inside a metered
+  // request the row rides the meter's flush (budget/telemetry-queue.ts, lane 71734 R2).
+  const stmt: InStatement = {
     sql: `INSERT INTO api_log (ts, method, path, status, retry_after, source, user_id, reason)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [Date.now(), entry.method, p, entry.status, entry.retryAfter, entry.source ?? null, entry.uid ?? null, entry.reason ?? null],
-  });
+  };
   // Prune occasionally rather than on every write.
-  if (++apiLogWrites % 256 === 0) await pruneApiLog();
+  const prune = ++apiLogWrites % 256 === 0;
+  if (deferTelemetry(stmt)) {
+    if (prune) deferTelemetry(pruneApiLogStatement());
+    return;
+  }
+  const client = await getTelemetryClient();
+  await client.execute(stmt);
+  if (prune) await pruneApiLog();
 }
 
 /** Per-source Spotify traffic over the trailing window — the interpretable rollup /usage
@@ -4470,12 +4478,14 @@ export async function getRecentlyPlayedQuotaWindows(): Promise<QuotaWindow[]> {
     }));
 }
 
+const pruneApiLogStatement = (): InStatement => ({
+  sql: `DELETE FROM api_log WHERE ts < ?`,
+  args: [Date.now() - API_LOG_TTL_MS],
+});
+
 export async function pruneApiLog(): Promise<void> {
   const client = await getTelemetryClient();
-  await client.execute({
-    sql: `DELETE FROM api_log WHERE ts < ?`,
-    args: [Date.now() - API_LOG_TTL_MS],
-  });
+  await client.execute(pruneApiLogStatement());
 }
 
 /** client_metrics had NO prune at all — unbounded growth with only the last 7 days ever
@@ -4556,8 +4566,7 @@ function utcDay(at: number = Date.now()): string {
  *  callers use `afterResponse(() => ledgerAdd(...))`, and this never rejects. */
 export async function ledgerAdd(reader: string, modeledRows: number): Promise<void> {
   try {
-    const client = await getTelemetryClient();
-    await client.execute({
+    const stmt: InStatement = {
       sql: `INSERT INTO usage_ledger (day, reader, calls, modeled_rows)
             VALUES (:day, :reader, 1, :rows)
             ON CONFLICT(day, reader) DO UPDATE SET
@@ -4566,7 +4575,11 @@ export async function ledgerAdd(reader: string, modeledRows: number): Promise<vo
       // `|| 0` also normalises a NaN cost — a broken model term must not write a NULL-ish
       // row that then poisons the day's SUM.
       args: { day: utcDay(), reader, rows: Math.round(modeledRows) || 0 },
-    });
+    };
+    // Inside a metered request the row rides the meter's flush (lane 71734 R2).
+    if (deferTelemetry(stmt)) return;
+    const client = await getTelemetryClient();
+    await client.execute(stmt);
   } catch {
     /* attribution must never break its caller */
   }
@@ -4623,37 +4636,41 @@ export async function ledgerDayModeledTotal(day: string): Promise<number> {
 // after() (request-meter.ts) and REJECTS on failure, so the meter keeps the counts for its
 // next flush; the reads are the daily chores', /usage's and the health check's.
 
-/** One flush: every pending (day, route, user) added to what is stored, in one batch. */
-export async function meterFlush(rows: MeterSample[]): Promise<void> {
+/** One flush: every pending (day, route, user) added to what is stored, and `queued`, the
+ *  telemetry rows that rode this flush (budget/telemetry-queue.ts), in one batch. */
+export async function meterFlush(rows: MeterSample[], queued: InStatement[] = []): Promise<void> {
   const client = await getTelemetryClient();
   const at = Date.now();
   await client.batch(
-    rows.map((r) => ({
-      sql: `INSERT INTO cpu_meter (day, route, user_id, invocations, cpu_us, wall_ms, bytes, updated_at, steps, harvests, rescans)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(day, route, user_id) DO UPDATE SET
-              invocations = invocations + excluded.invocations,
-              cpu_us = cpu_us + excluded.cpu_us,
-              wall_ms = wall_ms + excluded.wall_ms,
-              bytes = bytes + excluded.bytes,
-              updated_at = excluded.updated_at,
-              steps = steps + excluded.steps,
-              harvests = harvests + excluded.harvests,
-              rescans = rescans + excluded.rescans`,
-      args: [
-        r.day,
-        r.route,
-        r.uid,
-        r.invocations,
-        Math.round(r.cpuUs),
-        Math.round(r.wallMs),
-        Math.round(r.bytes),
-        at,
-        r.steps ?? 0,
-        r.harvests ?? 0,
-        r.rescans ?? 0,
-      ],
-    })),
+    [
+      ...rows.map((r) => ({
+        sql: `INSERT INTO cpu_meter (day, route, user_id, invocations, cpu_us, wall_ms, bytes, updated_at, steps, harvests, rescans)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(day, route, user_id) DO UPDATE SET
+                invocations = invocations + excluded.invocations,
+                cpu_us = cpu_us + excluded.cpu_us,
+                wall_ms = wall_ms + excluded.wall_ms,
+                bytes = bytes + excluded.bytes,
+                updated_at = excluded.updated_at,
+                steps = steps + excluded.steps,
+                harvests = harvests + excluded.harvests,
+                rescans = rescans + excluded.rescans`,
+        args: [
+          r.day,
+          r.route,
+          r.uid,
+          r.invocations,
+          Math.round(r.cpuUs),
+          Math.round(r.wallMs),
+          Math.round(r.bytes),
+          at,
+          r.steps ?? 0,
+          r.harvests ?? 0,
+          r.rescans ?? 0,
+        ],
+      })),
+      ...queued,
+    ],
     "write",
   );
 }

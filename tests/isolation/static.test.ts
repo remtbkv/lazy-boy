@@ -354,6 +354,8 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/budget/request-meter.ts: g": "the process's meter: counts by (day, route, uid), the in-flight requests by Next's request scope and as a set, the cold-start flag, the process CPU already in a row",
     "src/lib/budget/request-meter.ts: open": "WeakMap keyed by Next's per-request scope: one in-flight request's counts, gone with it",
     "src/lib/budget/request-meter.ts: shared": "the process's meter (see g): its cold-start flag, CPU booked and in-flight set",
+    "src/lib/budget/telemetry-queue.ts: g": "the process's telemetry queue on globalThis (see q)",
+    "src/lib/budget/telemetry-queue.ts: q": "api_log and ledger statements waiting for the meter's next flush (lane 71734 R2): each names its own user_id, as the rows written at once do; nothing in it is read back, only written",
     "src/lib/budget/sync-interval.ts: current": BROWSER,
     "src/lib/budget/sync-interval.ts: libraryKickHeld": BROWSER,
     "src/lib/budget/sync-interval.ts: replyListeners": BROWSER,

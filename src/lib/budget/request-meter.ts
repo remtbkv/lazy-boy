@@ -28,6 +28,7 @@ import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage
 import { actionAsyncStorage } from "next/dist/server/app-render/action-async-storage.external";
 import { meterFlush } from "@/lib/db";
 import { MeterAggregate } from "@/lib/budget/meter";
+import { returnTelemetry, setTelemetryHold, takeTelemetry } from "@/lib/budget/telemetry-queue";
 
 export type MeterStart = { cpu: NodeJS.CpuUsage; at: number };
 /** `later`: the work the request handed to meteredAfter, and whether each has settled; `afterRow`
@@ -39,6 +40,8 @@ type Open = {
   bytes: number;
   later?: { settled: boolean }[];
   afterRow?: Open;
+  /** Set once the request's own record is written. */
+  closed?: boolean;
 };
 
 // One per process, on globalThis: Next bundles route handlers and pages separately, and each
@@ -147,9 +150,10 @@ export function meterRequest(start: MeterStart, uid: string | null): void {
     }
     const action = actionAsyncStorage.getStore()?.isAction === true;
     const rec: Open = { route: action ? `${scope.route} (action)` : scope.route, uid: uid ?? "-", start, bytes: 0 };
+    // after() first: a record no finish will close must not hold telemetry rows (R2).
+    after(() => finish(rec));
     open.set(scope, rec);
     shared.inflight.add(rec);
-    after(() => finish(rec));
   } catch {
     /* the meter never costs a request */
   }
@@ -202,8 +206,31 @@ async function settleLater(rec: Open, l: { settled: boolean }): Promise<void> {
   await close(row, 0);
 }
 
-/** Record `rec` from its start to now, top up "(unattributed)", flush when due. */
+// Telemetry rows ride this meter's flush (telemetry-queue.ts, lane 71734 R2) while a record of the
+// running work is still open: the request's own, or the `(after)` row of work it handed on. Each
+// close below writes them, so a row waits at most until the work that queued it ends.
+setTelemetryHold(() => {
+  const scope = requestScope();
+  if (!scope || scope.isStaticGeneration) return false;
+  const rec = open.get(scope);
+  return !!rec && (!rec.closed || !!rec.afterRow);
+});
+
+/** The queued telemetry rows, with the meter's own when its flush is due, as one batch. A batch
+ *  the store refuses keeps both for the next one. */
+async function flush(now: number): Promise<void> {
+  const queued = takeTelemetry();
+  const stmts = queued.map((r) => r.stmt);
+  if (appMeter.due(now)) {
+    if (!(await appMeter.flush((rows) => meterFlush(rows, stmts), now)) && queued.length) returnTelemetry(queued);
+  } else if (queued.length) {
+    await meterFlush([], stmts).catch(() => returnTelemetry(queued));
+  }
+}
+
+/** Record `rec` from its start to now, top up "(unattributed)", flush. */
 async function close(rec: Open, invocations: number): Promise<void> {
+  rec.closed = true;
   shared.inflight.delete(rec);
   const cpuNow = process.cpuUsage();
   const total = cpuTotal(cpuNow);
@@ -227,8 +254,10 @@ async function close(rec: Open, invocations: number): Promise<void> {
     shared.inflight.add(rec.afterRow);
   }
   topUp(day, total);
-  if (appMeter.due(now)) await appMeter.flush(meterFlush, now);
-  else if (invocations > 0 && !shared.trailing) await trailingFlush(rec.start.at);
+  // The request's own record keeps converge's trailing flush (lane 7647 F5) when nothing was due.
+  const due = appMeter.due(now);
+  await flush(now);
+  if (!due && invocations > 0 && !shared.trailing) await trailingFlush(rec.start.at);
 }
 
 async function finish(rec: Open): Promise<void> {
