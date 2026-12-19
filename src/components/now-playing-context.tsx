@@ -92,7 +92,10 @@ type NPMessage =
   // Save Queue's walk: no tab polls until `until` (0 = released). Unlike `optimistic`, it may
   // shorten the suppression, which is how the release reaches the other tabs.
   | { type: "hold"; until: number }
-  | { type: "request" }; // a new tab asking the leader for the current state
+  | { type: "request" } // a new tab asking the leader for the current state
+  // The leader's poll failed and its next one is at `until` (its backoff): no tab rescues the lead
+  // or polls before then (lane 71787, finding 11).
+  | { type: "backoff"; until: number };
 
 // The channel, the cache key and the leader lock are per user: userStorageName(uid,
 // "lb-nowplaying") for the first two and (uid, "lb-nowplaying-leader") for the lock, so two
@@ -176,6 +179,11 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
   const floorRef = useRef(0);
   const bcRef = useRef<BroadcastChannel | null>(null);
   const isLeaderRef = useRef(false);
+  // When the leader's backed-off poll is due (0 = no backoff): set by this tab's own failed poll or
+  // a relayed one, cleared by a fresh state. During a 429 or an outage two visible windows used to
+  // trade the lead through the rescue, each new leader polling at once, about one poll per 30 s
+  // where the ladder meant one per 1 to 5 minutes (lane 71787, finding 11).
+  const backoffUntil = useRef(0);
   // When the last in-app play went out (the beacon's "in-app" kind), or null.
   const inAppAtRef = useRef<number | null>(null);
   // When this tab last went hidden and last came back: an np-change spanning either is filed as
@@ -356,6 +364,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
     try {
       const sentAt = Date.now();
       const res = await fetch(fresh ? "/api/now-playing?fresh=1" : "/api/now-playing", { cache: "no-store" });
+      if (res.ok) backoffUntil.current = 0;
       if (!res.ok) {
         if (fresh) freshRef.current = true; // the retry still has to get past the memo
         const retryAfterS = res.status === 429 ? Number(res.headers.get("Retry-After")) : NaN;
@@ -444,7 +453,14 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       "locks" in navigator;
 
     const isVisible = () => document.visibilityState === "visible";
-    const loop = new PollLoop(() => pollOnceRef.current(), isVisible);
+    const loop = new PollLoop(
+      () => pollOnceRef.current(),
+      isVisible,
+      (until) => {
+        backoffUntil.current = until;
+        broadcast({ type: "backoff", until });
+      },
+    );
     loopRef.current = loop;
     let election: ReturnType<typeof leaderElection> | null = null;
     // When this tab last came into view while leading (the onChange(false) re-claim below).
@@ -524,6 +540,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         // match could absolve a genuine streak forever (audit 2026-08-19, T1.1/T2.15).
         if (Date.now() - msg.at <= CACHE_MAX_AGE_MS) {
           if (msg.minPollMs !== undefined) floorRef.current = msg.minPollMs;
+          backoffUntil.current = 0; // the leader's poll answered
           markNowPlayingReady();
           // Authoritative goes LAST: it is the one reading allowed to clear the streak, so
           // it must land after the poll id it overrules.
@@ -538,6 +555,8 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
           lastAppliedAt.current = msg.at;
           if (aliveRef.current) setPlaying(msg.playing);
         }
+      } else if (msg.type === "backoff") {
+        backoffUntil.current = msg.until;
       } else if (msg.type === "hold") {
         moveSuppression(suppressUntil, holdUntil, freshRef, { kind: "hold", until: msg.until });
         if (msg.until === 0 && isLeaderRef.current) loop.kick();
@@ -575,6 +594,9 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
     // visible tabs traded the lead and each new lead polled at once, past the floor (70160-1).
     const rescue = setInterval(() => {
       if (document.visibilityState !== "visible" || isLeaderRef.current) return;
+      // Not while the leader is backing off, nor for one period after: its poll at `until` answers
+      // (a state, or a new backoff) within it.
+      if (Date.now() < backoffUntil.current + Math.max(POLL_MS, floorRef.current)) return;
       if (Date.now() - lastAppliedAt.current > Math.max(POLL_MS, floorRef.current) * 4) election?.claim();
     }, POLL_MS * 2);
 
@@ -593,7 +615,8 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         return;
       }
       const at = lastAppliedAt.current;
-      loop.start(Date.now() - at < POLL_MS ? { playing: playingRef.current, at } : undefined);
+      // A relayed backoff still running: the first poll waits for it.
+      loop.start(Date.now() - at < POLL_MS ? { playing: playingRef.current, at } : undefined, backoffUntil.current);
     });
 
     return () => {

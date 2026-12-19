@@ -235,14 +235,25 @@ export class PollLoop {
   constructor(
     private readonly poll: () => Promise<PollOutcome>,
     private readonly visible: () => boolean,
+    /** Told when a failed poll schedules the next one (its time): the provider relays it, so a
+     *  follower neither rescues the lead nor polls before it (lane 71787, finding 11). */
+    private readonly onBackoff?: (until: number) => void,
   ) {}
 
   /** `seed` = the last state this tab already holds (a new leader inheriting the old one's
-   *  broadcast): the schedule continues from it instead of re-asking at once. */
-  start(seed?: { playing: PolledPlaying; at: number }): void {
+   *  broadcast): the schedule continues from it instead of re-asking at once. `notBefore` = a
+   *  backoff the old leader relayed: with no seed, the first poll waits for it. */
+  start(seed?: { playing: PolledPlaying; at: number }, notBefore = 0): void {
     if (!this.stopped) return;
     this.stopped = false;
     this.state = { ...INITIAL_POLL_STATE, floorMs: this.state.floorMs };
+    if (!seed && notBefore > Date.now()) {
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        void this.run();
+      }, notBefore - Date.now());
+      return;
+    }
     if (!seed) {
       this.kick();
       return;
@@ -309,6 +320,7 @@ export class PollLoop {
     }
     const next = planNextPoll(this.state, outcome, this.visible());
     this.state = next.state;
+    if (outcome.kind === "error" && next.delay !== null) this.onBackoff?.(Date.now() + next.delay);
     if (this.again) {
       this.again = false;
       // A deferred kick: like kick(), its poll replaces a pending timer (start(seed)'s, set
