@@ -41,10 +41,14 @@ describe("/api/playlists/sync (lane 70162)", () => {
   it("M68: a started scan answers its id and keeps the invocation alive on that task", async () => {
     const res = await POST();
     expect(await res.json()).toEqual({ ok: true, taskId: "task-1" });
-    expect(state.after).toEqual([state.done.get("task-1")]);
+    expect(state.after).toHaveLength(1);
     // 70309-2: after() gets the task's own promise, so `after(undefined as never)` goes red.
+    // Lane 71726: handed as a callback returning it, so the scan's own after() writes land too
+    // (tests/lane71726-task-telemetry-waituntil.test.ts).
+    expect(typeof state.after[0]).toBe("function");
+    const held = (state.after[0] as () => Promise<void>)();
     expect(state.done.has("task-1")).toBe(true);
-    expect(state.after[0]).toBe(state.done.get("task-1"));
+    expect(held).toBe(state.done.get("task-1"));
   });
 
   it("control: a skipped scan keeps nothing alive", async () => {

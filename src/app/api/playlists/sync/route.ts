@@ -16,7 +16,10 @@ export async function POST() {
     }
     // Keep the invocation alive until the detached scan finishes — without this, Vercel may
     // freeze the function the moment the response returns, mid-scan (audit 2026-08-19, T2.10).
-    after(taskDone(r.taskId));
+    // A callback, not the promise, so the scan's own after() writes (api_log, the ledger) join
+    // the queue it holds open and land too (lane 71726).
+    const id = r.taskId;
+    after(() => taskDone(id));
     return Response.json({ ok: true, taskId: r.taskId });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

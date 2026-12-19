@@ -219,8 +219,9 @@ export async function startCleanAction(
         user.uid,
       );
       // Keep the invocation alive for the detached reconcile (serverless may freeze it
-      // once the action returns).
-      after(taskDone(task.id));
+      // once the action returns). A callback, not the promise, so the reconcile's own after()
+      // writes (api_log, the ledger) join the queue it holds open and land too (lane 71726).
+      after(() => taskDone(task.id));
       revalidatePath("/playlists");
       return { ok: true, name: result.name, kept: result.kept, removed: result.removed, deduped: result.deduped, taskId: task.id };
     } finally {
