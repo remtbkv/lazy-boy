@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
 import { afterAll, describe, expect, it } from "vitest";
+import { processEnv } from "./child-env";
 import { scriptUser, ScriptUserError, withoutUser } from "../scripts/script-user.mjs";
 
 const root = path.resolve(__dirname, "..");
@@ -80,7 +81,7 @@ describe("T10: the scripts' --user", () => {
 });
 
 describe("scriptUser", () => {
-  const env = { OWNER_UID: OWNER };
+  const env = processEnv({ OWNER_UID: OWNER });
 
   it("returns the owner, the admin, at Rem's database", () => {
     expect(scriptUser(["x", "--user", OWNER], env)).toEqual({ uid: OWNER, admin: true, dbName: "lazyboy" });
@@ -92,7 +93,7 @@ describe("scriptUser", () => {
     expect(() => scriptUser(["--user"], env)).toThrow(/required/);
     expect(() => scriptUser(["--user", "Rem"], env)).toThrow(/required/);
     expect(() => scriptUser(["--user", OTHER], env)).toThrow(/no user/);
-    expect(() => scriptUser(["--user", OWNER], {})).toThrow(/OWNER_UID/);
+    expect(() => scriptUser(["--user", OWNER], processEnv({}))).toThrow(/OWNER_UID/);
   });
 
   it("withoutUser drops the flag and its value, leaving the rest in order", () => {

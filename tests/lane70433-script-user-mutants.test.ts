@@ -2,6 +2,7 @@
 // tests/scripts-user.test.ts lets through. scriptUser is called directly; checkScriptDb gets a
 // stub client (no database, no network) and a process.exit that throws, so a refusal is seen.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { processEnv } from "./child-env";
 import { checkScriptDb, scriptUser, ScriptUserError } from "../scripts/script-user.mjs";
 
 const OWNER = "ownerownerow";
@@ -37,8 +38,8 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("scriptUser: the uid shape", () => {
   it("refuses a short uid even when OWNER_UID is that same short value (S1)", () => {
-    expect(() => scriptUser(["--user", "abc"], { OWNER_UID: "abc" })).toThrow(ScriptUserError);
-    expect(() => scriptUser(["--user", "abcdefghijk"], { OWNER_UID: "abcdefghijk" })).toThrow(ScriptUserError);
+    expect(() => scriptUser(["--user", "abc"], processEnv({ OWNER_UID: "abc" }))).toThrow(ScriptUserError);
+    expect(() => scriptUser(["--user", "abcdefghijk"], processEnv({ OWNER_UID: "abcdefghijk" }))).toThrow(ScriptUserError);
   });
 });
 
