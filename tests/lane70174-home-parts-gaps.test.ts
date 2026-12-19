@@ -31,6 +31,17 @@ vi.mock("react", async (orig) => {
   const real = await orig<typeof import("react")>();
   const same = (a?: unknown[], b?: unknown[]) =>
     !!a && !!b && a.length === b.length && a.every((x, k) => Object.is(x, b[k]));
+  const effect = (fn: () => void | (() => void), deps?: unknown[]) => {
+    const k = H.i++;
+    const s = H.slots[k];
+    if (s && deps && same(s.deps, deps)) return;
+    H.slots[k] = { kind: "effect", deps, cleanup: s?.cleanup };
+    H.effects.push(() => {
+      const slot = H.slots[k];
+      if (typeof slot.cleanup === "function") slot.cleanup();
+      slot.cleanup = fn();
+    });
+  };
   return {
     ...real,
     useState: (init: unknown) => {
@@ -53,17 +64,9 @@ vi.mock("react", async (orig) => {
       H.slots[k] ??= { kind: "ref", ref: { current: init } };
       return H.slots[k].ref;
     },
-    useEffect: (fn: () => void | (() => void), deps?: unknown[]) => {
-      const k = H.i++;
-      const s = H.slots[k];
-      if (s && deps && same(s.deps, deps)) return;
-      H.slots[k] = { kind: "effect", deps, cleanup: s?.cleanup };
-      H.effects.push(() => {
-        const slot = H.slots[k];
-        if (typeof slot.cleanup === "function") slot.cleanup();
-        slot.cleanup = fn();
-      });
-    },
+    useEffect: effect,
+    // production's dock also calls useLayoutEffect (lane 71710); run like useEffect, as lane70405-harness does
+    useLayoutEffect: effect,
     useSyncExternalStore: (_sub: unknown, get: () => unknown) => get(),
     useTransition: () => [false, (fn: () => Promise<unknown>) => void H.pending.push(fn())],
   };
@@ -130,6 +133,12 @@ function root<P>(Comp: (p: P) => unknown, props: P) {
   return {
     tree: () => tree,
     async settle() {
+      // Lane 71710: production's confirm awaits the sheet's exit (dock.tsx useLeave), which starts
+      // in an effect, so renders run between the microtasks before the pending work is awaited.
+      for (let k = 0; k < 30; k++) {
+        await Promise.resolve();
+        render();
+      }
       for (let k = 0; k < 5; k++) {
         await Promise.all(H.pending.splice(0));
         await Promise.resolve();
@@ -265,7 +274,7 @@ describe("70174: the dock's picker and confirm (dock.tsx ActionSheet)", () => {
     const { ActionDock } = await import("@/app/(app)/home/dock");
     const dock = root(ActionDock as never, { playlists: PLAYLISTS, backupPref: false, syncedAt: null } as never);
     const btn = all(dock.tree()).find((e) => e.type === "button" && Array.isArray(e.props.children) && (e.props.children as unknown[]).includes(label))!;
-    (btn.props.onClick as (e: unknown) => void)({ currentTarget: {} });
+    (btn.props.onClick as (e: unknown) => void)({ currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) } }); // production's dock reads the pressed pill's box (dock-motion.ts pointOf)
     dock.render();
     const el = all(dock.tree()).find((e) => typeof e.type === "function" && (e.type as { name: string }).name === "ActionSheet")!;
     const r = root(el.type as never, el.props as never);
@@ -280,7 +289,8 @@ describe("70174: the dock's picker and confirm (dock.tsx ActionSheet)", () => {
       return all(row.props.children).find((c) => typeof c.type === "function" && (c.type as { name: string }).name === "SelectionBadge")!.props as { baseIdx: number; otherIdx: number };
     };
     const group = (g: "Base" | "Subtract") => {
-      const b = els().find((e) => e.type === "button" && typeof e.props.children === "string" && (e.props.children as string).startsWith(g))!;
+      // production's group button holds [label, count] (lane 71710; main rendered one string)
+      const b = els().find((e) => e.type === "button" && Array.isArray(e.props.children) && e.props.children[0] === g)!;
       (b.props.onClick as () => void)();
       r.render();
     };
@@ -372,7 +382,7 @@ describe("70174: control (each piece's path that no mutant above touches)", () =
     const { ActionDock } = await import("@/app/(app)/home/dock");
     const dock = root(ActionDock as never, { playlists: [{ id: "p1", name: "One", trackCount: 10, image: null }], backupPref: false, syncedAt: null } as never);
     const btn = all(dock.tree()).find((el) => el.type === "button" && Array.isArray(el.props.children) && (el.props.children as unknown[]).includes("Resume"))!;
-    (btn.props.onClick as (ev: unknown) => void)({ currentTarget: {} });
+    (btn.props.onClick as (ev: unknown) => void)({ currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) } }); // production's dock reads the pressed pill's box (dock-motion.ts pointOf)
     dock.render();
     const el = all(dock.tree()).find((x) => typeof x.type === "function" && (x.type as { name: string }).name === "ActionSheet")!;
     const r = root(el.type as never, el.props as never);
