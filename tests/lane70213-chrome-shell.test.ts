@@ -243,6 +243,19 @@ describe("70213: chrome.tsx account menu", () => {
     expect(h.stored).toEqual([h.uid]);
   });
 
+  // Lane 71650, finding 71359-4: the avatar enlarges on hover only (chrome.tsx's "enlarging on
+  // hover"). useState hands back its initial value here, so `hover` is false: the avatar at rest.
+  it("at rest (not hovered) the avatar sits at scale(1) with the 2px ring", () => {
+    stubWindow(1280);
+    stubDocument();
+    const span = walk(accountMenu(null)).find(
+      (e) => e.type === "span" && walk(e.props.children).some((c) => (c.type as { name?: string })?.name === "Avatar"),
+    );
+    const style = span!.props.style as { transform: string; boxShadow: string };
+    expect(style.transform).toBe("scale(1)");
+    expect(style.boxShadow).toBe("0 0 0 2px rgb(150, 150, 158)");
+  });
+
   it("an avatar tint that lands after the image changed (effect cleaned up) is dropped", () => {
     const win = stubWindow(1280);
     const images: { onload?: () => void; src?: string }[] = [];

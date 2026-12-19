@@ -47,10 +47,12 @@ const H = vi.hoisted(() => {
     allDaily: [] as unknown[],
     held: null as unknown,
     refetches: 0,
-    pair: null as null | { d: { onSettle: (s: unknown, h: unknown) => void } },
+    pair: null as null | { d: { onSettle: (s: unknown, h: unknown) => void; onStart: (libStarting: boolean) => void } },
     toasts: [] as string[],
     events: [] as { kind: string; meta: string }[],
     listeners: new Map<string, (() => void)[]>(),
+    perf: false, // lane 71650 (71356-15): searchPerfEnabled's answer
+    probes: [] as string[], // lane 71650 (71356-15): the index each startSearchProbe was handed
   };
 });
 
@@ -116,7 +118,13 @@ vi.mock("@/lib/metrics-client", () => ({
   recordAppEvent: (kind: string, meta: string) => void H.events.push({ kind, meta }),
   discardMetrics: () => {},
 }));
-vi.mock("@/lib/search-perf", () => ({ searchPerfEnabled: () => false, startSearchProbe: () => () => {} }));
+vi.mock("@/lib/search-perf", () => ({
+  searchPerfEnabled: () => H.perf,
+  startSearchProbe: (_q: string, index: string) => {
+    H.probes.push(index);
+    return () => {};
+  },
+}));
 vi.mock("@/lib/search-cache", () => ({
   idbKV: () => ({}),
   slotFor: () => "slot",
@@ -300,6 +308,7 @@ beforeEach(() => {
     slots: [], i: 0, effects: [], dirty: false, phone: false, playing: null, playingAt: T0,
     refresh: [], dayCalls: [], days: new Map(), allTimeRows: "fail", dailyCalls: 0,
     allDaily: STRIP, held: null, refetches: 0, pair: null, toasts: [], events: [], listeners: new Map(),
+    perf: false, probes: [],
   });
   const store = new Map<string, string>();
   vi.stubGlobal("sessionStorage", {
@@ -679,5 +688,95 @@ describe("70174: the search (den-home.tsx groups memo, the phone's scope)", () =
     await flush();
     console.log(`D14: after leaving search the strip shows ${cards().selected} (want ${B})`);
     expect(cards().selected).toBe(B);
+  });
+});
+
+// Lane 71650, finding 71356-12: the selected row's outside click (den-home.tsx selRow's pointerdown
+// listener). A click elsewhere clears the row's wash; a click in a row, the context menu or a
+// dialog keeps it, so the row a context menu acts on stays marked (CONVENTIONS.md). No test DOM:
+// the target is an instance of a stub Element whose closest() answers `inside`.
+describe("71650: the selected row's outside click (den-home.tsx selRow, 71356-12)", () => {
+  const rowEls = () => {
+    const all: El[] = [];
+    walk(tree, all);
+    return all.filter((e) => e.type === "tr" && String(e.props.className).includes("den-rowstate"));
+  };
+  const marked = () => rowEls().filter((e) => String(e.props.className).includes("den-rowsel")).length;
+  let inside = false;
+  const closestAsked: string[] = [];
+  /** Mount on a pointer device, click the first row, and hand back a pointerdown on the page. */
+  async function selectFirstRow() {
+    vi.stubGlobal("window", { matchMedia: (q: string) => ({ matches: q === "(hover: hover)" }) });
+    vi.stubGlobal(
+      "Element",
+      class {
+        closest(sel: string) {
+          closestAsked.push(sel);
+          return inside ? {} : null;
+        }
+      },
+    );
+    await mount();
+    (rowEls()[0].props.onClick as () => void)();
+    render();
+    expect(marked()).toBe(1);
+    return (onRow: boolean) => {
+      inside = onRow;
+      const target = new (globalThis as unknown as { Element: new () => object }).Element();
+      for (const fn of H.listeners.get("pointerdown") ?? []) (fn as (e: unknown) => void)({ target });
+      render();
+    };
+  }
+  beforeEach(() => {
+    inside = false;
+    closestAsked.length = 0;
+  });
+
+  it("a pointerdown outside every row and menu clears the selected row", async () => {
+    const down = await selectFirstRow();
+    down(false);
+    console.log(`71356-12: marked rows after an outside pointerdown = ${marked()} (want 0)`);
+    expect(closestAsked.length).toBe(1);
+    expect(marked()).toBe(0);
+  });
+
+  it("a pointerdown on a .den-rowstate row (or the menu) keeps the selected row marked", async () => {
+    const down = await selectFirstRow();
+    down(true);
+    console.log(`71356-12: marked rows after a pointerdown in a row = ${marked()} (want 1), closest(${closestAsked[0]})`);
+    expect(closestAsked[0]).toContain(".den-rowstate");
+    expect(marked()).toBe(1);
+  });
+});
+
+// Lane 71650, finding 71356-15: the lb-perf readout's index label (den-home.tsx indexStatus). A
+// library request starting turns "fallback" into "fetching"; a set built from the browser's copy
+// stays "idb" until the network lands. Read off the index the next query's probe is handed.
+describe("71650: the lb-perf index label when the library starts (den-home.tsx onStart, 71356-15)", () => {
+  async function probeAfterStart(q: string) {
+    H.pair!.d.onStart(true);
+    island().onQuery(q);
+    render();
+    await flush();
+    return H.probes.at(-1);
+  }
+
+  it("from fallback, a library request starting labels the next query fetching", async () => {
+    H.perf = true;
+    await mount();
+    const got = await probeAfterStart("a");
+    console.log(`71356-15: index after onStart(true) from fallback = ${got} (want fetching)`);
+    expect(got).toBe("fetching");
+  });
+
+  it("from idb (only the stored copy built the set), a library request starting keeps idb", async () => {
+    H.perf = true;
+    await mount();
+    H.pair!.d.onSettle({ status: "idb", build: true, playsKnown: true, lib: null, hist: HIST }, null);
+    render();
+    await flush();
+    const got = await probeAfterStart("a");
+    console.log(`71356-15: index after onStart(true) from idb = ${got} (want idb)`);
+    expect(got).toBe("idb");
   });
 });
