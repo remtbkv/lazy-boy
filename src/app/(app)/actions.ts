@@ -548,7 +548,9 @@ export async function removeFromPlaylistAction(
     }
     await sp.removeFromPlaylist(playlistId, uri);
     try {
-      for (const at of keep) await sp.addItemsAt(playlistId, [uri], at);
+      // Patient: the DELETE took every copy, so a rate limit here must be waited out, not
+      // answered by the fast client's give-up (lane 71805, audit 71804 F3).
+      for (const at of keep) await sp.patientResources.addItemsAt(playlistId, [uri], at);
     } catch {
       await store.removeCachedPlaylistTrack(playlistId, uri).catch(() => {});
       revalidatePath(`/playlists/${playlistId}`);

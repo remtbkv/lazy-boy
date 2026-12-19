@@ -26,7 +26,8 @@ export class Service {
   readonly resources: Resources;
   // Always patient, for writes that must finish whatever client the caller asked for: Save
   // queue's playlist write runs after the walk has skipped the device past every queued song,
-  // and its volume restore after the walk muted the device.
+  // and its volume restore after the walk muted the device; Remove's put-back of the copies
+  // Spotify's DELETE took with the one removed (lane 71805, audit 71804 F3).
   readonly patientResources: Resources;
   // `patient` rides out rate limits for background bulk work (e.g. cleaning a
   // playlist); forwarded to Resources/HttpClient. Interactive callers omit it so
