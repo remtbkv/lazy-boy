@@ -57,12 +57,16 @@ beforeEach(async () => {
   vi.setSystemTime(NOW);
   await resetStore();
   await store.setUserTzOffset(-300);
-  // Twenty days, five plays each, from 19 days ago to this morning.
-  for (let d = 19; d >= 0; d--) await store.recordPlays(plays(new Date(NOW - d * DAY - 3 * 3_600_000).toISOString(), 5));
-});
+  // Twenty days, five plays each, from 19 days ago to this morning, in one write (twenty calls
+  // passed the 10 s hook limit on a loaded machine).
+  const seed: PlayRecord[] = [];
+  for (let d = 19; d >= 0; d--) seed.push(...plays(new Date(NOW - d * DAY - 3 * 3_600_000).toISOString(), 5));
+  await store.recordPlays(seed);
+}, 60_000);
 afterEach(() => vi.useRealTimers());
 
-describe("71738 row 2: the Home payload rebuild reads only the days that can change", () => {
+// 60 s a case: each runs several full rebuilds, which passed the 15 s default under load average ~94.
+describe("71738 row 2: the Home payload rebuild reads only the days that can change", { timeout: 60_000 }, () => {
   it("the first build (no prior payload) and a sync that lands today's plays: windowed equals full", async () => {
     await windowed();
     await store.recordPlays(plays(noonAgo(0), 2));
