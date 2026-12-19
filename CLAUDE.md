@@ -94,6 +94,10 @@ src/app/api/admin/requests/  the Zenbook approver's API (lane 71775; APPROVER_SE
                          join requests in one state, POST [id] {action} moves one along
                          lib/request-states.ts (409 for an illegal move); `approve` provisions the
                          friend as invite.mjs --approve does (lib/approve-request.ts)
+                         [lane 71796: rem_ok and reject only under APPROVAL_CHANNEL=email]
+src/app/(app)/admin/requests/  Rem's join requests page (lane 71796, admin only): Approve (robot),
+                         Added, Decline, Copy link; lib/admin-requests.ts. The tick's Zenbook
+                         reply carries the waiting counts (join, robot) for the ntfy push
 src/app/api/cron/usage-check/  Turso quota guard (logic in lib/usage-check.ts): real usage vs
                          month pace, 500 on breach. Its reconciliation feeds /usage; the daily
                          route runs it every day. docs/READ_QUOTA.md
@@ -225,6 +229,8 @@ ops/zenbook-approver/    the join-request approver for the Zenbook (lanes 71775/
                          headless chromium on a saved login (selectors TODO until checked
                          against the real tab); its own package.json, tests run there with
                          `npm ci && node --test`, outside the root npm test
+                         [lane 71796: on-ping.sh, notify.sh (ntfy push), login-on-mac.mjs; no
+                         timer, ops/zenbook-cron/ping.sh starts it; README.md]
 scripts/backfill-from-backstop.mjs  replay the Zenbook backstop recorder's captured plays
                          into the primary (the loss-repair path; recorder lives on the
                          Zenbook at ~/lazyboy-recorder, lazyboy-recorder.timer, hourly from

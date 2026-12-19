@@ -105,6 +105,21 @@ cross-user exposure are at the end.
   users row or listening data is in any answer. A leaked copy lets its holder approve requests
   into the free places (each still needs its address on Spotify's list to sign in); rotate both
   copies together.
+  [Lane 71796, Dec 19: under the default `APPROVAL_CHANNEL` push the secret no longer carries Rem's
+  decision. `rem_ok` and `reject` answer 403, and GET lists only `rem_ok`, `allowlisted` and
+  `allowlist_blocked`, the requests Rem already approved on `/admin/requests` (his session and the
+  admin flag). A leaked copy then lets its holder finish only what Rem approved, not approve a
+  stranger or read the waiting requests' names and e-mails. The sentence above holds again under
+  `APPROVAL_CHANNEL=email`.]
+- **The ntfy topic** (lane 71796): `~/lazyboy-approver/ntfy_topic` on the Zenbook (mode 600) and
+  Rem's phone. ntfy.sh calls the topic "essentially a password": a holder can read and send its
+  pushes. A push carries a count of waiting requests or a fixed block line, never a name, an e-mail
+  or a decision; the tap opens `/admin/requests`, which needs Rem's own session.
+- **The dashboard session** (lane 71796, robot mode): `~/lazyboy-approver/spotify-state.json` and
+  `spotify-ua.txt` on the Zenbook (mode 600), Rem's whole Spotify web session. Never in a backup:
+  `ops/zenbook-backup/backup.py` reads nothing under `~/lazyboy-approver`
+  (tests/lane71796-approver-push.test.ts pins it). Rem's password never goes to the Zenbook
+  (`ops/zenbook-approver/login-on-mac.mjs`).
 - **CSRF.** Auth.js protects its routes; Next.js server actions are POST-only with origin checks. The
   POST route handlers (`/api/sync`, `/api/playlists/sync`, `/api/playlists/[id]/tracks`,
   `/api/metrics`) check no origin: they rely on the session cookie's `SameSite=Lax` (Auth.js's default, not overridden in
