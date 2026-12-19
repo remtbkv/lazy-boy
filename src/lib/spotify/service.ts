@@ -265,12 +265,11 @@ export class Service {
       // stepped over below and not saved.
       const playingItem = async () => {
         const s = await this.resources.playbackState();
-        return s?.trackUri ? { id: s.trackId, uri: s.trackUri } : null;
+        return s?.trackUri ? { id: s.trackId, uri: s.trackUri, progressMs: s.progressMs } : null;
       };
       type Item = NonNullable<Awaited<ReturnType<typeof playingItem>>>;
-      const advance = async (prevUri: string): Promise<Item | null> => {
-        await this.resources.nextTrack();
-        await sleep(300);
+      // After a skip: wait while the player still reports the song skipped from (`stalled`).
+      const moved = async (stalled: (s: Item) => boolean): Promise<Item | null> => {
         // Wait for the track to actually change; nudge again if it stalls. DEADLINED:
         // with repeat-one on the device, `next` replays the same id forever and this
         // inner loop used to spin unboundedly at 1-2 Spotify calls per 150ms — a runaway
@@ -279,7 +278,7 @@ export class Service {
         let next = await playingItem();
         let nudgedAt = Date.now();
         const stuckAt = Date.now();
-        while (next && next.uri === prevUri) {
+        while (next && stalled(next)) {
           if (Date.now() - stuckAt > 15_000) {
             throw new Error("queue walk stalled — same track keeps playing (repeat-one on?)");
           }
@@ -293,8 +292,18 @@ export class Service {
         }
         return next;
       };
+      const advance = async (prevUri: string): Promise<Item | null> => {
+        await this.resources.nextTrack();
+        await sleep(300);
+        return moved((s) => s.uri === prevUri);
+      };
 
-      let curr = await playingItem();
+      // The first skip's read waits too (finding 71785-5): the song that was playing, at or
+      // past where it was, is a read Spotify has not updated yet or a skip the device dropped,
+      // and was saved as the first entry while the first queued song went unread. The same
+      // song back near its start is a queued copy of it, and is the first entry. Tradeoff: a
+      // walk started in a song's first second cannot tell the two apart, and skips that copy.
+      let curr = await moved((s) => s.uri === currentUri && s.progressMs + 1000 >= position);
       let n = 0;
       while (curr && n <= MAX + 5) {
         if (curr.uri === SENTINEL_URI) {
