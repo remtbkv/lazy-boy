@@ -269,7 +269,11 @@ every friend with one redeploy.
 4. `node scripts/invite.mjs --approve <request id>`: reserves the uid, creates `lb-u-<uid>`
    with the Keychain's platform token, applies the user schema and its four `meta` keys, marks
    the row `invited` and prints the join link (14 days). `--decline <request id>` drops a
-   request; `--revoke <uid>` withdraws an unclaimed invite and destroys its databases (a restore's too).
+   request; `--revoke <uid>` withdraws an unclaimed invite and destroys its databases (a restore's too). It
+   moves the row from `invited` back to `provisioning` before the destroy, so a sign-in landing
+   during the withdrawal claims nothing, and one that landed first keeps the account and the
+   withdrawal refuses (lane 71712 finding 6; lane 71760, 71724 F5). A failed destroy leaves the
+   row `provisioning` until the next withdrawal finishes it.
 5. The friend connects, from the browser that filled in the form or through the link; their
    sign-in claims the invite once, by compare-and-set (`claimInvite`; T9,
    `tests/isolation/claim-signin.test.ts`). An unclaimed invite expires on its 14th day.
