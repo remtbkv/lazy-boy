@@ -22,8 +22,9 @@ Tests: `tests/lane71778-approver-loop.test.ts`, `tests/lane71778-mail-notice.tes
 
 1. `GET /api/admin/requests?state=pending`. Each request without an approval mail yet gets one
    (`[LB-<id>]` in the subject); its messageId goes into `state.json`.
-2. `readDecisions()`: Rem's authenticated replies. A reply counts only for a request still pending, so
-   the first reply wins and a reply read again on a later pass changes nothing. "ok" POSTs `rem_ok`,
+2. `readDecisions({known})`, `known` = the pending requests mailed so far (no IMAP session when there
+   are none): Rem's authenticated replies. A reply counts only for a request still pending, so the
+   first reply wins and a reply read again on a later pass changes nothing. "ok" POSTs `rem_ok`,
    "no" POSTs `reject`.
 3. Requests in `allowlisted` get `approve`. Requests in `rem_ok` are added to User Management, then
    get `allowlisted` and `approve`. This step runs every pass while something is in flight and every
