@@ -114,7 +114,10 @@ function record(
   forPage?: string,
   forPv?: string,
 ): void {
-  if (buffer.length >= MAX_BUFFER) return;
+  // Started with no view on screen = after discardMetrics, before the next setPage: drop it. That
+  // includes a vital resolving then, like the CLS web-vitals reports on the hide after the reload's
+  // pagehide, which would go out under the next user's cookie (finding 70952-5).
+  if (buffer.length >= MAX_BUFFER || (started && !page)) return;
   const view = forPv || pv;
   const tagged = view ? (meta ? `${PV_TAG}${view}|${meta}` : `${PV_TAG}${view}`) : meta;
   // `at` = observation time. Without it the store stamped a whole sitting's events with
