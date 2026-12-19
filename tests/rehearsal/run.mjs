@@ -96,7 +96,7 @@ H.join = async (tag, { connect = true } = {}) => {
   await page.fill('input[name="name"]', p.displayName);
   await page.check('input[name="agree"]');
   await page.getByRole("button", { name: "Ask to join" }).click();
-  await page.waitForSelector("text=Your request is in");
+  await page.waitForSelector("text=on the list");
   const [r] = look(H.files().app, "SELECT id FROM requests WHERE email = ?", p.email);
   const out = runScript(dir, H.P.stores, "scripts/invite.mjs", ["--approve", String(r.id)], {
     LAZYBOY_ORIGIN: H.P.origin,
@@ -112,7 +112,7 @@ H.join = async (tag, { connect = true } = {}) => {
   if (!connect) return profile;
   const second = await profile.ctx.newPage();
   await second.goto(link);
-  await second.waitForSelector("text=Rem approved your request");
+  await second.waitForSelector("text=Connect the Spotify account that uses");
   await second.close();
   const home = await signIn(profile, tag, { fromJoin: true });
   await home.close();
