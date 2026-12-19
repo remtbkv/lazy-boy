@@ -83,7 +83,8 @@ For full `AUTH_URL` / redirect-URI details, see `.env.example` and the comment o
 
 ## Inviting a friend
 
-Up to four friends (Spotify's development mode allows five accounts, yours included), with
+Up to five friends (Spotify's Personal tier allows the app owner plus five others; it was five accounts in
+all until December 2026), with
 `SIGNUPS=invite` in the deployment's environment:
 
 1. **They request**: send them to `/join`. They enter the e-mail on their Spotify account (a name

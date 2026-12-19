@@ -293,7 +293,7 @@ token row in `lazyboy.meta`, which Phase 2 keeps for a week after the move:
 ## Inviting a friend (multi-user Phase 4a; PLAN §12.1 as RULINGS Oct 15 12:46 PM rule it)
 
 Two gates, both needed: Spotify's User Management list (five accounts in development mode, Rem's
-included) and an invite in the app database. Production runs `SIGNUPS=invite`; `owner` freezes
+included; since Dec 2026 the owner plus five others, lane 71794) and an invite in the app database. Production runs `SIGNUPS=invite`; `owner` freezes
 every friend with one redeploy.
 
 1. The friend asks at `/join`: the e-mail on their Spotify account, a name or none, and the

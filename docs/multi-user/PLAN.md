@@ -151,6 +151,8 @@ skeleton, so none of these needed a choice:
   database without being copied or rebuilt. Telemetry stays on the Zenbook and gains a nullable user
   column (A §2.1, B §4.1, C §2.2; 01a §8.1 recommended it first).
 - **Five accounts**, Rem included; past five, people run their own copies (A §0.1, B T1, C T1).
+  Dec 19, 2026 (lane 71794, Spotify-terms change 71779 C7): Spotify's Personal tier now allows the
+  owner plus five others, so `SEATS = 6`; CAPACITY.md's bound was worked out for five.
 - **A user id and a session epoch on the session cookie**, checked on every request in the one
   app-database query that also reads the token; a cookie without an id is refused, which ends the
   pre-guard sessions for good (01e §5.1).

@@ -2,7 +2,7 @@
 // leaves an e-mail (required, the one on their Spotify account) and a name (optional, a filler
 // when blank), having been shown the privacy policy and terms and accepted them. A stranger must
 // not be able to fill it: the door is shut under SIGNUPS=owner, the open requests are capped, the
-// form takes a few requests an hour app-wide, and it closes once five people hold places. It never
+// form takes a few requests an hour app-wide, and it closes once six people hold places. It never
 // creates a database or calls anything outside the app database.
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -94,6 +94,7 @@ describe("the request form's storage", () => {
 
   // Lane 71775: six places, Rem and five friends (User Management's five, the owner not counted).
   it(`closes once ${SEATS} people hold places (Rem and five friends, Spotify's User Management cap)`, async () => {
+    expect(SEATS).toBe(6); // the owner plus five others (lane 71794, 71779 C7)
     for (const [i, status] of ["active", "invited", "needs_reconnect", "disabled", "provisioning"].entries()) {
       await seedUser(db.raw(), { uid: `${"bcdef"[i]}`.repeat(12), status });
     }

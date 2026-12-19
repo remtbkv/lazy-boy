@@ -13,7 +13,7 @@ export default function PrivacyPage() {
       <h1>Privacy Policy</h1>
       <p>Last updated {TERMS_DATE}.</p>
       <p>
-        Lazy Boy is a free, non-commercial app that Rem Turatbekov runs for himself and up to four
+        Lazy Boy is a free, non-commercial app that Rem Turatbekov runs for himself and up to five
         friends. This page says what it does with your data. Lazy Boy collects and uses your data
         only as this policy describes, and asking to join or connecting your Spotify account means
         you agree to it and to the <Link href="/terms">Terms of Use</Link>.

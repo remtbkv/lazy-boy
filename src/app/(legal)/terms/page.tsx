@@ -64,7 +64,7 @@ export default function TermsPage() {
 
       <h2>Leaving</h2>
       <p>
-        Lazy Boy has room for five people, Rem included, and Rem decides who joins. You can log out
+        Lazy Boy has room for six people, Rem included, and Rem decides who joins. You can log out
         or disconnect at any time; the <Link href="/privacy">Privacy Policy</Link> says how, and
         what happens to your data. Questions go to{" "}
         <a href="mailto:remtbkv@gmail.com">remtbkv@gmail.com</a>.
