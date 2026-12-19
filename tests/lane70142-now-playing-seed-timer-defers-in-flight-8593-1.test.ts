@@ -7,7 +7,7 @@
 // right after it lands.
 // Real: PollLoop and planNextPoll. Stubbed: the poll (3 s round trip, a song mid-track).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PollLoop, type PolledPlaying, type PollOutcome } from "@/lib/now-playing-poll";
+import { PollLoop, STEADY_MS, type PolledPlaying, type PollOutcome } from "@/lib/now-playing-poll";
 
 const song: PolledPlaying = { track: { id: "a" }, isPlaying: true, progressMs: 10_000, durationMs: 400_000 };
 
@@ -41,9 +41,10 @@ describe("8593-1: a seeded restart whose timer comes due before the old request 
     await vi.advanceTimersByTimeAsync(100);
     loop.stop(); // another tab took the lead
     await vi.advanceTimersByTimeAsync(100);
-    // This tab gets the lead back with the other leader's broadcast, 5.5 s old: the seeded timer
+    // This tab gets the lead back with the other leader's broadcast, 500 ms short of STEADY_MS old (14.5 s
+    // from Phase 4a, 5.5 s before it): the seeded timer
     // is due in 500 ms, at 700, while the request sent at 0 is out until 3000.
-    loop.start({ playing: song, at: Date.now() - 5500 });
+    loop.start({ playing: song, at: Date.now() - (STEADY_MS - 500) });
     await vi.advanceTimersByTimeAsync(30_000);
     const during = sent.length;
     loop.stop();
@@ -52,11 +53,11 @@ describe("8593-1: a seeded restart whose timer comes due before the old request 
     expect(seen.maxInFlight).toBe(1);
     // The timer due at 700 becomes the poll at the landing (3000), then one per STEADY_MS after
     // each landing.
-    expect(sent).toEqual([0, 3000, 12000, 21000, 30000]);
+    expect(sent).toEqual([0, 3000, 21000]);
     expect(sent.length - during).toBe(0);
   });
 
-  // Control: the same restart with a fresh seed (timer due at 6200, after the landing at 3000)
+  // Control: the same restart with a fresh seed (timer due at 15200, after the landing at 3000)
   // keeps one request in flight and one chain. 02f718b's clear in run() holds this; the fix must
   // leave it green.
   it("control: a fresh seed keeps one request in flight and one chain", async () => {
@@ -69,7 +70,7 @@ describe("8593-1: a seeded restart whose timer comes due before the old request 
     await vi.advanceTimersByTimeAsync(30_000);
     loop.stop();
     expect(seen.maxInFlight).toBe(1);
-    // The landing at 3000 replaces the seeded timer: 9000, 18000, 27000.
-    expect(sent).toEqual([0, 9000, 18000, 27000]);
+    // The landing at 3000 replaces the seeded timer: 18000, then 36000 past the window.
+    expect(sent).toEqual([0, 18000]);
   });
 });

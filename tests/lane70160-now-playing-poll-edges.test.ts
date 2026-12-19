@@ -99,9 +99,9 @@ describe("PollLoop edges", () => {
     loop.start();
     await vi.advanceTimersByTimeAsync(100);
     loop.wake();
-    await vi.advanceTimersByTimeAsync(7_500);
+    await vi.advanceTimersByTimeAsync(16_500); // STEADY_MS is 15 s from Phase 4a (6 s before)
     loop.stop();
-    expect(c.sent).toEqual([0, 7_000]);
+    expect(c.sent).toEqual([0, 16_000]);
   });
 
   it("a kick queued before a stop does not fire after a seeded restart", async () => {
@@ -114,19 +114,19 @@ describe("PollLoop edges", () => {
     loop.start({ playing: playing("a", 10_000, 200_000), at: Date.now() }); // ...and back, seeded
     await vi.advanceTimersByTimeAsync(5_000);
     loop.stop();
-    // The request out lands at 1 s and its schedule replaces the seed's: the next poll is at 7 s,
+    // The request out lands at 1 s and its schedule replaces the seed's: the next poll is at 16 s,
     // nothing at 1 s.
     expect(c.sent).toEqual([0]);
   });
 
-  it("a seeded start counts the seed's age: a 4 s old state polls 2 s later", async () => {
+  it("a seeded start counts the seed's age: a 4 s old state polls 11 s later (15 s STEADY_MS)", async () => {
     vi.setSystemTime(10_000);
     const c = counting(10);
     const loop = new PollLoop(c.poll, () => true);
     loop.start({ playing: playing("a", 10_000, 200_000), at: Date.now() - 4_000 });
-    await vi.advanceTimersByTimeAsync(2_100);
+    await vi.advanceTimersByTimeAsync(11_100);
     loop.stop();
-    expect(c.sent).toEqual([12_000]);
+    expect(c.sent).toEqual([21_000]);
   });
 
   it("start() on a running loop starts no second chain", async () => {
@@ -141,7 +141,7 @@ describe("PollLoop edges", () => {
     await vi.advanceTimersByTimeAsync(57_000);
     loop.stop();
     plain.stop();
-    expect(control.sent.length).toBeGreaterThanOrEqual(9);
+    expect(control.sent.length).toBeGreaterThanOrEqual(4); // one per 15 s STEADY_MS + 10 ms
     expect(c.sent).toEqual(control.sent);
   });
 

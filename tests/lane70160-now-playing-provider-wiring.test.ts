@@ -328,14 +328,14 @@ describe("the leader's schedule through the provider", () => {
     expect(npCalls).toHaveLength(1);
   });
 
-  it("a visible follower starved of states takes the lead within ~36 s (the rescue)", async () => {
+  it("a visible follower starved of states takes the lead within ~90 s (the rescue: checked every 2 x STEADY_MS, claims past 4 x, 15 s from Phase 4a)", async () => {
     await mount(); // visible: leads, polls once
     expect(npCalls).toHaveLength(1);
     respond = () => "hold"; // nothing more lands
     // A window in front takes the lock, then goes behind another app (its tab stays "visible").
     locks.request(lockName, { steal: true }, () => new Promise<void>(() => {})).catch(() => {}); // stolen back
     await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(40_000);
+    await vi.advanceTimersByTimeAsync(100_000);
     expect(npCalls.length).toBeGreaterThanOrEqual(2);
   });
 

@@ -170,10 +170,12 @@ describe("70160-1: two visible tabs hold the budget's now-playing floor", () => 
     it(`${mode} (${F / 1000} s floor): after the second tab opens, no two polls are under the floor apart`, async () => {
       const { npCalls, mount } = await setup(F);
       await mount(); // tab A leads and polls at 0
-      await vi.advanceTimersByTimeAsync(10_000);
-      await mount(); // tab B opens in front at 10 s: it takes the lead and, its state 10 s old, polls at once
+      await vi.advanceTimersByTimeAsync(16_000);
+      // tab B opens in front at 16 s: it takes the lead and, its state 16 s old (over the 15 s
+      // STEADY_MS of Phase 4a; 10 s over 6 s before it), polls at once
+      await mount();
       const opened = npCalls.length;
-      expect(npCalls.slice(0, 2)).toEqual([0, 10_000]);
+      expect(npCalls.slice(0, 2)).toEqual([0, 16_000]);
       await vi.advanceTimersByTimeAsync(TEN_MIN);
       const after = npCalls.slice(opened - 1);
       // One tab's count over the ten minutes from B's first poll: one poll per floor, plus that first one.
@@ -185,25 +187,25 @@ describe("70160-1: two visible tabs hold the budget's now-playing floor", () => 
     const F = NOW_PLAYING_MIN_POLL_MS.freeze;
     const { npCalls, floor, mount } = await setup(0); // normal: A's own replies carry no floor
     await mount();
-    await vi.advanceTimersByTimeAsync(10_000);
-    await mount(); // B leads from 10 s; A follows on B's broadcasts
+    await vi.advanceTimersByTimeAsync(16_000);
+    await mount(); // B leads from 16 s (A's state over the 15 s STEADY_MS old); A follows on B's broadcasts
     await vi.advanceTimersByTimeAsync(20_000);
-    floor.ms = F; // the budget moves to freeze: only B's replies say so
-    await vi.advanceTimersByTimeAsync(6_000);
-    const first = npCalls.findIndex((t) => t > 30_000); // B's first reply with the floor
+    floor.ms = F; // the budget moves to freeze at 36 s: only B's replies say so
+    await vi.advanceTimersByTimeAsync(15_000);
+    const first = npCalls.findIndex((t) => t > 36_000); // B's first reply with the floor (46 s)
     await vi.advanceTimersByTimeAsync(TEN_MIN);
     const after = npCalls.slice(first);
     expect({ polls: after.length, under: gaps(after).filter((g) => g < F) }).toEqual({ polls: TEN_MIN / F + 1, under: [] });
   });
 
-  it("control, normal: two visible tabs poll on the 6 s cadence, the rescue never claims (timing as before)", async () => {
+  it("control, normal: two visible tabs poll on the 15 s cadence (Phase 4a), the rescue never claims", async () => {
     const { npCalls, mount } = await setup(NOW_PLAYING_MIN_POLL_MS.normal);
     await mount();
     await vi.advanceTimersByTimeAsync(10_000);
     await mount();
     const opened = npCalls.length;
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(gaps(npCalls.slice(opened - 1))).toEqual(Array(10).fill(6_000));
+    expect(gaps(npCalls.slice(opened - 1))).toEqual(Array(4).fill(15_000));
   });
 
   it("freeze, two windows, the leader hidden and silent: the visible follower still rescues, after 4 poll periods at the floor", async () => {
@@ -216,7 +218,9 @@ describe("70160-1: two visible tabs hold the budget's now-playing floor", () => 
     expect(bLeads).toBe(true);
     await vi.advanceTimersByTimeAsync(229_000); // 230 s: A's state is 230 s old, under 4 x 60 s
     expect(npCalls).toEqual([0]);
-    await vi.advanceTimersByTimeAsync(30_000); // the 12 s rescue tick past 240 s claims
+    // the rescue, checked every 2 x STEADY_MS (30 s from Phase 4a), claims at its 270 s tick: the
+    // 240 s one finds the state 240 s old, not over
+    await vi.advanceTimersByTimeAsync(45_000);
     expect({ bLeads, polls: npCalls.length }).toEqual({ bLeads: false, polls: 2 });
     expect(npCalls[1]).toBeGreaterThan(240_000);
   });

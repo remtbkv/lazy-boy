@@ -107,7 +107,7 @@ describe("70287-2 now-playing: the empty-answer hold asks again at once", () => 
     answers = [song("A"), null, null];
     await mountLeader(); // the per-tab fallback leads and polls at once: A
     expect(shownIds()).toEqual(["A"]);
-    await vi.advanceTimersByTimeAsync(10_000); // the steady poll answers empty (held), then the re-ask
+    await vi.advanceTimersByTimeAsync(17_000); // the 15 s steady poll (Phase 4a) answers empty (held), then the re-ask
     expect(npCalls.length).toBeGreaterThanOrEqual(3);
     expect(npCalls[2] - npCalls[1]).toBeLessThan(1_000);
     expect(shownIds()).toEqual(["A", null]);
@@ -116,7 +116,7 @@ describe("70287-2 now-playing: the empty-answer hold asks again at once", () => 
   it("control: a song that keeps playing stays shown and is polled at the steady cadence", async () => {
     answers = [song("A")];
     await mountLeader();
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(17_000); // past one 15 s steady period (Phase 4a)
     expect(npCalls.length).toBeGreaterThanOrEqual(2);
     expect(shownIds().every((id) => id === "A")).toBe(true);
   });

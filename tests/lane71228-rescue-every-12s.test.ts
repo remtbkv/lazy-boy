@@ -4,6 +4,9 @@
 // existing pin (lane70885-fixed.test.ts "70885-3 pin") steals at 1 s, where a 12 s and an 18 s
 // check both claim at 36 s, so `}, POLL_MS * 3);` at now-playing-context.tsx:548 passed every test.
 // Here B steals just after A's poll at 12 s: a 12 s check claims at 48 s, an 18 s one at 54 s.
+// Converge lane 71710: STEADY_MS is 15 s from Phase 4a, so the period is 15 s, the check every 30 s
+// and the claim past 60 s. B steals just after A's poll at 30 s: a 30 s check claims at 120 s, a
+// 45 s one (POLL_MS * 3) at 135 s.
 // The real provider is tab A (lane 70885's harness in small); tab B is a bare leaderElection.
 // Closes finding 71228-1; landed by lane 71247.
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -97,7 +100,7 @@ const memoryStorage = () => {
 };
 
 describe("71228 C4: the two-window rescue is checked every 12 s", () => {
-  it("B steals right after A's 12 s poll: A, visible, claims at the 48 s check", async () => {
+  it("B steals right after A's 30 s poll: A, visible, claims at the 120 s check", async () => {
     vi.useFakeTimers({ now: 1_000_000 });
     const doc = { visibilityState: "visible", addEventListener: () => {}, removeEventListener: () => {} };
     const locks = new Locks();
@@ -122,15 +125,15 @@ describe("71228 C4: the two-window rescue is checked every 12 s", () => {
     prov.effects = [];
     NowPlayingProvider({ children: null });
     for (const fn of prov.effects) fn();
-    await vi.advanceTimersByTimeAsync(12_100);
-    expect(npCalls).toEqual([0, 6_000, 12_000]); // A leads, visible, on the 6 s cadence
+    await vi.advanceTimersByTimeAsync(30_100);
+    expect(npCalls).toEqual([0, 15_000, 30_000]); // A leads, visible, on the 15 s cadence (Phase 4a)
     const b = { leads: false };
     leaderElection(locks, lockName, true, (lead) => (b.leads = lead)); // window 2's tab steals, then that window is minimized
     await vi.advanceTimersByTimeAsync(100);
     expect(b.leads).toBe(true);
-    await vi.advanceTimersByTimeAsync(47_000 - 12_200); // t = 47 s: the 24 s and 36 s checks found A's state 12 s and 24 s old, not over 24 s
+    await vi.advanceTimersByTimeAsync(119_000 - 30_200); // t = 119 s: the 60 s and 90 s checks found A's state 30 s and 60 s old, not over 60 s
     expect(npCalls).toHaveLength(3);
-    await vi.advanceTimersByTimeAsync(2_000); // t = 49 s: the 48 s check finds it 36 s old and claims
+    await vi.advanceTimersByTimeAsync(2_000); // t = 121 s: the 120 s check finds it 90 s old and claims (a 45 s check would claim at 135 s)
     expect({ bLeads: b.leads, aPolls: npCalls.length }).toEqual({ bLeads: false, aPolls: 4 });
   });
 });

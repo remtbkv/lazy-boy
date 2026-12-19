@@ -244,7 +244,7 @@ describe("two tabs on one channel (71405-3)", () => {
   it("the leader's poll answer appears on the follower, which sends no poll of its own", async () => {
     const { leader, follower } = await twoTabs();
     respond = () => ({ body: { playing: song("B"), u: UID } });
-    await vi.advanceTimersByTimeAsync(7000); // the leader's steady 6 s poll
+    await vi.advanceTimersByTimeAsync(16_000); // the leader's steady 15 s poll (Phase 4a; 6 s before)
     expect(npCalls).toHaveLength(2);
     expect(idsOf(leader.inst)).toContain("B");
     expect(idsOf(follower.inst)).toContain("B");
@@ -254,7 +254,7 @@ describe("two tabs on one channel (71405-3)", () => {
     const { follower } = await twoTabs();
     let finish: () => void = () => {};
     const walk = follower.value.holdDuring(() => new Promise<void>((r) => (finish = r)));
-    await vi.advanceTimersByTimeAsync(15_000); // two of the leader's 6 s polls fall inside
+    await vi.advanceTimersByTimeAsync(31_000); // two of the leader's 15 s polls fall inside (Phase 4a)
     expect(npCalls).toHaveLength(1);
     finish();
     await walk;

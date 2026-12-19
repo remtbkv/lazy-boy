@@ -49,8 +49,8 @@ describe("70120-4: losing and regaining the lead while a request is out", () => 
     await vi.advanceTimersByTimeAsync(30_000);
     console.log(`[8587] polls by 60 s ${during}, after stop ${sent.length - during}, max in flight ${seen.maxInFlight}; sent ${sent.join(",")}`);
     expect(seen.maxInFlight).toBe(1);
-    // One chain: the poll at 0, then one per STEADY_MS from its landing at 1000 (7000, 13000, ...).
-    expect(sent).toEqual([0, 7000, 14000, 21000, 28000, 35000, 42000, 49000, 56000]);
+    // One chain: the poll at 0, then one per STEADY_MS from its landing at 1000 (16000, 32000, 48000: 15 s from Phase 4a).
+    expect(sent).toEqual([0, 16000, 32000, 48000]);
     expect(sent.length - during).toBe(0);
   });
 
@@ -73,7 +73,7 @@ describe("70120-4: losing and regaining the lead while a request is out", () => 
     loop.start();
     await vi.advanceTimersByTimeAsync(60_000);
     loop.stop();
-    expect(sent).toEqual([0, 7000, 14000, 21000, 28000, 35000, 42000, 49000, 56000]);
-    expect(STEADY_MS).toBe(6000);
+    expect(sent).toEqual([0, 16000, 32000, 48000]);
+    expect(STEADY_MS).toBe(15000);
   });
 });

@@ -338,7 +338,7 @@ describe("70885-2 through the provider: the re-claim on a visible stand-down", (
     showA(); // back to A before the rejection lands: A still thinks it leads
     await vi.advanceTimersByTimeAsync(100);
     const before = npCalls.length;
-    await vi.advanceTimersByTimeAsync(10_000); // A visible and playing: the 6 s cadence
+    await vi.advanceTimersByTimeAsync(16_000); // A visible and playing: the 15 s cadence (6 s before Phase 4a)
     expect({ bLeads: b.leads, aPolled: npCalls.length > before }).toEqual({ bLeads: false, aPolled: true });
   });
 
@@ -385,16 +385,17 @@ describe("70885-2 through the provider: the re-claim on a visible stand-down", (
   });
 
   // The doc fix of 70885-3: across two windows the visible tab follows a hidden leader until it
-  // goes 24 s without a fresh state and the rescue (checked every 12 s) claims.
+  // goes 4 x STEADY_MS without a fresh state and the rescue (checked every 2 x STEADY_MS) claims:
+  // 60 s and 30 s from Phase 4a (24 s and 12 s before).
   it("70885-3 pin: two windows, A visible follows hidden B until the staleness rescue, then leads", async () => {
     const { npCalls, locks } = await mountA(); // A polls at 0 and applies that state
     await vi.advanceTimersByTimeAsync(1_000);
     const b = tabB(locks); // window 2's tab steals; A, still visible, stands down (not shown as leader)
     await vi.advanceTimersByTimeAsync(100);
     expect(b.leads).toBe(true); // window 2 is then minimized: B leads hidden, nothing reaches A
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(npCalls).toHaveLength(1); // 21 s: A has not polled
-    await vi.advanceTimersByTimeAsync(16_000); // the 36 s tick finds A's state over 24 s old
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(npCalls).toHaveLength(1); // 61 s: A has not polled (the 60 s check found its state 60 s old, not over)
+    await vi.advanceTimersByTimeAsync(30_000); // the 90 s tick finds A's state over 60 s old
     expect({ bLeads: b.leads, aPolls: npCalls.length }).toEqual({ bLeads: false, aPolls: 2 });
   });
 });

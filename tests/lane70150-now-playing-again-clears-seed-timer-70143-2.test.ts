@@ -41,7 +41,8 @@ describe("70143-2: the landing's again branch clears start(seed)'s pending timer
     await vi.advanceTimersByTimeAsync(100);
     loop.stop(); // another tab took the lead
     await vi.advanceTimersByTimeAsync(100);
-    // This tab gets the lead back with a broadcast 1 s old: the seeded timer is due at 5200,
+    // This tab gets the lead back with a broadcast 1 s old: the seeded timer is due at 14200 (15 s
+    // STEADY_MS from Phase 4a),
     // after the landing at 3000.
     loop.start({ playing: song, at: Date.now() - 1000 });
     await vi.advanceTimersByTimeAsync(100);
@@ -50,8 +51,9 @@ describe("70143-2: the landing's again branch clears start(seed)'s pending timer
     loop.stop();
     console.log(`[70150] max in flight ${seen.maxInFlight}; sent ${sent.join(",")}`);
     expect(seen.maxInFlight).toBe(1);
-    // The kicked poll at 3000 lands at 6000; each next poll is one STEADY_MS after a landing.
-    expect(sent).toEqual([0, 3000, 12000, 21000, 30000]);
+    // The kicked poll at 3000 lands at 6000; each next poll is one STEADY_MS after a landing (21000,
+    // then 39000 past the window).
+    expect(sent).toEqual([0, 3000, 21000]);
   });
 
   // Control: the same kick without the stop and seeded restart. kick() defers to the request out
@@ -64,6 +66,6 @@ describe("70143-2: the landing's again branch clears start(seed)'s pending timer
     await vi.advanceTimersByTimeAsync(30_000);
     loop.stop();
     expect(seen.maxInFlight).toBe(1);
-    expect(sent).toEqual([0, 3000, 12000, 21000, 30000]);
+    expect(sent).toEqual([0, 3000, 21000]);
   });
 });
