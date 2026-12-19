@@ -183,7 +183,21 @@ describe("PollLoop", () => {
     loop.start();
     await vi.advanceTimersByTimeAsync(60_000);
     loop.stop();
-    expect(n).toBe(1 + Math.floor(60_000 / PAUSED_MS)); // 5
+    expect(n).toBe(1 + Math.floor(60_000 / PAUSED_MS)); // 2
+  });
+
+  it("paused and idle wait 60 s: an idle visible hour is 60 calls, was 240 (lane 71750, 71735 row 5)", async () => {
+    expect(PAUSED_MS).toBe(60_000);
+    expect(IDLE_MS).toBe(60_000);
+    let n = 0;
+    const loop = new PollLoop(async () => {
+      n++;
+      return { kind: "ok", playing: null };
+    }, () => true);
+    loop.start();
+    await vi.advanceTimersByTimeAsync(3_600_000 - 1);
+    loop.stop();
+    expect(n).toBe(60);
   });
 
   it("a 429 backs off for Retry-After before the next request", async () => {

@@ -13,9 +13,11 @@
  *  not the 30-second window, is the reason; the end-of-track and focus polls keep their timing. */
 export const STEADY_MS = 15_000;
 /** Paused or idle: nothing changes on its own, so ask less often. A visibility return or any
- *  in-app player action polls at once regardless. */
-export const PAUSED_MS = 15_000;
-export const IDLE_MS = 15_000;
+ *  in-app player action polls at once regardless. 60 s (lane 71750, 71735 row 5): an idle visible
+ *  tab was 240 /me/player calls an hour at 15 s, now 60; a play started on another device shows
+ *  in an open idle tab up to 60 s later. */
+export const PAUSED_MS = 60_000;
+export const IDLE_MS = 60_000;
 /** How long after the predicted end the boundary poll fires. The anchor is when the previous
  *  reply ARRIVED, which is already later than when Spotify measured the progress. */
 export const END_MARGIN_MS = 300;
