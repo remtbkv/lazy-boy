@@ -95,6 +95,16 @@ cross-user exposure are at the end.
 - **`CRON_SECRET_EXT` holders:** Vercel production env (`CRON_SECRET_EXT`, Sensitive) and the
   cron-job.org job's `Authorization` header. Nowhere else: it opens `/api/cron/sync` and `/api/cron/health` (`cronCaller`), no other route.
   It must differ from `CRON_SECRET`: set to the same value, it passes as the Zenbook's and opens every cron route, and `/api/cron/health` answers 500 with reason `cron-secrets` while the two are set and equal.
+- **`APPROVER_SECRET` holders** (lane 71775, Dec 19, 2026): Vercel production env
+  (`APPROVER_SECRET`, Sensitive) and the Zenbook's `~/lazyboy-approver/env`, which the approver
+  sends as `x-approver-secret` to `/api/admin/requests` (`src/lib/approver-auth.ts`: SHA-256 of
+  both sides compared in constant time; unset or under 32 characters answers 503 to everyone).
+  It opens the join requests alone: their list by state (id, name, e-mail, time, state) and the
+  moves of `src/lib/request-states.ts`, `approve` among them, which reserves a place (six at most)
+  and creates the friend's `lb-u-<uid>` with the runtime's `TURSO_PLATFORM_TOKEN`. No token,
+  users row or listening data is in any answer. A leaked copy lets its holder approve requests
+  into the free places (each still needs its address on Spotify's list to sign in); rotate both
+  copies together.
 - **CSRF.** Auth.js protects its routes; Next.js server actions are POST-only with origin checks. The
   POST route handlers (`/api/sync`, `/api/playlists/sync`, `/api/playlists/[id]/tracks`,
   `/api/metrics`) check no origin: they rely on the session cookie's `SameSite=Lax` (Auth.js's default, not overridden in
@@ -302,6 +312,17 @@ every friend with one redeploy.
 5. The friend connects, from the browser that filled in the form or through the link; their
    sign-in claims the invite once, by compare-and-set (`claimInvite`; T9,
    `tests/isolation/claim-signin.test.ts`). An unclaimed invite expires on its 14th day.
+
+[Lane 71775, Dec 19, 2026, on branch `fix/71775-approver-port`, not deployed: Spotify's User
+Management page allows five users besides the app's owner, so `SEATS` is 6 (Rem and five friends)
+where the lines above say five accounts with Rem's included. The Zenbook's approver can run steps
+2 to 4 instead of Rem's terminal: it e-mails Rem each pending request, and on his "ok" moves the
+request `rem_ok`, adds the address in User Management (`ops/zenbook-approver/spotify-allowlist.mjs`,
+headless, on a saved login), moves it `allowlisted`, then `approve`, which provisions as `--approve`
+does but mints no join link, since the friend's own browser holds the request cookie. A "no" moves it
+`rejected` (deleted with the pending ones after 14 days); a login, captcha, verification or full
+list moves it `allowlist_blocked` for Rem. Spotify's 403 at the first sign-in of an approved request
+then means the account uses another address: /join says so and offers the form again.]
 
 ## Deleting a friend's data (PLAN §12.3; decision 21 as ruled: never Rem's)
 

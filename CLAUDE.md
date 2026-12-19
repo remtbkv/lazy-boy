@@ -89,6 +89,11 @@ src/app/api/cron/daily/  the daily chores (lib/daily-chores.ts; Vercel cron, 09:
                          cron-job.org jobs). Each isolated; answers 200; notifies nobody
 src/app/api/cron/probe/  the planted probe (CRON_SECRET only): one forged cache entry, read back,
                          exactly one isolation event (PHASE4A.md §5)
+src/app/api/admin/requests/  the Zenbook approver's API (lane 71775; APPROVER_SECRET in the
+                         x-approver-secret header, lib/approver-auth.ts): GET ?state= lists the
+                         join requests in one state, POST [id] {action} moves one along
+                         lib/request-states.ts (409 for an illegal move); `approve` provisions the
+                         friend as invite.mjs --approve does (lib/approve-request.ts)
 src/app/api/cron/usage-check/  Turso quota guard (logic in lib/usage-check.ts): real usage vs
                          month pace, 500 on breach. Its reconciliation feeds /usage; the daily
                          route runs it every day. docs/READ_QUOTA.md
@@ -215,6 +220,11 @@ ops/zenbook-backup/      the nightly backup deployed on the Zenbook (~/lazyboy-b
                          his uid, then a check that no file names a friend's database; a table
                          it does not name fails the copy. test_backup*.py (in npm test);
                          README.md is the install
+ops/zenbook-approver/    the join-request approver for the Zenbook (lanes 71775/71777/71778):
+                         spotify-allowlist.mjs drives the dashboard's User Management list in
+                         headless chromium on a saved login (selectors TODO until checked
+                         against the real tab); its own package.json, tests run there with
+                         `npm ci && node --test`, outside the root npm test
 scripts/backfill-from-backstop.mjs  replay the Zenbook backstop recorder's captured plays
                          into the primary (the loss-repair path; recorder lives on the
                          Zenbook at ~/lazyboy-recorder, lazyboy-recorder.timer, hourly from
