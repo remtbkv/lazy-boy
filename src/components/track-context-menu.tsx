@@ -73,7 +73,8 @@ export function TrackContextMenu({
   playOnly?: boolean;
   // Playlists to offer "Play from <name>" for: starts that playlist AT this track, so
   // what follows is the playlist rather than silence. Capped to PLAY_FROM_MAX.
-  playFrom?: { id: string; name: string }[];
+  // `uri`: the id variant that playlist holds, when it differs from `track`'s (finding 71785-6).
+  playFrom?: { id: string; name: string; uri?: string }[];
 }) {
   const [pending, start] = useTransition();
   const { playOptimistic, refresh } = useNowPlaying();
@@ -162,7 +163,7 @@ export function TrackContextMenu({
           label={`Play from ${p.name}`}
           disabled={pending}
           onClick={() =>
-            run(playAndShow(() => playFromPlaylistAction(p.id, track.uri)), `Playing from ${p.name}`)
+            run(playAndShow(() => playFromPlaylistAction(p.id, p.uri ?? track.uri)), `Playing from ${p.name}`)
           }
         />
       ))}

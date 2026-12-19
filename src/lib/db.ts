@@ -4216,7 +4216,7 @@ async function findTrackWithPlaylists(u: UserDb,
     albumImage: string | null;
     durationMs: number | null;
   } | null;
-  playlists: { id: string; name: string }[];
+  playlists: { id: string; name: string; uri: string }[];
 }> {
   const client = await u.client();
   // INNER JOIN convention from the file header: equality on the identity index.
@@ -4238,17 +4238,22 @@ async function findTrackWithPlaylists(u: UserDb,
   }[];
   if (rows.length === 0) return { track: null, playlists: [] };
   const ids = rows.map((r) => r.id);
+  // Each playlist with the variant it holds (its first, by position): a relinked song's ids
+  // differ between places, and "Play from" starts the playlist at this uri, which must be one
+  // the playlist holds (finding 71785-6). SQLite takes the bare track_id from the MIN row.
   const plRes = await client.execute({
-    sql: `SELECT DISTINCT p.id, p.name, p.position
+    sql: `SELECT p.id, p.name, p.position, pt.track_id AS trackId, MIN(pt.position) AS at
           FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id
           WHERE pt.track_id IN (${ids.map(() => "?").join(",")})
+          GROUP BY p.id
           ORDER BY p.position`,
     args: ids,
   });
+  const uriOf = new Map(rows.map((r) => [r.id, r.uri]));
   return {
     track: rows[0],
-    playlists: (plainRows(plRes.rows) as unknown as { id: string; name: string }[]).map(
-      ({ id, name: n }) => ({ id, name: n }),
+    playlists: (plainRows(plRes.rows) as unknown as { id: string; name: string; trackId: string }[]).map(
+      ({ id, name: n, trackId }) => ({ id, name: n, uri: uriOf.get(trackId) ?? rows[0].uri }),
     ),
   };
 }

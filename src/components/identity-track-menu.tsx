@@ -33,7 +33,7 @@ export function IdentityTrackMenu({
 }) {
   const [res, setRes] = useState<{
     track: Track;
-    playlists: { id: string; name: string }[];
+    playlists: { id: string; name: string; uri: string }[];
   } | null>(null);
 
   useEffect(() => {

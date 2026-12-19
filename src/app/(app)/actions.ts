@@ -473,7 +473,7 @@ export async function trackMenuAction(
 ): Promise<
   ActionResult<{
     track: Track;
-    playlists: { id: string; name: string }[];
+    playlists: { id: string; name: string; uri: string }[];
   }>
 > {
   const user = await requireActionUser();
