@@ -161,6 +161,17 @@ async function revoke(deps, uid) {
         throw new Error("unused");
       },
     };
+    // An id no users row has (a request id copied from --list, a typo, a uid already withdrawn) is
+    // named, not reported withdrawn: withdrawInvite answers done for a missing row (71724 F7).
+    if (!(await app.execute({ sql: "SELECT 1 FROM users WHERE uid = ?", args: [uid] })).rows[0]) {
+      const req = (await app.execute({ sql: "SELECT status FROM requests WHERE id = ?", args: [uid] })).rows[0];
+      deps.log(
+        req
+          ? `not withdrawn: ${uid} is a request id (${req.status}), not a uid. --revoke takes the uid --list shows; --decline ${uid} removes a pending request`
+          : `not withdrawn: no user ${uid}`,
+      );
+      return 1;
+    }
     const o = await withdrawInvite(uid, { ...macDeletionDeps(deps, plat, app, null, "invite.mjs"), telemetry: noTelemetry });
     deps.log(o.kind === "done" ? `withdrew ${uid}` : `not withdrawn: ${o.kind} ${o.reason ?? o.step}`);
     return o.kind === "done" ? 0 : 1;
