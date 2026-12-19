@@ -27,6 +27,16 @@ import { clearIfSignedOut } from "@/lib/user-storage";
 
 type Payload = { tracks: unknown[] };
 
+/** How long a refresh waits on an unanswered history request before it goes on without it (finding 71783-F6,
+ *  lane 71788): the request has no timeout, and a hung one held every refresh behind it. */
+export const HELD_WAIT_MS = 5_000;
+/** `p`'s answer, or null when it has not answered within `ms`. */
+function answerWithin<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((done) => (t = setTimeout(() => done(null), ms)));
+  return Promise.race([p, late]).finally(() => clearTimeout(t));
+}
+
 export type PairSettle<L extends Payload, H extends Payload> = ReturnType<
   typeof settleWithStored<L, H>
 >;
@@ -43,6 +53,8 @@ export type SearchPairDeps<L extends Payload, H extends Payload> = {
   onSettle: (s: PairSettle<L, H>, h: H | null) => void;
   retryMs: number;
   now?: () => number;
+  /** held() and patchHistory()'s wait on an unanswered history request; HELD_WAIT_MS when unset. */
+  heldWaitMs?: number;
 };
 
 export class SearchPair<L extends Payload, H extends Payload> {
@@ -126,9 +138,11 @@ export class SearchPair<L extends Payload, H extends Payload> {
    *  passed, so a refresh restarts it with no keystroke; before any half failed nothing starts early (71783-F3). */
   async held(): Promise<H | null> {
     if (this.retryAt) this.load();
+    const wait = this.d.heldWaitMs ?? HELD_WAIT_MS;
     for (;;) {
       const p = this.hist;
-      const v = p ? await p : null;
+      // A request still unanswered after the wait answers with the visit's last good payload (71783-F6).
+      const v = p ? await answerWithin(p, wait) : null;
       if (this.hist === p) return v ?? this.lastHist;
     }
   }
@@ -163,9 +177,11 @@ export class SearchPair<L extends Payload, H extends Payload> {
     // refreshes whose answers land while one request is in flight both wait on it, and the second
     // must build on the first's patch, or its plays are dropped for the visit (7742-1, lane 7950).
     let hist: H | null;
+    const wait = this.d.heldWaitMs ?? HELD_WAIT_MS;
     for (;;) {
       const p = this.hist;
-      hist = p ? await p : null;
+      // An unanswered request past the wait reads as none: the last good payload takes the patch (71783-F6).
+      hist = p ? await answerWithin(p, wait) : null;
       if (this.hist === p) break;
     }
     if (!hist && this.lastHist) {
