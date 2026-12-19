@@ -243,7 +243,12 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   try {
     ({ added } = await ctx.store.recordHarvest(plays, sp));
     if (probe) {
-      const after = afterHarvest(probe, trigger, now);
+      let after = afterHarvest(probe, trigger, now);
+      // Blind (§7.8): a harvest that landed a play shows the person listening, which the probe
+      // cannot. The blind 30-minute rule then counts its 3 hours from now, not from the last stop
+      // the probe saw, so a friend who starts listening during a ban is not left to the 2-hour
+      // backstop and its 50-play window (71739 finding 3).
+      if (!probeOk && added > 0 && after.stoppedAt !== null) after = { ...after, stoppedAt: now };
       if (JSON.stringify(after) !== JSON.stringify(probe)) await writeProbe(after);
       probe = after;
     }
