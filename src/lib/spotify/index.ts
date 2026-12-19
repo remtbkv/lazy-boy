@@ -7,7 +7,7 @@ import type { Patience, TokenSource } from "./client";
 
 // `patient` opts the client into riding out rate limits — only for background bulk
 // work (e.g. cleaning a playlist). Interactive callers omit it so they fail fast
-// and let the UI degrade rather than hang. The cron's step passes "tick": no wait at all.
+// and let the UI degrade rather than hang. The cron's step passes "tick": no 429 retries.
 // `token` is the request's access token for interactive use, or a getter returning a
 // currently-valid one for background work that can outlive a single token (see
 // actions.ts → refreshingToken).
