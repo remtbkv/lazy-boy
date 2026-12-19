@@ -224,6 +224,26 @@ describe("approver pass: duplicate and conflicting replies", () => {
     expect(r.adds()).toBe(1);
   });
 
+  it("a sweep whose approve fails with 500 (provisioning threw) is not counted: the next pass sweeps again and approves", async () => {
+    let failApprove = true;
+    const r = await rig({
+      requests: [{ ...A, state: "allowlisted" }],
+      hook: (call: Any) => {
+        if (call.method === "POST" && call.body?.action === "approve" && failApprove) {
+          failApprove = false;
+          throw new Error("provisioning threw");
+        }
+      },
+    });
+    const first = await r.pass(); // the first pass sweeps and finds it
+    expect(first.errors.join(" ")).toContain("answered 500");
+    expect(r.server.stateOf("r1")).toBe("allowlisted");
+    r.advance(2 * 60 * 1000); // the next timer tick, well inside the sweep's 30 min
+    await r.pass();
+    expect(r.server.stateOf("r1")).toBe("approved");
+    expect(r.state().inflight).toEqual({});
+  });
+
   it("a no then an ok: the no wins", async () => {
     const r = await rig({ requests: [A], decisions: [no("r1"), ok("r1")] });
     await r.pass();
