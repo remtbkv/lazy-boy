@@ -2,7 +2,8 @@
 // (withDeadline races it, it does not stop it). Its release keeps the lease until the lease runs
 // out, so an open tab's load cannot start a second harvest beside it, and the late step writes no
 // probe over a newer one. Real app database, each user's store in memory, a Spotify scripted per
-// bearer whose answers for A arrive after A's deadline.
+// bearer whose answer to A on one path waits on a gate the test opens after A's deadline. The
+// gate, not a fixed delay, so a loaded machine cannot finish the step inside its deadline.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAppMeta } from "@/lib/app-db";
 import type { ProbeState } from "@/lib/harvest-policy";
@@ -15,8 +16,7 @@ const A: Uid = mintUid("aaaaaaaaaaaa");
 const B: Uid = mintUid("bbbbbbbbbbbb");
 const NOW = Date.UTC(2026, 9, 16, 18, 0);
 const MIN = 60_000;
-const STEP_MS = 3_000;
-const LATE_MS = 5_000;
+const STEP_MS = 8_000;
 
 let db: ReturnType<typeof freshAppDb>;
 const q = async (sql: string, args: Record<string, string | number | null> = {}) => (await db.raw().execute({ sql, args })).rows;
@@ -28,18 +28,29 @@ const recent = (uid: string) => [
 ];
 const healthy = (uid: string): Script => ({ player: { trackId: `${uid}-now`, isPlaying: true, progressMs: 5_000 }, recent: recent(uid) });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until(ok: () => boolean) {
+  for (let i = 0; i < 400 && !ok(); i++) await sleep(50);
+  expect(ok()).toBe(true);
+}
 
-/** The scripted Spotify, with A's answers on `path` held back `LATE_MS`, past A's deadline. */
+/** The scripted Spotify. A's answers on `path` wait until `open()`; once it was called, they and
+ *  any later ones go through, and `answered` counts the held ones that have. */
 function install(path: string) {
   const spotify = tickSpotify({ [`at-${A}`]: healthy(A), [`at-${B}`]: healthy(B) });
   const inner = spotify.fetch.getMockImplementation()!;
-  const slow = async (input: RequestInfo | URL, init?: RequestInit) => {
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  const held = { answered: 0 };
+  const gated = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-    if (url.pathname === path && new Headers(init?.headers).get("authorization") === `Bearer at-${A}`) await sleep(LATE_MS);
-    return inner(input, init);
+    if (url.pathname !== path || new Headers(init?.headers).get("authorization") !== `Bearer at-${A}`) return inner(input, init);
+    await gate;
+    const r = await inner(input, init);
+    held.answered++;
+    return r;
   };
-  vi.stubGlobal("fetch", vi.fn(slow));
-  return spotify;
+  vi.stubGlobal("fetch", vi.fn(gated));
+  return { spotify, open, held };
 }
 
 async function row(uid: string) {
@@ -69,9 +80,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("lane 71757 (71739 finding 2): a timed-out step keeps its lease and writes no late probe", { timeout: 40_000 }, () => {
+describe("lane 71757 (71739 finding 2): a timed-out step keeps its lease and writes no late probe", { timeout: 60_000 }, () => {
   it("the timeout's release backs A off and keeps the lease: a tab's load hears busy until it runs out, one recently-played call in all", async () => {
-    const spotify = install("/v1/me/player/recently-played");
+    const { spotify, open, held } = install("/v1/me/player/recently-played");
     const r = await runTick(tickDeps({ now: () => NOW, stores, config: { stepMs: STEP_MS } }).deps, ZEN);
     expect((r.detail!.steps as { uid: string; outcome: string }[]).find((s) => s.uid === A)?.outcome).toBe("timeout");
     expect(await row(A)).toMatchObject({ state: "backoff", last_error: "timeout", failures: 1, lease_owner: expect.any(String), lease_until: NOW + 50_000 });
@@ -79,11 +90,11 @@ describe("lane 71757 (71739 finding 2): a timed-out step keeps its lease and wri
     expect(await row(B)).toMatchObject({ lease_owner: null, last_error: null });
 
     // A's tab loads while the abandoned step still waits on Spotify.
-    expect(await runOpenApp(tickDeps({ now: () => NOW + 1_000, stores }).deps, { uid: A, load: true })).toEqual({ ran: false, reason: "busy" });
-    await sleep(LATE_MS + 300);
-    const harvests = () => spotify.calls.filter((c) => c.bearer === `at-${A}` && c.path === "/v1/me/player/recently-played").length;
-    expect(harvests()).toBe(1);
-    expect(stores[A].plays.size).toBe(2);
+    const tab = runOpenApp(tickDeps({ now: () => NOW + 1_000, stores }).deps, { uid: A, load: true });
+    open();
+    expect(await tab).toEqual({ ran: false, reason: "busy" });
+    await until(() => held.answered >= 1 && stores[A].plays.size === 2);
+    expect(spotify.calls.filter((c) => c.bearer === `at-${A}` && c.path === "/v1/me/player/recently-played").length).toBe(1);
 
     // Once the lease has run out the tab's load runs.
     expect(await runOpenApp(tickDeps({ now: () => NOW + 51_000, stores }).deps, { uid: A, load: true })).toMatchObject({ ran: true, outcome: "ok" });
@@ -91,22 +102,27 @@ describe("lane 71757 (71739 finding 2): a timed-out step keeps its lease and wri
   });
 
   it("a harvest that lands after the deadline records its plays and writes no probe over a newer one", async () => {
-    install("/v1/me/player/recently-played");
-    await runTick(tickDeps({ now: () => NOW, stores, config: { stepMs: STEP_MS } }).deps, ZEN);
+    const { open } = install("/v1/me/player/recently-played");
+    const r = await runTick(tickDeps({ now: () => NOW, stores, config: { stepMs: STEP_MS } }).deps, ZEN);
+    expect((r.detail!.steps as { uid: string; outcome: string }[]).find((s) => s.uid === A)?.outcome).toBe("timeout");
     // The probe this tick wrote before the harvest: the change it is about to clear.
     expect(stores[A].probe).toMatchObject({ track: `${A}-now`, changes: 1 });
     stores[A].probe = newer;
-    await sleep(LATE_MS + 300);
-    expect(stores[A].plays.size).toBe(2);
+    open();
+    await until(() => stores[A].plays.size === 2);
+    // The probe write would follow the record in the same chain.
+    await sleep(500);
     expect(stores[A].probe).toEqual(newer);
   });
 
   it("a probe answer that arrives after the deadline is not written over a newer one", async () => {
-    install("/v1/me/player");
+    const { open, held } = install("/v1/me/player");
     const r = await runTick(tickDeps({ now: () => NOW, stores, config: { stepMs: STEP_MS } }).deps, ZEN);
     expect((r.detail!.steps as { uid: string; outcome: string }[]).find((s) => s.uid === A)?.outcome).toBe("timeout");
     stores[A].probe = newer;
-    await sleep(LATE_MS + 300);
+    open();
+    await until(() => held.answered >= 1);
+    await sleep(500);
     expect(stores[A].probe).toEqual(newer);
   });
 });
