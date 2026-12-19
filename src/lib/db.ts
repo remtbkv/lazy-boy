@@ -2291,18 +2291,25 @@ async function getDailyStats(u: UserDb, offsetMin = 0, days = 14): Promise<DaySt
 }
 
 async function readDailyStats(u: UserDb, offsetMin = 0, days = 14): Promise<DayStats[]> {
-  const client = await u.client();
   // Only fetch the recent window we actually display (a couple extra days of buffer for the
-  // tz day-edge), so this stays cheap as total history grows — not a full-table scan. Uses
-  // idx_plays_played_at. Listened ms = the run from the previous play, capped at song length,
-  // computed in JS (see the note above SELECT_PLAY for why the window function isn't used). The fetch
-  // reaches back to the last play before the cutoff, so the window's first play has its
-  // predecessor; that play itself is not counted. The window starts at the local midnight of
-  // the day `days + 2` days back, so its oldest day is counted whole, as readPlaysByDay counts
-  // it (finding 70115-1): an instant cut that day part way and the strip's oldest card short.
+  // tz day-edge), so this stays cheap as total history grows — not a full-table scan. The window
+  // starts at the local midnight of the day `days + 2` days back, so its oldest day is counted
+  // whole, as readPlaysByDay counts it (finding 70115-1): an instant cut that day part way and the
+  // strip's oldest card short.
   const edgeOffMs = clampOffset(offsetMin) * 60_000;
   const edgeDay = new Date(Date.now() - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);
   const cutoff = new Date(Date.parse(`${edgeDay}T00:00:00.000Z`) - edgeOffMs).toISOString();
+  return readDailyFrom(u, offsetMin, cutoff, days);
+}
+
+/** The day cards of every play at or after `cutoff` (an ISO instant), newest `days` first:
+ *  readDailyStats's read, and the payload rebuild's window (windowedDaily). */
+async function readDailyFrom(u: UserDb, offsetMin: number, cutoff: string, days: number): Promise<DayStats[]> {
+  const client = await u.client();
+  // Uses idx_plays_played_at. Listened ms = the run from the previous play, capped at song length,
+  // computed in JS (see the note above SELECT_PLAY for why the window function isn't used). The fetch
+  // reaches back to the last play before the cutoff, so the window's first play has its
+  // predecessor; that play itself is not counted.
   const res = await client.execute({
     // LEFT and INNER measured indistinguishable here, rows identical (primary 66/104ms LEFT
     // vs 68/47ms INNER, medians n=15×2, 2026-08-01) — the old "INNER was 150ms-1.5s+" figure
@@ -2479,6 +2486,10 @@ export const HOME_PAYLOAD_SHAPE = "v2";
 const HOME_PAYLOAD_KEY = "home_payload";
 // The strip width Home renders on first paint; it extends on demand from dailyStatsAction.
 const HOME_DAILY_DAYS = 14;
+// The local days a rebuild re-reads when it can keep the stored payload's older cards (lane
+// 71738 row 2): today and the three days before it. A day leaves the window three days after
+// it ends; until then a late play, a skip verdict or a listened time can still move its card.
+const HOME_WINDOW_DAYS = 4;
 // The zone a user who has not published one yet is assumed to be in. The payload is built on
 // the WRITE path, where there is no browser and therefore no `tzoffset` cookie —
 // tzOffsetMinutes() returns 0 (UTC) in a cron context, which would bucket days wrong for every
@@ -2491,8 +2502,10 @@ export type HomePayload = {
   shape: string;
   builtAt: string; // ISO, for debugging a payload that looks wrong
   tzOffsetMinutes: number; // the offset the day buckets below were computed with
-  // The newest stored play (MAX(plays.id), AUTOINCREMENT so never reused) when the build began;
-  // homePayloadCurrent() compares it with the store's (finding 7994-2). Null on an empty store.
+  // The newest stored play (MAX(plays.id), AUTOINCREMENT so never reused) when the build began,
+  // read before the day reads; homePayloadCurrent() compares it with the store's (finding
+  // 7994-2), and the next rebuild keeps this payload's older cards only when no play stored
+  // since falls before its window (lane 71738 row 2). Null on an empty store.
   maxPlayId: number | null;
   daily: DayStats[];
   allTime: AllTimeStats;
@@ -2531,28 +2544,64 @@ export function payloadTzOffset(stored: number | null, zoneOffset: number): numb
   return stored;
 }
 
+/** The strip a full read would give, from the stored payload's cards older than the window and
+ *  a read of the window alone (lane 71738 row 2), or null when only a full read can say: no
+ *  prior payload with `maxPlayId`, another offset, a play stored since it that falls before the
+ *  window (a late insert, a sync cut off before its rebuild, an import), or fewer than 14 days
+ *  newer than the full read's oldest day, which its instant cutoff can leave partial. */
+async function windowedDaily(
+  u: UserDb,
+  prior: HomePayload | null,
+  tzOffsetMinutes: number,
+  maxPlayId: number | null,
+): Promise<DayStats[] | null> {
+  if (!prior || prior.tzOffsetMinutes !== tzOffsetMinutes || typeof prior.maxPlayId !== "number" || maxPlayId === null) {
+    return null;
+  }
+  const offMs = clampOffset(tzOffsetMinutes) * 60_000;
+  const now = Date.now();
+  const today = new Date(now + offMs).toISOString().slice(0, 10);
+  const startDay = new Date(Date.parse(`${today}T00:00:00.000Z`) - (HOME_WINDOW_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
+  const windowStart = new Date(Date.parse(`${startDay}T00:00:00.000Z`) - offMs).toISOString();
+  const client = await u.client();
+  // The rowid range past the prior build: the plays stored since, a handful.
+  const late = await client.execute({
+    sql: "SELECT EXISTS(SELECT 1 FROM plays WHERE id > :built AND played_at < :start) AS e",
+    args: { built: prior.maxPlayId, start: windowStart },
+  });
+  if (Number(late.rows[0]?.e)) return null;
+  const edgeDay = new Date(now - (HOME_DAILY_DAYS + 2) * 86_400_000 + offMs).toISOString().slice(0, 10);
+  const fresh = await readDailyFrom(u, tzOffsetMinutes, windowStart, HOME_DAILY_DAYS);
+  const kept = prior.daily.filter((d) => d.day < startDay && d.day > edgeDay);
+  const merged = [...fresh, ...kept].sort((x, y) => (x.day < y.day ? 1 : -1));
+  return merged.length >= HOME_DAILY_DAYS ? merged.slice(0, HOME_DAILY_DAYS) : null;
+}
+
 /** Recompute Home's whole first paint and store it. Called from the sync (see
  *  `syncRecentPlays`) whenever plays land, a context name resolves, or the stored payload is
  *  older than the newest stored play or bucketed with another offset, and by Home itself when
- *  the row is missing. */
-async function rebuildHomePayload(u: UserDb): Promise<HomePayload> {
+ *  the row is missing. Keeps the stored cards older than the window when windowedDaily can;
+ *  `full` (the daily chores) reads the whole strip, so a rewrite no play announces (a track's
+ *  length, a script's skip rule) reaches the kept cards within a day (lane 71738 row 2). */
+async function rebuildHomePayload(u: UserDb, opts: { full?: boolean } = {}): Promise<HomePayload> {
   // The browser's last-published offset when we have it (written through by /api/sync from
   // the tz cookie), the fixed home zone otherwise. The hardcoded zone alone meant the
   // payload's buckets and every cookie-driven read on the same page could disagree the
   // moment the user wasn't in NY (audit 2026-08-19, T2.20).
   // The newest play id is read in the same wave and BEFORE the day reads: a play landing
-  // mid-rebuild leaves the stamp behind the content (one extra rebuild), never ahead of it.
+  // mid-rebuild leaves the stamp behind the content (one wider read next time), never ahead.
   const client = await u.client();
-  const [storedOffset, zone, maxRes] = await Promise.all([
+  const [storedOffset, zone, maxRes, prior] = await Promise.all([
     getUserTzOffset(u),
     getUserTz(u),
-    client.execute(`SELECT MAX(id) AS maxId FROM plays`),
+    client.execute("SELECT MAX(id) AS maxId FROM plays"),
+    opts.full ? null : getHomePayload(u).catch(() => null),
   ]);
   const maxId = maxRes.rows[0]?.maxId;
   const maxPlayId = maxId === null || maxId === undefined ? null : Number(maxId);
   const tzOffsetMinutes = payloadTzOffset(storedOffset, zoneOffsetMinutes(zone ?? HOME_TZ));
   const [daily, allTime] = await Promise.all([
-    readDailyStats(u, tzOffsetMinutes, HOME_DAILY_DAYS),
+    windowedDaily(u, prior, tzOffsetMinutes, maxPlayId).then((d) => d ?? readDailyStats(u, tzOffsetMinutes, HOME_DAILY_DAYS)),
     // Already a single meta read off the primary, refreshed on write by recordPlays.
     getAllTimeStats(u),
   ]);

@@ -51,8 +51,9 @@ const CHORES: Chore[] = [
   // segments' counts (P3: a wrong seg_seq `n` recounted, its `v` moved); db.ts recomputeAllTimeStats.
   ["recomputeAllTimeStats", (s) => s.recomputeAllTimeStats({ heal: true })],
   // …and the heal must reach Home: the card renders the copy embedded in home_payload, which
-  // only rebuilds when a play lands (audit 2026-08-19, T2.2).
-  ["rebuildHomePayload", (s) => s.rebuildHomePayload()],
+  // only rebuilds when a play lands (audit 2026-08-19, T2.2). Full: a sync's rebuild keeps the
+  // cards older than its window (lane 71738 row 2), and this is what refreshes them.
+  ["rebuildHomePayload", (s) => s.rebuildHomePayload({ full: true })],
   // The player bucket's reading from yesterday's api_log, before the prune trims it.
   ["recordPlayerDay", () => recordPlayerDay()],
   // Retention, on the telemetry store. The write-path counter resets with every serverless
