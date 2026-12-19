@@ -16,7 +16,7 @@ function Show() {
 describe("70213: user-context carries the page user's uid", () => {
   it("control: useUid answers the provider's uid", () => {
     for (const uid of ["abcdefgh2345", "zz7777aa22bb"]) {
-      expect(renderToStaticMarkup(createElement(UserProvider, { uid }, createElement(Show)))).toBe(`<b>${uid}</b>`);
+      expect(renderToStaticMarkup(createElement(UserProvider, { uid, children: createElement(Show) }))).toBe(`<b>${uid}</b>`);
     }
   });
 

@@ -58,7 +58,7 @@ async function renderChrome(): Promise<string> {
   const { DenChrome } = await import("@/app/(app)/chrome");
   const { UserProvider } = await import("@/components/user-context");
   return renderToStaticMarkup(
-    createElement(UserProvider, { uid: "u71030aaaaaa" }, createElement(DenChrome, { name: "Rem", image: null })),
+    createElement(UserProvider, { uid: "u71030aaaaaa", children: createElement(DenChrome, { name: "Rem", image: null }) }),
   );
 }
 
@@ -67,11 +67,10 @@ describe("70992-4: dock pills (dock.tsx)", () => {
     const { ActionDock } = await import("@/app/(app)/home/dock");
     const { UserProvider } = await import("@/components/user-context");
     const html = renderToStaticMarkup(
-      createElement(
-        UserProvider,
-        { uid: "u71030aaaaaa" },
-        createElement(ActionDock, { playlists: [], backupPref: false, syncedAt: null }),
-      ),
+      createElement(UserProvider, {
+        uid: "u71030aaaaaa",
+        children: createElement(ActionDock, { playlists: [], backupPref: false, syncedAt: null }),
+      }),
     );
     const pills = html.split("<button").filter((t) => t.includes("snap-start"));
     expect(pills).toHaveLength(5);

@@ -31,7 +31,7 @@ async function fallbackFor(name: string, image: string | null = null): Promise<s
   const { DenChrome } = await import("@/app/(app)/chrome");
   const { UserProvider } = await import("@/components/user-context");
   const html = renderToStaticMarkup(
-    createElement(UserProvider, { uid: "u-test" }, createElement(DenChrome, { name, image })),
+    createElement(UserProvider, { uid: "u-test", children: createElement(DenChrome, { name, image }) }),
   );
   const m = html.match(/data-slot="avatar-fallback"[^>]*>([^<]*)</);
   if (!m) throw new Error("no avatar-fallback in the chrome's markup");
