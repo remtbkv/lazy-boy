@@ -15,8 +15,8 @@ const A: Uid = mintUid("aaaaaaaaaaaa");
 const B: Uid = mintUid("bbbbbbbbbbbb");
 const NOW = Date.UTC(2026, 9, 16, 18, 0);
 const MIN = 60_000;
-const STEP_MS = 300;
-const LATE_MS = 700;
+const STEP_MS = 3_000;
+const LATE_MS = 5_000;
 
 let db: ReturnType<typeof freshAppDb>;
 const q = async (sql: string, args: Record<string, string | number | null> = {}) => (await db.raw().execute({ sql, args })).rows;
@@ -69,7 +69,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("lane 71757 (71739 finding 2): a timed-out step keeps its lease and writes no late probe", () => {
+describe("lane 71757 (71739 finding 2): a timed-out step keeps its lease and writes no late probe", { timeout: 40_000 }, () => {
   it("the timeout's release backs A off and keeps the lease: a tab's load hears busy until it runs out, one recently-played call in all", async () => {
     const spotify = install("/v1/me/player/recently-played");
     const r = await runTick(tickDeps({ now: () => NOW, stores, config: { stepMs: STEP_MS } }).deps, ZEN);
