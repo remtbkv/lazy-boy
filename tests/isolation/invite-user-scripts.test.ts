@@ -54,6 +54,7 @@ function deps(env: Record<string, string> = {}) {
       const fail = one && failing.get(`${init.method ?? "GET"} ${one[1]}`);
       if (fail) return fail();
       if (init.method === "GET" && one) {
+        if (one[1] === failOwnerRead) return Response.json({ error: "unavailable" }, { status: 503 });
         const d = dbs[one[1]];
         return d ? Response.json({ database: { Name: one[1], ...d } }) : Response.json({ error: "not found" }, { status: 404 });
       }

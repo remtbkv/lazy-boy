@@ -133,6 +133,8 @@ describe("Phase 4a's conditions", () => {
     const app = { events: {}, stuckDeletions: 0, reconnect: 0, backoff: 0, removed: 0 };
     expect(healthVerdict({ ...base, app })).toEqual({ ok: true, reasons: [], unchecked: [] });
     expect(healthVerdict({ ...base, app: { ...app, events: { drift: 1 } } }).reasons).toEqual(["event"]);
+    // A Disconnect whose owner read failed (deletion.ts, 71737 F1) reaches Rem as an unknown code.
+    expect(healthVerdict({ ...base, app: { ...app, events: { "deletion-stalled": 1 } } }).reasons).toEqual(["event"]);
     expect(healthVerdict({ ...base, app: { ...app, events: { "grant-wide": 1 } } }).reasons).toEqual(["grant"]);
     expect(healthVerdict({ ...base, isolationEvents: 1, app: { ...app, events: { "cache-stamp": 1 } } }).reasons).toEqual(["isolation"]);
   });
