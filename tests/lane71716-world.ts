@@ -353,7 +353,7 @@ export function installFetch(): void {
 export const inviteLogs: string[] = [];
 export function inviteDeps() {
   return {
-    env: { TELEMETRY_DATABASE_URL: process.env.TURSO_DATABASE_URL as string, LAZYBOY_ORIGIN: "http://127.0.0.1:3000" },
+    env: { TELEMETRY_DATABASE_URL: process.env.TELEMETRY_DATABASE_URL as string, LAZYBOY_ORIGIN: "http://127.0.0.1:3000" },
     platformToken: () => "lane71716-platform-token",
     fetch: (url: string, init: RequestInit) => tursoFetch(url, init, (init.method ?? "GET").toUpperCase()),
     open: (url: string) => createClient({ url: url.startsWith("file:") ? url : fileOfHost(url.replace("https://", "")), intMode: "number" }),
@@ -499,8 +499,9 @@ export async function enrollAll(): Promise<World> {
   const rid: Partial<Record<Person, string>> = {};
   const loc = await signIn(browsers.REM, "REM");
   if (/error=/.test(loc)) throw new Error(`Rem's sign-in refused: ${loc}`);
+  // All five ask first: /join itself refuses a new request once five places are held.
+  for (const p of FRIENDS) rid[p] = await fileJoinRequest(browsers[p], p);
   for (const p of FRIENDS) {
-    rid[p] = await fileJoinRequest(browsers[p], p);
     if (p === "F5") await provisionPastCap(rid[p]!);
     else if ((await invite(["--approve", rid[p]], inviteDeps())) !== 0) throw new Error(`approve ${p} failed`);
     const l = await signIn(browsers[p], p);

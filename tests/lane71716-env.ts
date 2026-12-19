@@ -1,7 +1,6 @@
 // Lane 71716's five-user rehearsal: the environment, set before any app module loads (each
 // lane71716 test file imports this first). One directory holds the app database, every friend's
-// `lb-u-<uid>` file and Rem's `lazyboy` (TURSO_DATABASE_URL, which also holds the telemetry tables,
-// as in dev). Nothing here reaches a real store, Spotify, Turso or Vercel.
+// `lb-u-<uid>` file, Rem's `lazyboy` (TURSO_DATABASE_URL) and the telemetry store in its own file. Nothing here reaches a real store, Spotify, Turso or Vercel.
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -25,7 +24,9 @@ process.env.APP_DATABASE_URL = `file:${path.join(DIR, "app.db")}`;
 process.env.TURSO_PLATFORM_TOKEN = "lane71716-platform-token";
 process.env.TURSO_ORG = "remtbkv";
 delete process.env.TURSO_AUTH_TOKEN;
-delete process.env.TELEMETRY_DATABASE_URL;
+// The telemetry store in its own file, as production's is on its own host, so a user's store cost
+// is not mixed with every user's api_log rows.
+process.env.TELEMETRY_DATABASE_URL = `file:${path.join(DIR, "telemetry.db")}`;
 delete process.env.AUTH_URL;
 delete process.env.CRONJOB_API_KEY;
 delete process.env.VERCEL_ENV;
