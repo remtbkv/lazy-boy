@@ -11,13 +11,14 @@ import { getSpotify } from "@/lib/session";
 import { LEASE_WINDOW_MS } from "@/lib/deletion";
 import { deleteAccount } from "@/lib/deletion-runtime";
 import { gateFromSession } from "@/lib/session-gate";
-import { spotifyClient, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
+import { spotifyClient, spotifyCooldownMs, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
 import { intersect, keyOf, reinsertPositions, subtract } from "@/lib/spotify/domain";
 import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { runTask, taskDone } from "@/lib/tasks/registry";
 import { cleanPhase1, reconcileClean } from "@/lib/clean/run";
 import { forUser, type UserStore } from "@/lib/db";
-import { allowUserCall, PLAYER_LIMIT } from "@/lib/user-bucket";
+import { getAppMeta } from "@/lib/app-db";
+import { allowUserCall, PLAYER_LIMIT, SAVE_QUEUE_LIMIT } from "@/lib/user-bucket";
 
 export type ActionResult<T = object> =
   | ({ ok: true } & T)
@@ -232,12 +233,26 @@ export async function startCleanAction(
   }
 }
 
+// Save Queue's walk sends a skip and at least one /me/player read per queued song, up to ~210
+// player calls in about a minute, and a long 429 there cools the player bucket for every user's
+// probe (lane 71750, 71735 finding 7). So it takes a window of its own, and it refuses while
+// `cooldown:player` is live, or when that cannot be read.
+const SAVE_QUEUE_BUSY = { ok: false, error: "Save Queue is busy. Wait a few minutes and try again." } as const;
+async function saveQueueAllowed(uid: Uid): Promise<boolean> {
+  const now = Date.now();
+  if (spotifyCooldownMs() > 0) return false;
+  const until = await getAppMeta("cooldown:player").then((v) => Number(v) || 0, () => Infinity);
+  if (now < until) return false;
+  return allowUserCall("save-queue", uid, now, SAVE_QUEUE_LIMIT.limit, SAVE_QUEUE_LIMIT.windowMs);
+}
+
 export async function saveQueueAction(): Promise<
   ActionResult<{ name: string; count: number }>
 > {
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!(await saveQueueAllowed(user.uid))) return SAVE_QUEUE_BUSY;
     // getSpotify is the gate (a dead session redirects to /login). The walk mutes the device
     // and can outlast a token handed out with a minute left; on a fixed token its 401s left
     // the device muted and nothing saved (finding 8024-2), so it runs on the refreshing getter.

@@ -3,7 +3,8 @@
 // instances serve everyone, so an in-process count catches a stuck tab cheaply; it does not stop a
 // determined user spreading calls across instances (that answer is `user.mjs --disable`).
 // `/api/playlists/[id]/tracks`, `searchPlaysAction`, `/api/sync`'s loads, `/api/now-playing?fresh=1`
-// (ten a minute each) and the player actions in actions.ts (thirty a minute, shared) use it.
+// (ten a minute each), the player actions in actions.ts (thirty a minute, shared) and Save Queue (two
+// per five minutes) use it.
 import "server-only";
 import type { Uid } from "@/lib/identity";
 
@@ -46,3 +47,7 @@ export const OPEN_APP_LOAD_LIMIT = { limit: 10, windowMs: 60_000 } as const;
 /** `/api/now-playing?fresh=1`, which skips the memo: ten a minute per user per instance. Past it
  *  the request reads as a plain poll, so the memo answers (lane 71750, 71735 row 3). */
 export const FRESH_NOW_PLAYING_LIMIT = { limit: 10, windowMs: 60_000 } as const;
+
+/** `saveQueueAction`, whose walk sends two player calls per queued song (up to ~210): two per
+ *  five minutes per user per instance (lane 71750, 71735 row 4). */
+export const SAVE_QUEUE_LIMIT = { limit: 2, windowMs: 5 * 60_000 } as const;
