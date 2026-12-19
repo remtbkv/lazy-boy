@@ -90,7 +90,9 @@ export const DELETION_SQL = {
   dropLock: `DELETE FROM app_meta WHERE key = :lock AND ${IF_DELETING}`,
   dropRequest: `DELETE FROM requests WHERE uid = :uid AND ${IF_DELETING}`,
   readMark: "SELECT value FROM app_meta WHERE key = :mark",
-  setMark: "INSERT INTO app_meta (key, value) VALUES (:mark, '1') ON CONFLICT(key) DO NOTHING",
+  // Only while the row is `deleting`: a run that overlapped one which already finished and
+  // dropped the mark sets nothing (lane 71712 finding 8).
+  setMark: `INSERT INTO app_meta (key, value) SELECT :mark, '1' WHERE ${IF_DELETING} ON CONFLICT(key) DO NOTHING`,
   remaining: `SELECT (SELECT count(*) FROM user_tokens WHERE uid = :uid)
                    + (SELECT count(*) FROM sync_state WHERE uid = :uid)
                    + (SELECT count(*) FROM app_meta WHERE key = :lock) AS n`,
@@ -250,7 +252,7 @@ export async function runDeletion(uid: string, deps: DeletionDeps, from?: string
     } catch {
       return { kind: "pending", step: "telemetry" };
     }
-    await deps.exec([s(DELETION_SQL.setMark, { mark })]);
+    await deps.exec([s(DELETION_SQL.setMark, { mark, uid })]);
   }
 
   // Step 5, after the lease window.
