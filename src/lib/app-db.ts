@@ -1060,6 +1060,17 @@ export async function markRevoked(uid: Uid | string, now: number): Promise<boole
   return r.rowsAffected === 1;
 }
 
+/** The users the daily chores' per-user half runs for (PLAN §7.11; lanes 71738 row 9, 71740 A4):
+ *  every user the claim can lease (only the admin under `SIGNUPS=owner`), with the database
+ *  their row names. Cross-user by design: uids and database names, never a user's data. */
+export async function activeUserDbs(signups: "owner" | "invite"): Promise<{ uid: Uid; dbName: string; isAdmin: boolean }[]> {
+  const r = await one({
+    sql: `SELECT u.uid, u.db_name, u.is_admin FROM users u WHERE ${ACTIVE_LEASABLE} ORDER BY u.is_admin DESC, u.uid`,
+    args: { signups },
+  });
+  return r.rows.map((x) => ({ uid: mintUid(String(x.uid)), dbName: String(x.db_name), isAdmin: Number(x.is_admin) === 1 }));
+}
+
 /** §5.4 step 3: how many users got invalid_grant since `since`, and whether the admin did. */
 export async function grantFailuresSince(since: number): Promise<{ users: number; admin: boolean }> {
   const r = await one({

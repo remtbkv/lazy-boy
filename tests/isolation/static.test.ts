@@ -263,6 +263,8 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "DailyCandidates (type)",
     "dailyCandidates (function)",
     "dailySweeps (function)",
+    // The per-user daily chores' list: every leasable uid and its database name (lane 71754).
+    "activeUserDbs (function)",
     // The health check (§7.10): counts by code and state, and its red-verdict record (health-4a.test.ts).
     "readHealth (function)",
     "recordHealthRed (function)",
