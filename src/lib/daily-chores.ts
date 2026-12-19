@@ -16,11 +16,33 @@
 // Oct 15) run after them. The caller stamps `app_meta.daily_at` when the run finishes, which the
 // hourly health check (§7.10) and the tick read.
 import "server-only";
+import { getAppMeta, recordAppEvent, setAppMeta } from "@/lib/app-db";
 import { runPhase4aChores } from "@/lib/daily-4a";
-import { pruneApiLog, pruneClientMetrics, type UserStore } from "@/lib/db";
 import { friendStores } from "@/lib/identity-read";
+import { pruneApiLog, pruneClientMetrics, readApiLogWindow, type UserStore } from "@/lib/db";
+import { judgeDay, PLAYER_DAY_BAR_SEED, summarizeDay } from "@/lib/player-day";
 import { runUsageCheck } from "@/lib/usage-check";
 import { runBudgetChore } from "@/lib/budget/daily";
+
+const DAY_MS = 24 * 3_600_000;
+
+/** Yesterday's (UTC) player calls and busiest 30 s from api_log, recorded in `app_meta.player_day`;
+ *  a day past `player_day_bar` (1,336 until a clean day passes it) raises one `player-day` event,
+ *  which the health check reports once (lane 71750, 71735 row 8). Before the prune, so the day is
+ *  whole; once per day read. */
+export async function recordPlayerDay(now = Date.now()): Promise<string> {
+  const start = Math.floor(now / DAY_MS) * DAY_MS - DAY_MS;
+  const day = new Date(start).toISOString().slice(0, 10);
+  const last = await getAppMeta("player_day");
+  if (last && (JSON.parse(last) as { day?: string }).day === day) return `${day} already recorded`;
+  const d = summarizeDay(day, await readApiLogWindow(start, start + DAY_MS));
+  const bar = Number(await getAppMeta("player_day_bar")) || PLAYER_DAY_BAR_SEED;
+  const { over, nextBar } = judgeDay(d, bar);
+  if (over) await recordAppEvent("player-day", null, now);
+  await setAppMeta("player_day", JSON.stringify({ ...d, bar, over }));
+  if (nextBar !== bar) await setAppMeta("player_day_bar", String(nextBar));
+  return `${day}: ${d.playerCalls} player calls (${d.player429} 429), busiest 30 s ${d.busiest30s}, bar ${bar}${over ? ", over" : ""}`;
+}
 
 type Chore = [name: string, run: (store: UserStore) => Promise<unknown>];
 
@@ -31,6 +53,8 @@ const CHORES: Chore[] = [
   // …and the heal must reach Home: the card renders the copy embedded in home_payload, which
   // only rebuilds when a play lands (audit 2026-08-19, T2.2).
   ["rebuildHomePayload", (s) => s.rebuildHomePayload()],
+  // The player bucket's reading from yesterday's api_log, before the prune trims it.
+  ["recordPlayerDay", () => recordPlayerDay()],
   // Retention, on the telemetry store. The write-path counter resets with every serverless
   // instance and may never fire (audit 2026-08-19, T2.17).
   ["pruneApiLog", pruneApiLog],

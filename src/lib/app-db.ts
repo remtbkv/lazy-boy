@@ -594,6 +594,8 @@ const GLOBAL_KEYS = [
   /^token_copy:[a-z2-7]{12}$/, // the runtime's copy of a plaintext token row ran (§11.4 step 3)
   /^health_red:[0-9]{13}$/, // each red verdict the health check answered, with its reasons (§7.10)
   /^deleted_telemetry:[a-z2-7]{12}$/, // the deletion job's telemetry step ran (deletion.ts)
+  /^player_day$/, // the daily chores' last player-bucket reading (player-day.ts)
+  /^player_day_bar$/, // the most player calls a day has run without a 429 (player-day.ts)
 ];
 function listed(key: string): string {
   if (!GLOBAL_KEYS.some((re) => re.test(key))) throw new Error(`app_meta: ${key} is not a listed key`);

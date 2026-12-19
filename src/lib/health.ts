@@ -18,6 +18,8 @@
 //     is metered, so a healthy meter writes every few minutes); telemetry down = unchecked;
 //   - the cron secrets: red while CRON_SECRET and CRON_SECRET_EXT are both set and equal
 //     (cron-job.org's secret then opens every cron route, docs/SECURITY.md); never unchecked.
+//   - the player bucket: the daily chores' `player-day` event (daily-chores.ts recordPlayerDay,
+//     a day past the most player calls the app had run without a 429), red once as `player-day`.
 // The owner's capture uses capture-health.ts's rule over his sync_state row (capture-read.ts):
 // red when he has no usable grant, or when his last successful cron step is over 30 minutes
 // old. Each step stamps `last_ok_at` whether or not it harvested, so a quiet evening stays green.
@@ -70,7 +72,9 @@ export type HealthReason =
   | "deletion"
   | "reconnect"
   | "backoff"
-  | "removed";
+  | "removed"
+  /** A day whose player calls passed the most the app had run without a 429 (player-day.ts). */
+  | "player-day";
 export type HealthVerdict = { ok: boolean; reasons: HealthReason[]; unchecked: string[] };
 
 export const DAILY_STALE_MS = 26 * 3_600_000;
@@ -79,6 +83,8 @@ export const METER_QUIET_MS = 6 * 3_600_000;
 // The event codes that mean one user's data, token or database met another's (§6.5).
 export const ISOLATION_CODES = ["owner-mismatch", "cache-stamp", "token-owner", "decrypt"];
 const GRANT_CODES = ["invalid-grant", "grant-wide", "revoked"];
+// The daily chores' player-bucket reading (lane 71750, 71735 row 8): its own reason, not "event".
+const PLAYER_DAY_CODE = "player-day";
 
 /** How many of the unreported events are isolation events (the input Phase 1 could not measure). */
 export function isolationCount(app: AppHealth): number {
@@ -104,7 +110,8 @@ export function healthVerdict(i: HealthInputs): HealthVerdict {
   if (i.app) {
     const codes = Object.keys(i.app.events).filter((c) => i.app!.events[c] > 0);
     if (codes.some((c) => GRANT_CODES.includes(c))) reasons.push("grant");
-    if (codes.some((c) => !GRANT_CODES.includes(c) && !ISOLATION_CODES.includes(c))) reasons.push("event");
+    if (codes.some((c) => !GRANT_CODES.includes(c) && !ISOLATION_CODES.includes(c) && c !== PLAYER_DAY_CODE)) reasons.push("event");
+    if (codes.includes(PLAYER_DAY_CODE)) reasons.push("player-day");
     if (i.app.stuckDeletions > 0) reasons.push("deletion");
     if (i.app.reconnect > 0) reasons.push("reconnect");
     if (i.app.backoff > 0) reasons.push("backoff");

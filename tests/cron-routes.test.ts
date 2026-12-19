@@ -29,6 +29,11 @@ const spy = vi.hoisted(() => {
 vi.mock("@/lib/db", () => ({
   pruneApiLog: spy.chore("pruneApiLog"),
   pruneClientMetrics: spy.chore("pruneClientMetrics"),
+  // recordPlayerDay's read of yesterday's api_log (lane 71750): the chore, as far as this file sees it.
+  readApiLogWindow: async () => {
+    spy.calls.push("recordPlayerDay");
+    return [];
+  },
 }));
 // The admin's store (multi-user Phase 2: the cron and the chores run for the admin, at the
 // database his users row names).
@@ -95,6 +100,7 @@ describe("cron routes", () => {
     const chores = [
       "recomputeAllTimeStats",
       "rebuildHomePayload",
+      "recordPlayerDay",
       "pruneApiLog",
       "pruneClientMetrics",
       "checkPlayedAtConvention",
@@ -128,7 +134,8 @@ describe("cron routes", () => {
       expect(spy.calls).toEqual([]);
       await setAppMeta("daily_at", String(Date.UTC(2026, 9, 19, 9, 0)));
       expect((await daily.GET(req("/api/cron/daily", authed))).status).toBe(200);
-      expect(spy.calls).toEqual(ran);
+      // recordPlayerDay (lane 71750) already read yesterday's api_log this UTC day, so its read is skipped.
+      expect(spy.calls).toEqual(ran.filter((c) => c !== "recordPlayerDay"));
     } finally {
       vi.useRealTimers();
     }
@@ -213,7 +220,7 @@ describe("cron routes", () => {
     const { runDailyChores } = await import("@/lib/daily-chores");
     const { adminStore } = await import("@/lib/identity-read");
     const out = await runDailyChores((await adminStore())!);
-    expect(Object.keys(out)).toHaveLength(10);
+    expect(Object.keys(out)).toHaveLength(11);
     expect(spy.calls.filter((x) => x === "phase4a")).toHaveLength(1);
     expect(spy.calls.filter((x) => x === "runBudgetChore")).toHaveLength(1);
     // The caller stamps daily_at (the daily route, or the tick in the app database).

@@ -4281,6 +4281,17 @@ export async function getSpotifyCallBreakdown(hours = 24): Promise<SpotifyCallSo
   return plainRows(res.rows) as unknown as SpotifyCallSource[];
 }
 
+/** One window of api_log for the daily player reading (player-day.ts), exact re-sends counted
+ *  once (the same time, method, path, status and user), as PLAN §7.1's measurements were. */
+export async function readApiLogWindow(from: number, to: number): Promise<{ ts: number; path: string; status: number }[]> {
+  const client = await getTelemetryClient();
+  const res = await client.execute({
+    sql: `SELECT DISTINCT ts, method, path, status, user_id FROM api_log WHERE ts >= ? AND ts < ?`,
+    args: [from, to],
+  });
+  return res.rows.map((r) => ({ ts: Number(r.ts), path: String(r.path), status: Number(r.status) }));
+}
+
 // ── The recently-played daily quota ──────────────────────────────────────────────────────
 // Spotify runs a per-endpoint DAILY budget on /me/player/recently-played for this app.
 // Pinned from api_log on 2026-08-17: six penalty episodes (Aug 12–17), onset anywhere from
