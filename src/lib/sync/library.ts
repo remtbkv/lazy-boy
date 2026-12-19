@@ -98,7 +98,9 @@ export async function syncLibrary(
     const savedAt = await store.getSavedSyncedAt();
     const stale = !savedAt || Date.now() - Date.parse(savedAt) > LIKED_FULL_MAX_AGE_MS;
     if (!cut && (stale || sig.total !== head.total || sig.topAddedAt !== head.topAddedAt)) {
-      const written = late() ? null : await syncLiked(sp, store, paceMs, opts.deadline);
+      // A first read (no stamp) is a head read to the end already; a stamp over a day old refetches.
+      const daily = !!savedAt && Date.now() - Date.parse(savedAt) > LIKED_FULL_MAX_AGE_MS;
+      const written = late() ? null : await syncLiked(sp, store, paceMs, opts.deadline, daily);
       if (written === null) cut = true;
       else if (written > 0) changed = true;
     }
@@ -135,9 +137,16 @@ export async function syncLibrary(
 /** Liked Songs, sized for a friend with thousands (multi-user PLAN §7.7, scale 3): read from
  *  the newest page until a stored (track, added_at) appears, write what the head shows, and
  *  refetch the whole list only when the count still disagrees (an unlike the head cannot
- *  see). Nothing changed costs one page. Returns the saved_tracks rows written, or null when the
+ *  see). Nothing changed costs one page. `full`: the daily check, which refetches the whole list
+ *  (LIKED_FULL_MAX_AGE_MS). Returns the saved_tracks rows written, or null when the
  *  rescan's deadline came first: then nothing is written, and the read starts over next time. */
-async function syncLiked(sp: Spotify, store: UserStore, paceMs: number, deadline?: number): Promise<number | null> {
+async function syncLiked(
+  sp: Spotify,
+  store: UserStore,
+  paceMs: number,
+  deadline?: number,
+  full = false,
+): Promise<number | null> {
   const late = () => deadline !== undefined && Date.now() >= deadline;
   const stored = await store.readSavedRows();
   const read: Track[] = [];
@@ -150,12 +159,19 @@ async function syncLiked(sp: Spotify, store: UserStore, paceMs: number, deadline
   // next sync re-reads (finding 71058-2).
   const stamp = (s: { total: number; topAddedAt: string | null }, tracks: Track[]) =>
     new Set(tracks.map((t) => t.id)).size !== tracks.length ? { ...s, total: -1 } : s;
+  // The stamp's total and top both come from the first page read, so they describe one moment: a
+  // later page's total, after an unlike landed between the pages, matched the next probe and left
+  // the list stored as read, a song skipped and the unliked one kept (finding 71053-2's re-read).
   let firstTop: string | null | undefined;
+  let firstTotal: number | undefined;
   for (let cursor: string | null = null; ; ) {
     const page = await sp.savedTracksPage(cursor);
     if (firstTop === undefined) firstTop = page.topAddedAt;
+    if (firstTotal === undefined) firstTotal = page.total;
     read.push(...page.tracks);
-    const v = likedHead(read.map(row), page.total, stored, page.next === null);
+    // The daily full check refetches whatever the head shows: an unlike and a skipped song from one
+    // shifted read leave the count right, which the head alone never sees (finding 71058-1).
+    const v = full ? ({ kind: "refetch" } as const) : likedHead(read.map(row), page.total, stored, page.next === null);
     if (v.kind === "refetch") {
       // The page-through's own first raw page (finding 71051-1); this head read's only when the
       // client did not report it.
@@ -167,12 +183,12 @@ async function syncLiked(sp: Spotify, store: UserStore, paceMs: number, deadline
           throw e;
         });
       if (all === null) return null;
-      const s = pageHead ?? { total: page.total, topAddedAt: firstTop };
+      const s = pageHead ?? { total: firstTotal, topAddedAt: firstTop };
       return store.storeSavedTracks(all, { signals: stamp(s, all) });
     }
     if (v.kind === "diff") {
       const up = new Set(v.upserts.map((r) => r.trackId));
-      const s = stamp({ total: page.total, topAddedAt: firstTop }, read);
+      const s = stamp({ total: firstTotal, topAddedAt: firstTop }, read);
       return store.storeSavedDiff(read.filter((t) => up.has(t.id)), v.deletes, s.total, s.topAddedAt);
     }
     cursor = page.next;
