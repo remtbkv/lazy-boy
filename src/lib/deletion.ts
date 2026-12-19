@@ -100,7 +100,11 @@ export const DELETION_SQL = {
   dropMark: "DELETE FROM app_meta WHERE key = :mark",
   stalled: `INSERT INTO events (at, uid, code) SELECT :now, :uid, 'deletion-stalled' WHERE NOT EXISTS (SELECT 1 FROM events WHERE ${STALLED})`,
   clearStalled: `DELETE FROM events WHERE ${STALLED} AND ${IF_DELETING}`,
-  withdraw: `DELETE FROM users WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
+  holdInvite: `UPDATE users SET status = 'provisioning'
+               WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
+  releaseInvite: `UPDATE users SET status = :from
+                  WHERE uid = :uid AND status = 'provisioning' AND account_id IS NULL AND is_admin = 0`,
+  withdraw:`DELETE FROM users WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
   withdrawRequest: `DELETE FROM requests WHERE uid = :uid AND status IN ('pending', 'approved')`,
 } as const;
 
@@ -262,7 +266,10 @@ export async function runDeletion(uid: string, deps: DeletionDeps, from?: string
 }
 
 /** An unclaimed invite withdrawn (`invite.mjs --revoke`, the 14-day expiry, §12.1): its databases
- *  destroyed and its row and request gone. The same refusals as a deletion. */
+ *  destroyed and its row and request gone. The same refusals as a deletion. Before any destroy the
+ *  row is moved to `provisioning` by compare-and-set, which a claim (app-db.ts claimInvite, `invited`
+ *  only) cannot take: a claim that landed first makes the withdrawal refuse and destroy nothing, and
+ *  one that comes later finds nothing to claim (lane 71712 finding 6). */
 export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<DeletionOutcome> {
   const row = await readRow(deps, uid);
   if (!row) return { kind: "done" };
@@ -272,8 +279,16 @@ export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<D
   try {
     g = await guard(deps, uid, row);
     if ("refused" in g) return { kind: "refused", reason: g.refused };
+    const [held] = await deps.exec([s(DELETION_SQL.holdInvite, { uid })]);
+    if (held.rowsAffected !== 1) return { kind: "refused", reason: "status" };
+  } catch {
+    return { kind: "pending", step: "destroy" };
+  }
+  try {
     for (const name of g.existing) await deps.destroy(name);
   } catch {
+    // A stopped run leaves the row as it found it; the next run holds it again.
+    await deps.exec([s(DELETION_SQL.releaseInvite, { uid, from: row.status })]).catch(() => {});
     return { kind: "pending", step: "destroy" };
   }
   await deps.exec([s(DELETION_SQL.withdrawRequest, { uid }), s(DELETION_SQL.withdraw, { uid })]);
