@@ -4,7 +4,7 @@
 // 10 min to 0 after the store split (lane 1903). Here after() collects its callbacks the way
 // Next holds them until the response is out; each test returns from its "handler" first,
 // checks nothing was written yet, then drains the callbacks and expects the row. The cron
-// tick runs through the real /api/cron/sync route, the real db.ts on throwaway files, and a
+// tick ran through the real /api/cron/sync route until lane 71710 (see below); the rest use the real db.ts on throwaway files and a
 // scripted fetch standing in for Spotify.
 import { createClient } from "@libsql/client";
 import { rmSync } from "node:fs";
@@ -59,100 +59,14 @@ async function ledgerCalls(reader: string): Promise<number> {
   }
 }
 
-// The cron route's token getter, reduced to the stored row: no refresh is under test here.
-vi.mock("@/lib/auth", () => ({
-  getValidAccessTokenFor: async (uid: Parameters<typeof import("@/lib/db").forUser>[0]) => {
-    const t = await (await import("@/lib/db")).forUser(uid).getSpotifyTokens();
-    return t ? { uid, accessToken: t.accessToken } : null;
-  },
-}));
-
 const { spotifyClient } = await import("@/lib/spotify");
 const { ownerStore, ownerUid } = await import("./owner-store");
 const store = ownerStore();
-const cronSync = await import("@/app/api/cron/sync/route");
 
-const TRACK = {
-  id: "t1",
-  name: "Song",
-  uri: "spotify:track:t1",
-  duration_ms: 200_000,
-  artists: [{ name: "Artist" }],
-  album: { name: "Album", images: [] },
-  type: "track",
-};
-
-/** Spotify as one cron tick sees it: nothing playing, one recent play. */
-function stubSpotify() {
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-    if (url.pathname === "/v1/me/player") return new Response(null, { status: 204 });
-    if (url.pathname === "/v1/me/player/recently-played") {
-      return Response.json({
-        items: [{ track: TRACK, played_at: new Date(Date.now() - 60_000).toISOString(), context: null }],
-        next: null,
-      });
-    }
-    throw new Error(`unexpected fetch ${url}`);
-  });
-}
-
-/** One tick from the Zenbook's timer; the handler has returned when this resolves. */
-const tick = () =>
-  cronSync.GET(new Request("https://lazy-boy.example/api/cron/sync", { headers: { authorization: "Bearer zen-s3cret" } }));
-
-// Each cron test starts an hour after the last, so the route's 90-second stamp never carries over.
-let base = Date.parse("2026-10-22T06:00:00Z");
-
-describe("a cron tick's telemetry runs after the response", () => {
-  beforeEach(async () => {
-    pending.tasks = [];
-    pending.outsideRequest = false;
-    vi.useFakeTimers({ toFake: ["Date"] });
-    base += 3_600_000;
-    vi.setSystemTime(base);
-    await store.setSpotifyTokens({ accessToken: "at-rem", refreshToken: "rt-rem", expiresAt: base + 3_600_000 });
-    await store.setLibrarySyncedAt();
-    await drainAfter();
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.useRealTimers();
-  });
-
-  it("an idle tick's player-check api_log row is held by the after() queue and lands when it drains", async () => {
-    stubSpotify();
-    await store.setHarvestGate({ lastActive: 0, lastHarvest: base });
-    const before = await count("api_log", "source = 'cron-player-check'");
-
-    const res = await tick();
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ idle: true });
-    await settle();
-    expect(await count("api_log", "source = 'cron-player-check'")).toBe(before);
-
-    await drainAfter();
-    expect(await count("api_log", "source = 'cron-player-check'")).toBe(before + 1);
-  });
-
-  it("a harvesting tick's api_log rows and its sync_tick ledger row are held by the after() queue", async () => {
-    stubSpotify();
-    // Something played since the last harvest: the tick harvests the tail.
-    await store.setHarvestGate({ lastActive: base, lastHarvest: base - 1 });
-    const logBefore = await count("api_log", "source IN ('cron-player-check', 'cron-sync')");
-    const ledgerBefore = (await ledgerCalls("sync_tick_landed")) + (await ledgerCalls("sync_tick_steady"));
-
-    const res = await tick();
-    expect(res.status).toBe(200);
-    await settle();
-    expect(await count("api_log", "source IN ('cron-player-check', 'cron-sync')")).toBe(logBefore);
-    expect((await ledgerCalls("sync_tick_landed")) + (await ledgerCalls("sync_tick_steady"))).toBe(ledgerBefore);
-
-    await drainAfter();
-    expect(await count("api_log", "source IN ('cron-player-check', 'cron-sync')")).toBe(logBefore + 2);
-    expect((await ledgerCalls("sync_tick_landed")) + (await ledgerCalls("sync_tick_steady"))).toBe(ledgerBefore + 1);
-  });
-});
+// Lane 71710 (converge/final): this file's two cron-tick cases drove main's single-owner
+// /api/cron/sync through setHarvestGate; production's tick (sync/tick.ts) replaced that route and
+// the gate. What they held, a Spotify call's api_log row and a ledger row riding after(), is the
+// client's and db.ts's afterResponse, which the cases below and the no-bare-void check still pin.
 
 describe("telemetry writes run after the response", () => {
   beforeEach(async () => {
