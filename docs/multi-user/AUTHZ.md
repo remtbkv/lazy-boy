@@ -2,7 +2,7 @@
 
 Generated from `tests/isolation/authz-registry.ts` and the code by `tests/isolation/authz-doc.ts`; do not edit by hand. `npm test` fails when this file is stale; `AUTHZ_WRITE=1 npx vitest run tests/isolation/authz-map.test.ts` rewrites it. Every cell below is a test (`tests/isolation/authz-{route,auth,action,page}.test.ts`) that runs the entry point through the real Auth.js (a real cookie, src/lib/auth.ts's own callbacks) against a throwaway store seeded with Rem's rows and the scripted Spotify.
 
-77 entry points × 12 principals = 924 cells: 356 allow, 488 deny, 80 isolated. 0 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 26 red-team checks (0 pinned).
+78 entry points × 12 principals = 936 cells: 357 allow, 499 deny, 80 isolated. 0 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 26 red-team checks (0 pinned).
 
 `AUTHZ_TARGET=1 npx vitest run tests/isolation/authz-` runs every pinned cell and check against its target instead: what fails is what the phases still owe.
 
@@ -92,6 +92,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 | page /usage | D | A | D | D | D | D | D | D | D | D | D | D |
 | page /admin/requests | D | A | D | D | D | D | D | D | D | D | D | D |
 | action decideRequestAction | D | A | D | D | D | D | D | D | D | D | D | D |
+| action joinLinkAction | D | A | D | D | D | D | D | D | D | D | D | D |
 | page /disconnect | D | A | I | I | D | D | D | D | D | D | D | D |
 | page /friends | A | A | A | A | A | A | A | A | A | A | A | A |
 | layout (app) | D | A | I | I | D | D | D | D | D | D | D | D |
@@ -235,7 +236,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### GET /api/cron/sync
 
-- File: `src/app/api/cron/sync/route.ts`. Gate today: `src/lib/sync/tick.ts:428`.
+- File: `src/app/api/cron/sync/route.ts`. Gate today: `src/lib/sync/tick.ts:429`.
 - Does, when allowed: the tick, at most one per 45 s whoever calls (app_meta.tick_at): the claim of every due user, each one's /me/player probe and, when the policy says so, a recently-played harvest with that user's own grant into their own plays; one library rescan; the daily chores when daily_at is over 26 h old.
 - Calls (from the source): via `runDailyChores`, `adminStore`, `runTick`, `liveTickDeps`.
 - `anon`: D — cronCaller() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $CRON_SECRET` (the Zenbook) or `Bearer $CRON_SECRET_EXT` (cron-job.org), timing-safe, an unset secret matching nobody; a cookie is not a secret; no header → 401
@@ -800,7 +801,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### page /admin/requests
 
-- File: `src/app/(app)/admin/requests/page.tsx`. Gate today: `src/app/(app)/admin/requests/page.tsx:27`.
+- File: `src/app/(app)/admin/requests/page.tsx`. Gate today: `src/app/(app)/admin/requests/page.tsx:28`.
 - Does, when allowed: renders the admin's list of open join requests (name, e-mail, state) with Approve, Added and Decline.
 - Calls (from the source): via `decisionsFor`, `listRequests`, `requirePageUser`, `allowlistMode`.
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read
@@ -816,6 +817,19 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 - File: `src/app/(app)/admin/requests/actions.ts`. Gate today: `src/app/(app)/admin/requests/actions.ts:16`.
 - Does, when allowed: Rem's Approve, Added or Decline on one join request (admin-requests.ts); Added provisions the friend's database as the approval does.
 - Calls (from the source): via `decideRequest`, `isAdminDecision`, `requireActionUser`.
+- `anon`: D — the session gate refuses → { ok: false } before anything is read
+- `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
+- `friendA`, `friendB`: D — requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }
+- `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
+- `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`: D — carries no session cookie; user entry points read only the cookie, so auth() is null and the Authorization header is never consulted
+- `staleSecret`, `forged`: D — the JWE does not decrypt under the current AUTH_SECRET, so Auth.js answers no session (auth() null)
+- `staleLogout`: D — Log out bumped session_epoch (account.ts), so the copy's `ep` no longer matches and the identity read refuses it; its token row is gone too
+
+### action joinLinkAction
+
+- File: `src/app/(app)/admin/requests/actions.ts`. Gate today: `src/app/(app)/admin/requests/actions.ts:36`.
+- Does, when allowed: a join link for one approved, unclaimed request (admin-requests.ts mintJoinLink): its hash replaces the request's join_hash; answers the link's path.
+- Calls (from the source): via `mintJoinLink`, `requireActionUser`.
 - `anon`: D — the session gate refuses → { ok: false } before anything is read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: D — requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }

@@ -20,6 +20,7 @@ const STATE_LINE: Record<string, string> = {
   rem_ok: "Approved, the Zenbook is adding them",
   allowlist_blocked: "The Zenbook couldn't add them: add them by hand, then tap Added",
   allowlisted: "On Spotify's list, finishing",
+  approved: "In, not signed in yet. Their page shows Connect; for another device, send them a link",
 };
 
 export default async function AdminRequestsPage() {
@@ -51,6 +52,7 @@ export default async function AdminRequestsPage() {
               email={r.email}
               stateLine={STATE_LINE[r.state] ?? r.state}
               decisions={decisionsFor(r.state, mode)}
+              linkable={r.state === "approved"}
             />
           ))}
         </ul>

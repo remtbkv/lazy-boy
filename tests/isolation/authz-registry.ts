@@ -955,6 +955,21 @@ export const ENTRIES: Entry[] = [
     },
   },
   {
+    id: "action joinLinkAction",
+    file: "src/app/(app)/admin/requests/actions.ts",
+    kind: "action",
+    gate: "if (!gate.admin) return { ok: false, error: \"Not found\" };",
+    does: "a join link for one approved, unclaimed request (admin-requests.ts mintJoinLink): its hash replaces the request's join_hash; answers the link's path",
+    cells: userCells("the session gate refuses → { ok: false } before anything is read", {
+      friendA: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
+      friendB: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
+    }),
+    invoke: async () => {
+      const mod = await import("@/app/(app)/admin/requests/actions");
+      return mod.joinLinkAction("aaaaaaaaaaaa");
+    },
+  },
+  {
     id: "page /disconnect",
     reaches: false,
     file: "src/app/(app)/disconnect/page.tsx",

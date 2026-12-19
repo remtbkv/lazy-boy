@@ -497,8 +497,9 @@ export async function reserveApproval(
 
 /** The approval's last step, once `lb-u-<uid>` holds today's schema and its owner: the users row
  *  `invited` and the request `approved`, in one transaction; /join then shows Connect. No join
- *  link: the friend's own browser holds the request cookie, so join_hash stays NULL
- *  (`invite.mjs --approve` on the request mints one if another browser needs it). */
+  link: the friend's own browser holds the request cookie, so join_hash stays NULL
+ *  (`invite.mjs --approve` on the request mints one if another browser needs it) [lane 71796, A6:
+ *  so does "Copy link" on /admin/requests, setJoinHash]. */
 export async function finishApproval(id: string, uid: string, now: number): Promise<boolean> {
   const [, done] = await (await appClient()).batch(
     [
@@ -513,6 +514,17 @@ export async function finishApproval(id: string, uid: string, now: number): Prom
     "write",
   );
   return done.rowsAffected === 1;
+}
+
+/** A join link for an approved, unclaimed request (lane 71796, A6): stores the token's hash, replacing
+ *  any earlier link's, so only the newest link works. False when the request is not approved. */
+export async function setJoinHash(id: string, tokenHash: string, now: number): Promise<boolean> {
+  const r = await one({
+    sql: `UPDATE requests SET join_hash = :h WHERE id = :id AND status = 'approved'
+            AND EXISTS (SELECT 1 FROM users u WHERE u.uid = requests.uid AND u.status = 'invited' AND u.invited_at > :expiry)`,
+    args: { id, h: tokenHash, expiry: now - INVITE_TTL_MS },
+  });
+  return r.rowsAffected === 1;
 }
 
 /** Log out (RULINGS Oct 15 1:33 PM): every browser signed out (session_epoch + 1, so every cookie

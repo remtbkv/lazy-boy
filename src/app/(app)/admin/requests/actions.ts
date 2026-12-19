@@ -3,7 +3,7 @@
 // /admin/requests' one action (lane 71796, A1): Rem's Approve, Added or Decline on one join
 // request. The admin's only: requireActionUser first, then the admin flag, before any read.
 import { revalidatePath } from "next/cache";
-import { decideRequest, isAdminDecision } from "@/lib/admin-requests";
+import { decideRequest, isAdminDecision, mintJoinLink } from "@/lib/admin-requests";
 import { requireActionUser } from "@/lib/require-user";
 
 const ID_RE = /^[a-z2-7]{12}$/;
@@ -24,6 +24,22 @@ export async function decideRequestAction(id: unknown, decision: unknown): Promi
     return { ok: false, error: `Not from ${m.state}.` };
   } catch (e) {
     console.error(`[admin] ${decision} on ${id} failed: ${String(e)}`);
+    return { ok: false, error: "That didn't go through. Try again.", retry: true };
+  }
+}
+
+// A6: a join link for an approved request, for the friend's other device. The path only; the page
+// puts its own origin in front.
+export async function joinLinkAction(id: unknown): Promise<{ ok: true; path: string } | { ok: false; error: string; retry?: true }> {
+  const gate = await requireActionUser();
+  if ("ok" in gate) return gate;
+  if (!gate.admin) return { ok: false, error: "Not found" };
+  if (typeof id !== "string" || !ID_RE.test(id)) return { ok: false, error: "Not a request" };
+  try {
+    const path = await mintJoinLink(id, Date.now());
+    return path ? { ok: true, path } : { ok: false, error: "Only an approved request that has not signed in gets a link." };
+  } catch (e) {
+    console.error(`[admin] link for ${id} failed: ${String(e)}`);
     return { ok: false, error: "That didn't go through. Try again.", retry: true };
   }
 }

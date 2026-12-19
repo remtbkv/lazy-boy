@@ -30,6 +30,7 @@ beforeEach(async () => {
   dir = useUserFiles();
   vi.stubEnv("SIGNUPS", "invite");
   vi.stubEnv("ALLOWLIST_MODE", "");
+  vi.stubEnv("AUTH_SECRET", "test-auth-secret-0123456789");
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   gate.value = { uid: "remremremrem", admin: true };
@@ -133,14 +134,35 @@ describe("the action", () => {
   });
 });
 
+describe("the join link for another device (A6)", () => {
+  it("an approved request gets a link the join route accepts; a second link replaces the first; nothing for an unapproved one or a friend", async () => {
+    const id = await seed("pending");
+    expect((await decide(id, "added")).ok).toBe(true);
+    const mod = await import("@/app/(app)/admin/requests/actions");
+    const first = await mod.joinLinkAction(id);
+    expect(first).toMatchObject({ ok: true, path: expect.stringMatching(/^\/api\/join\/link\?t=[A-Za-z0-9_-]{43}$/) });
+    const { GET } = await import("@/app/api/join/link/route");
+    const follow = async (p: string) => (await GET(new Request(`https://lazy.example${p}`))).headers.get("location");
+    expect(await follow((first as { path: string }).path)).toBe("/join");
+    const second = await mod.joinLinkAction(id);
+    expect(await follow((second as { path: string }).path)).toBe("/join");
+    expect(await follow((first as { path: string }).path)).toBe("/join?error=link");
+
+    const waiting = await seed("pending");
+    expect((await mod.joinLinkAction(waiting)).ok).toBe(false);
+    gate.value = { uid: "friendfriend", admin: false };
+    expect(await mod.joinLinkAction(id)).toEqual({ ok: false, error: "Not found" });
+  });
+});
+
 describe("the page", () => {
-  it("a friend gets notFound before any read; the admin sees each open request once, closed ones not at all", async () => {
+  it("a friend gets notFound before any read; the admin sees each open request and each approved one not yet signed in, closed ones not at all", async () => {
     gate.value = { uid: "friendfriend", admin: false };
     const Page = (await import("@/app/(app)/admin/requests/page")).default;
     await expect(Page()).rejects.toThrow("NEXT_NOT_FOUND");
     gate.value = { uid: "remremremrem", admin: true };
-    const open = [await seed("pending"), await seed("allowlist_blocked")];
-    const closed = [await seed("approved"), await seed("rejected")];
+    const open = [await seed("pending"), await seed("allowlist_blocked"), await seed("approved")];
+    const closed = [await seed("claimed"), await seed("rejected")];
     const text = JSON.stringify(await Page());
     for (const id of open) expect(text).toContain(`${id}@example.test`);
     for (const id of closed) expect(text).not.toContain(`${id}@example.test`);

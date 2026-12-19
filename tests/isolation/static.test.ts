@@ -271,6 +271,9 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     // The tick's count of open join requests (lane 71796, A3): two numbers, no request's columns
     // (lane71796-tick-counts.test.ts).
     "countOpenRequests (function)",
+    // The admin page's join link (lane 71796, A6): one request's join_hash, by its id, only while
+    // approved and unclaimed (lane71796-admin-requests.test.ts).
+    "setJoinHash (function)",
     // The deletion job's runner: only deletion.ts's listed statements (t11-deletion.test.ts).
     "execDeletionStatements (function)",
     // Log out: one user's epoch and token row, by the gate's uid (logout-disconnect.test.ts).
