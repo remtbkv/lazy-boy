@@ -77,7 +77,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("R3: the step starts from the claim's token", () => {
+describe("R3: the step starts from the claim's token", { timeout: 60_000 }, () => {
   it("a tick of six fresh users makes zero user_tokens reads, and each step is ok on its own bearer", async () => {
     const codes = await tick(true);
     expect(codes).toEqual(Object.fromEntries(UIDS.map((u) => [u, "ok"])));

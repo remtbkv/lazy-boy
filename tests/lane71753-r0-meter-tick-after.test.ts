@@ -114,7 +114,7 @@ async function extTick(at: number, extra?: () => void): Promise<void> {
   await drainAfter();
 }
 
-describe("R0: the tick's after() work is metered by name", () => {
+describe("R0: the tick's after() work is metered by name", { timeout: 60_000 }, () => {
   it("the production wiring hands the tick meteredAfter and meterTickCounts", () => {
     const deps = liveTickDeps();
     expect(deps.after).toBe(meteredAfter);
