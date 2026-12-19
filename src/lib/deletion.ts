@@ -102,12 +102,6 @@ export const DELETION_SQL = {
   clearStalled: `DELETE FROM events WHERE ${STALLED} AND ${IF_DELETING}`,
   withdraw: `DELETE FROM users WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
   withdrawRequest: `DELETE FROM requests WHERE uid = :uid AND status IN ('pending', 'approved')`,
-  // A withdrawal takes an invite out of the claimable state before it destroys anything, so a claim
-  // landing mid-withdrawal finds no `invited` row (claimInvite) and no active user is left without a
-  // database (lane 71724 F5). A destroy that fails puts the invite back as it was (releaseInvite); a
-  // withdrawal cut off between the two resumes on the `provisioning` row.
-  holdInvite: `UPDATE users SET status = 'provisioning' WHERE uid = :uid AND status = 'invited' AND account_id IS NULL AND is_admin = 0`,
-  releaseInvite: `UPDATE users SET status = 'invited' WHERE uid = :uid AND status = 'provisioning' AND account_id IS NULL AND is_admin = 0`,
 } as const;
 
 // The telemetry store's statements (§4.1, §12.3 step 3, §12.5). Every table with a `user_id`
@@ -175,15 +169,8 @@ async function readRow(deps: DeletionDeps, uid: string): Promise<Row | null> {
  *  waits (lane 0522). Any other restore of the uid's is found only in the list. A database Turso
  *  does not have is passed over, listed or not. The list's others come first and those two last, so
  *  step 2 destroys them in that order and a run stopped on any DELETE leaves one of the two for the
- *  next run's check (lane 0528). With `unowned`, the row's own `lb-u-<uid>` may have no owner
- *  either: invite.mjs creates it before it writes the schema and owner key, so a `provisioning` row's
- *  database can be empty (lane 71724 F6). */
-async function guard(
-  deps: DeletionDeps,
-  uid: string,
-  row: Row,
-  unowned = false,
-): Promise<{ refused: DeletionRefusal } | { existing: string[] }> {
+ *  next run's check (lane 0528). */
+async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refused: DeletionRefusal } | { existing: string[] }> {
   if (row.admin) return { refused: "admin" };
   if (!isUsersDb(uid, row.db)) return { refused: "name" };
   const listed = await deps.databases();
@@ -194,8 +181,7 @@ async function guard(
     const owner = await deps.ownerOf(name);
     if (owner === null) continue;
     if (byName.includes(name) && !listed.includes(name)) throw new Error(`deletion ${uid}: Turso's list does not name ${name}`);
-    const emptyOwn = unowned && owner === "" && name === row.db && name === userDb(uid);
-    if (owner !== uid && (name === row.db || owner !== "") && !emptyOwn) return { refused: "owner-mismatch" };
+    if (owner !== uid && (name === row.db || owner !== "")) return { refused: "owner-mismatch" };
     existing.push(name);
   }
   return { existing };
@@ -280,19 +266,10 @@ export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<D
   if (row.status !== "provisioning" && row.status !== "invited") return { kind: "refused", reason: "status" };
   let g: Awaited<ReturnType<typeof guard>>;
   try {
-    g = await guard(deps, uid, row, row.status === "provisioning");
+    g = await guard(deps, uid, row);
     if ("refused" in g) return { kind: "refused", reason: g.refused };
-  } catch {
-    return { kind: "pending", step: "destroy" };
-  }
-  if (row.status === "invited") {
-    const [held] = await deps.exec([s(DELETION_SQL.holdInvite, { uid })]);
-    if (held.rowsAffected !== 1) return { kind: "refused", reason: "status" };
-  }
-  try {
     for (const name of g.existing) await deps.destroy(name);
   } catch {
-    if (row.status === "invited") await deps.exec([s(DELETION_SQL.releaseInvite, { uid })]).catch(() => {});
     return { kind: "pending", step: "destroy" };
   }
   await deps.exec([s(DELETION_SQL.withdrawRequest, { uid }), s(DELETION_SQL.withdraw, { uid })]);
