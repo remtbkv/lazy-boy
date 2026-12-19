@@ -113,6 +113,8 @@ export type HistoryRefresh = {
 // browser, so the read stays bounded; a gap past it is answered by refetching the payload.
 const HISTORY_DELTA_MAX = 1000;
 const minuteOf = (r: TrackStats) => Math.floor(Date.parse(r.lastPlayed) / 60000);
+/** The refresh's strip: the first paint's 14 days (db.ts HOME_DAILY_DAYS). */
+const REFRESH_STRIP_DAYS = 14;
 
 const NO_REFRESH: HistoryRefresh = {
   ok: false,
@@ -139,13 +141,14 @@ const NO_REFRESH: HistoryRefresh = {
  *    "all"     — the all-time list
  *    null      — a pinned past day (frozen history — the rows cannot change, so don't refetch
  *                them) or an active search
- *  `days` is the strip's card count, read as a calendar window of `days + 2` days, so on a
- *  history with days off the answer holds fewer cards; Home keeps its older cards past the
- *  answer's oldest (keepOlderCards, lib/day-strip.ts, finding 7919-1), and that is what keeps
- *  the strip at whatever width it's been expanded to. */
+ *  `days` is the strip's width on the client, and is no longer read: the strip comes back at
+ *  REFRESH_STRIP_DAYS, and den-home keeps the held cards older than its oldest (keepOlderCards,
+ *  lib/day-strip.ts, finding 7919-1). Read at the client's width, a strip left at "See all" re-read every play on
+ *  each refresh, 22,130 rows on a 7,376-play store by sqld's count against 6,008 at 14 (lane
+ *  71738 row 3, finding 4). */
 export async function refreshHistoryAction(
   want: "latest" | "all" | null,
-  days: number,
+  _days: number,
   // The newest play minute the client's in-memory search index already holds. The delta
   // returned in `newPlays` is computed against THIS: a play the cron tick stored seconds
   // earlier is missing from the client's index until then.
@@ -213,7 +216,7 @@ export async function refreshHistoryAction(
       .catch(() => undefined);
     const tz = await tzOffsetMinutes(store);
     const [daily, allTime, newPlays, manifest] = await Promise.all([
-      store.getDailyStats(tz, Math.max(14, Math.min(days, 100000))),
+      store.getDailyStats(tz, REFRESH_STRIP_DAYS),
       store.getAllTimeStats(),
       newPlaysRead,
       manifestRead,
