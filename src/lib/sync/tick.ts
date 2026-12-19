@@ -30,7 +30,15 @@ import { BRAKE_ON } from "@/lib/brake";
 import { LIBRARY_RESCAN_MS, type Mode } from "@/lib/budget/modes";
 import type { CronCaller } from "@/lib/cron-auth";
 import { DAILY_STALE_MS } from "@/lib/health";
-import { EARLY_MS, backoffMs, nextDue, syncStateFor, type HarvestTrigger } from "@/lib/harvest-policy";
+import {
+  EARLY_MS,
+  IDLE_PROBE_EVERY_MS,
+  PROBE_EVERY_MS,
+  backoffMs,
+  nextDue,
+  syncStateFor,
+  type HarvestTrigger,
+} from "@/lib/harvest-policy";
 import type { Uid } from "@/lib/identity";
 import { spotifyClient, type OwnedToken } from "@/lib/spotify";
 import { LIBRARY_SCAN_PACE_MS } from "@/lib/sync/library";
@@ -156,7 +164,7 @@ function boundToken(uid: Uid, read: TickDeps["tokenFor"]): () => Promise<OwnedTo
 }
 
 /** What the queue keeps after a step. A user claimed early (an open tab's load) keeps their due
- *  time; a due one moves two minutes on, or into backoff. */
+ *  time; a due one moves two minutes on (five when idle), or into backoff. */
 function releaseFor(u: ClaimedUser, o: StepOutcome, now: number): Release {
   const keepsDue = u.nextProbeAt > now + EARLY_MS;
   switch (o.code) {
@@ -165,15 +173,19 @@ function releaseFor(u: ClaimedUser, o: StepOutcome, now: number): Release {
     case "rate-limited":
     // No token row costs one app-database read and no Spotify call; staying on the 2-minute
     // cadence means capture resumes within two minutes of the next sign-in.
-    case "no-token":
+    case "no-token": {
+      const state = syncStateFor(o.probe, now);
+      // Idle users every 5 minutes (lane 71750, 71735 row 6); no token stays on 2 (above).
+      const every = state === "idle" && o.code !== "no-token" ? IDLE_PROBE_EVERY_MS : PROBE_EVERY_MS;
       return {
-        state: syncStateFor(o.probe, now),
-        nextProbeAt: keepsDue ? u.nextProbeAt : nextDue(u.uid, u.nextProbeAt, now),
+        state,
+        nextProbeAt: keepsDue ? u.nextProbeAt : nextDue(u.uid, u.nextProbeAt, now, every),
         failures: 0,
         lastError: o.code === "ok" ? null : o.code,
         lastOkAt: o.code === "ok" ? now : null,
         lastHarvestAt: o.harvestedAt,
       };
+    }
     case "invalid-grant":
       // Not leasable once needs_reconnect.
       return { state: "idle", nextProbeAt: u.nextProbeAt, failures: u.failures, lastError: "invalid_grant", lastOkAt: null, lastHarvestAt: null };

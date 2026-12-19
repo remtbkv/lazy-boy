@@ -163,14 +163,21 @@ export function uidPhase(uid: string): number {
   return h % PROBE_EVERY_MS;
 }
 
-/** The next due time after a step claimed at `tickAt`. Two minutes after the due time it served,
- *  so a tick a minute (both pingers) or every two minutes (either alone) probes each user every
- *  two minutes. A user who fell behind (first step, an outage, a backoff) rejoins at their own
- *  phase, more than 90 s out, so the next minute's tick does not take them again. */
-export function nextDue(uid: string, prevDue: number, tickAt: number): number {
-  const next = prevDue + PROBE_EVERY_MS;
+/** An idle user's cadence (`syncStateFor` idle: nothing played in the last 30 minutes): every 5
+ *  minutes, PLAN §7.2's original idle cadence (lane 71750, 71735 row 6). The first song after a
+ *  break is seen up to 5 minutes in; its play is listed only once it ends, so its row lands about
+ *  when it does at 2 minutes. */
+export const IDLE_PROBE_EVERY_MS = 5 * 60_000;
+
+/** The next due time after a step claimed at `tickAt`. `everyMs` (2 minutes, or 5 when idle) after
+ *  the due time it served, so a tick a minute (both pingers) or every two minutes (either alone)
+ *  probes an active user every two minutes. A user who fell behind (first step, an outage, a
+ *  backoff) rejoins at their own phase, more than 90 s out (more than `everyMs` less 30 s when
+ *  idle), so the next minute's tick does not take them again. */
+export function nextDue(uid: string, prevDue: number, tickAt: number, everyMs: number = PROBE_EVERY_MS): number {
+  const next = prevDue + everyMs;
   if (next > tickAt + EARLY_MS) return next;
-  const from = tickAt + 3 * EARLY_MS;
+  const from = tickAt + (everyMs - PROBE_EVERY_MS) + 3 * EARLY_MS;
   const phase = uidPhase(uid);
   const k = Math.floor((from - phase) / PROBE_EVERY_MS) + 1;
   return k * PROBE_EVERY_MS + phase;
