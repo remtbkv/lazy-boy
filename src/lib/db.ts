@@ -3189,11 +3189,15 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
   // claim honest in production is to have the probe say so every time it fires: Vercel
   // captures stdout (`vercel logs`, about an hour of history). First differing field only — a dump
   // of 180 rows an hour is not a diagnostic.
+  // A name or owner id change logs the field only: its values are a playlist's name and a
+  // Spotify user id, which /privacy does not list among Vercel's logs (70532-2). The other
+  // fields keep their values, so the artwork claim stays checkable.
   if (diff.firstDiff) {
+    const { playlistId, field } = diff.firstDiff;
     console.log(
       JSON.stringify({
         tag: "storePlaylists-diff",
-        firstDiff: diff.firstDiff,
+        firstDiff: field === "name" || field === "ownerId" ? { playlistId, field } : diff.firstDiff,
         idSetChanged: diff.idSetChanged,
         count: rows.length,
       }),
