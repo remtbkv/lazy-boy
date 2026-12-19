@@ -38,7 +38,8 @@ describe("lane 8592 controls: the code facts the reworded docs state", () => {
     expect(db).toMatch(/playsByDayFrozen\(u\.uid, epoch, u\.dbName, day, offsetMin, seq\)/);
     expect(db).toContain("return day <= cutoff;");
     expect(fnBody(db, "async function readDailyStats(")).not.toContain("orderedRealPlays(");
-    const daily = read("src/app/api/cron/daily/route.ts");
+    // production's daily route calls runDailyChores; the chores are in daily-chores.ts (lane 71710)
+    const daily = read("src/lib/daily-chores.ts");
     const sync = read("src/app/api/cron/sync/route.ts");
     for (const chore of ["recomputeAllTimeStats", "pruneApiLog", "pruneClientMetrics"]) {
       expect(daily).toContain(chore);
@@ -117,12 +118,9 @@ describe("lane 8592 docs: each sentence the five findings name matches the code"
     const m = actions.match(/until the next full library sync \(up to (\d+) min/);
     expect(m && Number(m[1])).toBe((LIBRARY_RESCAN_MS.normal ?? 0) / 60_000);
     expect(flat(db)).not.toContain("a sync, at most every 15 min");
-    const lines = db.split("\n");
-    const comment = lines.findIndex((l) => l.includes("Spotify rate-limit backoff, persisted"));
-    const header = lines.findIndex((l) => l.includes("The recently-played harvest gate"));
-    const fn = lines.findIndex((l) => l.startsWith("export async function getSpotifyCooldownUntil"));
-    expect(comment).toBeGreaterThan(header);
-    expect(fn - comment).toBeLessThan(10);
+    // Lane 71710: the comment's placement check went with getSpotifyCooldownUntil; production keeps
+    // each bucket's cooldown in the app database (app-db.ts extendCooldown, `cooldown:<bucket>`).
+    expect(db).not.toContain("export async function getSpotifyCooldownUntil");
   });
 
   it("70117-5: the API-log route, acquireLock's return, pruneClientMetrics' doc", () => {

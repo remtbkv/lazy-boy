@@ -13,10 +13,12 @@
 // requestAnimationFrame, BroadcastChannel, navigator.locks. No network, no store, no Spotify.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INTERACTION_IDLE_MS, MISMATCH_GRACE_MS } from "@/lib/build-skew";
+import { STEADY_MS } from "@/lib/now-playing-poll";
 
 const UID = "u71527";
 const MIN = 60_000;
-const POLL = 6_000;
+// The provider's steady poll, 15 s from Phase 4a (6 s on main; lane 71710).
+const POLL = STEADY_MS;
 
 const state = vi.hoisted(() => ({
   refs: [] as { current: unknown }[],

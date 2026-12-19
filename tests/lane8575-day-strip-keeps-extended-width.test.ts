@@ -63,7 +63,9 @@ describe("7919-1: a refresh keeps the day strip at the width it was extended to"
   it("control: the strip at its default width (the home payload's 14 days) stays as it was", async () => {
     // The first paint's strip is readDailyStats(HOME_DAILY_DAYS = 14), the same calendar window
     // the refresh reads, so here the answer already matches and nothing older is held.
-    const shown = await dailyStatsAction(14);
+    // Production's dailyStatsAction answers only the full width (DAILY_STATS_DAYS); the first paint's 14 days
+    // are the store's read Home makes (page.tsx getDailyStats(tz, 14)), tz 0 here as no cookie is set (lane 71710).
+    const shown = await ownerStore().getDailyStats(0, 14);
     expect(shown.length).toBeGreaterThan(0);
     expect(shown.length).toBeLessThan(14);
     expect(days(await refreshStrip(shown))).toEqual(days(shown));
