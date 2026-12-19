@@ -91,6 +91,13 @@ export function projectMonth(used: number, now: number): number {
   return (used * (end - start)) / Math.max(now - start, MIN_ELAPSED_MS);
 }
 
+/** The month's total if the rest of it runs at `perDay` (lane 71738 row 6: the last 7 days'
+ *  readings, db-usage.ts): month-to-date plus that pace over the time left. */
+export function projectFromPace(used: number, perDay: number, now: number): number {
+  const { end } = monthSpan(now);
+  return used + (perDay * Math.max(end - now, 0)) / 86_400_000;
+}
+
 export function nextMode(prev: Mode, fraction: number): Mode {
   if (fraction > FREEZE_ABOVE) return "freeze";
   if (fraction > ECONOMY_ABOVE) return "economy";
@@ -137,13 +144,22 @@ function measured(inputs: { meter: MeterTotals | null; turso: TursoTotals | null
   }
 }
 
+function weekPerDay(week: TursoTotals | null | undefined, d: Dimension): number | null {
+  const v = d === "turso_rows_read" ? week?.rows_read : d === "turso_rows_written" ? week?.rows_written : undefined;
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
 /** Every dimension's projection and mode, and the app's mode (its worst dimension's). `prev`
  *  is each dimension's mode in the last record; `fallbackPrev` stands in for a dimension the
  *  record lacks (the stored app mode). A dimension that could not be measured keeps the worse
  *  of its last-record mode and the stored app mode (a record that failed soft leaves an older,
- *  lower one; finding 71014-1): an outage of the meter or of Turso's API never lifts a freeze. */
+ *  lower one; finding 71014-1): an outage of the meter or of Turso's API never lifts a freeze.
+ *  `tursoWeek` is the organization's rows a day over the last 7 days' per-database readings
+ *  (db-usage.ts orgPace); a Turso dimension projects the higher of the month-to-date pace and that
+ *  one, so a user who started reading mid-month moves the mode within days rather than at the
+ *  month's mean. */
 export function budgetReport(
-  inputs: { meter: MeterTotals | null; turso: TursoTotals | null },
+  inputs: { meter: MeterTotals | null; turso: TursoTotals | null; tursoWeek?: TursoTotals | null },
   prev: Partial<Record<Dimension, Mode>>,
   fallbackPrev: Mode,
   now: number,
@@ -154,7 +170,10 @@ export function budgetReport(
     const used = measured(inputs, dimension);
     if (used === null) return { dimension, used: null, projected: null, limit, fraction: null, mode: worstMode([was, fallbackPrev]) };
     const factor = dimension === "vercel_cpu_ms" ? CPU_CALIBRATION : 1;
-    const projected = projectMonth(used, now) * factor + OTHER_PROJECTS[dimension];
+    const week = weekPerDay(inputs.tursoWeek, dimension);
+    const pace = projectMonth(used, now);
+    const projected =
+      (week === null ? pace : Math.max(pace, projectFromPace(used, week, now))) * factor + OTHER_PROJECTS[dimension];
     const fraction = projected / limit;
     return { dimension, used, projected, limit, fraction, mode: nextMode(was, fraction) };
   });

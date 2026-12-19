@@ -369,7 +369,10 @@ itself and backs off before a limit (docs/multi-user/CAPACITY.md §6).
   (1.0 until lane 05) and a fixed allowance for the team's other projects, and its share of the
   hard limit sets its mode: normal at or under 50%, economy past 60%, freeze past 80%; between
   50% and 60% a dimension keeps its mode, and freeze steps down to economy at 80%. The app's mode
-  is the worst dimension's. A dimension whose source did not answer keeps its last mode.
+  is the worst dimension's. A dimension whose source did not answer keeps its last mode. A Turso
+  dimension also projects month-to-date plus the last 7 days' per-database pace over the time
+  left (`projectFromPace`, lane 71767) and takes the higher of the two, so a user who started
+  reading mid-month moves the mode within days instead of at the month's mean.
 - **The daily record** (`daily.ts`). The daily chores (`/api/cron/daily`, `runBudgetChore`) read
   the meter's month-to-date and Turso's (`fetchOrgUsage`, the usage check's platform read), write
   one `budget_days` row per dimension (telemetry; `/usage` shows the latest day) and the app-wide
@@ -378,7 +381,14 @@ itself and backs off before a limit (docs/multi-user/CAPACITY.md §6).
   read, a dimension with neither a measurement nor a last record has no mode: it gets no row and
   takes no part in the app's mode, and a run left with no dimension writes no mode and fails the
   chore. The rows fail soft (a failed write stores none and the outcome says "record not
-  stored"); a failed mode write fails the chore.
+  stored"); a failed mode write fails the chore. The same chore takes the daily
+  reading per database (`db-usage.ts`, lane 71738 row 6): yesterday's rows read and written by
+  `lazyboy-app` and by each database a `users` row names (a finished deletion's excepted), from
+  Turso's windowed usage endpoint, one `budget_db_days` row each (telemetry; counts only, the
+  user's uid in `user_id`, NULL for the app database). Each database's mean over the days it has
+  in the last 7 feeds the Turso projections above, and the chore's outcome line names each
+  database's rows read a day and that pace's share of a month, heaviest first. A database the
+  platform does not answer for is left out of that day.
 - **The modes** (`modes.ts`, CAPACITY §6's app-wide column). Now-playing replies carry
   `minPollMs` (0, 30 s, 60 s), a floor under every scheduled poll (`planNextPoll`); `/api/sync`
   replies carry `intervalMs` (2, 5, 5 minutes), which SyncOnLoad's loop and Home's open-tab

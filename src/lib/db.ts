@@ -52,6 +52,7 @@ import {
 import { isMode, type Mode } from "@/lib/budget/modes";
 import type { MeterSample } from "@/lib/budget/meter";
 import { deferTelemetry, telemetryHeld } from "@/lib/budget/telemetry-queue";
+import type { DbReading } from "@/lib/budget/db-usage";
 import {
   CALIBRATION,
   STEADY_SYNC_TICK_ROWS,
@@ -677,6 +678,19 @@ const TELEMETRY_SCHEMA = `
       mode TEXT NOT NULL,
       at INTEGER NOT NULL,
       PRIMARY KEY (day, dimension)
+    );
+    -- The daily reading per database (src/lib/budget/db-usage.ts, lane 71738 row 6): Turso's
+    -- rows read and written by each database on one closed UTC day. Counts only. user_id is the
+    -- user whose database it is (NULL for the app database), so a deletion and the backups'
+    -- admin-only filter treat each row as that user's.
+    CREATE TABLE IF NOT EXISTS budget_db_days (
+      day TEXT NOT NULL,
+      db TEXT NOT NULL,
+      user_id TEXT,
+      rows_read INTEGER NOT NULL,
+      rows_written INTEGER NOT NULL,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (day, db)
     );
 `;
 
@@ -4788,6 +4802,37 @@ export async function readBudgetDay(): Promise<BudgetDayRow[]> {
      WHERE day = (SELECT MAX(day) FROM budget_days) ORDER BY dimension`,
   );
   return plainRows(res.rows) as unknown as BudgetDayRow[];
+}
+
+/** One day's per-database readings (budget/db-usage.ts), replacing an earlier run's. */
+export async function recordDbReadings(rows: (DbReading & { at: number })[]): Promise<void> {
+  if (rows.length === 0) return;
+  const client = await getTelemetryClient();
+  await client.batch(
+    rows.map((r) => ({
+      sql: `INSERT OR REPLACE INTO budget_db_days (day, db, user_id, rows_read, rows_written, at)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      args: [r.day, r.db, r.uid, r.rows_read, r.rows_written, r.at],
+    })),
+    "write",
+  );
+}
+
+/** The per-database readings of the UTC days `fromDay` through `toDay`. */
+export async function readDbReadings(fromDay: string, toDay: string): Promise<DbReading[]> {
+  const client = await getTelemetryClient();
+  const res = await client.execute({
+    sql: `SELECT day, db, user_id, rows_read, rows_written FROM budget_db_days
+          WHERE day >= ? AND day <= ? ORDER BY day, db`,
+    args: [fromDay, toDay],
+  });
+  return res.rows.map((r) => ({
+    day: String(r.day),
+    db: String(r.db),
+    uid: r.user_id == null ? null : String(r.user_id),
+    rows_read: Number(r.rows_read),
+    rows_written: Number(r.rows_written),
+  }));
 }
 
 // The linear terms in the cost model need the store's size: the plays table's ROW count,

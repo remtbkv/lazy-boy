@@ -521,6 +521,14 @@ export async function dailySweeps(now: number, deletedRowTtlMs: number): Promise
   return Object.fromEntries(names.map((n, i) => [n, rs[i].rowsAffected]));
 }
 
+/** The user databases the budget's daily reading asks Turso about (lane 71738 row 6): each
+ *  users row's uid and database name but a finished deletion's. Cross-user by design: names
+ *  for a usage count, never a user's data. */
+export async function usageDatabases(): Promise<{ uid: string; dbName: string }[]> {
+  const r = await one("SELECT uid, db_name FROM users WHERE status <> 'deleted' ORDER BY is_admin DESC, uid");
+  return r.rows.map((x) => ({ uid: String(x.uid), dbName: String(x.db_name) }));
+}
+
 // ── the deletion job's statements (Phase 4a, PLAN.md §12.3) ────────────────────────────────
 // deletion.ts holds them as data, so `user.mjs --remove` on the Mac runs the very same SQL; the
 // runtime runs them here, and only them.

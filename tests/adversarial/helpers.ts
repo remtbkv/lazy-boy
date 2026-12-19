@@ -39,6 +39,7 @@ const TABLES = [
   "client_metrics",
   "cpu_meter",
   "budget_days",
+  "budget_db_days",
 ];
 
 // The four keys the open checks (db.ts, the versioned open) survive a reset: they say whose

@@ -152,10 +152,12 @@ describe("S3: db.ts exports no per-user function", () => {
     "queueSpotifyLog",
     "readApiLogWindow",
     "readBudgetDay",
+    "readDbReadings",
     "readLedger",
     "readMeter",
     "recordBudgetDay",
     "recordClientMetrics",
+    "recordDbReadings",
     "setBudgetMode",
   ];
 
@@ -285,6 +287,8 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "countTokenBlobsByKey (function)",
     "rekeyTokensIfUnchanged (function)",
     "tokenUidsOffKey (function)",
+    // The budget's daily reading per database: uids and database names, no data (lane71767-db-reading.test.ts).
+    "usageDatabases (function)",
   ];
 
   it("lists every export", () => {
@@ -535,6 +539,8 @@ describe("S7: no user path awaits the telemetry store", () => {
     "recordBudgetDay",
     "readBudgetDay",
     "readApiLogWindow",
+    "recordDbReadings",
+    "readDbReadings",
   ]);
   const ALLOWED: Record<string, string> = {
     "src/app/api/cron/daily/route.ts": "the daily chores",
