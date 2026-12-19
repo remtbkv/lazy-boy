@@ -140,9 +140,33 @@ export function TrackContextMenu({
     });
   }, [x, y]);
 
+  // Menu semantics for the keyboard and screen readers: the first item takes focus when the menu
+  // opens, and the arrows, Home and End move it (Escape closes, as before). It had no role, focus
+  // stayed behind it, and the arrows did nothing (lane 71787, finding 10).
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+  }, []);
+  const onMenuKey = (e: React.KeyboardEvent) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+    if (!items.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const next =
+      e.key === "Home" ? 0
+      : e.key === "End" ? items.length - 1
+      : e.key === "ArrowDown" ? (i + 1) % items.length
+      : i <= 0 ? items.length - 1 : i - 1;
+    items[next].focus({ preventScroll: true });
+  };
+
   return (
     <div
       ref={ref}
+      role="menu"
+      aria-label={track.title}
+      onKeyDown={onMenuKey}
       data-den-menu
       className="fixed z-50 w-max max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-border bg-popover p-1 text-sm shadow-2xl shadow-black/50 ring-1 ring-white/5"
       style={{ left: pos.left, top: pos.top }}
@@ -204,6 +228,7 @@ export function TrackContextMenu({
       {/* On every menu, playOnly included: each song reaches Spotify from its menu (COMMON.md §3,
           finding 70992-1). Every Track has a Spotify id (normTrack drops local files and episodes). */}
       <a
+        role="menuitem"
         href={`https://open.spotify.com/track/${track.id}`}
         target="_blank"
         rel="noopener noreferrer"
@@ -243,7 +268,7 @@ function ShareIcon() {
 }
 
 const ITEM_CLASS =
-  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-2 text-left text-foreground transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-50";
+  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-2 text-left text-foreground outline-none transition-colors hover:bg-accent focus-visible:bg-accent disabled:cursor-default disabled:opacity-50";
 
 function Item({
   icon,
@@ -259,6 +284,7 @@ function Item({
   return (
     <button
       type="button"
+      role="menuitem"
       disabled={disabled}
       onClick={onClick}
       className={ITEM_CLASS}
