@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Lazy Boy approver every 2 minutes (odd minutes, off lazyboy-cron-sync's even ones)
+
+[Timer]
+OnCalendar=*:1/2
+AccuracySec=15s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

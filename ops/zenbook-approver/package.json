@@ -1,0 +1,11 @@
+{
+  "name": "lazyboy-approver",
+  "private": true,
+  "description": "The Zenbook's approver (README.md). Installed by install.sh into ~/lazyboy-approver/app; not part of the Next app's build.",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "playwright": "1.66.1"
+  }
+}
