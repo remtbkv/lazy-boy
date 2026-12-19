@@ -25,7 +25,7 @@ vi.mock("@libsql/client", async (orig) => {
       const batch = c.batch.bind(c);
       c.batch = (async (stmts: Parameters<typeof c.batch>[0], mode?: Parameters<typeof c.batch>[1]) => {
         const first = stmts[0];
-        const sql = typeof first === "string" ? first : first?.sql;
+        const sql = typeof first === "string" ? first : Array.isArray(first) ? first[0] : first?.sql;
         if (hold.armed && /key IN \('owner_uid'/.test(sql ?? "")) {
           hold.armed = false;
           const out = await batch(stmts, mode); // read now: no owner yet

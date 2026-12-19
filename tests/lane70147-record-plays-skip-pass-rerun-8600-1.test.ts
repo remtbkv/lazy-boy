@@ -13,6 +13,7 @@
 // Real store (tests/setup.ts), no Spotify. The store error is a one-shot SQLite trigger, as lane 8596's
 // test; the passes are observed by wrapping the store client's execute (as lane 8596's test wraps batch).
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { InStatement } from "@libsql/client";
 
 let seen: string[] | null = null;
 vi.mock("@libsql/client", async (orig) => {
@@ -22,7 +23,7 @@ vi.mock("@libsql/client", async (orig) => {
     createClient: (cfg: Parameters<typeof real.createClient>[0]) => {
       const c = real.createClient(cfg);
       const execute = c.execute.bind(c);
-      c.execute = ((stmt: Parameters<typeof execute>[0], args?: unknown) => {
+      c.execute = ((stmt: InStatement, args?: unknown) => {
         seen?.push(typeof stmt === "string" ? stmt : stmt.sql);
         return (execute as (s: unknown, a?: unknown) => ReturnType<typeof execute>)(stmt, args);
       }) as typeof c.execute;

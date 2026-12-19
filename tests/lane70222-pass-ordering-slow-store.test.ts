@@ -14,6 +14,7 @@
 // Real store (tests/setup.ts), the faithful next/cache stub (tests/stubs/next-cache-faithful.ts)
 // for S05, no Spotify. The store client is wrapped as tests/lane70147-*.test.ts wraps it.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { InStatement } from "@libsql/client";
 
 const hooks = vi.hoisted(() => ({
   slowAllTime: false,
@@ -30,7 +31,7 @@ vi.mock("@libsql/client", async (orig) => {
       // stored columns), held the same way as the meta write below.
       const batch = c.batch.bind(c);
       c.batch = ((stmts: Parameters<typeof batch>[0], mode?: Parameters<typeof batch>[1]) => {
-        const sqls = stmts.map((s) => (typeof s === "string" ? s : s.sql));
+        const sqls = stmts.map((s) => (typeof s === "string" ? s : Array.isArray(s) ? s[0] : s.sql));
         if (hooks.slowAllTime && sqls.some((s) => s.includes("SELECT 'alltime_stats', json_object("))) {
           const held = new Promise((r) => setTimeout(r, 300)).then(() => batch(stmts, mode));
           hooks.heldWrite = held;
@@ -39,7 +40,7 @@ vi.mock("@libsql/client", async (orig) => {
         return batch(stmts, mode);
       }) as typeof c.batch;
       const execute = c.execute.bind(c);
-      c.execute = (async (stmt: Parameters<typeof execute>[0], args?: unknown) => {
+      c.execute = (async (stmt: InStatement, args?: unknown) => {
         const sql = typeof stmt === "string" ? stmt : stmt.sql;
         const a = typeof stmt === "string" ? [] : (stmt.args as unknown[]);
         if (hooks.slowAllTime && sql.startsWith("INSERT INTO meta") && Array.isArray(a) && a[0] === "alltime_stats") {
@@ -88,7 +89,7 @@ describe("70156-6 (F03): the payload rebuilt after a duration lands carries the 
     expect(isSkip(`${D}T10:00:00.000Z`, `${D}T10:00:45.000Z`, 200_000)).toBe(1);
     hooks.slowAllTime = true;
     await store.storeSavedTracks([
-      { id: "x", artist: "Artist x", title: "Song x", uri: "spotify:track:x", album: null, albumImage: null, durationMs: 200_000 },
+      { id: "x", artist: "Artist x", title: "Song x", uri: "spotify:track:x", albumImage: null, durationMs: 200_000 },
     ]);
     expect(hooks.heldWrite).not.toBeNull();
     await hooks.heldWrite;

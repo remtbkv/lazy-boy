@@ -16,7 +16,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Client } from "@libsql/client";
+import type { Client, InStatement } from "@libsql/client";
 import { ownerStore } from "./owner-store";
 import { rawClient, resetStore } from "./adversarial/helpers";
 
@@ -59,8 +59,8 @@ function bench(offsetMin: number): Bench {
   ) as Bench;
 }
 
-const rows = async (c: Client, stmt: { sql: string; args: unknown }) =>
-  (await c.execute(stmt as Parameters<Client["execute"]>[0])).rows.map((r) => ({ ...r }));
+const rows = async (c: Client, stmt: InStatement) =>
+  (await c.execute(stmt)).rows.map((r) => ({ ...r }));
 
 type P = { id: string; at: string; ctx?: string | null; skipped?: number | null };
 async function plant(plays: P[], extra: string[] = []): Promise<Client> {
