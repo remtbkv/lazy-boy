@@ -95,7 +95,11 @@ export class Resources {
    *  cache that would hand one user's library to another once there are two (multi-user
    *  PLAN.md §6.2 layer 4, 01b A6); it saved at most a second /me/playlists read a minute. */
   private async allPlaylists(): Promise<Playlist[]> {
-    return (await this.http.getAll<RawPlaylist>("/me/playlists?limit=50")).map(normPlaylist);
+    // An entry that is null, or lacks its id or its owner's, is left out: normPlaylist reads
+    // both, and one such entry threw out of every library scan (lane 71769, 71740 A10).
+    return (await this.http.getAll<RawPlaylist | null>("/me/playlists?limit=50"))
+      .filter((p): p is RawPlaylist => !!p?.id && !!p.owner?.id)
+      .map(normPlaylist);
   }
 
   // ---- current user ----
