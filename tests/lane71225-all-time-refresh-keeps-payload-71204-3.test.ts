@@ -56,7 +56,7 @@ describe("the other views are unchanged", () => {
     expect(memoryRows.refreshWant(LATEST, LATEST, true, true)).toBeNull();
   });
 
-  it("an empty day strip follows nothing", () => {
-    expect(memoryRows.refreshWant("2026-12-08", null, false, false)).toBeNull();
+  it("an empty day strip follows the latest, so a new store's first plays reach the rows (71740 A2)", () => {
+    expect(memoryRows.refreshWant("2026-12-08", null, false, false)).toBe("latest");
   });
 });

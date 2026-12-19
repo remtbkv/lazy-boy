@@ -121,7 +121,10 @@ export function rowsFromMemory(
  *  none while searching (the search owns its result set) or on a pinned past day (frozen
  *  history), "latest" on the newest day, and "all" only while memory cannot answer All time
  *  (`allTimeInMemory`): once it can, the server's list rides the slow marker and would replace
- *  the patched payload's on screen (lane 71225, finding 71204-3). */
+ *  the patched payload's on screen (lane 71225, finding 71204-3). An empty strip (`latestDay`
+ *  null: a new store, before its first plays land) follows the latest too: the day it opened on
+ *  is today in UTC (home/page.tsx), and the refresh used to send null, so the first 50 plays
+ *  landed in the cards and never in the rows (lane 71752, finding 71740 A2). */
 export function refreshWant(
   view: string,
   latestDay: string | null,
@@ -130,7 +133,7 @@ export function refreshWant(
 ): "all" | "latest" | null {
   if (searching) return null;
   if (view === "all") return allTimeInMemory ? null : "all";
-  return view === latestDay ? "latest" : null;
+  return latestDay === null || view === latestDay ? "latest" : null;
 }
 
 /** The rows the table shows for `view`: All time follows the payload's list (buildAllTime) once

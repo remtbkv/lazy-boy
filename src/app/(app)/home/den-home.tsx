@@ -35,7 +35,7 @@ import { IdentityTrackMenu } from "@/components/identity-track-menu";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { useUid } from "@/components/user-context";
 import { userStorageName } from "@/lib/user-storage";
-import { ambientGapMs, syncIntervalMs, trackChangeRefresh } from "@/lib/budget/sync-interval";
+import { ambientGapMs, onSyncReply, syncIntervalMs, trackChangeRefresh } from "@/lib/budget/sync-interval";
 import { usePhone, useSearchMode } from "../use-search-mode";
 import {
   allTimePlaysAction,
@@ -896,7 +896,8 @@ export function DenHome({
       const at = selected;
       // A pinned past day is frozen history, and a search owns its own result set: in both
       // cases refresh the stats but skip rows we'd only overwrite with identical ones. All time
-      // answered from memory is skipped too: the patch below re-renders it (71204-3).
+      // answered from memory is skipped too: the patch below re-renders it (71204-3). An empty
+      // strip follows the latest (memory-rows.ts), so the first plays reach the rows (71740 A2).
       const want = refreshWant(selected, daily[0]?.day ?? null, searching, memoryAllTime !== null);
       // Tell the server the newest play minute the in-memory index holds, so it can hand
       // back exactly the plays the index is missing — including ones the cron tick synced
@@ -1106,6 +1107,22 @@ export function DenHome({
     // `daily` is deliberately not a dep: the effect must fire exactly on player movement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
+
+  // A new store's first plays land through the load's /api/sync step (or the next cron tick):
+  // while the strip is still empty, each sync reply re-reads the store at once, so they reach
+  // the cards and rows without waiting for the 2-minute timer below (lane 71740 A2). Once the
+  // strip has a day this does nothing, and the steady state is unchanged.
+  const stripEmpty = useRef(daily.length === 0);
+  useEffect(() => {
+    stripEmpty.current = daily.length === 0;
+  }, [daily]);
+  useEffect(
+    () =>
+      onSyncReply(() => {
+        if (stripEmpty.current && document.visibilityState === "visible") void doRefresh.current(true);
+      }),
+    [],
+  );
 
   useEffect(() => {
     // Every 2 minutes, or the longer interval /api/sync last set (the budget's economy, freeze).

@@ -71,6 +71,15 @@ export function trackChangeRefresh(
     clearTimeout(t);
   };
 }
+// Who hears that a sync came back (any reply, a failure included): Home, while its strip is empty,
+// re-reads the store then, so a new user's first plays reach the list as soon as the load's step
+// has stored them instead of at the next 2-minute refresh (lane 71740 A2).
+const replyListeners = new Set<() => void>();
+export function onSyncReply(fn: () => void): () => void {
+  replyListeners.add(fn);
+  return () => void replyListeners.delete(fn);
+}
+
 /** Which trigger a sync is, as /api/sync's `x-sync` header names it (multi-user PLAN §7.6): the
  *  load and a return to the tab (`load`) run the open app's step at once; the timer (`timer`)
  *  only when no cron tick has run in 5 minutes. */
@@ -110,6 +119,13 @@ export class SyncLoop {
     if (this.visible()) {
       this.lastAt = Date.now();
       noteSyncReply(await this.post(kind).catch(() => null));
+      for (const fn of replyListeners) {
+        try {
+          fn();
+        } catch {
+          /* a listener's failure never stops the loop */
+        }
+      }
     }
     if (this.stopped) return;
     // Two runs can overlap (a return to the tab while a sync is out): one timer, the later.
