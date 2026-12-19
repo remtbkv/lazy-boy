@@ -902,7 +902,10 @@ export function DenHome({
       // back exactly the plays the index is missing — including ones the cron tick synced
       // (those return added=0 here and would otherwise slip through until the next payload).
       const held = (await pairRef.current?.held()) ?? null;
-      const since = held?.plays[0]?.[1] ?? null;
+      // A held body with no plays asks from minute 0, so the first plays a new user's harvest
+      // stores reach this tab's search and day list at the next refresh (lane 71740 A3); null,
+      // as before, only when nothing is held.
+      const since = held ? (held.plays[0]?.[1] ?? 0) : null;
       // A tab catching up (visible again) asks for the segment manifest too: what the minute patch
       // below cannot reconcile (a late insert below the held head, a play ruled skipped, a renamed
       // track) moves a segment's version, and the segments that moved are fetched again (Codex

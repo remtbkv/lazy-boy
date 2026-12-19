@@ -72,9 +72,13 @@ export type PayloadSettle = {
 
 type Payload = { tracks: unknown[] } | null;
 
-/** The settle step of den-home's loadIndex, once both payload requests have answered. */
+/** The settle step of den-home's loadIndex, once both payload requests have answered. An EMPTY
+ *  library half drops its ref too, under the same retry window as a failed one: a new user's
+ *  first visit answers it empty while the library scan is still running, and a kept empty ref
+ *  answered empty for the rest of the visit (lane 71740 A3). An empty history half is kept: the
+ *  refresh asks the server's delta from minute 0 for a held body with no plays (den-home). */
 export function settlePayloads(l: Payload, h: Payload): PayloadSettle {
-  const clearLib = l === null;
+  const clearLib = l === null || l.tracks.length === 0;
   const clearHist = h === null;
   const armRetry = clearLib || clearHist;
   // Nothing to match against — both failed, or a cold store answered `{tracks: []}` for both
