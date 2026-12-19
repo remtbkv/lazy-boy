@@ -37,8 +37,8 @@ capped() {
     -p WorkingDirectory="$APP" /usr/bin/node "$@"
 }
 
-echo "== npm dependencies"
-(cd "$APP" || exit 1; nice -n 10 npm install --omit=dev --no-audit --no-fund --loglevel=error)
+echo "== npm dependencies (package-lock.json)"
+(cd "$APP" || exit 1; nice -n 10 npm ci --omit=dev --no-audit --no-fund --loglevel=error)
 
 echo "== Playwright Chromium"
 (cd "$APP" || exit 1; nice -n 10 npx --no-install playwright install chromium)
@@ -54,7 +54,17 @@ if [ ! -e "$HOME_DIR/env" ]; then
   echo "wrote $HOME_DIR/env (values empty)"
 else
   chmod 600 "$HOME_DIR/env"
-  echo "kept the existing $HOME_DIR/env"
+  # Keys the template gained since the env was written are appended empty; no line is changed.
+  added=""
+  while IFS= read -r line; do
+    case "$line" in '' | '#'*) continue ;; esac
+    key="${line%%=*}"
+    if ! grep -q "^${key}=" "$HOME_DIR/env"; then
+      printf '%s=\n' "$key" >>"$HOME_DIR/env"
+      added="$added $key"
+    fi
+  done <"$APP/env.example"
+  echo "kept the existing $HOME_DIR/env${added:+; appended empty:$added}"
 fi
 # The dashboard session signs in as Rem: owner-only, like the env.
 if [ -e "$HOME_DIR/spotify-state.json" ]; then chmod 600 "$HOME_DIR/spotify-state.json"; fi

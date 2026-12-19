@@ -7,13 +7,16 @@ button. Rem's only part is replying "ok" or "no" to one e-mail.
 | file | what | lane |
 |---|---|---|
 | `approver.mjs` | one pass per run, under a lock file (the flow below) | 71778 |
-| `mail.mjs` | `sendApprovalRequest`, `readDecisions`, and `sendNotice` for the block mail | 71777 |
-| `spotify-allowlist.mjs` | `list`, `add`, `remove` on the Spotify app's User Management (Playwright, headless) | 71775 |
+| `mail.mjs` | `sendApprovalRequest`, `readDecisions` (71777); `sendNotice` for the block and no-seat mails (71778) | 71777, 71778 |
+| `spotify-allowlist.mjs` | `list`, `add`, `remove` on the Spotify app's User Management (Playwright, headless); `fake-dashboard.mjs` and `spotify-allowlist.test.mjs` test it | 71775 |
 | `fakes/` | in-memory stand-ins for the admin API (over HTTP), the mailbox and the allowlist; `approver.mjs --fake` | 71778 |
 | `lazyboy-approver.{service,timer}` | odd minutes, every 2 min; `MemoryMax=800M`, `CPUQuota=50%`, `Nice=10` | 71778 |
-| `install.sh`, `check-chromium.mjs`, `env.example`, `package.json` | the install (below) | 71778 |
+| `install.sh`, `check-chromium.mjs`, `env.example` | the install (below) | 71778 |
+| `package.json`, `package-lock.json` | playwright, nodemailer, imapflow, mailparser, pinned | 71775, 71777, 71778 |
 
-Tests: `tests/lane71778-approver-loop.test.ts` (vitest, part of `npm test`).
+Tests: `tests/lane71778-approver-loop.test.ts`, `tests/lane71778-mail-notice.test.ts`,
+`tests/lane71777-approver-mail.test.ts` (vitest, part of `npm test`); the driver's own
+`node --test` here (`npm test` in this directory, after `npm ci`).
 
 ## One pass
 
@@ -43,11 +46,12 @@ mails Rem that request a second time. Logs name request ids only.
 
 ```
 ~/lazyboy-approver/            0700
-  env                          0600, KEY=VALUE (env.example); install.sh writes it empty
+  env                          0600, KEY=VALUE (env.example); install.sh writes it empty and later
+                               appends, empty, any key the template gained
   spotify-state.json           the dashboard session (Playwright storageState), lane 71775
   state.json                   what the approver did (mails sent, the step an add reached, the block)
   approver.lock                held during a pass
-  app/                         this directory, plus node_modules (playwright)
+  app/                         this directory, plus node_modules (npm ci from package-lock.json)
 ~/.cache/ms-playwright/        Playwright's Chromium, for this user only
 ~/.config/systemd/user/lazyboy-approver.{service,timer}
 ```
