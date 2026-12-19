@@ -191,7 +191,9 @@ export class Service {
    *  song until the sentinel is immediately followed by the re-queued current track,
    *  and restore the position + volume. Paced with small sleeps so fast skipping isn't
    *  rate-limited. */
-  async saveQueue(timeZone: string | null = null): Promise<{ id: string; name: string; count: number }> {
+  async saveQueue(
+    timeZone: string | null = null,
+  ): Promise<{ id: string; name: string; count: number; partial?: true }> {
     const SENTINEL_ID = "6sVK7RXMHRGxAefiqEGEbP"; // "bittersweet" by $up1 — Rem's own song too (2017+, bibimbap)
     const SENTINEL_URI = `spotify:track:${SENTINEL_ID}`;
     const MAX = 100; // Spotify queues cap around 100
@@ -218,6 +220,10 @@ export class Service {
     }
 
     const collected: { id: string | null; uri: string }[] = [];
+    // Set when the walk reached the end marker or the end of playback. A throw before that
+    // leaves the rest of the queue on the device, so the answer says the save is partial
+    // (finding 71785-1); a throw from the seek back after a finished walk does not.
+    let walked = false;
     try {
       // Sentinel marks the end of the real queue; re-queue the current track after
       // it so playback lands back where it started.
@@ -294,6 +300,7 @@ export class Service {
         n++;
         curr = await advance(curr.uri);
       }
+      walked = true;
       await this.resources.seek(position);
     } catch (e) {
       // Spotify can refuse a player command (403 "Player command failed") on the
@@ -330,7 +337,7 @@ export class Service {
     try {
       const created = await this.patientResources.createPlaylist(name);
       await this.patientResources.addItems(created.id, collected.map((t) => t.uri));
-      return { id: created.id, name: created.name, count: collected.length };
+      return { id: created.id, name: created.name, count: collected.length, ...(walked ? {} : { partial: true as const }) };
     } catch (e) {
       if (e instanceof SpotifyError) throw new Error(e.message, { cause: e });
       throw e;

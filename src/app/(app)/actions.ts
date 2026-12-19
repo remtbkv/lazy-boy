@@ -259,7 +259,7 @@ async function saveQueueAllowed(uid: Uid): Promise<boolean> {
 }
 
 export async function saveQueueAction(): Promise<
-  ActionResult<{ name: string; count: number }>
+  ActionResult<{ name: string; count: number; partial?: true }>
 > {
   try {
     const user = await requireActionUser();
@@ -277,7 +277,8 @@ export async function saveQueueAction(): Promise<
       const r = await spotifyClient(user.uid, refreshingToken(user.uid), false, "action:saveQueue").saveQueue(zone);
       await recordNewPlaylist(store, r.id, r.name, r.count);
       revalidatePath("/playlists");
-      return { ok: true, name: r.name, count: r.count };
+      // partial: the walk stopped early and the rest is still queued (finding 71785-1).
+      return { ok: true, name: r.name, count: r.count, ...(r.partial ? { partial: true as const } : {}) };
     });
   } catch (e) {
     unstable_rethrow(e);
