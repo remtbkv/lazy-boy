@@ -65,7 +65,7 @@ export function TrackContextMenu({
   onClose: () => void;
   // When set (the track lives in one of the user's own playlists), the menu
   // offers "Remove from this playlist" for the row at `position` (playlist order).
-  removeFrom?: { playlistId: string; position: number };
+  removeFrom?: { playlistId: string; position: number; copies?: number };
   onRemoved?: () => void;
   // "Play now" (bare track, no context) — the search rows opt in.
   withPlay?: boolean;
@@ -187,7 +187,7 @@ export function TrackContextMenu({
         disabled={pending}
         onClick={() =>
           run(
-            () => removeFromPlaylistAction(removeFrom.playlistId, track.uri, removeFrom.position),
+            () => removeFromPlaylistAction(removeFrom.playlistId, track.uri, removeFrom.position, removeFrom.copies),
             "Removed from playlist",
             () => onRemoved?.(),
           )

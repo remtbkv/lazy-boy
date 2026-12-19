@@ -267,7 +267,17 @@ export function TrackList({
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
-          removeFrom={canRemove && playlistId ? { playlistId, position: menu.pos } : undefined}
+          removeFrom={
+            canRemove && playlistId
+              ? {
+                  playlistId,
+                  position: menu.pos,
+                  // The copies this list shows; the action refuses when the store holds another
+                  // count (finding 71785-3).
+                  copies: tracks.filter((t, i) => t.uri === menu.track.uri && !removed.has(i)).length,
+                }
+              : undefined
+          }
           onRemoved={() => setRemoved((prev) => new Set(prev).add(menu.pos))}
         />
       ) : null}

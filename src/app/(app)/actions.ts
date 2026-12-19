@@ -524,6 +524,8 @@ export async function removeFromPlaylistAction(
   playlistId: string,
   uri: string,
   position: number,
+  // How many copies of the song the user's list shows; omitted by a tab of an older build.
+  seenCopies?: number,
 ): Promise<ActionResult> {
   try {
     const user = await requireActionUser();
@@ -536,9 +538,18 @@ export async function removeFromPlaylistAction(
     // lazyboy-review 2026-10-03, P1) — but only against the list the user is looking at.
     const order = (await store.getPlaylistTrackOrder(playlistId)).map((t) => t.uri);
     const copies = order.filter((u) => u === uri).length;
+    const changed = "This playlist changed on Spotify. The list is refreshed; try again.";
+    // A list showing another count is out of date. The case that matters: one copy of [A,B,A]
+    // already removed, the same row pressed again or pressed in a second tab: the cache holds one
+    // copy, so the DELETE below would take the copy that was meant to stay (finding 71785-3).
+    // Counts, not the row: a remove compacts the cache, so a single song's row can lag by one
+    // until the list re-renders, and its DELETE is right anyway.
+    if (seenCopies !== undefined && seenCopies !== copies) {
+      revalidatePath(`/playlists/${playlistId}`);
+      return { ok: false, error: changed };
+    }
     let keep: number[] = [];
     if (copies > 1) {
-      const changed = "This playlist changed on Spotify. The list is refreshed; try again.";
       if (order[position] !== uri) {
         revalidatePath(`/playlists/${playlistId}`);
         return { ok: false, error: changed };
