@@ -144,6 +144,13 @@ describe("/privacy says what the code stores and logs", () => {
     expect(t).not.toContain("timezone and sign-in tokens are in a database"); // the tokens left `lazyboy` for user_tokens
   });
 
+  it("names the join form's per-network code (lane 71760, 71724 F2; pending Rem)", async () => {
+    const t = await text();
+    // join-client.ts joinClientKey: an HMAC of the network, requests.client_key; invite.mjs --approve sets it NULL.
+    expect(t).toContain("a code made from your IP address that cannot be turned back into the address");
+    expect(t).toContain("the code is deleted when Rem approves the request");
+  });
+
   it("names Phase 3's timezone name beside its offset", async () => {
     const t = await text();
     expect(t).toContain("your timezone (its name and offset)"); // db.ts user_tz and user_tz_offset (api/sync)

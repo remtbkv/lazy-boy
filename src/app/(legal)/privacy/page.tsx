@@ -24,7 +24,10 @@ export default function PrivacyPage() {
         <li>
           when you ask to join: the e-mail address on your Spotify account and the name you give
           (or a placeholder). Rem uses the address to add you in Spotify&apos;s dashboard, which an
-          app like this needs before it may serve you, and to tell you about your account;
+          app like this needs before it may serve you, and to tell you about your account. While
+          your request waits for Rem, it also keeps a code made from your IP address that cannot be
+          turned back into the address, so that each network can have only one request waiting; the
+          code is deleted when Rem approves the request;
         </li>
         <li>your Spotify user ID and account ID, and a random ID Lazy Boy gives your account;</li>
         <li>
