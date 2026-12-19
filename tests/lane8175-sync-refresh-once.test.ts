@@ -52,6 +52,10 @@ function spotify(prefix: string, n: number, liked: string[] = [], failAt?: numbe
       return [t(`${prefix}${i}`)];
     },
     savedTracks: async () => liked.map(t),
+    savedTracksPage: async () => {
+      const tracks = liked.map(t);
+      return { tracks, total: tracks.length, topAddedAt: null, next: null };
+    },
   };
 }
 

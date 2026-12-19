@@ -35,6 +35,10 @@ function account(target: Track[]) {
     playlistTracks: async (id: string) => [...pls.get(id)!.tracks],
     savedTracksHead: async () => ({ total: liked.length, topAddedAt: null }),
     savedTracks: async () => [...liked],
+    savedTracksPage: async () => {
+      const tracks = [...liked];
+      return { tracks, total: tracks.length, topAddedAt: null, next: null };
+    },
     createPlaylist: async (name: string) => {
       const id = `new${++n}`;
       pls.set(id, { id, name, tracks: [] });

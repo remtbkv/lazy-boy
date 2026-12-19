@@ -22,6 +22,10 @@ function spotify(snapshot: string, ids: string[]) {
     savedTracksHead: async () => ({ total: 0, topAddedAt: null }),
     playlistTracks: async () => ids.map((id) => track(id)),
     savedTracks: async () => [],
+    savedTracksPage: async () => {
+      const tracks = [];
+      return { tracks, total: tracks.length, topAddedAt: null, next: null };
+    },
   };
 }
 

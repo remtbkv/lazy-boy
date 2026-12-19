@@ -50,6 +50,10 @@ function fakeSpotify(init: { playlists: Pl[]; liked?: Track[] }) {
     playlistTracks: async (id: string) => [...get(id).tracks],
     savedTracksHead: async () => ({ total: liked.length, topAddedAt: null }),
     savedTracks: async () => [...liked],
+    savedTracksPage: async () => {
+      const tracks = [...liked];
+      return { tracks, total: tracks.length, topAddedAt: null, next: null };
+    },
     createPlaylist: async (name: string) => {
       await tick();
       const id = `new${++n}`;

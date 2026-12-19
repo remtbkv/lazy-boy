@@ -24,6 +24,10 @@ function spotify(list: ReturnType<typeof pl>[]) {
     savedTracksHead: async () => ({ total: 1, topAddedAt: "2026-01-01T00:00:00.000Z" }),
     playlistTracks: async (id: string) => [track(`in-${id}`)],
     savedTracks: async () => [track("liked")],
+    savedTracksPage: async () => {
+      const tracks = [track("liked")];
+      return { tracks, total: tracks.length, topAddedAt: null, next: null };
+    },
   };
 }
 
