@@ -29,8 +29,8 @@ const HARD_BAN_S = 120;
 // re-probe within a bounded window rather than staying dark for the full multi-hour wait
 // Spotify sometimes demands. One probe per this interval can't sustain a ban.
 const PERSIST_COOLDOWN_CAP_MS = 30 * 60 * 1000;
-// A patient caller rides out short throttles by sleeping through them; past this it bails
-// like an interactive one — sleeping minutes inside a serverless invocation helps nobody.
+// A patient caller sleeps out a window with up to this left when it checks (a cap per window),
+// else bails like an interactive one — sleeping minutes in a serverless invocation helps nobody.
 const PATIENT_MAX_COOLDOWN_WAIT_MS = 2 * 60 * 1000;
 
 export class SpotifyError extends Error {
@@ -47,8 +47,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Shared cooldown across ALL Spotify requests (module-scoped). When Spotify 429s, every
 // request — polls, syncs, page loads — should back off, not keep hammering: that's how a
 // brief throttle turns into a long block. A 429 sets this window; other requests check it
-// first and either wait briefly (patient/bulk work) or fail fast (interactive), instead
-// of all of them retrying into the throttle at once.
+// first and wait out a short one (up to 5 s interactive, 2 min patient/bulk work), failing fast
+// past that, instead of all of them retrying into the throttle at once.
 let cooldownUntil = 0;
 
 /** How long this instance's shared 429 cooldown has left (0 = none). /api/now-playing turns it

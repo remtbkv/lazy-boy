@@ -2,10 +2,11 @@ import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { meterRequest, meterStart } from "@/lib/budget/request-meter";
 
-/** The CRON_SECRET check every /api/cron/* route but sync uses: `Authorization: Bearer
- *  $CRON_SECRET`, compared in constant time so the secret can't be guessed from response
- *  timing. Fails closed: with CRON_SECRET unset, nobody is authorized (an unset secret in a
- *  deploy would otherwise leave the routes open). CRON_SECRET_EXT opens none of these routes
+/** The CRON_SECRET check every /api/cron/* route but sync and health uses: `Authorization:
+ *  Bearer $CRON_SECRET`, compared in constant time so the secret can't be guessed from
+ *  response timing. Fails closed: with CRON_SECRET unset, nobody is authorized (an unset
+ *  secret in a deploy would otherwise leave the routes open). CRON_SECRET_EXT opens none of
+ *  these routes; sync and health take either secret through cronCaller below
  *  (docs/multi-user/PLAN.md §5.5). Every holder of either secret is listed in docs/SECURITY.md. */
 export function cronAuthorized(req: Request): boolean {
   return cronCaller(req.headers.get("authorization")) === "zenbook";
