@@ -801,7 +801,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### layout (app)
 
-- File: `src/app/(app)/layout.tsx`. Gate today: `src/app/(app)/layout.tsx:52`.
+- File: `src/app/(app)/layout.tsx`. Gate today: `src/app/(app)/layout.tsx:53`.
 - Does, when allowed: renders the chrome with the session's name and image and the uid for the browser's storage names; not a gate for its pages (SECURITY.md).
 - Calls (from the source): via `requirePageUser`.
 - `anon`: D — requirePageUser: no session → redirect('/login')
