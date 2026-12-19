@@ -81,8 +81,20 @@ try {
     console.log("\ndry run — nothing written (pass --apply to write)");
   } else {
     for (let i = 0; i < changed.length; i += 500) {
+      const chunk = changed.slice(i, i + 500);
       await client.batch(
-        changed.slice(i, i + 500).map((c) => ({ sql: "UPDATE plays SET skipped = ? WHERE id = ?", args: [c.v, c.id] })),
+        [
+          ...chunk.map((c) => ({ sql: "UPDATE plays SET skipped = ? WHERE id = ?", args: [c.v, c.id] })),
+          // A verdict decides whether a play is in its month's history segment (P3, PLAN §9.1): the
+          // months of the rows this batch writes move their version in the same commit, so the
+          // browsers' stored copies are refetched (Codex review item 8, lane 71485; the same SQL
+          // as db.ts segBumpStmts, over real plays only, whose segment is their UTC month).
+          {
+            sql: `UPDATE meta SET value = json_set(meta.value, '$.v', COALESCE(json_extract(meta.value, '$.v'), 0) + 1)
+                  WHERE key IN (SELECT 'seg_seq:' || substr(played_at, 1, 7) FROM plays WHERE id IN (${chunk.map(() => "?").join(",")}))`,
+            args: chunk.map((c) => c.id),
+          },
+        ],
         "write",
       );
     }

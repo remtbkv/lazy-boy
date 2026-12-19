@@ -330,6 +330,22 @@ export const ENTRIES: Entry[] = [
     invoke: async () => (await route("@/app/api/search/history/route", "GET")())(request("/api/search/history")),
   },
   {
+    id: "GET /api/search/h/[segment]",
+    file: "src/app/api/search/h/[segment]/route.ts",
+    kind: "route",
+    gate: "const user = await requireRouteUser();",
+    does: "returns one history segment (a UTC month's plays, or the catalog's) at the version the manifest names, private, no-store, the uid only in the body",
+    cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
+    invoke: async () => {
+      // The month of seedRem's plays (an hour ago).
+      const segment = new Date(Date.now() - 50 * 60_000).toISOString().slice(0, 7);
+      return (await route("@/app/api/search/h/[segment]/route", "GET")())(
+        request(`/api/search/h/${segment}?s=s1`),
+        params({ segment }),
+      );
+    },
+  },
+  {
     id: "GET /api/tasks/[id]",
     file: "src/app/api/tasks/[id]/route.ts",
     kind: "route",

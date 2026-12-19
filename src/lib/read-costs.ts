@@ -122,6 +122,16 @@ export function historyPayloadRebuildRows(plays: number = CALIBRATION.plays): nu
   return 3 * plays;
 }
 
+/** `readHistorySegment` — one history segment (P3, the search route's `h/<segment>`). The same
+ *  read as `readHistoryIndex` over a part of plays: a month reads its `played_at` range through
+ *  idx_plays_played_at (its rows, skipped ones included, plus any catalog row dated in it) and
+ *  the catalog scans every plays row; both probe `tracks` and `contexts` for the `returned`
+ *  rows NOT_SKIPPED keeps. The caller passes the rows scanned (the month's manifest count, or
+ *  the store's plays). Runs once per segment version, so a landed play rebuilds its month only. */
+export function historySegmentRebuildRows(scanned: number, returned: number): number {
+  return scanned + 2 * returned;
+}
+
 /** `readAllTimePlays` — the all-time list. A full scan plus the per-track `source` subquery,
  *  ≈3.5 billed rows per play: ~25K at calibration (sibling sweep). Also slow-marker keyed. */
 export function allTimeListRebuildRows(plays: number = CALIBRATION.plays): number {
@@ -262,6 +272,7 @@ export const LEDGER_READERS = [
   "history_refresh",
   "contexts_full_pass",
   "history_payload",
+  "history_segment",
   "alltime_list",
   "library_payload",
   "unique_song_count",

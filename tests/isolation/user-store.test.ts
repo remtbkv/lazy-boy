@@ -44,6 +44,15 @@ const FIXTURES: Record<string, Fixture> = {
   getHistoryIndexVersion: { kind: "read", call: (s) => s.getHistoryIndexVersion() },
   // Lane 71483 (P3): on a seeded store with no seg_seq_through it seeds the segment rows first, its own database only.
   getHistoryManifest: { kind: "read", call: (s) => s.getHistoryManifest() },
+  // Lane 71485 (P3): the month of the seeded plays, at the version the manifest names.
+  getHistorySegment: {
+    kind: "marker",
+    call: async (s) => {
+      const seg = PLAY_DAY.slice(0, 7);
+      const row = (await s.getHistoryManifest()).segments.find(([x]) => x === seg);
+      return s.getHistorySegment(seg, row ? row[1] : 0);
+    },
+  },
   getHomePayload: { kind: "marker", call: (s) => s.getHomePayload() },
   getLastSync: { kind: "read", call: (s) => s.getLastSync() },
   getLibraryIndex: { kind: "marker", call: async (s) => s.getLibraryIndex(await s.getLibraryIndexVersion()) },
@@ -74,6 +83,7 @@ const FIXTURES: Record<string, Fixture> = {
     why: "the seed leaves no alltime_dirty (lane 71482; it was the 10-minute gate)",
   },
   playedTracksInContext: { kind: "marker", call: (s) => s.playedTracksInContext("spotify:playlist:pl-1") },
+  readHistorySegment: { kind: "marker", call: (s) => s.readHistorySegment(PLAY_DAY.slice(0, 7)) },
   readProbe: { kind: "read", call: (s) => s.readProbe() },
   readSavedRows: { kind: "read", call: (s) => s.readSavedRows() },
   rebuildHomePayload: { kind: "write", call: (s) => s.rebuildHomePayload() },
