@@ -4383,10 +4383,12 @@ async function acquireLock(u: UserDb, name: string, ttlMs: number): Promise<stri
   // leading digits, so the expiry comparison below still works on the combined string.
   const exp = String(now + ttlMs);
   const owner = `${exp}:${Math.random().toString(36).slice(2, 10)}`;
+  // `OR meta.value = :owner`: a re-send of this statement (store-fetch retries a timed-out attempt,
+  // which may have committed) finds its own token and still answers acquired (audit 71800 finding 5).
   const res = await client.execute({
     sql: `INSERT INTO meta (key, value) VALUES (:k, :owner)
           ON CONFLICT(key) DO UPDATE SET value = :owner
-          WHERE CAST(meta.value AS INTEGER) < :now`,
+          WHERE CAST(meta.value AS INTEGER) < :now OR meta.value = :owner`,
     args: { k: `lock:${name}`, owner, now },
   });
   if (res.rowsAffected > 0) return owner;

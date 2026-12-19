@@ -854,9 +854,13 @@ export async function setAppMetaIfAbsent(key: string, value: string): Promise<bo
 export async function acquireAppLock(name: string, ttlMs: number): Promise<string | null> {
   const now = Date.now();
   const owner = `${now + ttlMs}:${Math.random().toString(36).slice(2, 10)}`;
+  // `OR app_meta.value = :owner`: a re-send of this statement (store-fetch retries a timed-out
+  // attempt, which may have committed) finds its own token and still answers acquired (audit 71800
+  // finding 5).
   const r = await one({
     sql: `INSERT INTO app_meta (key, value) VALUES (:k, :owner)
-          ON CONFLICT(key) DO UPDATE SET value = :owner WHERE CAST(app_meta.value AS INTEGER) < :now`,
+          ON CONFLICT(key) DO UPDATE SET value = :owner
+          WHERE CAST(app_meta.value AS INTEGER) < :now OR app_meta.value = :owner`,
     args: { k: listed(name), owner, now },
   });
   return r.rowsAffected > 0 ? owner : null;
