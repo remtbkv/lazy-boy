@@ -1,0 +1,31 @@
+// Lane 71716's five-user rehearsal: the environment, set before any app module loads (each
+// lane71716 test file imports this first). One directory holds the app database, every friend's
+// `lb-u-<uid>` file and Rem's `lazyboy` (TURSO_DATABASE_URL, which also holds the telemetry tables,
+// as in dev). Nothing here reaches a real store, Spotify, Turso or Vercel.
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+export const DIR = mkdtempSync(path.join(tmpdir(), "lb71716-"));
+
+process.env.AUTH_SECRET = "lane71716-AUTH_SECRET-0123456789abcdef0123";
+process.env.CRON_SECRET = "lane71716-cron-zenbook";
+process.env.CRON_SECRET_EXT = "lane71716-cron-ext";
+process.env.SPOTIFY_CLIENT_ID = "lane71716-client";
+process.env.SPOTIFY_CLIENT_SECRET = "lane71716-secret";
+process.env.SPOTIFY_OWNER_ID = "rem-spotify";
+process.env.OWNER_UID = "remremremrem";
+process.env.NEXT_PUBLIC_BUILD_ID = "lane71716";
+process.env.TOKEN_KEYS = `v1:${Buffer.alloc(32, 9).toString("base64")}`;
+process.env.SIGNUPS = "invite";
+process.env.TURSO_DATABASE_URL = `file:${path.join(DIR, "lazyboy.db")}`;
+process.env.STORE_URL_TEMPLATE = `file:${DIR}/{db}.db`;
+process.env.APP_DATABASE_URL = `file:${path.join(DIR, "app.db")}`;
+// The runtime's Platform API calls go to the scripted Turso in lane71716-world.ts.
+process.env.TURSO_PLATFORM_TOKEN = "lane71716-platform-token";
+process.env.TURSO_ORG = "remtbkv";
+delete process.env.TURSO_AUTH_TOKEN;
+delete process.env.TELEMETRY_DATABASE_URL;
+delete process.env.AUTH_URL;
+delete process.env.CRONJOB_API_KEY;
+delete process.env.VERCEL_ENV;
