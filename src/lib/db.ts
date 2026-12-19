@@ -2544,6 +2544,12 @@ export function payloadTzOffset(stored: number | null, zoneOffset: number): numb
   return stored;
 }
 
+// Whether a play stored since the prior build falls before the window: the rowid range past
+// the build, a handful of rows. The `+` keeps SQLite off idx_plays_played_at, which it picked
+// without it and walked every play before the window (7,001 rows read on a 7,376-play store,
+// sqld's count; tests/lane71754-home-payload-window.test.ts checks the plan).
+const LATE_PLAY_SQL = "SELECT EXISTS(SELECT 1 FROM plays WHERE id > :built AND +played_at < :start) AS e";
+
 /** The strip a full read would give, from the stored payload's cards older than the window and
  *  a read of the window alone (lane 71738 row 2), or null when only a full read can say: no
  *  prior payload with `maxPlayId`, another offset, a play stored since it that falls before the
@@ -2564,11 +2570,7 @@ async function windowedDaily(
   const startDay = new Date(Date.parse(`${today}T00:00:00.000Z`) - (HOME_WINDOW_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
   const windowStart = new Date(Date.parse(`${startDay}T00:00:00.000Z`) - offMs).toISOString();
   const client = await u.client();
-  // The rowid range past the prior build: the plays stored since, a handful.
-  const late = await client.execute({
-    sql: "SELECT EXISTS(SELECT 1 FROM plays WHERE id > :built AND played_at < :start) AS e",
-    args: { built: prior.maxPlayId, start: windowStart },
-  });
+  const late = await client.execute({ sql: LATE_PLAY_SQL, args: { built: prior.maxPlayId, start: windowStart } });
   if (Number(late.rows[0]?.e)) return null;
   const edgeDay = new Date(now - (HOME_DAILY_DAYS + 2) * 86_400_000 + offMs).toISOString().slice(0, 10);
   const fresh = await readDailyFrom(u, tzOffsetMinutes, windowStart, HOME_DAILY_DAYS);

@@ -8,6 +8,9 @@
 // shows the window was the path taken.
 //
 // The real throwaway store (tests/setup.ts) through the owner's recordPlays; Date is faked.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { createClient } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HomePayload, PlayRecord } from "@/lib/db";
 import { ownerStore } from "./owner-store";
@@ -138,6 +141,25 @@ describe("71738 row 2: the Home payload rebuild reads only the days that can cha
     await store.recordPlays(plays(noonAgo(0), 1));
     const p = await expectWindowedIsFull();
     expect(p.daily.length).toBeLessThan(14);
+  });
+
+  it("the late-play check reads the rowid range past the build, never the played_at index", async () => {
+    const src = readFileSync(path.resolve(__dirname, "../src/lib/db.ts"), "utf8");
+    const sql = /const LATE_PLAY_SQL =\s*"([^"]+)"/.exec(src)?.[1];
+    expect(sql).toBeDefined();
+    await rawClient(); // the schema
+    // Its own client, closed after: an EXPLAIN on the shared one left the file locked for the next case.
+    const c = createClient({ url: process.env.TURSO_DATABASE_URL as string });
+    let plan = "";
+    try {
+      plan = (await c.execute({ sql: `EXPLAIN QUERY PLAN ${sql}`, args: { built: 1, start: noonAgo(3) } })).rows
+        .map((r) => String(r.detail))
+        .join(" | ");
+    } finally {
+      c.close();
+    }
+    expect(plan).toMatch(/INTEGER PRIMARY KEY \(rowid>\?\)/);
+    expect(plan).not.toMatch(/idx_plays_played_at/);
   });
 
   it("a payload of the old shape (no maxPlayId) is never a base", async () => {
