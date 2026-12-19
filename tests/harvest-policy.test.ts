@@ -145,17 +145,17 @@ describe("the harvest decision (§7.4) and its trigger tag", () => {
     expect(COMPLETENESS_CHANGES).toBe(25);
   });
 
-  it("the session tail fires in every mode, and its retry about 5 minutes later, once", () => {
+  it("the session tail fires in normal and share, and its retry about 5 minutes later, once", () => {
     const now = T0 + 10 * MIN;
-    for (const brake of ["normal", "share", "all"] as const) {
+    for (const brake of ["normal", "share"] as const) {
       expect(decideHarvest(base({ brake, probe: state({ tail: true, changes: 1, stoppedAt: now }), lastHarvestAt: now - MIN }))).toBe("tail");
     }
     const afterTail = afterHarvest(state({ tail: true, changes: 1, stoppedAt: now }), "tail", now);
     expect(afterTail).toMatchObject({ tail: false, changes: 0, retryAt: now + TAIL_RETRY_MS });
     expect(TAIL_RETRY_MS).toBe(5 * MIN);
     // Due 30 s early, like every due time, so a tick a little early does not push it 2 minutes.
-    expect(decideHarvest(base({ brake: "all", now: now + 4 * MIN, probe: afterTail, lastHarvestAt: now }))).toBeNull();
-    expect(decideHarvest(base({ brake: "all", now: now + 4.5 * MIN, probe: afterTail, lastHarvestAt: now }))).toBe("tail-retry");
+    expect(decideHarvest(base({ brake: "share", now: now + 4 * MIN, probe: afterTail, lastHarvestAt: now }))).toBeNull();
+    expect(decideHarvest(base({ brake: "share", now: now + 4.5 * MIN, probe: afterTail, lastHarvestAt: now }))).toBe("tail-retry");
     const afterRetry = afterHarvest(afterTail, "tail-retry", now + 5 * MIN);
     expect(afterRetry.retryAt).toBeNull();
     expect(decideHarvest(base({ now: now + 7 * MIN, probe: afterRetry, lastHarvestAt: now + 5 * MIN }))).toBeNull();
@@ -176,13 +176,13 @@ describe("the harvest decision (§7.4) and its trigger tag", () => {
     expect(decideHarvest(base({ lastHarvestAt: null }))).toBe("backstop");
   });
 
-  it("opening the app catches up a change the brake held back, at least 60 s after the last harvest", () => {
+  it("opening the app catches up a change the share brake held back, at least 60 s after the last harvest", () => {
     const now = T0 + 10 * MIN;
     const p = state({ changes: 2 });
-    expect(decideHarvest(base({ now, probe: p, brake: "all", lastHarvestAt: now - 5 * MIN, openApp: true }))).toBe("open-app");
-    expect(decideHarvest(base({ now, probe: p, brake: "all", lastHarvestAt: now - 59 * S, openApp: true }))).toBeNull();
+    expect(decideHarvest(base({ now, probe: p, brake: "share", lastHarvestAt: now - 5 * MIN, openApp: true }))).toBe("open-app");
+    expect(decideHarvest(base({ now, probe: p, brake: "share", lastHarvestAt: now - 59 * S, openApp: true }))).toBeNull();
     // Nothing seen since the last harvest: opening the app spends nothing.
-    expect(decideHarvest(base({ now, probe: state(), brake: "all", lastHarvestAt: now - 5 * MIN, openApp: true }))).toBeNull();
+    expect(decideHarvest(base({ now, probe: state(), brake: "share", lastHarvestAt: now - 5 * MIN, openApp: true }))).toBeNull();
     // With the brake off a change harvests anyway, tagged as the change it is.
     expect(decideHarvest(base({ now, probe: p, lastHarvestAt: now - 5 * MIN, openApp: true }))).toBe("change");
   });
@@ -194,12 +194,33 @@ describe("the harvest decision (§7.4) and its trigger tag", () => {
       [{ probe: state({ changes: 1 }), openApp: true }, "change"],
       [{ probe: state({ tail: true, changes: 1, stoppedAt: now }) }, "tail"],
       [{ probe: state({ changes: COMPLETENESS_CHANGES }), brake: "all" }, "completeness"],
-      [{ probe: state({ changes: 2 }), brake: "all", openApp: true }, "open-app"],
+      [{ probe: state({ changes: 2 }), brake: "share", openApp: true }, "open-app"],
     ];
     for (const [over, trigger] of cases) {
       expect(decideHarvest(base({ now, lastHarvestAt: now - 59 * S, ...over })), trigger).toBeNull();
       expect(decideHarvest(base({ now, lastHarvestAt: now - MIN, ...over }))).toBe(trigger);
     }
+  });
+
+  it("past the app's budget (all), the tail, its retry and opening the app wait for the 30-minute batch (lane 71750, 71735 row 1)", () => {
+    const now = T0 + 10 * HOUR;
+    const tail = state({ tail: true, changes: 1, stoppedAt: now });
+    expect(decideHarvest(base({ now, brake: "all", probe: tail, lastHarvestAt: now - 29 * MIN }))).toBeNull();
+    expect(decideHarvest(base({ now, brake: "all", probe: tail, lastHarvestAt: now - 30 * MIN }))).toBe("tail");
+    const retry = state({ retryAt: now - MIN });
+    expect(decideHarvest(base({ now, brake: "all", probe: retry, lastHarvestAt: now - 6 * MIN }))).toBeNull();
+    expect(decideHarvest(base({ now, brake: "all", probe: retry, lastHarvestAt: now - 30 * MIN }))).toBe("tail-retry");
+    const changed = state({ changes: 2 });
+    expect(decideHarvest(base({ now, brake: "all", probe: changed, lastHarvestAt: now - 5 * MIN, openApp: true }))).toBeNull();
+    expect(decideHarvest(base({ now, brake: "all", probe: changed, lastHarvestAt: now - 30 * MIN, openApp: true }))).toBe("change");
+    // Completeness still fires a minute on, and a held tail does not stand in front of the backstop.
+    expect(decideHarvest(base({ now, brake: "all", probe: state({ tail: true, changes: COMPLETENESS_CHANGES }), lastHarvestAt: now - MIN }))).toBe(
+      "completeness",
+    );
+    expect(decideHarvest(base({ now, brake: "all", probe: state({ tail: true }), lastHarvestAt: now - 30 * MIN, backstopMs: 20 * MIN }))).toBe("tail");
+    expect(decideHarvest(base({ now, brake: "all", probe: state({ tail: true }), lastHarvestAt: now - 25 * MIN, backstopMs: 20 * MIN }))).toBe(
+      "backstop",
+    );
   });
 
   it("the recently-played cooldown holds every trigger", () => {

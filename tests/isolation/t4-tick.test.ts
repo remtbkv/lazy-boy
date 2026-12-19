@@ -504,8 +504,10 @@ describe("T4: the rest of the tick", () => {
     install({ [`at-${A}`]: { player: playing(`${A}-now`), recent: recent(A) }, [`at-${B}`]: healthy(B) });
     const { deps } = tickDeps({ now: () => NOW, stores, config: { brakeOn: true } });
     await runTick(deps, ZEN);
-    // Brake on, A far past the app's budget: changes now wait 30 minutes, except on opening the app.
-    await q("UPDATE sync_state SET rp_calls = 500, quota_day = '2026-10-16' WHERE uid = :u", { u: A });
+    // Brake on, A past its share (the pool at 400 of 426, A 399 of it): changes now wait 15
+    // minutes, except on opening the app. (Past the app's budget, 426, opening the app waits for
+    // the 30-minute batch too: lane 71750, 71735 row 1.)
+    await q("UPDATE sync_state SET rp_calls = 399, quota_day = '2026-10-16' WHERE uid = :u", { u: A });
     stores[A].probe = { ...stores[A].probe!, changes: 2 };
     const later = tickDeps({ now: () => NOW + 3 * MIN, stores, config: { brakeOn: true } });
     install({ [`at-${A}`]: { player: { trackId: `${A}-now`, isPlaying: true, progressMs: 185_000 }, recent: recent(A) } });

@@ -11,7 +11,8 @@
 // app's daily budget at the bar and falls to 0 at the budget, so the heaviest slow first and the
 // lightest last. Once the app's total reaches the budget, everyone moves to one per 30.
 // Completeness, the session tail and its retry, the backstop and opening the app fire in every
-// mode (harvest-policy.ts orders them ahead of the batch).
+// mode (harvest-policy.ts orders them ahead of the batch), except that in `all` the tail, its
+// retry and opening the app wait for the 30-minute batch (lane 71750, 71735 row 1).
 //
 // It counted from Phase 3 and is switched on with the first friend (Phase 4a): BRAKE_ON.
 

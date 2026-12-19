@@ -124,15 +124,20 @@ export function decideHarvest(i: HarvestInput): HarvestTrigger | null {
   const since = i.lastHarvestAt === null ? Infinity : i.now - i.lastHarvestAt;
   if (since < MIN_GAP_MS) return null;
   const p = i.probe;
-  if (p?.tail) return "tail";
+  // Past the app's budget (`all`) the tail, its retry and opening the app wait for the 30-minute
+  // batch too, or they alone carry a heavy day past the ban line (lane 71750, 71735 row 1).
+  // Held here rather than filtered after, so a held tail does not stand in front of the backstop.
+  // Completeness and the backstop still fire.
+  const held = i.brake === "all" && since < BATCH_MS.all;
+  if (p?.tail && !held) return "tail";
   if (p && p.changes >= COMPLETENESS_CHANGES) return "completeness";
   if (p && p.changes > 0 && since >= BATCH_MS[i.brake]) return "change";
-  if (p?.retryAt != null && i.now >= p.retryAt - EARLY_MS) return "tail-retry";
+  if (p?.retryAt != null && i.now >= p.retryAt - EARLY_MS && !held) return "tail-retry";
   if (since >= i.backstopMs) return "backstop";
   if (!i.probeOk && p && (p.stoppedAt === null || i.now - p.stoppedAt <= BLIND_ACTIVE_MS) && since >= BLIND_EVERY_MS) {
     return "backstop";
   }
-  if (i.openApp && p && p.changes > 0) return "open-app";
+  if (i.openApp && p && p.changes > 0 && !held) return "open-app";
   return null;
 }
 
