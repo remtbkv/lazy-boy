@@ -32,7 +32,7 @@ describe("70118-2: the open list is the most recent opens, newest first", () => 
     // Tab A closes later: its visit-ms arrives last.
     await recordClientMetrics([row("tabA", "a", "visit-ms", now - 1 * H, 7_200_000)]);
 
-    const { opens } = await getClientLoadSpeed();
+    const { opens } = await getClientLoadSpeed("aaaaaaaaaaaa");
     expect(opens.map((o) => o.parts.lcp)).toEqual([400, 900]);
     const ats = opens.map((o) => Date.parse(o.at));
     expect(ats).toEqual([...ats].sort((x, y) => y - x));
@@ -47,7 +47,7 @@ describe("70118-2: the open list is the most recent opens, newest first", () => 
     }
     await recordClientMetrics([row("held", "h", "visit-ms", now - MIN, 18_000_000)]);
 
-    const lcps = (await getClientLoadSpeed()).opens.map((o) => o.parts.lcp);
+    const lcps = (await getClientLoadSpeed("aaaaaaaaaaaa")).opens.map((o) => o.parts.lcp);
     expect(lcps).toEqual([109, 108, 107, 106, 105, 104, 103, 102, 101, 100]);
   });
 
@@ -60,7 +60,7 @@ describe("70118-2: the open list is the most recent opens, newest first", () => 
       row("t", "y", "pageview", now - H),
       row("t", "y", "lcp", now - H, 2),
     ]);
-    expect((await getClientLoadSpeed()).opens.map((o) => o.parts.lcp)).toEqual([2, 1]);
+    expect((await getClientLoadSpeed("aaaaaaaaaaaa")).opens.map((o) => o.parts.lcp)).toEqual([2, 1]);
   });
 
   it("control: an old client's opens sharing one arrival ts keep row order, newest first", async () => {
@@ -73,7 +73,7 @@ describe("70118-2: the open list is the most recent opens, newest first", () => 
       row("old", "z", "pageview"),
       row("old", "z", "lcp", undefined, 3),
     ]);
-    const { opens } = await getClientLoadSpeed();
+    const { opens } = await getClientLoadSpeed("aaaaaaaaaaaa");
     expect(new Set(opens.map((o) => o.at)).size).toBe(1);
     expect(opens.map((o) => o.parts.lcp)).toEqual([3, 2, 1]);
   });

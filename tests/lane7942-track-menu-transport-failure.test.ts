@@ -193,7 +193,8 @@ describe("the menu's siblings on a transport failure (7806-2)", () => {
     expect(unhandled.map(String)).toEqual([]);
     expect(state.errors).toEqual(["Couldn't reach the server — try again"]);
     // The "failed" release ran: refresh() polled for the real state.
-    expect(fetched).toContain("/api/now-playing");
+    // production marks the poll after a failed action fresh (?fresh=1, past its 5 s answer memo)
+    expect(fetched).toContain("/api/now-playing?fresh=1");
   });
 
   it("the playing row's Play/Pause button (same provider toggle): a toast, not an unhandled rejection", async () => {

@@ -9,7 +9,6 @@
 // tests/lane70415-request-log-quota.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  isolationEventsAfter,
   ledgerAdd,
   ledgerDayModeledTotal,
   ledgerSet,
@@ -41,12 +40,9 @@ describe("70415 isolation events and the client_metrics prune", () => {
     await c.execute({ sql: "INSERT INTO client_metrics (ts, session, page, event) VALUES (?, 's', '/', ?)", args: [ts, event] });
   }
 
-  it("counts isolation events after the last seen one, that one excluded, and no other event", async () => {
-    await metric("2026-12-11T10:00:00.000Z", "isolation");
-    await metric("2026-12-11T11:00:00.000Z", "server-error");
-    expect(await isolationEventsAfter("2026-12-11T10:00:00.000Z")).toEqual({ count: 0, newest: null, lastId: null });
-    expect(await isolationEventsAfter(null)).toEqual({ count: 1, newest: "2026-12-11T10:00:00.000Z", lastId: expect.any(Number) });
-  });
+  // Lane 71710: the case on isolationEventsAfter went with the reader. Production's health check
+  // counts isolation in the app database's events table (app-db.ts readHealth), pinned by
+  // tests/isolation/t15-events.test.ts.
 
   it("the prune keeps 30 days of client_metrics: 8 days old stays, 31 days old goes", async () => {
     vi.setSystemTime(NOW);

@@ -55,9 +55,9 @@ describe("/api/metrics drops event names with control characters (8165-2)", () =
     expect(stored.rows.map((r) => ({ page: r.page, hex: r.hx, value: r.value }))).toEqual([
       { page: "/home", hex: Buffer.from("fcp").toString("hex").toUpperCase(), value: 812 },
     ]);
-    const { errors } = await db.getClientLoadSpeed();
+    const { errors } = await db.getClientLoadSpeed("aaaaaaaaaaaa");
     expect(errors.filter((e) => e.message === MESSAGE)).toEqual([]);
-    expect((await db.isolationEventsAfter(null)).count).toBe(0);
+    expect(stored.rows.filter((r) => r.hx === Buffer.from("isolation").toString("hex").toUpperCase()).length /* main's isolationEventsAfter count, gone on production (lane 71710) */).toBe(0);
     client.close();
   });
 });

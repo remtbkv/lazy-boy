@@ -50,13 +50,13 @@ describe("/api/metrics drops an event name with a control character anywhere in 
     const { createClient } = await import("@libsql/client");
     const client = createClient({ url: process.env.TELEMETRY_DATABASE_URL! });
     const stored = await client.execute("SELECT page, hex(event) AS hx, value FROM client_metrics ORDER BY id");
-    const { errors } = await db.getClientLoadSpeed();
+    const { errors } = await db.getClientLoadSpeed("aaaaaaaaaaaa");
     client.close();
     expect({
       status: res.status,
       stored: stored.rows.map((r) => ({ page: r.page, hex: r.hx, value: r.value })),
       shownAsErrors: errors.filter((e) => e.message === MESSAGE).map((e) => e.kind),
-      isolationCount: (await db.isolationEventsAfter(null)).count,
+      isolationCount: stored.rows.filter((r) => r.hx === Buffer.from("isolation").toString("hex").toUpperCase()).length /* main's isolationEventsAfter count, gone on production (lane 71710) */,
     }).toEqual({
       status: 204,
       stored: [{ page: "/home", hex: Buffer.from("fcp").toString("hex").toUpperCase(), value: 812 }],

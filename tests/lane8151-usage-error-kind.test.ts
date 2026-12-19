@@ -59,7 +59,7 @@ describe("/usage errors list: each row says whether the server or a client wrote
   it("the server's own error lands through onRequestError and carries the server kind", async () => {
     await serverError();
     const { getClientLoadSpeed } = await import("@/lib/db");
-    const { errors, pages } = await getClientLoadSpeed();
+    const { errors, pages } = await getClientLoadSpeed("aaaaaaaaaaaa");
     expect(errors.map(({ at: _at, ...rest }) => rest)).toEqual([{ page: PAGE, message: MESSAGE, kind: "server" }]);
     // Server rows feed the errors list only, never the per-page table.
     expect(pages.find((p) => p.page === PAGE)).toBeUndefined();
@@ -68,7 +68,7 @@ describe("/usage errors list: each row says whether the server or a client wrote
   it("a client js-error on a server path carries the client kind, so it no longer reads as the server's", async () => {
     await clientJsError();
     const { getClientLoadSpeed } = await import("@/lib/db");
-    const { errors, pages } = await getClientLoadSpeed();
+    const { errors, pages } = await getClientLoadSpeed("aaaaaaaaaaaa");
     const shown = errors.map(({ at: _at, ...rest }) => rest);
     expect(shown).toHaveLength(2);
     expect(shown).toContainEqual({ page: PAGE, message: MESSAGE, kind: "server" });

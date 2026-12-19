@@ -22,7 +22,7 @@ describe("71293-1: a client metric stored as pv:<view>|<rest> reads back split",
       { session: "s", page: "/home", event: "js-error", value: null, meta: "pv:v1|TypeError: boom" },
     ]);
 
-    const { errors, opens } = await getClientLoadSpeed();
+    const { errors, opens } = await getClientLoadSpeed("aaaaaaaaaaaa");
     expect(errors.map((e) => e.message)).toEqual(["TypeError: boom"]);
     expect(opens.map((o) => [o.page, o.errors])).toEqual([["/home", 1]]);
   });

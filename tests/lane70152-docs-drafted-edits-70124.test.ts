@@ -31,7 +31,7 @@ describe("lane 70152 controls: the code facts", () => {
       delays.push(s.delay);
     }
     expect(BURST_MAX).toBe(6);
-    expect(STEADY_MS).toBe(6000);
+    expect(STEADY_MS).toBe(15_000); // production's Phase 4a cadence (6 s on main)
     expect(delays.slice(1, 1 + BURST_MAX).every((d) => d === 700)).toBe(true);
     expect(delays.slice(1 + BURST_MAX)).toEqual([STEADY_MS, STEADY_MS, STEADY_MS]);
   });

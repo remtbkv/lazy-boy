@@ -16,7 +16,7 @@ beforeEach(async () => {
 describe("70118-1: server-only rows stay out of /usage's per-page table", () => {
   it("an isolation event adds no 'server' page and no error", async () => {
     await reportIsolation("owner-mismatch", "ownerownerow");
-    const { pages, errors } = await getClientLoadSpeed();
+    const { pages, errors } = await getClientLoadSpeed("aaaaaaaaaaaa");
     console.log(`70131 pages=${JSON.stringify(pages)}`);
     expect(pages).toEqual([]);
     expect(errors).toEqual([]);
@@ -24,7 +24,7 @@ describe("70118-1: server-only rows stay out of /usage's per-page table", () => 
 
   it("control: a server-error row adds no page and still lists as a server error", async () => {
     await recordClientMetrics([{ session: "server", page: "/api/x", event: "server-error", meta: "d1 boom" }]);
-    const { pages, errors } = await getClientLoadSpeed();
+    const { pages, errors } = await getClientLoadSpeed("aaaaaaaaaaaa");
     expect(pages).toEqual([]);
     expect(errors.map((e) => [e.page, e.kind])).toEqual([["/api/x", "server"]]);
   });
@@ -35,7 +35,7 @@ describe("70118-1: server-only rows stay out of /usage's per-page table", () => 
       { session: "tab", page: "/home", event: "pageview", meta: "pv:a" },
       { session: "tab", page: "/home", event: "lcp", value: 900, meta: "pv:a" },
     ]);
-    const { pages } = await getClientLoadSpeed();
+    const { pages } = await getClientLoadSpeed("aaaaaaaaaaaa");
     const home = pages.find((p) => p.page === "/home");
     expect([home?.views, home?.stats.lcp?.n]).toEqual([1, 1]);
   });
