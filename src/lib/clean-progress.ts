@@ -18,7 +18,7 @@ export type CleanActive = { taskId: string; playlistId: string };
  *  as a list of one. */
 export function readCleanActives(uid: string): CleanActive[] {
   try {
-    const raw = localStorage.getItem(cleanActiveKey(uid));
+    const raw = localStorage.getItem(userStorageName(uid, "clean:active"));
     if (!raw) return [];
     const v = JSON.parse(raw) as CleanActive | CleanActive[] | null;
     return (Array.isArray(v) ? v : [v]).filter((a): a is CleanActive => !!a && typeof a.taskId === "string");
@@ -29,7 +29,7 @@ export function readCleanActives(uid: string): CleanActive[] {
 
 export function writeCleanActive(uid: string, active: CleanActive, from?: Point | null): void {
   const list = readCleanActives(uid).filter((a) => a.taskId !== active.taskId);
-  localStorage.setItem(cleanActiveKey(uid), JSON.stringify([...list, active]));
+  localStorage.setItem(userStorageName(uid, "clean:active"), JSON.stringify([...list, active]));
   // Nudge the watcher to start polling immediately (same-tab; cross-tab uses the
   // native `storage` event). `from` is the dock pill the clean was started from: the
   // watcher's pill grows out of it (den.css, "The dock's motion").
@@ -39,6 +39,6 @@ export function writeCleanActive(uid: string, active: CleanActive, from?: Point 
 /** Stop watching one clean; the key goes when none is left. */
 export function clearCleanActive(uid: string, taskId: string): void {
   const list = readCleanActives(uid).filter((a) => a.taskId !== taskId);
-  if (list.length) localStorage.setItem(cleanActiveKey(uid), JSON.stringify(list));
-  else localStorage.removeItem(cleanActiveKey(uid));
+  if (list.length) localStorage.setItem(userStorageName(uid, "clean:active"), JSON.stringify(list));
+  else localStorage.removeItem(userStorageName(uid, "clean:active"));
 }
