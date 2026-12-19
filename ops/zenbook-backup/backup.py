@@ -9,7 +9,9 @@ replaces PLAN.md section 12.4's four-day copies of friends). So, every night:
    of a database that is not the admin's is deleted at any age, here and on OneDrive. That is every
    file or directory whose name holds `lb-u-`, wherever it sits in ~/lazyboy-backup or the three
    remotes (the paths step 3 checks): a friend's database has that name by construction and the
-   admin's never does, so the prune needs no store to answer. Then each target's age prune as before.
+   admin's never does, so the prune needs no store to answer. Then every unfiltered raw copy (`*.db`)
+   and count file (`*.check`) an interrupted run left in the copy directories is deleted. Then each
+   target's age prune as before.
 2. Copies, each checked and stripped of `meta`'s `spotify_tokens%` and `lock:%` rows, then VACUUMed
    (no free page keeps a deleted row) before it is compressed and uploaded:
    - the admin's database (`users` row with is_admin = 1, so the name is read, not assumed), its
@@ -161,6 +163,22 @@ def prune_friends():
                 failed.append("%s rc=%d %s" % (target, p.returncode, p.stderr.strip()[:200]))
     log("prune friends: %d removed%s%s" % (len(gone), (" (" + ", ".join(gone) + ")") if gone else "",
                                             (" FAILED " + "; ".join(failed)) if failed else ""))
+
+
+def drop_raw_leftovers():
+    """Delete every unfiltered raw copy (`*.db`) and count check file (`*.check`) an earlier run left
+    in the copy directories (lane 71737 F5). A run killed between a dump and the filter's
+    `os.remove(raw)` leaves one; the per-copy cleanup in main() runs only on an exception in the
+    same process, and the age prune removes only `*.db.gz`. A raw copy of `lazyboy-app` or of the
+    telemetry file holds every friend's rows."""
+    dirs = [os.path.join(TURSO_ROOT, n) for n in (os.listdir(TURSO_ROOT) if os.path.isdir(TURSO_ROOT) else [])]
+    dirs += [os.path.join(HOME, "snapshots"), os.path.join(HOME, "backstop")]
+    gone = []
+    for d in dirs:
+        for p in glob.glob(os.path.join(d, "*.db")) + glob.glob(os.path.join(d, "*.check")):
+            os.remove(p)
+            gone.append(os.path.basename(p))
+    log("raw leftovers: %d removed%s" % (len(gone), (" (" + ", ".join(sorted(gone)) + ")") if gone else ""))
 
 
 def prune(name, local_dir, remote, keep_days):
@@ -410,6 +428,7 @@ def check_no_friend_files():
 def main():
     os.makedirs(HOME, exist_ok=True)
     prune_friends()  # first, before anything is read or dumped, whatever fails after it
+    drop_raw_leftovers()
     failed = 0
     try:
         admin = admin_identity()
