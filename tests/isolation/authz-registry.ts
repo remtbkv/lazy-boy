@@ -661,7 +661,8 @@ export const ENTRIES: Entry[] = [
     id: "POST /api/auth/callback/spotify",
     file: "src/app/api/auth/[...nextauth]/route.ts",
     kind: "auth",
-    gate: "return isOwnerSignIn(profile?.id ?? undefined);",
+    // the same signIn as the GET, production's resolveSignIn (lane 71710; main gated on isOwnerSignIn)
+    gate: "const o = await resolveSignIn(profile ?? {}, Date.now(), rid);",
     gateFile: "src/lib/auth.ts",
     does: "the GET callback by POST: Auth.js runs the same callback on the URL's code and state (Spotify's provider is not form_post), with the same signIn, token write and cookie",
     cells: CALLBACK_CELLS,
