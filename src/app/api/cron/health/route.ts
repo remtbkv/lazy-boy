@@ -14,6 +14,32 @@ export const dynamic = "force-dynamic";
 // keeps the hourly read to two days of telemetry rows on its ts index.
 const ISOLATION_LOOKBACK_MS = 48 * 3_600_000;
 
+// An event's ts is stamped before its insert commits (db.ts recordClientMetrics: `const now =
+// Date.now();`, then `await client.batch(`), on its own instance's clock, so an event can commit
+// after a newer one was reported with a ts behind the mark (finding 71084-2). The read reaches
+// this far behind the mark and counts by row id (client_metrics.id is AUTOINCREMENT, so a row
+// committed later has a higher id): such an event is reported once, a reported one never again.
+// The telemetry batch is one attempt under a 4 s timeout (store-fetch.ts), but the store can
+// still commit a batch whose request timed out, and instance clocks drift; 60 s covers both
+// with room, for a few more rows read per check.
+const ISOLATION_COMMIT_MARGIN_MS = 60_000;
+
+// The mark: {"ts","id"}, the newest ts and the highest row id among the events the last
+// reporting check counted. A mark written before the id was
+// kept (a bare ts) has no id and is read strictly after its ts, as it was then.
+function isolationMark(v: string | null): { ts: string | null; id: number | null } {
+  if (!v) return { ts: null, id: null };
+  try {
+    const m = JSON.parse(v) as { ts?: unknown; id?: unknown };
+    if (typeof m.ts === "string" && Number.isFinite(Date.parse(m.ts)) && typeof m.id === "number") {
+      return { ts: m.ts, id: m.id };
+    }
+  } catch {
+    /* a bare ts */
+  }
+  return { ts: v, id: null };
+}
+
 export async function GET(req: Request) {
   if (!cronCaller(req.headers.get("authorization"))) {
     return Response.json({ ok: false, error: "forbidden" }, { status: 401 });
@@ -30,14 +56,22 @@ export async function GET(req: Request) {
     return Response.json({ ok: false, reasons: ["store"] }, { status: 500 });
   }
 
-  // Isolation events since the last one a check reported (each e-mails once, or again on each
-  // check until the mark write succeeds or the event is 48 hours old, §7.10). The telemetry
+  // Isolation events since the last one a check reported, by row id, one committed late within
+  // the margin included (each e-mails once, or again on each check until the mark write
+  // succeeds or the event is 48 hours old, §7.10). The telemetry
   // store being down makes the count unmeasurable, not zero.
   const floor = new Date(Date.now() - ISOLATION_LOOKBACK_MS).toISOString();
-  const seen = marks.isolation_seen && marks.isolation_seen > floor ? marks.isolation_seen : floor;
-  const events = await isolationEventsAfter(seen).catch(() => null);
-  if (events && events.count > 0 && events.newest) {
-    await store.setHealthMark("isolation_seen", events.newest).catch(() => {});
+  const mark = isolationMark(marks.isolation_seen);
+  const from =
+    mark.ts !== null && mark.id !== null
+      ? new Date(Date.parse(mark.ts) - ISOLATION_COMMIT_MARGIN_MS).toISOString()
+      : mark.ts;
+  const seen = from && from > floor ? from : floor;
+  const events = await isolationEventsAfter(seen, mark.id ?? 0).catch(() => null);
+  if (events && events.count > 0 && events.newest && events.lastId !== null) {
+    await store
+      .setHealthMark("isolation_seen", JSON.stringify({ ts: events.newest, id: events.lastId }))
+      .catch(() => {});
   }
 
   // The daily chores stamp `daily_at` when they finish; never stamped yet = not measurable.

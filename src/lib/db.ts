@@ -3126,7 +3126,8 @@ async function getCaptureHealth(u: UserDb): Promise<CaptureHealth> {
 // The hourly health check's own marks (multi-user PLAN §7.10), in the admin's database until
 // Phase 2's app_meta: when the daily chores last finished (`daily_at`, epoch ms), the last
 // Turso pace verdict they recorded (`quota_pace`, {at, ahead}), and the newest isolation
-// event a check has already reported (`isolation_seen`, the row's ts), so each event e-mails
+// event a check has already reported (`isolation_seen`, {"ts","id"}: the row's ts and id; a
+// bare ts before finding 71084-2), so each event e-mails
 // once. Meta only: no marker bump.
 export type HealthMark = "daily_at" | "quota_pace" | "isolation_seen";
 async function getHealthMarks(u: UserDb): Promise<Record<HealthMark, string | null>> {
@@ -4373,18 +4374,24 @@ export async function pruneApiLog(): Promise<void> {
 }
 
 /** Isolation events (isolation.ts) newer than `afterTs` (an ISO ts, exclusive; null = the
- *  whole retention window): how many, and the newest one's ts. Read by the health check. */
+ *  whole retention window) whose row id is above `afterId`: how many, the newest one's ts and
+ *  the highest id. Read by the health check, which keeps the id as row identity (finding 71084-2). */
 export async function isolationEventsAfter(
   afterTs: string | null,
-): Promise<{ count: number; newest: string | null }> {
+  afterId = 0,
+): Promise<{ count: number; newest: string | null; lastId: number | null }> {
   const client = await getTelemetryClient();
   const res = await client.execute({
-    sql: `SELECT COUNT(*) AS n, MAX(ts) AS newest FROM client_metrics
-          WHERE event = 'isolation' AND ts > ?`,
-    args: [afterTs ?? ""],
+    sql: `SELECT COUNT(*) AS n, MAX(ts) AS newest, MAX(id) AS last_id FROM client_metrics
+          WHERE event = 'isolation' AND ts > ? AND id > ?`,
+    args: [afterTs ?? "", afterId],
   });
   const r = res.rows[0];
-  return { count: r ? Number(r.n) || 0 : 0, newest: r?.newest == null ? null : String(r.newest) };
+  return {
+    count: r ? Number(r.n) || 0 : 0,
+    newest: r?.newest == null ? null : String(r.newest),
+    lastId: r?.last_id == null ? null : Number(r.last_id),
+  };
 }
 
 /** client_metrics had NO prune at all — unbounded growth with only the last 7 days ever
