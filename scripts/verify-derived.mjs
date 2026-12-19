@@ -248,14 +248,22 @@ async function checkListenedMs() {
 // (PLAN §11.3 step 5). No alltime_stats row is the cold state checkAllTimeStats names too.
 // A pending verdict (skipped NULL) counts, as it does in the totals (skip-rule.ts allTimeStats
 // drops only skipped = 1; lane 71480 found `skipped = 0` here leaving such a play out).
+// The sum and the stored totals are read in one batch, one snapshot (lane 71492, Codex review item 5):
+// read in two statements, a harvest landing between them (a play and the totals that count it, one
+// commit) made a consistent store FAIL, again on the re-check when the harvests kept coming.
 async function checkListenedSum() {
   if (!(await hasListenedColumn())) return { name: "listened_ms_sum", status: "NOT-CACHED", detail: NO_COLUMN };
-  const res = await client.execute(`
-    SELECT coalesce(SUM(listened_ms), 0) AS s, COUNT(*) AS n, COUNT(listened_ms) AS ruled FROM plays
-    WHERE (context_type IS NULL OR context_type <> 'backfill') AND (skipped IS NULL OR skipped = 0)`);
+  const [res, metaRes] = await client.batch(
+    [
+      `SELECT coalesce(SUM(listened_ms), 0) AS s, COUNT(*) AS n, COUNT(listened_ms) AS ruled FROM plays
+       WHERE (context_type IS NULL OR context_type <> 'backfill') AND (skipped IS NULL OR skipped = 0)`,
+      "SELECT value FROM meta WHERE key = 'alltime_stats'",
+    ],
+    "read",
+  );
   const sum = Number(res.rows[0].s);
   const counted = `over ${Number(res.rows[0].n)} counted plays (${Number(res.rows[0].n) - Number(res.rows[0].ruled)} NULL)`;
-  const stored = await getMeta("alltime_stats");
+  const stored = metaRes.rows[0] ? String(metaRes.rows[0].value) : null;
   if (stored === null) {
     return { name: "listened_ms_sum", status: "NOT-CACHED", detail: `no alltime_stats row; SUM(listened_ms)=${sum} ${counted}` };
   }

@@ -74,7 +74,11 @@ export function identityChanges(
  *  duration (the extended-history import writes such rows), so db.ts re-opens those verdicts
  *  (finding 8095-1). A row with no cached version is not listed: its plays land in the same
  *  batch, still pending. Dedupes by id, like tracksNeedingWrite.
- *  [Lane 71600: ported from main with P2, which this line had none of.] */
+ *  [Lane 71600: ported from main with P2, which this line had none of.]
+ *  Since lane 71492 (Codex review item 4) it lists every duration change the write makes, the same
+ *  comparison tracksNeedingWrite uses: a known duration corrected to another (a 100 s run is a play
+ *  of a 200 s song and a skip of a 300 s one) or dropped to unknown moves the verdict and
+ *  listened_ms of that song's plays just as an arrival does. */
 export function durationArrivals(incoming: TrackFields[], cached: Map<string, TrackFields>): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
@@ -82,7 +86,7 @@ export function durationArrivals(incoming: TrackFields[], cached: Map<string, Tr
     if (seen.has(t.id)) continue;
     seen.add(t.id);
     const c = cached.get(t.id);
-    if (c && !c.durationMs && t.durationMs) out.push(t.id);
+    if (c && (c.durationMs ?? null) !== (t.durationMs ?? null)) out.push(t.id);
   }
   return out;
 }
