@@ -9,7 +9,8 @@
 // Date injected.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { syncLibrary } from "@/lib/sync/library";
-import { Resources } from "@/lib/spotify/resources";
+// Lane 71710: a Service, as syncLibrary takes, since production's Service.savedTracks takes the options alone.
+import { Service } from "@/lib/spotify/service";
 import { ownerStore } from "./owner-store";
 import { rawClient, resetStore } from "./adversarial/helpers";
 
@@ -60,10 +61,11 @@ afterAll(() => {
 });
 
 const T0 = Date.parse("2026-12-01T00:00:00Z");
-const sync = () => syncLibrary(new Resources("tok") as unknown as Parameters<typeof syncLibrary>[0], store);
+const sync = () => syncLibrary(new Service("tok") as unknown as Parameters<typeof syncLibrary>[0], store);
 async function storedIds(): Promise<string[]> {
   const c = await rawClient();
-  const r = await c.execute("SELECT track_id FROM saved_tracks ORDER BY position");
+  // Liked order is added_at: production keeps position unread, a new row taking its index in its write (lane 71710)
+  const r = await c.execute("SELECT track_id FROM saved_tracks ORDER BY added_at DESC, track_id");
   return r.rows.map((x) => String(x.track_id));
 }
 // 120 songs, newest first: s119 added last.
@@ -99,7 +101,8 @@ describe("lane 71546 (finding 71058-2): a duplicate id across Liked pages forces
       thirdPages: third.likedPages, sig: await store.getLikedSignals(),
     })}`);
     expect(second.ids).toEqual(truth);
-    expect(second.likedPages).toBe(3);
+    // production's scan reads page 1 itself (savedTracksPage), then re-pages all 3: main probed with limit=1 (lane 71710)
+    expect(second.likedPages).toBe(4);
     expect(third.likedPages).toBe(0);
     expect(third.ids).toEqual(truth);
     expect(await store.getLikedSignals()).toEqual({ total: 120, topAddedAt: base[0].addedAt });

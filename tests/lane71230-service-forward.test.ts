@@ -62,7 +62,8 @@ describe("lane 71230: Service.savedTracks forwards onHead (mutant S1)", () => {
   it("Service.savedTracks reports the page-through's first raw page to onHead", async () => {
     liked = [t1, t0];
     let head: unknown = null;
-    await new Service("tok").savedTracks(undefined, (h) => { head = h; });
+    // production's Service.savedTracks takes the options alone (lane 71710; main forwarded Resources' args)
+    await new Service("tok").savedTracks({ onHead: (h) => { head = h; } });
     expect(head).toEqual({ total: 2, topAddedAt: t1.addedAt });
   });
 

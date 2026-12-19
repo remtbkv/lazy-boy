@@ -6,7 +6,8 @@
 // the finding). Real syncLibrary, Resources and store; scripted paginated fetch; Date injected.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { syncLibrary } from "@/lib/sync/library";
-import { Resources } from "@/lib/spotify/resources";
+// Lane 71710: a Service, as syncLibrary takes, since production's Service.savedTracks takes the options alone.
+import { Service } from "@/lib/spotify/service";
 import { ownerStore } from "./owner-store";
 import { rawClient, resetStore } from "./adversarial/helpers";
 
@@ -61,10 +62,11 @@ afterAll(() => {
 });
 
 const T0 = Date.parse("2026-12-01T00:00:00Z");
-const sync = () => syncLibrary(new Resources("tok") as unknown as Parameters<typeof syncLibrary>[0], store);
+const sync = () => syncLibrary(new Service("tok") as unknown as Parameters<typeof syncLibrary>[0], store);
 async function storedIds(): Promise<string[]> {
   const c = await rawClient();
-  const r = await c.execute("SELECT track_id FROM saved_tracks ORDER BY position");
+  // Liked order is added_at: production keeps position unread, a new row taking its index in its write (lane 71710)
+  const r = await c.execute("SELECT track_id FROM saved_tracks ORDER BY added_at DESC, track_id");
   return r.rows.map((x) => String(x.track_id));
 }
 // 60 songs, newest first: s59 added last.
@@ -86,19 +88,27 @@ describe("71053 probe: first-page stamp over a multi-page Liked list", () => {
     expect(r).toEqual({ likedPages: 0, probes: 1, sig: { total: 60, topAddedAt: liked[0].addedAt }, n: 60 });
   });
 
-  it("E: an unlike of row 10 lands between page 1 and page 2; the next sync re-reads and stores the truth", async () => {
+  it("E: an unlike of row 10 lands between page 1 and page 2; the next sync re-reads, the daily check stores the truth", async () => {
     await resetStore();
     liked = songs(60);
     afterPage1 = () => { liked = liked.filter((_, i) => i !== 10); };
     vi.setSystemTime(T0);
     await sync();
     const afterFirst = await storedIds();
+    // Lane 71710 (converge): production's scan reads from the head and refetches only when the count
+    // disagrees. The first page's stamp (total 60) makes the next sync read (one page), and the head
+    // meets the store with the count right, so the truth lands at the daily full check, a refetch.
     vi.setSystemTime(T0 + 60_000);
     likedPages = 0;
     await sync();
+    const nextPages = likedPages;
+    vi.setSystemTime(T0 + 60_000 + 25 * 3_600_000);
+    likedPages = 0;
+    await sync();
     const after = await storedIds();
-    const r = { firstLen: afterFirst.length, likedPages, sig: await store.getLikedSignals(), equal: after.join() === liked.map((l) => l.id).join() };
+    const r = { firstLen: afterFirst.length, nextPages, likedPages, sig: await store.getLikedSignals(), equal: after.join() === liked.map((l) => l.id).join() };
     console.log(`[71053] E ${JSON.stringify(r)}`);
+    expect(nextPages).toBe(1);
     expect(after).toEqual(liked.map((l) => l.id));
   });
 });

@@ -27,7 +27,6 @@ vi.mock("@/lib/session", () => ({
 
 const { refreshHistoryAction } = await import("@/app/(app)/history-actions");
 const { setBudgetMode, ledgerAdd } = await import("@/lib/db");
-const { landedSyncTickRows } = await import("@/lib/read-costs");
 const { ownerStore } = await import("./owner-store");
 const { q } = await import("./lane8111-helpers");
 
@@ -76,22 +75,6 @@ describe("70804: history_refresh charges the rows each of its reads returned", {
     expect(await chargedSince(from)).toEqual({ calls: 1, rows: 1 + 50 + 70 });
   });
 
-  it("no held minute, a harvest lands 20: the landed sync tick + the 20 plays read back", async () => {
-    await setBudgetMode("normal");
-    state.recent = Array.from({ length: 20 }, (_, i) => ({
-      track: { id: `h${i}`, title: `Harvest ${i}`, artist: "Artist", uri: `spotify:track:h${i}`, durationMs: 60_000 },
-      playedAt: new Date(Date.parse("2026-12-06T00:00:00.000Z") + i * 240_000).toISOString(),
-      contextType: null,
-      contextUri: null,
-    }));
-    try {
-      const from = await ledger();
-      const r = await refreshHistoryAction(null, 14, null);
-      expect(r.added).toBe(20);
-      expect(r.newPlays?.length).toBe(20);
-      expect(await chargedSince(from)).toEqual({ calls: 1, rows: landedSyncTickRows() + 20 });
-    } finally {
-      state.recent = [];
-    }
-  });
+  // Lane 71710 (converge): the case "no held minute, a harvest lands 20" went. Production's refresh
+  // calls nobody (history-actions.ts: added is always 0; the cron tick harvests), so it lands no plays.
 });
