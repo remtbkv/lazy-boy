@@ -2655,6 +2655,19 @@ async function getHomePayload(u: UserDb): Promise<HomePayload | null> {
   }
 }
 
+/** A stored payload of the current shape, whatever plays and offset it was built through. In the
+ *  budget's economy and freeze a landing marks such a payload stale instead of rebuilding it (lane
+ *  71738 row 5, sync/history.ts); homePayloadCurrent is false right after a landing, so it cannot
+ *  tell "stored, behind" from "absent". One indexed meta row. */
+async function hasHomePayload(u: UserDb): Promise<boolean> {
+  const client = await u.client();
+  const res = await client.execute({
+    sql: `SELECT json_extract(value, '$.shape') AS shape FROM meta WHERE key = ?`,
+    args: [HOME_PAYLOAD_KEY],
+  });
+  return !!res.rows[0] && String(res.rows[0].shape) === HOME_PAYLOAD_SHAPE;
+}
+
 /** Whether a payload of the current shape exists, was built over the newest stored play, AND
  *  was bucketed with the offset a rebuild would use now.
  *  Separate from getHomePayload() because the steady-state sync tick asks this every ~2 minutes
@@ -4368,6 +4381,34 @@ async function getMeta(u: UserDb, key: string): Promise<string | null> {
   return res.rows[0] ? String(res.rows[0].value) : null;
 }
 
+// ---- the Home payload's stale mark (lane 71738 row 5) ----
+// In economy and freeze (budget/modes.ts HOME_PAYLOAD_ON_READ) a harvest that lands plays writes
+// this mark instead of rebuilding the payload, and Home's load rebuilds it before it paints. The
+// mark's value is unique per write, so the load clears only the mark it rebuilt for: a harvest
+// that marks again during that rebuild leaves its own mark for the next load.
+const HOME_PAYLOAD_STALE_KEY = "home_payload_stale";
+
+async function markHomePayloadStale(u: UserDb): Promise<void> {
+  await setMeta(u, HOME_PAYLOAD_STALE_KEY, `${Date.now()}.${crypto.randomUUID()}`);
+}
+
+/** Home's payload, current: the stored one, rebuilt first when a harvest marked it stale. A
+ *  failed rebuild answers the stored payload, which is what Home showed before the mark. Null
+ *  as getHomePayload is null (Home then reads inline). */
+async function getCurrentHomePayload(u: UserDb): Promise<HomePayload | null> {
+  const [payload, mark] = await Promise.all([getHomePayload(u), getMeta(u, HOME_PAYLOAD_STALE_KEY)]);
+  if (payload === null || mark === null) return payload;
+  try {
+    const fresh = await rebuildHomePayload(u);
+    const client = await u.client();
+    await client.execute({ sql: "DELETE FROM meta WHERE key = ? AND value = ?", args: [HOME_PAYLOAD_STALE_KEY, mark] });
+    return fresh;
+  } catch (e) {
+    console.error("[home-payload] rebuild on read failed", e);
+    return payload;
+  }
+}
+
 // ---- Spotify API request log ----------------------------------------------------------
 // Every outgoing Spotify call is recorded here (fire-and-forget from the HTTP client, so
 // it never slows a request), so a 429 can be analysed after the fact: how many calls we
@@ -5316,6 +5357,7 @@ const USER_FNS = {
   getCleanBackupPref,
   getContextName,
   getContextsFullCheckAt,
+  getCurrentHomePayload,
   getDailyStats,
   getHistoryIndex,
   getHistoryIndexVersion,
@@ -5343,8 +5385,10 @@ const USER_FNS = {
   getUserTz,
   getUserTzOffset,
   hasPlaysBeforeDay,
+  hasHomePayload,
   homePayloadCurrent,
   ledgerSyncCall,
+  markHomePayloadStale,
   maybeRecomputeAllTimeStats,
   playedTracksInContext,
   readHistorySegment,

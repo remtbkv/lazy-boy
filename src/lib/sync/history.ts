@@ -1,4 +1,6 @@
 import "server-only";
+import { currentMode } from "@/lib/budget/mode";
+import { HOME_PAYLOAD_ON_READ } from "@/lib/budget/modes";
 import { spotifyClient } from "@/lib/spotify";
 import { type PlayRecord, type ContextRecord, type UserStore } from "@/lib/db";
 
@@ -15,7 +17,8 @@ type RecentPlay = Awaited<ReturnType<Spotify["recentlyPlayed"]>>[number];
  *  user's store, after its Spotify call, which the cron's step makes (multi-user PLAN §7.2
  *  step 3; sync/tick-deps.ts). The plays have natural keys and are safe to repeat; their
  *  playback contexts (playlist/album names) are resolved with the user's own client; the Home
- *  payload is rebuilt. recordPlays() stamps `last_sync`. The step honours the bucket's
+ *  payload is rebuilt (in economy and freeze, marked stale for Home's load to rebuild).
+ *  recordPlays() stamps `last_sync`. The step honours the bucket's
  *  cooldown before it calls (step.ts), so nothing here reads one. Returns the plays added. */
 export async function recordRecentPlays(sp: Spotify, store: UserStore, recent: RecentPlay[]): Promise<number> {
   const rows: PlayRecord[] = recent.map((r) => ({
@@ -92,8 +95,14 @@ export async function recordRecentPlays(sp: Spotify, store: UserStore, recent: R
   // Never fatal: the payload is a cache Home computes inline when it's missing, and a
   // scheduler that gets a 500 here would eventually disable itself over a failure that cost
   // nothing.
+  // In economy and freeze (modes.ts HOME_PAYLOAD_ON_READ) a landing only marks a stored payload
+  // stale, one meta write, and Home's next load rebuilds it (db.ts getCurrentHomePayload): a
+  // rebuild per visit after listening instead of one per harvest (lane 71738 row 5). An absent
+  // payload is still built here.
   try {
-    if (added > 0 || resolved.some((r) => r.name !== null) || !(await store.homePayloadCurrent()))
+    const onRead = added > 0 && HOME_PAYLOAD_ON_READ[await currentMode()];
+    if (onRead && (await store.hasHomePayload())) await store.markHomePayloadStale();
+    else if (added > 0 || resolved.some((r) => r.name !== null) || !(await store.homePayloadCurrent()))
       await store.rebuildHomePayload();
   } catch (e) {
     console.error("[home-payload] rebuild after sync failed", e);

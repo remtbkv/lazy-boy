@@ -38,6 +38,15 @@ const FIXTURES: Record<string, Fixture> = {
   getCleanBackupPref: { kind: "read", call: (s) => s.getCleanBackupPref() },
   getContextName: { kind: "read", call: (s) => s.getContextName("spotify:playlist:pl-1"), why: "A's name, B's negative cache" },
   getContextsFullCheckAt: { kind: "read", call: (s) => s.getContextsFullCheckAt() },
+  // Lane 71767 (71738 row 5): marked stale first, so the read rebuilds the payload in its own database.
+  getCurrentHomePayload: {
+    kind: "write",
+    call: async (s) => {
+      await s.markHomePayloadStale();
+      return s.getCurrentHomePayload();
+    },
+    why: "a write, not a marker: the seed's plays (T0, Oct 14) sit outside the payload's 14-day strip, as getHomePayload's marker check finds",
+  },
   getDailyStats: { kind: "read", call: (s) => s.getDailyStats(0, 30) },
   getHealthMarks: { kind: "read", call: (s) => s.getHealthMarks() },
   getHistoryIndex: { kind: "marker", call: async (s) => s.getHistoryIndex(await s.getHistoryIndexVersion()) },
@@ -75,8 +84,10 @@ const FIXTURES: Record<string, Fixture> = {
   getUserTz: { kind: "read", call: (s) => s.getUserTz() },
   getUserTzOffset: { kind: "read", call: (s) => s.getUserTzOffset() },
   hasPlaysBeforeDay: { kind: "read", call: (s) => s.hasPlaysBeforeDay("2030-01-01", 0) },
+  hasHomePayload: { kind: "read", call: (s) => s.hasHomePayload() },
   homePayloadCurrent: { kind: "read", call: (s) => s.homePayloadCurrent() },
   ledgerSyncCall: { kind: "read", call: (s) => s.ledgerSyncCall("t1", 1), why: "writes the telemetry store only" },
+  markHomePayloadStale: { kind: "write", call: (s) => s.markHomePayloadStale() },
   maybeRecomputeAllTimeStats: {
     kind: "read",
     call: (s) => s.maybeRecomputeAllTimeStats(),

@@ -87,9 +87,11 @@ export default async function HomePage() {
   // The history segments' manifest rides the page (multi-user PLAN §9.1, P3; lane 71486): one meta read beside the
   // payload's, so Home knows at mount which segments its browser copy lacks. A failed read never takes the page
   // down: Home then loads the single history body as before.
+  // In the budget's economy and freeze a harvest only marks the payload stale, and this read rebuilds it before
+  // the page paints (db.ts getCurrentHomePayload, lane 71738 row 5); unmarked, it is the one stored read.
   const [session, payload, capture, manifest, cookieTz] = await Promise.all([
     auth(),
-    store.getHomePayload().catch(() => null),
+    store.getCurrentHomePayload().catch(() => null),
     readCapture(user.uid).catch(() => null),
     store.getHistoryManifest().catch(() => null),
     cookieTzOffsetMinutes(),

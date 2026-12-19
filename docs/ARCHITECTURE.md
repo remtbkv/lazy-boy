@@ -395,7 +395,13 @@ itself and backs off before a limit (docs/multi-user/CAPACITY.md §6).
   refresh follow (`sync-interval.ts`), and in freeze it syncs nothing; the cron tick's library
   rescans keep the tick's own cadence in normal (30 minutes active, 2.5 hours idle), come at
   least 2 hours apart in economy and not at all in freeze (`maybeRescan`, `TickDeps.budgetMode`);
-  the all-time recompute's gate is 10, 30, 30 minutes.
+  the all-time recompute's gate is 10, 30, 30 minutes. In economy and freeze a harvest that lands
+  plays no longer rebuilds the Home payload: it writes `meta.home_payload_stale` (a value unique
+  per write), and Home's load rebuilds the payload before it paints and deletes the mark it read
+  (`getCurrentHomePayload`, `HOME_PAYLOAD_ON_READ`, lane 71738 row 5), so the rebuild's reads come
+  once per visit after listening instead of once per harvest. A store with no payload still
+  builds it on the harvest, a mark left from economy is honored by the next load in normal, and
+  the daily chores' rebuild leaves a mark in place (the next load rebuilds once more).
 - **Reporting.** `/usage` shows each dimension's month-to-date, projection, share and mode. The
   hourly health check answers 500 (`budget`) while the stored mode is economy or freeze, and
   (`meter`) when `cpu_meter` has not been written for six hours or ever.
