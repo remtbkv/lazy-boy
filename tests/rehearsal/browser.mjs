@@ -7,10 +7,13 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const PW = process.env.REHEARSAL_PLAYWRIGHT || "/Users/remtbkv/projects/handy/node_modules/playwright";
+// A Chromium build of the Mac's own when Playwright's expected one is missing (lane 71793: handy's 1.58 wants
+// headless shell 1208, and the Mac holds Chrome for Testing 1208 and headless shell 1243).
+const EXE = process.env.REHEARSAL_CHROMIUM;
 
 export async function launchBrowser() {
   const { chromium } = require(PW);
-  const server = await chromium.launchServer({ headless: true });
+  const server = await chromium.launchServer({ headless: true, ...(EXE ? { executablePath: EXE } : {}) });
   const pid = server.process().pid;
   const browser = await chromium.connect(server.wsEndpoint());
   return { server, browser, pid, chromium };
