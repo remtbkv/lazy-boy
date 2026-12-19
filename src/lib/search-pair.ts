@@ -57,6 +57,8 @@ export class SearchPair<L extends Payload, H extends Payload> {
   private histGen = 0;
   // The latest patch of that request, so the settle builds from it and does not undo it.
   private histPatched: H | null = null;
+  // A history refetch the retry window held: the held payload stays until the first load after it (70900-1).
+  private histRefetchHeld = false;
 
   constructor(private readonly d: SearchPairDeps<L, H>) {}
 
@@ -67,6 +69,10 @@ export class SearchPair<L extends Payload, H extends Payload> {
   /** den-home's loadIndex: idempotent; starts whichever half has no request. */
   load(): void {
     if ((!this.lib || !this.hist) && this.now() < this.retryAt) return;
+    if (this.histRefetchHeld) {
+      this.histRefetchHeld = false;
+      this.hist = null;
+    }
     if (this.lib && this.hist) return;
     this.d.onStart?.(!this.lib);
     this.lib ??= this.d.fetchLib();
@@ -118,15 +124,23 @@ export class SearchPair<L extends Payload, H extends Payload> {
 
   /** A refresh's delta could not cover the plays since the held payload (refreshHistoryAction's
    *  `historyBehind`, finding 8026-4): drop the history half and fetch it again, as patchHistory
-   *  does when no payload is in memory. The pair settles on the new body. */
+   *  does when no payload is in memory. The pair settles on the new body. While a retry window
+   *  holds the refetch (the library half failed), the held payload stays and search and patches
+   *  keep using it; the first load() after the window drops it and fetches it again (70900-1). */
   refetchHistory(): void {
+    if (this.hist && this.now() < this.retryAt) {
+      this.histRefetchHeld = true;
+      return;
+    }
     this.hist = null;
     this.histGen++;
     this.load();
   }
 
   /** doRefresh's patch: `patch` returns the patched payload, or null when nothing changed.
-   *  "refetch": no payload in memory, so the history half is dropped and fetched again.
+   *  "refetch": no payload in memory, so the history half is dropped and fetched again, by the
+   *  first load() after the retry window when one is armed. A payload refetchHistory held during
+   *  the window is in memory, so it is patched.
    *  Otherwise the patched payload and the library half to build the set from. */
   async patchHistory(
     patch: (h: H) => H | null,
