@@ -49,7 +49,7 @@ export class Service {
   playlist(id: string) {
     return this.resources.playlist(id);
   }
-  playlistTracks(id: string, opts: { paceMs?: number } = {}) {
+  playlistTracks(id: string, opts: { paceMs?: number; deadline?: number } = {}) {
     return this.resources.playlistTracks(id, undefined, opts);
   }
   recentlyPlayed(limit = 50) {

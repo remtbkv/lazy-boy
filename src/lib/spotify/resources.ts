@@ -140,7 +140,7 @@ export class Resources {
   async playlistTracks(
     id: string,
     onProgress?: (collected: number, total: number) => void,
-    opts: { paceMs?: number } = {},
+    opts: { paceMs?: number; deadline?: number } = {},
   ): Promise<Track[]> {
     // Spotify migrated playlist tracks to the `/items` endpoint; the old
     // `/tracks` endpoint now returns 403.

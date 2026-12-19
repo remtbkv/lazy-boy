@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { SpotifyError, spotifyClient } from "@/lib/spotify";
+import { DeadlineError, SpotifyError, spotifyClient } from "@/lib/spotify";
 import type { Track } from "@/lib/spotify/types";
 import { type UserStore } from "@/lib/db";
 import { likedFillRead, likedFillStep, likedHead, newLikedFill, type LikedFill, type LikedRow } from "@/lib/liked-diff";
@@ -11,6 +11,13 @@ type Spotify = ReturnType<typeof spotifyClient>;
 // says nothing moved — a safety net against the rare add+remove-in-one-window that
 // leaves count and newest-added_at unchanged.
 const LIKED_FULL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+// A playlist read begun before the rescan's deadline may page on this long past it, then stops
+// between pages with nothing written for that playlist. The cron's deadline is 20 s into the tick
+// (tick.ts replyMs) and its function dies at 60 s (cron/sync maxDuration), so a read stops by 50 s
+// and leaves 10 s to end the scan; without a stop, a 100-page playlist begun near the deadline ran
+// into the kill with nothing committed (lane 71769, 71740 A10).
+const READ_PAST_DEADLINE_MS = 30_000;
 
 // Build/refresh the persistent library index the clean reads from: the playlist list,
 // each OWNED playlist's tracks (only re-fetched when its snapshot_id changed), and
@@ -99,8 +106,16 @@ export async function syncLibrary(
         // audit 71804 F2). A 429 or a 401 still stops the scan, as does anything not Spotify's answer.
         let tracks: Track[];
         try {
-          tracks = await sp.playlistTracks(p.id, { paceMs });
+          // Begun before the rescan's deadline, the read may page on 30 s past it, by 50 s into a tick
+          // whose function dies at 60 s; then the scan ends cut with nothing written for it (lane 71769,
+          // 71740 A10).
+          const readDeadline = opts.deadline === undefined ? undefined : opts.deadline + READ_PAST_DEADLINE_MS;
+          tracks = await sp.playlistTracks(p.id, { paceMs, deadline: readDeadline });
         } catch (e) {
+          if (e instanceof DeadlineError) {
+            cut = true;
+            break;
+          }
           if (!(e instanceof SpotifyError) || e.status === 429 || e.status === 401) throw e;
           // By position, never the id: the playlist may be a friend's.
           console.warn(`[library] owned playlist ${i + 1} of ${owned.length} skipped: Spotify answered ${e.status}`);
