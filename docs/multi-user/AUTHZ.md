@@ -2,7 +2,7 @@
 
 Generated from `tests/isolation/authz-registry.ts` and the code by `tests/isolation/authz-doc.ts`; do not edit by hand. `npm test` fails when this file is stale; `AUTHZ_WRITE=1 npx vitest run tests/isolation/authz-map.test.ts` rewrites it. Every cell below is a test (`tests/isolation/authz-{route,auth,action,page}.test.ts`) that runs the entry point through the real Auth.js (a real cookie, src/lib/auth.ts's own callbacks) against a throwaway store seeded with Rem's rows and the scripted Spotify.
 
-68 entry points × 12 principals = 816 cells: 294 allow, 442 deny, 80 isolated. 0 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 26 red-team checks (0 pinned).
+67 entry points × 12 principals = 804 cells: 282 allow, 442 deny, 80 isolated. 0 cells are not at their target in today's single-user code; each is pinned to what it does today and names the phase that moves it. 11 findings (cells with no explicit rule), 26 red-team checks (0 pinned).
 
 `AUTHZ_TARGET=1 npx vitest run tests/isolation/authz-` runs every pinned cell and check against its target instead: what fails is what the phases still owe.
 
@@ -86,7 +86,6 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 | page /disconnect | D | A | I | I | D | D | D | D | D | D | D | D |
 | page /friends | A | A | A | A | A | A | A | A | A | A | A | A |
 | layout (app) | D | A | I | I | D | D | D | D | D | D | D | D |
-| page / | A | A | A | A | A | A | A | A | A | A | A | A |
 | page /login | A | A | A | A | A | A | A | A | A | A | A | A |
 | page /join | A | A | A | A | A | A | A | A | A | A | A | A |
 | page /signed-out | A | A | A | A | A | A | A | A | A | A | A | A |
@@ -772,12 +771,6 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 - `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`: D — carries no session cookie; user entry points read only the cookie, so auth() is null and the Authorization header is never consulted
 - `staleSecret`, `forged`: D — the JWE does not decrypt under the current AUTH_SECRET, so Auth.js answers no session (auth() null)
 - `staleLogout`: D — Log out bumped session_epoch (account.ts), so the copy's `ep` no longer matches and the identity read refuses it; its token row is gone too
-
-### page /
-
-- File: `src/app/page.tsx`. Gate today: none (public).
-- Does, when allowed: redirects to /home.
-- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: a redirect, no read
 
 ### page /login
 

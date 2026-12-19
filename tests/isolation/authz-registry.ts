@@ -831,15 +831,6 @@ export const ENTRIES: Entry[] = [
     invoke: async () => (await import("@/app/(app)/layout")).default({ children: null }),
   },
   {
-    id: "page /",
-    file: "src/app/page.tsx",
-    kind: "page",
-    gate: null,
-    does: "redirects to /home",
-    cells: publicCells("public: a redirect, no read"),
-    invoke: async () => (await import("@/app/page")).default(),
-  },
-  {
     id: "page /login",
     file: "src/app/(auth)/login/page.tsx",
     kind: "page",

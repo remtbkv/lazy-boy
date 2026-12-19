@@ -31,6 +31,13 @@ const nextConfig: NextConfig = {
   // libSQL/Turso client: the embedded `libsql` engine (used for the local file:
   // fallback in dev) is native — don't bundle it, load from node_modules.
   serverExternalPackages: ["@libsql/client", "libsql"],
+  // `/` serves Home in place, with no 307 to /home first: a bare-domain open saves a round trip
+  // (lane 71782's C7; pending Rem, 71782 For Rem 4). The address bar keeps `/`, so the chrome and
+  // the metrics key read `/` as /home (lib/app-path.ts). beforeFiles, so it holds even if an
+  // app/page.tsx comes back.
+  async rewrites() {
+    return { beforeFiles: [{ source: "/", destination: "/home" }], afterFiles: [], fallback: [] };
+  },
   // Baseline security headers. (A strict CSP needs per-request nonces for Next's
   // inline runtime — left as a production follow-up; see docs/SECURITY.md.)
   async headers() {

@@ -21,6 +21,7 @@ import { announceTabReset } from "@/lib/tab-reset";
 import { clearStored, idbKV } from "@/lib/search-cache";
 import { clearThisBrowser, userStorageName } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
+import { appPath } from "@/lib/app-path";
 
 // App chrome: ONE top bar, both sizes (the mobile bottom tab bar is gone — two bars ate
 // too much of a phone screen; Rem, 2026-08-12). Mark, quiet nav (Home / Playlists /
@@ -49,7 +50,9 @@ function useActiveTab(): TabKey {
 
 export function DenChrome({ name, image }: { name: string; image: string | null }) {
   const active = useActiveTab();
-  const pathname = usePathname();
+  // `/` is Home (next.config's rewrite keeps `/` in the address bar), so it is a tab route and
+  // the Home tab's press there clears the search as on /home.
+  const pathname = appPath(usePathname());
   // useActiveTab() FALLS BACK to "home" for routes that aren't tabs (/usage), which is right
   // for the highlight but wrong for the arrow-key handler — on those routes the arrows belong
   // to the page (the ledger's day pager), so the tab switcher must stand down entirely.
