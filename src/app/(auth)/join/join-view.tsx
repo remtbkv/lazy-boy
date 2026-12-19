@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { login } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
+import { ClearUserStorage } from "@/components/clear-user-storage";
 import { SEATS, type RequestState } from "@/lib/app-db";
 
 const ERRORS: Record<string, string> = {
@@ -72,6 +73,9 @@ export function JoinView({
   const failed = closed && state === null ? ERRORS.closed : error ? (ERRORS[error] ?? null) : null;
   return (
     <main className="flex flex-1 items-center justify-center p-6">
+      {/* A friend's sign-in starts here: this browser forgets every user's stored data first, as /login
+          does (lane 71737 F3), so a shared browser does not keep the last person's library and history. */}
+      <ClearUserStorage />
       <div className="w-full max-w-md space-y-6 text-center">
         <h1 className="text-2xl font-semibold tracking-tight">Join Lazy Boy</h1>
         {failed && (
