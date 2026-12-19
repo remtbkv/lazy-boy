@@ -17,7 +17,9 @@ replaces PLAN.md section 12.4's four-day copies of friends). So, every night:
    - the admin's database (`users` row with is_admin = 1, so the name is read, not assumed), its
      /dump over HTTPS with a read-only token, checked with integrity_check, against count(*) per
      table taken on Turso around the dump, and its `meta.owner_uid` against the admin's uid; a
-     table CORE_ROWS does not name fails the copy;
+     table OWN_DB_ROWS does not name fails the copy; of the log tables it holds while
+     TELEMETRY_DATABASE_URL is unset, only rows whose uid is the admin's, NULL or "-" are kept (a
+     log table there without its user column is kept whole: no build that tagged a friend wrote it);
    - `lazyboy-app`, the same way, keeping only the admin's rows: `users`, `user_tokens`,
      `sync_state`, `events` and `requests` by uid, `app_meta` without lock rows and without keys
      that name another uid. A table this file does not know fails the copy (nothing unreviewed
@@ -85,6 +87,12 @@ TELEMETRY_ROWS = {"api_log": "user_id", "client_metrics": "user_id", "cpu_meter"
 # The recorder polls with one token chain, Rem's (quota-forensic/BRIDGE.md, "The recorder owns").
 BACKSTOP_ROWS = {"plays": None}
 NO_USER = "-"
+# The admin's own database also holds the log tables while TELEMETRY_DATABASE_URL is unset (db.ts's
+# getTelemetryClient and telemetry-lifecycle.ts fall back to it), friends' rows included (lane 71737
+# F6): they are filtered as in the telemetry copy, and one without its user column ships whole.
+OWN_DB_LOG_TABLES = ("api_log", "client_metrics", "cpu_meter", "lifecycle_log")
+OWN_DB_ROWS = {**CORE_ROWS, "usage_ledger": None, "budget_days": None,
+               **{t: TELEMETRY_ROWS[t] for t in OWN_DB_LOG_TABLES}}
 
 
 def now():
@@ -264,6 +272,8 @@ def keep_owner_rows(c, rows, owner, own_db=False):
     for t, col in sorted(rows.items()):
         if col and t in tables(c):
             if col not in columns(c, t):
+                if own_db and t in OWN_DB_LOG_TABLES:
+                    continue  # lane 71737 F6: written by a build that tagged no one, before any friend
                 raise RuntimeError("%s has no %s: friends' rows cannot be told apart" % (t, col))
             gone += c.execute('DELETE FROM "%s" WHERE "%s" IS NOT NULL AND "%s" NOT IN (?, ?)'
                               % (t, col, col), (owner, NO_USER)).rowcount
@@ -445,7 +455,7 @@ def main():
         url, token = os.environ["LAZYBOY_TURSO_URL"], os.environ["LAZYBOY_TURSO_RO_TOKEN"]
         jobs.append(("turso:" + db, d, rem, ADMIN_KEEP,
                      lambda db=db, url=url, token=token, d=d, rem=rem, uid=uid:
-                     turso(db, url, token, d, rem, keep=lambda c: keep_owner_rows(c, CORE_ROWS, uid, own_db=True))))
+                     turso(db, url, token, d, rem, keep=lambda c: keep_owner_rows(c, OWN_DB_ROWS, uid, own_db=True))))
         d = os.path.join(TURSO_ROOT, APP_DB)
         rem = "%s/%s" % (TURSO_REMOTE, APP_DB)
         url, token = os.environ["LAZYBOY_APP_URL"], os.environ["LAZYBOY_APP_RO_TOKEN"]
