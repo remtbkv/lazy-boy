@@ -40,7 +40,8 @@ export const SELECTORS = {
   nameInput: 'input[name="name"]',
   emailInput: 'input[name="email"]',
   addButton: 'button:has-text("Add user")',
-  /** TODO: one row per listed user, name and e-mail in cells. */
+  /** TODO: one row per listed user, name and e-mail in cells. Check too that the list leaves out the
+   *  owner's own account: if it shows Rem's row, the five-listed check in add() is one short. */
   userRow: '[data-testid="user-row"]',
   rowName: '[data-testid="user-name"]',
   rowEmail: '[data-testid="user-email"]',
