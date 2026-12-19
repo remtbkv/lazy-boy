@@ -558,15 +558,10 @@ export async function removeFromPlaylistAction(
         sp.playlist(playlistId),
         store.getPlaylistSnapshot(playlistId),
       ]);
-      // The cache drops local files and episodes, so its positions are not Spotify's.
-      if (live.trackCount !== order.length) {
-        return {
-          ok: false,
-          error: "This playlist has local files or episodes, so the other copy can't be put back in place. Remove it in Spotify.",
-        };
-      }
       // A stale snapshot is normal right after this app's own edit; the positions still
-      // hold if the live list is the cached one.
+      // hold if the live list is the cached one. Compared before the count below: a song
+      // added on Spotify also moves the count, and was blamed on local files with nothing
+      // re-read, so every press answered the same until a reload (finding 71785-7).
       if (!cachedSnap || live.snapshot !== cachedSnap) {
         const tracks = await sp.playlistTracks(playlistId);
         if (tracks.length !== order.length || tracks.some((t, i) => t.uri !== order[i])) {
@@ -574,6 +569,13 @@ export async function removeFromPlaylistAction(
           revalidatePath(`/playlists/${playlistId}`);
           return { ok: false, error: changed };
         }
+      }
+      // The cache drops local files and episodes, so its positions are not Spotify's.
+      if (live.trackCount !== order.length) {
+        return {
+          ok: false,
+          error: "This playlist has local files or episodes, so the other copy can't be put back in place. Remove it in Spotify.",
+        };
       }
       keep = reinsertPositions(order, uri, position);
     }
