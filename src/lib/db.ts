@@ -3396,7 +3396,9 @@ function kickUniqueRecompute(u: UserDb): void {
   const key = openKey(u.uid, u.dbName);
   if (Date.now() - (uniqueRecomputeKickedAt.get(key) ?? 0) < 60_000) return;
   uniqueRecomputeKickedAt.set(key, Date.now());
-  void recomputeUniqueSongCount(u).catch(() => {});
+  // In after(), not `void`: a detached recount's ledger row (afterResponse, after the scan) came
+  // once the reply was out and no after() queue held it, so it was lost (lane 71726).
+  afterResponse(() => recomputeUniqueSongCount(u));
 }
 
 /** Run the expensive distinct-song scan once and cache it in meta. Called at the end of a
