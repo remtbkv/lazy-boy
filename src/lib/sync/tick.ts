@@ -44,7 +44,18 @@ import {
 import type { Uid } from "@/lib/identity";
 import { SpotifyError, spotifyClient, type OwnedToken } from "@/lib/spotify";
 import { LIBRARY_SCAN_PACE_MS } from "@/lib/sync/library";
-import { NoTokenError, OPEN_TURN, runStep, type StepCode, type StepOutcome, type StepStore, type StepView, type Turn, type TurnBucket } from "@/lib/sync/step";
+import {
+  logStoreFailure,
+  NoTokenError,
+  OPEN_TURN,
+  runStep,
+  type StepCode,
+  type StepOutcome,
+  type StepStore,
+  type StepView,
+  type Turn,
+  type TurnBucket,
+} from "@/lib/sync/step";
 import { RefreshError, type UserTokens } from "@/lib/token-core";
 
 /** The app-database statements the tick runs (app-db.ts in production). */
@@ -313,6 +324,7 @@ async function serve(
           runStep(
             {
               uid: u.uid,
+              isAdmin: u.isAdmin,
               store: s.store,
               token: s.token,
               deadline,
@@ -324,8 +336,9 @@ async function serve(
           deadline,
           () => failed("timeout"),
         );
-      } catch {
+      } catch (e) {
         // A user database refused (a wrong owner, behind on schema): that user's step skips.
+        logStoreFailure("open", s.user.uid, s.user.isAdmin, e);
         o = failed("store-error");
       }
       s.outcome = o;
@@ -459,7 +472,8 @@ async function tick(deps: TickDeps, zenbook: boolean, after: (work: Promise<unkn
 
   try {
     if (!(await deps.queue.stampTick(now, deps.config.stampWindowMs))) return answer({ skipped: "recent tick" });
-  } catch {
+  } catch (e) {
+    console.error(`[tick] stamp: ${String(e).slice(0, 500)}`);
     return answer({ skipped: "store" });
   }
   // Lane 71796 (A3): the Zenbook's ping carries the waiting join requests home, `join` for Rem's
@@ -470,7 +484,8 @@ async function tick(deps: TickDeps, zenbook: boolean, after: (work: Promise<unkn
   let claim: Claim;
   try {
     claim = await deps.queue.claimDueUsers({ tick, now, signups: deps.config.signups });
-  } catch {
+  } catch (e) {
+    console.error(`[tick] claim: ${String(e).slice(0, 500)}`);
     return answer({ skipped: "store" });
   }
   const daily = maybeDaily(deps, claim.dailyAt, now, after);

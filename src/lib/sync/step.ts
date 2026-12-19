@@ -49,6 +49,8 @@ export type StepQueue = {
 
 export type StepContext = {
   uid: Uid;
+  /** Whether a log line may name the uid (storeFailed): the admin's only. */
+  isAdmin: boolean;
   store: StepStore;
   /** A currently valid access token for this uid, naming it (the client checks); throws
    *  NoTokenError, RefreshError, DecryptError… */
@@ -155,6 +157,15 @@ function spotifyFailure(e: unknown): StepCode | null {
   return null;
 }
 
+/** What a store failure leaves in the server log (lane 71784 F4): the stage and the store's own
+ *  message, the one fact that says why a database refuses (sync_state keeps only the code). The
+ *  uid for the admin's step alone, and masked out of a friend's message (a database host holds
+ *  it): a friend's failed harvest would say when they listened (tick.ts zenbookSteps). */
+export function logStoreFailure(stage: string, uid: Uid, isAdmin: boolean, e: unknown): void {
+  const message = isAdmin ? String(e) : String(e).split(uid).join("<uid>");
+  console.error(`[step] ${stage}${isAdmin ? ` ${uid}` : ""}: ${message.slice(0, 500)}`);
+}
+
 function tokenFailure(e: unknown): StepCode {
   if (e instanceof NoTokenError) return "no-token";
   if (e instanceof RefreshError && e.terminal) return "invalid-grant";
@@ -173,7 +184,8 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   let prev: ProbeState | null;
   try {
     prev = await ctx.store.readProbe();
-  } catch {
+  } catch (e) {
+    logStoreFailure("probe read", ctx.uid, ctx.isAdmin, e);
     return outcome("store-error");
   }
 
@@ -219,7 +231,8 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
     if (o.write) {
       try {
         await writeProbe(probe);
-      } catch {
+      } catch (e) {
+        logStoreFailure("probe write", ctx.uid, ctx.isAdmin, e);
         return outcome("store-error", { probe: prev, cooldown });
       }
     }
@@ -253,7 +266,8 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   // The count first, awaited, so a lost write cannot undercount (§7.5 item 1).
   try {
     await ctx.queue.countRpCall(day);
-  } catch {
+  } catch (e) {
+    logStoreFailure("count", ctx.uid, ctx.isAdmin, e);
     rpTurn.pass();
     return outcome("store-error", { probe, cooldown });
   }
@@ -283,7 +297,8 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
       if (JSON.stringify(after) !== JSON.stringify(probe)) await writeProbe(after);
       probe = after;
     }
-  } catch {
+  } catch (e) {
+    logStoreFailure("harvest", ctx.uid, ctx.isAdmin, e);
     return outcome("store-error", { probe, trigger, cooldown });
   }
   return outcome(settled(), { trigger, added, harvestedAt: now, probe, cooldown });
