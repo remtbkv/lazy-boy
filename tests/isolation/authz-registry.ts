@@ -741,8 +741,8 @@ export const ENTRIES: Entry[] = [
         target: "deny",
         rule: "decision 21 as ruled: nothing deletes Rem's data; disconnect() refuses the admin before the deletion job, with the word typed and a fresh sign-in",
       },
-      friendA: { target: "isolated", rule: "a friend's own account only (the job refuses any row but `lb-u-<uid>` for the caller's uid); no row in the harness, so refused" },
-      friendB: { target: "isolated", rule: "a friend's own account only (the job refuses any row but `lb-u-<uid>` for the caller's uid); no row in the harness, so refused" },
+      friendA: { target: "isolated", rule: "a friend's own account only (the job takes only the caller's uid's databases, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>`); the harness runs SIGNUPS=owner, so the identity read refuses the cookie" },
+      friendB: { target: "isolated", rule: "a friend's own account only (the job takes only the caller's uid's databases, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>`); the harness runs SIGNUPS=owner, so the identity read refuses the cookie" },
     }),
     watch: remSessionState,
     invoke: async () => {

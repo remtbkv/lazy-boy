@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { disconnect, DISCONNECT_WORD, logOutFrom } from "@/lib/account";
+import { disconnect, disconnectError, DISCONNECT_WORD, logOutFrom } from "@/lib/account";
 import { auth, signIn, signOut, getValidAccessTokenFor, readSpotifyAccessToken } from "@/lib/auth";
 import type { Uid } from "@/lib/identity";
 import { requireActionUser } from "@/lib/require-user";
@@ -80,7 +80,8 @@ export async function logout() {
 // Disconnect (RULINGS Oct 15 1:17 PM; PLAN.md §5.4, §12.3), from /disconnect's form: the typed word
 // and a sign-in within the last 10 minutes, never the admin; then the deletion job. Steps 1-3 run
 // now; its last step waits out the 50-s lease window, so it is retried once that has passed, and
-// by the daily chores until it finishes.
+// by the daily chores until it finishes. A job that could not start (its checks could not run) or
+// refused leaves the person signed in with an error (account.ts disconnectError).
 export async function disconnectAction(formData: FormData): Promise<{ ok: false; error: string } | void> {
   const session = await auth();
   const g = gateFromSession(session);
@@ -94,7 +95,8 @@ export async function disconnectAction(formData: FormData): Promise<{ ok: false;
     if (r.reason === "stale") redirect("/disconnect?fresh=1");
     return { ok: false, error: r.reason === "admin" ? "Rem's account is never deleted." : `Type ${DISCONNECT_WORD} to confirm.` };
   }
-  if (r.outcome.kind === "refused") return { ok: false, error: "Couldn't disconnect this account. Ask Rem." };
+  const error = disconnectError(r.outcome);
+  if (error) return { ok: false, error };
   after(async () => {
     await new Promise((res) => setTimeout(res, LEASE_WINDOW_MS + 2_000));
     await deleteAccount(g.gate.uid).catch((e) => console.error(`[disconnect] retry: ${String(e)}`));

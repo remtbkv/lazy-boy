@@ -1924,7 +1924,7 @@ the cost control.
   with the platform token from the Keychain, applies the user schema and writes the four keys of §4.5;
   sets the row to `invited`; prints the join link, the reminder to add the person on the dashboard, and
   §12.6's text to send them. A crash leaves a `provisioning` row the script resumes or removes.
-  `invite.mjs --revoke <uid>` withdraws an unclaimed invite and destroys its empty database, and the
+  `invite.mjs --revoke <uid>` withdraws an unclaimed invite and destroys its databases (a restore's too), and the
   daily chores do the same for an invite unclaimed after 14 days (completeness M5). Provisioning stays a
   script because it happens four times, ever, at five users, and it keeps database creation out of the
   sign-in path (A §10.1, B §14).
@@ -2015,10 +2015,25 @@ minutes (§5.4); Rem's `user.mjs --remove`, after a friend asks or after the hea
 friend `removed` from the allowlist for seven days; day 4 of `revoked`, unless the person signs in
 first (§5.4); and twelve months without a sign-in. The friend's own request and Rem's removal run at
 once; the rest run from the daily chores, which also retry. No trigger fires automatically while an
-app-wide `invalid_grant` event stands (§5.4). Before it touches anything, the job refuses the admin
-(`is_admin`), any database the `users` row does not name, and any database that is not `lb-u-<uid>`
-for the departing uid with a matching `owner_uid`; test T11 pins the refusals. The job is one module,
-run in the runtime for a disconnect and the daily triggers and from `user.mjs` for a removal.
+app-wide `invalid_grant` event stands (§5.4). A user's databases are the ones whose name holds their
+uid: `lb-u-<uid>`, and `lb-u-<uid>-r<N>` for each restore (§12.5). Before it touches anything, the job
+refuses the admin (`is_admin`), a `users` row that does not name one of the departing uid's databases,
+the named database unless its `owner_uid` is that uid, and any other of the uid's databases whose
+`owner_uid` names someone else (a restore deletes the original's, so an empty one passes there); test
+T11 pins the refusals. Both runners look a database up and read its owner alike: only Turso's 404 is
+no database, which the job passes over, and any other answer that does not carry the database throws
+(`turso-mac.mjs` `database()`, `turso-platform.ts` `userDatabaseOwner`); then (`deletion.ts`
+`readOwner`) no `owner_uid` row, a NULL one, or no `meta` table at all (a copy whose import failed) is
+empty, and any other failed read throws. Both read Turso's list alike too: any answer but a 200 with a
+`databases` array whose every entry carries its `Name` throws (`turso-platform.ts` `listDatabaseNames`,
+`turso-mac.mjs` `names()`), and a list that leaves out the row's own database or the original
+`lb-u-<uid>` while its look up finds it counts as failed (step 2). The list and the owner reads come before step 1, so when one
+fails on a row step 1 has not moved, nothing changes: the job answers `pending: check` and records a
+`deletion-stalled` event, which the hourly health check reports (§7.10), since the daily runs retry
+only a `deleting` row and a `revoked` one from its day 4; Disconnect tells the person nothing was
+changed and to try again, and `user.mjs` says the same.
+Step 1 clears the event if no check has reported it yet. The job is one module, run in the runtime for
+a disconnect and the daily triggers and from `user.mjs` for a removal.
 
 0. Offer the export: "Disconnect and delete" first offers a download of the user's own history, built
    in the browser from the segments it already holds (§9.1). Before an automatic deletion, the notice
@@ -2026,7 +2041,31 @@ run in the runtime for a disconnect and the daily triggers and from `user.mjs` f
 1. `status = 'deleting'` and `session_epoch + 1`, so every session dies; delete the `sync_state` row,
    so the cron stops; delete the token row, so every Spotify call stops. Token writes are conditional
    on a live owner (§5.2), so a refresh in flight lands nothing after this step.
-2. Destroy `lb-u-<uid>` through Turso's Platform API.
+2. Destroy every database of the uid's through Turso's Platform API: `lb-u-<uid>` and each
+   `lb-u-<uid>-r<N>`, the original a restore left behind included, any other copy first, then the
+   row's own, the original last. The destroy
+   takes no other name (`^lb-u-[a-z2-7]{12}(-r[0-9]{1,3})?$`). The row's own database and the
+   original `lb-u-<uid>` are looked up by name whatever the list says, and any other
+   `lb-u-<uid>-r<N>` is found only in Turso's list of the organization's databases, so a list whose
+   entries carry no `Name`, or one that leaves out the row's own database or the original while
+   Turso has it (empty, or cut short), makes the job wait as a failed list does; a database Turso
+   answers 404 for is passed over, listed or not. That holds in the stopped state too: a run that
+   destroyed a restored row's own `lb-u-<uid>-r<N>` and failed on the original leaves the row
+   naming a database Turso no longer has, and the next run still finds the original by name, so it
+   waits on such a list instead of finishing with the original left (lane 0524). Since the other
+   copies go before those two, a run stopped on any DELETE leaves at least one of them, so its next
+   run waits the same way whichever DELETE failed: a friend restored twice whose first restore's
+   copy would not go, or a §12.5 restore in flight (its copy made, `db_name` not yet moved) whose
+   copy would not go, keeps the row's own database and the original (lane 0528). A list that names
+   those two (or whichever of them Turso has) and leaves out another of the uid's is believed, and
+   that one is left (Turso documents the list as one answer, with no paging). For a friend restored
+   twice, that other is the first restore's copy, and for a restore in flight, its copy. A run that
+   believed such a list has destroyed the row's own database and the original and left the copy; a
+   deletion's next run (after the lease window: Disconnect's retry, the daily one, `user.mjs`'s
+   next attempt) lists again and destroys the copy when the list names it, and a list that fails
+   still makes it wait, but a 200 list without the copy, an empty one included, is believed then
+   too, since neither database looked up by name is left to check it against, and the copy is left.
+   A withdrawal believes the first such list and is done.
 3. Delete the user's `api_log` and `client_metrics` rows on the telemetry store, and append a one-line
    record of the deletion there (§12.5 reads it after an app-database restore); if the Zenbook is
    down, every tick retries until it succeeds (§7.11).
@@ -2124,19 +2163,42 @@ restored database gets a new `store_epoch`, so no cached version can be served u
 restore re-issues (§4.5). The runbook, per kind of database (migration 1):
 
 - **A user's database** (Rem's or a friend's): create it from point-in-time or a dump; check its
-  `owner_uid`; write a new `store_epoch`; set the user's `sync_state` to `paused`; move `users.db_name`;
-  delete the old database's `owner_uid`, so any process still holding it refuses it at the next open;
-  resume. Warm instances pick up the new name at their next identity read or claim. Rem's restored from
-  a nightly backup holds no plaintext token, so he signs in once (§12.4).
+  `owner_uid`, and destroy a copy that fails the check then and there (`turso db destroy`), since the
+  deletion job refuses all of a uid's databases while one names someone else; write a new
+  `store_epoch`; set the user's `sync_state` to `paused`; move `users.db_name`; delete the old
+  database's `owner_uid`, so any process still holding it refuses it at the next open; resume. Warm
+  instances pick up the new name at their next identity read or claim. Rem's restored from a nightly
+  backup holds no plaintext token, so he signs in once (§12.4). A friend's new name is
+  `lb-u-<uid>-r<N>`, N from 1 to 999 and not yet in `turso db list`: the deletion job destroys
+  `lb-u-<uid>` and every `lb-u-<uid>-r` with one to three digits (`-r0` and `-r007` too) and no others
+  (§12.3), so it takes the restored database and the original, which stays until then, when Turso's
+  list names the original: the job looks both up by name and finds any other `lb-u-<uid>-r<N>` only in
+  that list, and waits on a list whose entries carry no `Name` or that leaves out the row's own
+  database or the original while Turso has it, the next run of a deletion stopped between the two
+  included (§12.3 step 2). It destroys any other copy before those two, so a deletion stopped on a
+  copy's DELETE (a friend restored twice, a restore in flight) waits the same way; a list that names
+  those two and leaves out another copy is believed, and that copy is left (§12.3 step 2).
 - **`lazyboy-app`**: restored state revives what changed since the copy, so before the pingers resume:
-  delete every `users` row whose `lb-u-<uid>` no longer appears in `turso db list`, re-run their
-  telemetry deletion, and re-apply every deletion and disable recorded since the copy in the telemetry
-  store's lifecycle log (§12.3 step 3), which an app-database restore does not touch; bump every
-  `session_epoch`, so sessions ended since the copy stay ended; then resume. Without this, a deleted
-  friend's row and token would come back `active`, and the tick would refresh their grant before
-  anything noticed their database was gone.
-- **Rehearsed** before the canary (§13.2): restore the throwaway invite's database under a new name,
-  see the app serve from it, then destroy it.
+  delete every `users` row none of whose databases (`lb-u-<uid>`, `lb-u-<uid>-r<N>`) still appears in
+  `turso db list`, re-run their telemetry deletion, and re-apply every deletion and disable recorded
+  since the copy in the telemetry store's lifecycle log (§12.3 step 3), which an app-database restore
+  does not touch; point each remaining friend's `db_name` at the one of their databases whose
+  `owner_uid` is their uid (after a restore since the copy, the newest `lb-u-<uid>-r<N>`: the copy's
+  row names the original that restore stripped, which the open and the deletion job both refuse, so
+  the friend could be neither served nor deleted); a friend none of whose databases carries their uid
+  was being deleted (the job destroyed their `lb-u-<uid>-r<N>`, with any copy before it, and stopped
+  before the original, which it destroys last, and its lifecycle line, written at step 3, is not
+  there to re-apply): set their row `disabled` with
+  `db_name` a `lb-u-<uid>-r<N>` that `turso db list` does not show (the copy the job destroyed), which
+  the job passes over, and run `user.mjs --remove`, which takes the rest; bump every `session_epoch`,
+  so sessions ended since the copy stay ended; then resume. Without this, a deleted friend's row and
+  token would come back `active`, and the tick would refresh their grant before anything noticed
+  their database was gone.
+- **Rehearsed** before the canary (§13.2): restore the throwaway invite's database under
+  `lb-u-<uid>-r1`, see the app serve from it, then run the deletion job and see both databases go; a
+  row left on the stripped original, pointed back as above, served and deleted the same way; and a
+  deletion stopped after it destroyed the restored copy, its row set right as above and finished;
+  and a deletion with a restore in flight, stopped on the copy's DELETE, finished by its next run.
 
 ### 12.6 What a friend gets
 
@@ -2204,8 +2266,18 @@ rows and is undone from its snapshot. The Oct 14 version's deletion of foreign p
   create or add going forward", 01f §1.2), the canary included.
 - **The Turso plan** decided, before the canary's first sync (§15, §18).
 - **Deletion and restore proven** on a throwaway invite: create the row and its database, restore the
-  database under a new name by §12.5's runbook and see the app serve from it, then run the deletion
-  job and see the database gone from `turso db list` and the rows gone.
+  database under `lb-u-<uid>-r1` by §12.5's runbook and see the app serve from it, then run the
+  deletion job and see both databases, the restored one and the original the restore left, gone from
+  `turso db list` and the rows gone. Then the two rows §12.5 and SECURITY.md's Restores can leave on
+  the stripped original, each set right by its runbook and deleted the same way: a row an app-database
+  restore took back to the original, and the stub for a friend an app-database copy did not hold. Then
+  a deletion stopped after it destroyed the restored copy, which leaves no database carrying the uid:
+  the row set right by the runbook (named for the gone copy) and the deletion finished. The stopped
+  deletion's next run finds the original by name (§12.3 step 2), so it destroys the original, and it
+  waits instead while Turso's list leaves the original out. Then a deletion of a throwaway with a
+  restore in flight (`lb-u-<uid>-r1` made from the original, the row left on the original), stopped on
+  the copy's DELETE: the copy goes before the original, so the next run waits while Turso's list
+  leaves the original out, then destroys both.
 - **Preview without store variables, dev on its own app database, no platform token in `.env.local`**,
   all confirmed.
 - **Old builds out of reach**: every production deployment built before Phase 1 deleted; Deployment

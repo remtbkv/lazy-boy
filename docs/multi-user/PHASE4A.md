@@ -71,9 +71,24 @@ Numbered as the brief's items.
 6. **The deletion job.** `src/lib/deletion.ts` holds the steps and their statements as data, so the runtime
    (`deletion-runtime.ts`: `app-db.ts execDeletionStatements`, which runs only those statements;
    `turso-platform.ts`, the one reader of `TURSO_PLATFORM_TOKEN` in `src/`; `telemetry-lifecycle.ts`) and
-   `user.mjs` run the same SQL. Refusals first: the admin, a row not naming `lb-u-<uid>`, a database whose
-   `owner_uid` is not that uid (an empty one included). Step 1 is a compare-and-set to `deleting` with epoch + 1,
-   and the queue, token, lock and request rows deleted only once that landed; 2 destroys; 3 deletes the uid's
+   `user.mjs` run the same SQL. Refusals first: the admin, a row not naming `lb-u-<uid>` or a restore's
+   `lb-u-<uid>-r<N>`, the named database unless its `owner_uid` is that uid (an empty one included), another of
+   the uid's whose `owner_uid` names someone else. Both runners look a database up alike: only a 404 is no
+   database, and any other answer without the database throws (`turso-mac.mjs` `database()` as
+   `turso-platform.ts` `userDatabaseOwner`). Both read an owner with `readOwner`: none (no row, NULL, no `meta`
+   table) is empty, any other failed read throws. A failed list or owner read on a row step 1 has not
+   moved answers `pending: check`, changes nothing and records a `deletion-stalled` event for the health check
+   (cleared by step 1 if not yet reported); Disconnect then tells the person to try again (`account.ts`
+   `disconnectError`), and `user.mjs` says nothing changed. Step 1 is a compare-and-set to `deleting` with epoch + 1,
+   and the queue, token, lock and request rows deleted only once that landed; 2 destroys every database of the
+   uid's: it and `lb-u-<uid>` (the original a restore left included; PLAN §12.5) looked up by name whatever the
+   list says, any other found in Turso's list, where both clients throw on an entry
+   without a `Name` and a list leaving out the row's own database or the original while Turso has it fails the
+   check, as a failed list does, the next run of a deletion stopped after the row's own and before the
+   original included; the others go first and the row's own and the original last, so a run stopped on any
+   DELETE, a copy's included, leaves one of those two and the next run waits the same way (a 200 list naming
+   those two is believed about any other copy, which is then left, and so is a later 200 list without it once
+   a run that believed one has destroyed those two, PLAN §12.3 step 2); 3 deletes the uid's
    telemetry rows and appends one lifecycle line, once (`app_meta deleted_telemetry:<uid>`); 4 is nothing to wait
    for (friends are never backed up); 5 waits out the 50-s lease window, deletes again, asserts nothing remains,
    and leaves `deleted` with uid, account_id, status and status_at. Every step resumes; a retry never resets the

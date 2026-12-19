@@ -6,12 +6,13 @@ import "server-only";
 import { execDeletionStatements } from "@/lib/app-db";
 import { runDeletion, withdrawInvite, type DeletionDeps, type DeletionOutcome } from "@/lib/deletion";
 import { appendLifecycle, deleteUserTelemetry } from "@/lib/telemetry-lifecycle";
-import { destroyUserDatabase, userDatabaseOwner } from "@/lib/turso-platform";
+import { destroyUserDatabase, listDatabaseNames, userDatabaseOwner } from "@/lib/turso-platform";
 import { expireUserCache } from "@/lib/user-cache";
 
 export function runtimeDeletionDeps(): DeletionDeps {
   return {
     exec: execDeletionStatements,
+    databases: listDatabaseNames,
     ownerOf: userDatabaseOwner,
     destroy: destroyUserDatabase,
     telemetry: { deleteUser: deleteUserTelemetry, appendLifecycle },

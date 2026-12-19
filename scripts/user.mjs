@@ -39,8 +39,9 @@ async function move(deps, app, tele, uid, m) {
 
 async function remove(deps, plat, app, tele, uid) {
   const d = macDeletionDeps(deps, plat, app, tele, "user.mjs");
+  let o;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const o = await runDeletion(uid, d);
+    o = await runDeletion(uid, d);
     if (o.kind === "done") {
       deps.log(`${uid}: deleted. Tell them to remove Lazy Boy at spotify.com/account/apps, and remove them in User Management.`);
       return 0;
@@ -52,7 +53,11 @@ async function remove(deps, plat, app, tele, uid) {
     deps.log(`${uid}: ${o.step} pending${o.step === "window" ? ", waiting out the lease window" : ", retrying"}`);
     await deps.sleep(LEASE_WINDOW_MS + 1_000);
   }
-  deps.log(`${uid}: still deleting; the daily chores retry it, or run --remove again`);
+  deps.log(
+    o.step === "check"
+      ? `${uid}: not started, nothing changed: Turso's list or a database's owner could not be read. The health check reports it (deletion-stalled); run --remove again`
+      : `${uid}: still deleting; the daily chores retry it, or run --remove again`,
+  );
   return 1;
 }
 

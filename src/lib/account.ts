@@ -46,6 +46,16 @@ export function disconnectRefusal(
   return null;
 }
 
+/** What the person is told when the deletion job has not taken the account: a refusal is Rem's to
+ *  look at; `pending: check` means its checks could not run and nothing changed, so they stay signed
+ *  in and may try again (the job's `deletion-stalled` event reaches Rem through the health check).
+ *  Null once the job has started, when the page after it may say the account is closed. */
+export function disconnectError(o: DeletionOutcome): string | null {
+  if (o.kind === "refused") return "Couldn't disconnect this account. Ask Rem.";
+  if (o.kind === "pending" && o.step === "check") return "Couldn't disconnect just now, and nothing was changed. Try again in a few minutes.";
+  return null;
+}
+
 export async function disconnect(
   gate: Gate,
   o: { typed: string; authTime: number | undefined; nowMs: number },
