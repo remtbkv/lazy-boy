@@ -174,7 +174,7 @@ function defaultPidAlive(pid) {
 }
 
 export function emptyState() {
-  return { sent: {}, inflight: {}, replies: {}, decided: {}, seen: {}, driverFails: {}, removed: {}, fence: null, lastSweepAt: null };
+  return { sent: {}, inflight: {}, replies: {}, decided: {}, seen: {}, driverFails: {}, removed: {}, appFullMailed: {}, fence: null, lastSweepAt: null };
 }
 
 // An unreadable state.json is moved aside (state.json.corrupt-<ms>) and the pass starts fresh: at
@@ -255,6 +255,17 @@ export function blockNotice(fence, row) {
     "Until then the approver adds nobody to the allowlist. It still mails you new requests and records your replies.",
   );
   return { subject: `Lazy Boy: allowlist blocked, request ${fence.requestId}`, text: lines.join("\n") };
+}
+
+export function appFullNotice(row) {
+  return {
+    subject: `Lazy Boy: no free seat, request ${row.id}`,
+    text: [
+      `Request ${row.id} (${row.name}, ${row.email}) is on the Spotify app's User Management list, but the app`,
+      "refused to approve it: every seat is held. Free a seat in the app; the approver retries the approval",
+      "every 30 minutes and the friend's /join shows Connect once it lands.",
+    ].join("\n"),
+  };
 }
 
 // One pass. ctx: api (apiClient), mail ({sendApprovalRequest, readDecisions, sendNotice}), driver
@@ -452,10 +463,23 @@ export async function runPass(ctx) {
       return;
     }
     const r = await api.post(id, "approve");
-    if (r.conflict) log("info", `POST approve for request ${id} refused (409)`);
+    if (r.conflict && r.body?.error === "full") {
+      // On Spotify's list, but the app holds no free seat: the sweep retries the approve; Rem
+      // hears once per request.
+      log("info", `POST approve for request ${id} refused: the app is full`);
+      if (!state.appFullMailed[id] && typeof mail.sendNotice === "function") {
+        try {
+          await mail.sendNotice(appFullNotice(row));
+          state.appFullMailed[id] = { at: at() };
+        } catch (e) {
+          fail(`app-full mail for request ${id}`, e);
+        }
+      }
+    } else if (r.conflict) log("info", `POST approve for request ${id} refused (409)`);
     else {
       out.approved.push(id);
       log("info", `request ${id}: approved`);
+      delete state.appFullMailed[id];
     }
     delete state.inflight[id];
     delete state.driverFails[id];

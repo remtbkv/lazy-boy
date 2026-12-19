@@ -47,11 +47,11 @@ const B = { id: "r2", name: "Bo Friend", email: "bo@example.invalid", state: "pe
 // One rig = one Zenbook home + the fakes. pass() is one run of the process: it reloads state.json,
 // and a crash point ends every effect after it (each later call throws, nothing more is saved),
 // as a killed process would.
-async function rig(opts: { requests?: Any[]; decisions?: Any[]; entries?: Any[]; blockedPage?: string | null; consume?: boolean; revoked?: boolean; hook?: (call: Any) => void } = {}) {
+async function rig(opts: { requests?: Any[]; decisions?: Any[]; entries?: Any[]; blockedPage?: string | null; consume?: boolean; revoked?: boolean; seatsFull?: boolean; hook?: (call: Any) => void } = {}) {
   const { approver, fakeApi, fakeMail, fakeDriver } = await load();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "lb-approver-test-"));
   homes.push(home);
-  const server = await fakeApi.startFakeApi({ requests: opts.requests ?? [], revoked: opts.revoked ?? false, hook: opts.hook });
+  const server = await fakeApi.startFakeApi({ requests: opts.requests ?? [], revoked: opts.revoked ?? false, seatsFull: opts.seatsFull ?? false, hook: opts.hook });
   closers.push(() => server.close());
   const mail = fakeMail.createFakeMail({ decisions: opts.decisions ?? [], consume: opts.consume ?? false });
   const driver = fakeDriver.createFakeDriver({ entries: opts.entries ?? [], blockedPage: opts.blockedPage ?? null });
@@ -322,6 +322,27 @@ describe("approver pass: a full list", () => {
     r.advance(31 * 60 * 1000);
     await r.pass();
     expect(r.driver.calls.filter((c: string) => c === "remove")).toHaveLength(1);
+  });
+
+  it("an approve the app refuses as full: Rem hears once, the sweep retries, and it lands once a seat frees", async () => {
+    const r = await rig({ requests: [A], decisions: [ok("r1")], seatsFull: true });
+    await r.pass();
+    expect(r.server.stateOf("r1")).toBe("allowlisted");
+    expect(r.mail.notices).toHaveLength(1);
+    expect(r.mail.notices[0].subject).toBe("Lazy Boy: no free seat, request r1");
+    expect(r.mail.notices[0].subject).not.toMatch(/\[LB-/);
+    for (let i = 0; i < 2; i++) {
+      r.advance(31 * 60 * 1000);
+      await r.pass();
+    }
+    expect(r.mail.notices).toHaveLength(1);
+    expect(r.server.posts().filter((p: string) => p === "r1:approve")).toHaveLength(3);
+    r.server.seatsFull = false;
+    r.advance(31 * 60 * 1000);
+    await r.pass();
+    expect(r.server.stateOf("r1")).toBe("approved");
+    expect(r.adds()).toBe(1);
+    expect(r.mail.notices).toHaveLength(1);
   });
 
   it("--unblock clears the block and makes the next pass retry", async () => {

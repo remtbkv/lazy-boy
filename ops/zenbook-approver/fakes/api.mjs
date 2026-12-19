@@ -1,28 +1,33 @@
 // A stand-in for the app's admin API (lane 71775's BINDING INTERFACE), served over real HTTP on
 // 127.0.0.1 so the approver's fetch path runs as in production. Requests live in memory.
 //
-//   GET  /api/admin/requests?state=<s>  -> [{id, name, email, createdAt, state}]
-//   POST /api/admin/requests/<id>       body {action, note?} -> {state}; 409 on an illegal move
+//   GET  /api/admin/requests?state=<s>  -> [{id, name, email, createdAt, state}]; 400 for a state
+//                                          the app does not have
+//   POST /api/admin/requests/<id>       body {action, note?} -> {id, state, changed}; the same
+//                                          action on a request already in its target state is a
+//                                          repeat (200, changed false); 409 on an illegal move, and
+//                                          409 {error: "full"} for an approve with every seat held
 //   both need x-approver-secret; no secret configured -> 503, a wrong one -> 401
 //
-// The transition table is this side's reading of the interface; lane 71775's route is the truth.
+// STATES and TRANSITIONS copy src/lib/request-states.ts (lane 71775), which is the truth.
 
 import http from "node:http";
 
-export const STATES = ["pending", "rem_ok", "allowlisted", "approved", "rejected", "allowlist_blocked"];
+export const STATES = ["pending", "rem_ok", "allowlisted", "approved", "claimed", "rejected", "allowlist_blocked"];
 
 export const TRANSITIONS = {
   rem_ok: { from: ["pending"], to: "rem_ok" },
-  reject: { from: ["pending"], to: "rejected" },
+  reject: { from: ["pending", "rem_ok", "allowlist_blocked"], to: "rejected" },
   allowlisted: { from: ["rem_ok", "allowlist_blocked"], to: "allowlisted" },
+  allowlist_blocked: { from: ["rem_ok"], to: "allowlist_blocked" },
   approve: { from: ["allowlisted"], to: "approved" },
-  allowlist_blocked: { from: ["rem_ok", "allowlist_blocked"], to: "allowlist_blocked" },
 };
 
 // opts.requests: [{id, name, email, state, createdAt?}]; opts.secret (null = unset, 503);
-// opts.revoked: true to answer state=revoked (rows with state "revoked"); opts.hook(call) runs
-// before each call is served and may throw to make the server answer 500.
-export async function startFakeApi({ requests = [], secret = "fake-secret", revoked = false, hook } = {}) {
+// opts.revoked: true to answer state=revoked (rows with state "revoked"), a state the app may add;
+// opts.seatsFull: approve answers 409 full; opts.hook(call) runs before each call is served and
+// may throw to make the server answer 500.
+export async function startFakeApi({ requests = [], secret = "fake-secret", revoked = false, seatsFull = false, hook } = {}) {
   const rows = new Map(
     requests.map((r) => [String(r.id), { createdAt: "2026-12-19T00:00:00.000Z", ...r, id: r.id }]),
   );
@@ -62,10 +67,12 @@ export async function startFakeApi({ requests = [], secret = "fake-secret", revo
         if (!row) return send(404, { error: "no such request" });
         const t = TRANSITIONS[body?.action];
         if (!t) return send(400, { error: "unknown action" });
-        if (!t.from.includes(row.state)) return send(409, { error: `cannot ${body.action} from ${row.state}`, state: row.state });
+        if (row.state === t.to) return send(200, { id: row.id, state: row.state, changed: false });
+        if (!t.from.includes(row.state)) return send(409, { error: "illegal transition", id: row.id, state: row.state, action: body.action });
+        if (body.action === "approve" && api.seatsFull) return send(409, { error: "full", id: row.id, state: row.state, action: body.action });
         row.state = t.to;
         if (body.note) row.note = body.note;
-        return send(200, { state: row.state });
+        return send(200, { id: row.id, state: row.state, changed: true });
       }
       return send(404, { error: "not found" });
     } catch (e) {
@@ -74,13 +81,15 @@ export async function startFakeApi({ requests = [], secret = "fake-secret", revo
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
-  return {
+  const api = {
     url: `http://127.0.0.1:${port}`,
     secret,
+    seatsFull,
     rows,
     calls,
     stateOf: (id) => rows.get(String(id))?.state,
     posts: () => calls.filter((c) => c.method === "POST").map((c) => `${c.path.split("/").pop()}:${c.body.action}`),
     close: () => new Promise((resolve) => server.close(resolve)),
   };
+  return api;
 }
