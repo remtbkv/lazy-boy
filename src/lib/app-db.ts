@@ -564,7 +564,7 @@ export async function readHealth(
                 (SELECT count(*) FROM users WHERE status IN ('revoked', 'deleting') AND status_at < :day) AS stuck,
                 (SELECT count(*) FROM users WHERE is_admin = 0 AND status = 'needs_reconnect' AND status_at < :six) AS reconnect,
                 (SELECT count(*) FROM sync_state s JOIN users u ON u.uid = s.uid
-                   WHERE u.is_admin = 0 AND u.status = 'active' AND s.state = 'backoff'
+                   WHERE u.is_admin = 0 AND u.status = 'active' AND s.state IN ('backoff', 'paused')
                      AND COALESCE(s.last_ok_at, 0) < :six) AS backoff,
                 (SELECT count(*) FROM users WHERE is_admin = 0 AND status = 'removed' AND status_at < :week) AS removed,
                 (SELECT value FROM app_meta WHERE key = 'daily_at') AS daily_at,
@@ -1248,10 +1248,11 @@ export type Release = {
 };
 
 /** Release by compare-and-set on the lease owner (§7.2 step 3): a step that outlived its lease
- *  writes nothing, whether or not another tick has taken the user since. True when it landed. */
+ *  writes nothing, whether or not another tick has taken the user since. True when it landed.
+ *  A `paused` row stays paused: the restore runbook's pause (§12.5) outlives a step in flight. */
 export async function releaseLease(uid: Uid | string, tick: string, now: number, w: Release): Promise<boolean> {
   const r = await one({
-    sql: `UPDATE sync_state SET state = :state, next_probe_at = :next, failures = :failures, last_error = :err,
+    sql: `UPDATE sync_state SET state = CASE WHEN state = 'paused' THEN state ELSE :state END, next_probe_at = :next, failures = :failures, last_error = :err,
                  last_ok_at = COALESCE(:ok, last_ok_at), last_harvest_at = COALESCE(:harvest, last_harvest_at),
                  lease_owner = CASE WHEN :keep = 1 THEN lease_owner END,
                  lease_until = CASE WHEN :keep = 1 THEN lease_until END

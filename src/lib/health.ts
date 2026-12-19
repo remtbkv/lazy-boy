@@ -76,7 +76,7 @@ export type AppHealth = {
   stuckDeletions: number;
   /** A friend `needs_reconnect` for over six hours. */
   reconnect: number;
-  /** A friend in `backoff` with no success for over six hours. */
+  /** A friend in `backoff`, or left `paused` (the restore runbook, §12.5), with no success for over six hours. */
   backoff: number;
   /** A friend `removed` from the allowlist for over seven days: Rem's `user.mjs --remove`. */
   removed: number;
