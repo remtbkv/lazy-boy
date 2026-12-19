@@ -1824,6 +1824,11 @@ const NOT_BACKFILL = `(p.context_type IS NULL OR p.context_type <> 'backfill')`;
 // it is), and every list and counter filters on it.
 const NOT_SKIPPED = `(p.skipped IS NULL OR p.skipped = 0)`;
 
+/** The skip pass's UPDATEs a write batch: with that batch's segment bumps (one statement per 500
+ *  months), the dirty flag and the write marker, under the 500 statements a batch the store's
+ *  other writers keep (audit 71800 finding 1). */
+const SKIP_PASS_CHUNK = 480;
+
 /** Rule on every pending (skipped or listened_ms NULL) real play from its PREDECESSOR: ran =
  *  min(gap from the previous play, duration); skipped = ran < 40% of duration. No
  *  predecessor, unknown duration or a clock-weird negative gap counts as not-skipped (be
@@ -1843,10 +1848,6 @@ const NOT_SKIPPED = `(p.skipped IS NULL OR p.skipped = 0)`;
  *  columns it read as NULL: a stored verdict stays as it is when only listened_ms was missing (a
  *  row from before the column, or one an older build wrote). A batch that fills anything sets
  *  meta.alltime_dirty. */
-/** The skip pass's UPDATEs a write batch: with that batch's segment bumps (one statement per 500
- *  months) and the dirty flag, under the 500 statements a batch the store's other writers keep. */
-const SKIP_PASS_CHUNK = 480;
-
 async function recomputeSkipFlags(u: UserDb): Promise<void> {
   const client = await u.client();
   // The window starts at the last real play BEFORE the oldest pending one, so that pending
@@ -1930,22 +1931,23 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
     // real play; P3, PLAN §9.1) and the dirty flag: after schema step 2 without the fill every real
     // play is pending, and one batch held them all (audit 71800 finding 1: ~23,000 statements in one
     // request for Rem's store). A cut between batches leaves the rest pending for the next pass.
+    // Each batch also moves the write marker: this runs AFTER the caller's batch already bumped, and
+    // skipped is filtered by cached reads (day lists, counters, the history payload) — without its
+    // own announcement, an entry cached between the insert-bump and this write serves pre-verdict
+    // rows for its whole TTL (audit 2026-08-19, T1.4). In the batch, not a round trip after it, so a
+    // cut between the two cannot leave a committed batch unannounced (audit 71800 finding 6).
     for (let i = 0; i < updates.length; i += SKIP_PASS_CHUNK) {
       await client.batch(
         [
           ...updates.slice(i, i + SKIP_PASS_CHUNK),
           ...segBumpStmts(months.slice(i, i + SKIP_PASS_CHUNK)),
           ALLTIME_DIRTY_STMT,
+          writeSeqStmt(),
         ],
         "write",
       );
+      dropWriteSeqCache(u);
     }
-    // Same rule recomputeOrphanFlags follows: this ran AFTER the caller's batch already
-    // bumped, and skipped is filtered by cached reads (day lists, counters, the history
-    // payload) — without its own announcement, an entry cached between the insert-bump and
-    // this write serves pre-verdict rows for its whole TTL (audit 2026-08-19, T1.4).
-    await bumpWriteSeq(u);
-    dropWriteSeqCache(u);
   }
 }
 
