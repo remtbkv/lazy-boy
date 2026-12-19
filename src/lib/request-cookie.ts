@@ -5,12 +5,14 @@
 //
 // `v1.<request id>.<expires, epoch s>.<mac>`, the mac an HMAC-SHA256 under a key derived from
 // AUTH_SECRET for this purpose alone, so a cookie cannot be made, re-pointed at another request or
-// extended without the deployment's secret. It is a bearer of one request for two days; the claim
-// it enables is single-use (app-db.ts claimInvite's compare-and-set).
+// extended without the deployment's secret. It is a bearer of one request for 14 days, the life of
+// a waiting request and of an unclaimed invite (app-db.ts INVITE_TTL_MS), so the waiting page works
+// for the request's whole life (lane 71715 §5 item 5); the claim it enables is single-use (app-db.ts
+// claimInvite's compare-and-set), and only for an account Rem added in User Management.
 import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const REQUEST_COOKIE = "lb-request";
-export const REQUEST_COOKIE_TTL_S = 2 * 86_400;
+export const REQUEST_COOKIE_TTL_S = 14 * 86_400;
 const ID_RE = /^[a-z2-7]{12}$/;
 
 function mac(secret: string, body: string): string {

@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJoinRequest, requestState } from "@/lib/app-db";
-import { decoyRequestCookieHeader, REQUEST_COOKIE, signRequestCookie } from "@/lib/request-cookie";
+import { decoyRequestCookieHeader, REQUEST_COOKIE, requestCookieHeader, signRequestCookie, verifyRequestCookie } from "@/lib/request-cookie";
 import { appTokenStore } from "@/lib/token-store-app";
 import { ctx, resetContext } from "./authz-context";
 import { freshAppDb, seedApprovedInvite, seedUser } from "./harness";
@@ -143,5 +143,21 @@ describe("/join's waiting and approved screens (§1.3, §1.5)", () => {
       expect(h).toContain("Ask to join");
       expect(h).not.toContain("jo@example.com");
     }
+  });
+});
+
+describe("the request cookie lasts 14 days, a waiting request's life (§5 item 5)", () => {
+  const S = "test-auth-secret-0123456789";
+  const DAY = 86_400_000;
+  const T0 = Date.UTC(2026, 11, 19, 12);
+  it("verifies on day 13 and fails on day 15", () => {
+    const c = signRequestCookie("abcdefghijkl", T0, S);
+    expect(verifyRequestCookie(c, T0 + 13 * DAY, S)).toBe("abcdefghijkl");
+    expect(verifyRequestCookie(c, T0 + 15 * DAY, S)).toBeNull();
+  });
+  it("the browser keeps it 14 days (Max-Age)", () => {
+    vi.stubEnv("AUTH_SECRET", S);
+    expect(requestCookieHeader("abcdefghijkl", T0, true)).toContain(`Max-Age=${14 * 86_400};`);
+    vi.unstubAllEnvs();
   });
 });
