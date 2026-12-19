@@ -133,7 +133,7 @@ src/lib/spotify/         client.ts (fetch+pagination+429/403), resources.ts, dom
                          messages.ts (the user-facing text for Spotify's refusals, FORBIDDEN_PLAYLIST)
 src/lib/spotify/service.ts  composes resources.ts + domain.ts into the UI's operations (merge, find duplicates, save queue, compareUser)
 src/lib/spotify/index.ts    the layer's public entry: spotifyClient(uid, token, patient, source) → Service
-src/lib/spotify/userinfo.ts  sign-in's raw /v1/me read; any non-OK answer (the dev-mode 403 among them) becomes the spotify-not-registered profile
+src/lib/spotify/userinfo.ts  sign-in's raw /v1/me read; a 403 (the dev-mode refusal) becomes the spotify-not-registered profile and any other non-OK answer spotify-unavailable (production's split, kept by the converge, lane 71710)
 src/lib/tasks/           in-memory task registry (clean-playlist progress); swappable iface
 src/lib/db.ts            libSQL store (listen history + library); async; file: fallback in dev.
                          A DATABASE PER USER: forUser(uid) is the only way to a user's data,

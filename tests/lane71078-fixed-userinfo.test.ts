@@ -8,7 +8,7 @@
 // 403 (the dev-mode refusal; P-U3's shrink to the lowest status gives 300, same result), a body
 // stream that errors before its first byte, access token "at". Landed by lane 71114 with the fix.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SPOTIFY_NOT_REGISTERED, spotifyUserinfo } from "@/lib/spotify/userinfo";
+import { SPOTIFY_NOT_REGISTERED, SPOTIFY_UNAVAILABLE, spotifyUserinfo } from "@/lib/spotify/userinfo";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -23,12 +23,14 @@ const brokenBody = () =>
   });
 
 describe("71078-1: a non-OK /v1/me answer whose body cannot be read", () => {
-  for (const status of [403, 300]) {
-    it(`status ${status}: resolves the not-registered profile, no throw`, async () => {
+  // Production answers a 403 (the dev-mode refusal) not-registered and any other non-OK unavailable
+  // (userinfo.ts); main answered not-registered to both. Either way the unreadable body never throws.
+  for (const [status, id] of [[403, SPOTIFY_NOT_REGISTERED], [300, SPOTIFY_UNAVAILABLE]] as const) {
+    it(`status ${status}: resolves the ${id} profile, no throw`, async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       vi.stubGlobal("fetch", async () => new Response(brokenBody(), { status }));
       const p = await spotifyUserinfo({ tokens: { access_token: "at" } });
-      expect(p.id).toBe(SPOTIFY_NOT_REGISTERED);
+      expect(p.id).toBe(id);
     });
   }
 });
