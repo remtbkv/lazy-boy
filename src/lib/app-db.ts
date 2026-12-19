@@ -307,10 +307,6 @@ export async function createJoinRequest(o: {
               ON CONFLICT DO NOTHING`,
         args,
       },
-      // Rem's signal (lane 71715's design, option A): one `join-request` event when the insert
-      // above stored the request (changes() is its count on this connection), none on a refusal.
-      // No uid and nothing about the person: the hourly health check reports the code once.
-      { sql: "INSERT INTO events (at, uid, code) SELECT :now, NULL, 'join-request' WHERE changes() = 1", args: { now: o.now } },
     ],
     "write",
   );

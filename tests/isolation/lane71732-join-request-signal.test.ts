@@ -1,8 +1,8 @@
-// Lane 71732, L2 of lane 71715's onboarding design (section 4, option A): Rem learns a request to
-// join arrived through the hourly health check. createJoinRequest writes one `join-request` event
-// when it stores a request and none when it refuses one; the next health verdict is red once with
-// its own reason, `join-request`, and the one after is green. Neither the event, the reply nor the
-// recorded red verdict carries the address or the name.
+// Lane 71732, L2 of lane 71715's onboarding design (section 4, option A), as lane 71796 changed it
+// (lane 71780's section 7, A8): Rem learns a request arrived from the ntfy push (the tick's `join`
+// count, lane71796-tick-counts.test.ts), so createJoinRequest writes no `join-request` event and a
+// stored request leaves the hourly health check green: red means a fault again, never a request.
+// The refusal paths below are lane 71732's, unchanged.
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJoinRequest, getAppMeta, JOIN_PENDING_CAP } from "@/lib/app-db";
@@ -52,10 +52,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("createJoinRequest's join-request event", () => {
-  it("a stored request adds exactly one event, with no uid", async () => {
+describe("createJoinRequest writes no event (lane 71796, A8)", () => {
+  it("a stored request adds no event", async () => {
     expect((await ask(EMAIL, { name: NAME })).ok).toBe(true);
-    expect(await events()).toEqual([{ at: NOW, uid: null, code: "join-request", alarmed: 0 }]);
+    expect(await events()).toEqual([]);
   });
 
   it("a refused request adds none: duplicate, terms, bad e-mail, too long a name, shut door, the hourly cap, the waiting cap", async () => {
@@ -70,43 +70,36 @@ describe("createJoinRequest's join-request event", () => {
     refusals.push(await ask("shut@example.com"));
     vi.stubEnv("SIGNUPS", "invite");
     expect(refusals.map((r) => (r.ok ? "ok" : r.reason))).toEqual(["duplicate", "terms", "email", "name", "closed"]);
-    expect(await events()).toHaveLength(1);
+    expect(await events()).toHaveLength(0);
 
     // Four more stored this hour (five in all), then the sixth is refused as busy.
     for (let i = 0; i < 4; i++) expect((await ask(`f${i}@example.com`)).ok).toBe(true);
     expect(await ask("sixth@example.com")).toEqual({ ok: false, reason: "busy" });
-    expect(await events()).toHaveLength(5);
+    expect(await events()).toHaveLength(0);
 
     // An hour later the queue holds JOIN_PENDING_CAP requests: refused as waiting, no event.
     const later = NOW + 2 * 3_600_000;
     for (let i = 0; i < JOIN_PENDING_CAP - 5; i++) expect((await ask(`g${i}@example.com`, { now: later })).ok).toBe(true);
     expect(await ask("ninth@example.com", { now: later })).toEqual({ ok: false, reason: "waiting" });
-    expect(await events()).toHaveLength(JOIN_PENDING_CAP);
+    expect(await events()).toHaveLength(0);
   });
 });
 
-describe("the health verdict's join-request reason", () => {
-  it("is its own reason, not the generic `event`, beside other reasons", () => {
+describe("the health check after a request (lane 71796, A8)", () => {
+  it("a stray join-request event, as an older build wrote, reads as the generic `event`", () => {
     const base = { isolationEvents: 0, ownerCapture: null, dailyAgeMs: 0, quotaAhead: false, budgetMode: "normal" as const, meterAgeMs: 0 };
     const app = (events: Record<string, number>) => ({ events, stuckDeletions: 0, reconnect: 0, backoff: 0, removed: 0 });
-    expect(healthVerdict({ ...base, app: app({ "join-request": 1 }) }).reasons).toEqual(["join-request"]);
-    expect(healthVerdict({ ...base, app: app({ "join-request": 3, drift: 1 }) }).reasons).toEqual(["event", "join-request"]);
+    expect(healthVerdict({ ...base, app: app({ "join-request": 1 }) }).reasons).toEqual(["event"]);
     expect(healthVerdict({ ...base, app: app({ "join-request": 0 }) }).reasons).toEqual([]);
   });
 
-  it("a stored request turns the health check red once with ['join-request'], then green; nothing about the person anywhere", async () => {
+  it("a stored request leaves the health check green; nothing about the person anywhere", async () => {
     expect((await health()).status).toBe(200);
     expect((await ask(EMAIL, { name: NAME })).ok).toBe(true);
-
-    const red = await health();
-    expect(red.status).toBe(500);
-    expect(JSON.parse(red.text)).toEqual({ ok: false, reasons: ["join-request"], unchecked: ["quota-pace"] });
-    for (const s of [EMAIL, "jo.friend", NAME, "Jo"]) expect(red.text).not.toContain(s);
-    const recs = await q("SELECT value FROM app_meta WHERE key LIKE 'health_red:%'");
-    expect(recs).toEqual([{ value: "join-request" }]);
-
-    expect((await health()).status).toBe(200);
-    expect(await q("SELECT alarmed FROM events")).toEqual([{ alarmed: 1 }]);
+    const after = await health();
+    expect(after.status).toBe(200);
+    for (const s of [EMAIL, "jo.friend", NAME]) expect(after.text).not.toContain(s);
+    expect(await q("SELECT value FROM app_meta WHERE key LIKE 'health_red:%'")).toEqual([]);
   });
 
   it("a refused request leaves the health check green", async () => {
