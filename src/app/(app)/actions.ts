@@ -66,8 +66,10 @@ export async function logout() {
   const user = await requireActionUser();
   // Defer the token wipe off the redirect path so logout returns immediately. It still runs
   // (after the response is sent) so the background cron can't keep syncing post-logout — it
-  // just no longer blocks the user on a remote DB write.
-  if ("uid" in user) after(() => forUser(user.uid).clearSpotifyTokens().catch(() => {}));
+  // just no longer blocks the user on a remote DB write. A failed wipe leaves the row (and the
+  // cron's syncing) in place, so it is logged, without the uid (70533-2).
+  if ("uid" in user)
+    after(() => forUser(user.uid).clearSpotifyTokens().catch((e) => console.error("[logout] token wipe failed", e)));
   await signOut({ redirectTo: "/signed-out" });
 }
 
