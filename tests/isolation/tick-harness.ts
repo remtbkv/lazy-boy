@@ -72,6 +72,7 @@ export function memoryStepStore(owner: string) {
   const plays = new Map<string, RecentPlay>();
   const handed: string[] = [];
   let rescans = 0;
+  let rescanOutcome: "done" | "cut" | "busy" = "done";
   const store: StepStore = {
     async readProbe() {
       return probe;
@@ -93,6 +94,7 @@ export function memoryStepStore(owner: string) {
     },
     async rescanLibrary() {
       rescans++;
+      return rescanOutcome;
     },
   };
   return {
@@ -108,6 +110,10 @@ export function memoryStepStore(owner: string) {
     },
     get rescans() {
       return rescans;
+    },
+    /** What the next rescans answer (lane 71812): "done" unless a test says otherwise. */
+    set rescanOutcome(o: "done" | "cut" | "busy") {
+      rescanOutcome = o;
     },
   };
 }

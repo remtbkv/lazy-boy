@@ -49,6 +49,9 @@ function harness(badError: () => Error = () => new SpotifyError(500, '{"error":{
     getLikedSignals: async () => ({ total: 0, topAddedAt: null }),
     getSavedSyncedAt: async () => null,
     storeSavedTracks: async () => 1,
+    // The Liked read that spans rescans (lane 71812, 71740 A5), as merged by lane 71758.
+    getLikedFill: async () => null,
+    storeLikedFillPage: async (ups: unknown[]) => ups.length,
     refreshAfterDurationArrivals: async () => {},
     recomputeUniqueSongCount: async () => {},
     maybeRecomputeAllTimeStats: async () => {},

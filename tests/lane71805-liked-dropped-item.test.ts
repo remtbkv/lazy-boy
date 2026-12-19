@@ -6,7 +6,7 @@
 // the count move and read Liked again. Now likedHead measures the growth from Spotify's count at the
 // last write (meta liked_total), and the refetch stores Spotify's count.
 import { describe, expect, it } from "vitest";
-import { likedHead, type LikedRow } from "@/lib/liked-diff";
+import { likedHead, type LikedFill, type LikedRow } from "@/lib/liked-diff";
 import type { Track } from "@/lib/spotify";
 import { syncLibrary } from "@/lib/sync/library";
 
@@ -56,15 +56,19 @@ function harness(kept: LikedRow[]) {
   const spotify = { kept: [...kept] };
   const rawTotal = () => spotify.kept.length + 1;
   const calls = { full: 0, pages: 0 };
-  const db = { rows: [] as LikedRow[], total: 0, top: null as string | null, synced: null as string | null };
+  const db = { rows: [] as LikedRow[], total: 0, top: null as string | null, synced: null as string | null, fill: null as LikedFill | null };
+  const newestFirst = (rows: LikedRow[]) => [...rows].sort((a, b) => (b.addedAt ?? "").localeCompare(a.addedAt ?? ""));
   const sp = {
     me: async () => ({ id: "me" }),
     myPlaylistsAll: async () => [],
     savedTracksHead: async () => ({ total: rawTotal(), topAddedAt: spotify.kept[0]?.addedAt ?? null }),
-    // Two a page, so a like is found on the first page and the rest is never read.
+    // Two a page, so a like is found on the first page and the rest is never read. A whole-list
+    // read (lane 71812's fill, merged by lane 71758) asks by offset; one starting at 0 counts as
+    // the whole-list read `full` counted when it was one savedTracks call.
     savedTracksPage: async (cursor: string | null) => {
       calls.pages++;
-      const at = Number(cursor ?? 0);
+      if (cursor && /[?&]offset=0(&|$)/.test(cursor) && db.rows.length > 0) calls.full++;
+      const at = cursor ? Number(/offset=(\d+)/.exec(cursor)?.[1] ?? cursor) : 0;
       const next = at + 2 < spotify.kept.length ? String(at + 2) : null;
       // topAddedAt: raw item 0's added_at, which converge/final's client reports with each page.
       return { tracks: spotify.kept.slice(at, at + 2).map(track), total: rawTotal(), next, topAddedAt: spotify.kept[0]?.addedAt ?? null };
@@ -75,7 +79,7 @@ function harness(kept: LikedRow[]) {
     },
   } as unknown as FakeSp;
   const write = (rows: LikedRow[], total: number, top: string | null) => {
-    db.rows = rows;
+    db.rows = newestFirst(rows);
     db.total = total;
     db.top = top;
     db.synced = new Date().toISOString();
@@ -96,6 +100,19 @@ function harness(kept: LikedRow[]) {
     storeSavedDiff: async (ups: Track[], dels: string[], total: number, top: string | null) => {
       const keep = db.rows.filter((r) => !dels.includes(r.trackId) && !ups.some((u) => u.id === r.trackId));
       write([...ups.map((t) => ({ trackId: t.id, addedAt: t.addedAt ?? null })), ...keep], total, top);
+      return ups.length + dels.length;
+    },
+    getLikedFill: async () => db.fill,
+    storeLikedFillPage: async (ups: Track[], dels: string[], fill: LikedFill, done: boolean) => {
+      const keep = db.rows.filter((r) => !dels.includes(r.trackId) && !ups.some((u) => u.id === r.trackId));
+      const rows = [...ups.map((t) => ({ trackId: t.id, addedAt: t.addedAt ?? null })), ...keep];
+      if (done) {
+        write(rows, fill.total, fill.top);
+        db.fill = null;
+      } else {
+        db.rows = newestFirst(rows);
+        db.fill = fill;
+      }
       return ups.length + dels.length;
     },
     recomputeUniqueSongCount: async () => {},

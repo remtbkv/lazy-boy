@@ -13,7 +13,7 @@ import { claimKickRescan, getAppMeta } from "@/lib/app-db";
 import { currentMode } from "@/lib/budget/mode";
 import { forUser } from "@/lib/db";
 import { spotifyClient } from "@/lib/spotify";
-import { LIBRARY_SCAN_PACE_MS, syncLibrary } from "@/lib/sync/library";
+import { LIBRARY_SCAN_PACE_MS, leasedSyncLibrary, takeScanLease } from "@/lib/sync/library";
 import { signupsMode, type Uid } from "@/lib/identity";
 import type { Gate } from "@/lib/session-gate";
 import { getTaskFor, runTask, type Task } from "@/lib/tasks/registry";
@@ -91,6 +91,11 @@ export async function startLibrarySync(user: Gate): Promise<
     return { skipped: "running" };
   }
 
+  // The user's scan lease (PLAN §7.7, 71740 A6): while the cron's rescan, or a kick in another
+  // instance, is scanning this user, this kick starts none.
+  const lease = await takeScanLease(store);
+  if (!lease) return { skipped: "running" };
+
   // Patient client: a background sync should ride out Spotify's rate-limit cooldowns and
   // finish, not fail fast like an interactive call. Paced like the cron's rescan: every call at
   // least LIBRARY_SCAN_PACE_MS after the last.
@@ -103,7 +108,9 @@ export async function startLibrarySync(user: Gate): Promise<
   }, true, "library-scan-bg", LIBRARY_SCAN_PACE_MS);
   const task: Task = runTask(
     "library-sync",
-    (onProgress) => syncLibrary(sp, store, onProgress, { paceMs: LIBRARY_SCAN_PACE_MS }),
+    async (onProgress) => {
+      await leasedSyncLibrary(sp, store, lease, onProgress, { paceMs: LIBRARY_SCAN_PACE_MS });
+    },
     uid,
   );
   currentSync.set(uid, task.id);

@@ -51,10 +51,12 @@ function fakeSpotify(o: { liked: Track[]; pageSize?: number; owner?: string }) {
       return { total: o.liked.length, topAddedAt: o.liked[0]?.addedAt ?? null };
     },
     savedTracksPage: async (cursor: string | null) => {
-      const from = cursor ? Number(cursor) : 0;
+      // The head read follows this fake's own `next`; a whole-list read asks for an offset (lane 71812).
+      const from = cursor ? Number(/offset=(\d+)/.exec(cursor)?.[1] ?? cursor) : 0;
       calls.push(`liked-page:${from}`);
       const end = from + size;
-      return { tracks: o.liked.slice(from, end), total: o.liked.length, next: end < o.liked.length ? String(end) : null };
+      // topAddedAt: the page's raw item 0, as converge/final's client reports it (lane 71758).
+      return { tracks: o.liked.slice(from, end), total: o.liked.length, topAddedAt: o.liked[from]?.addedAt ?? null, next: end < o.liked.length ? String(end) : null };
     },
     savedTracks: async () => {
       calls.push("liked-all");
@@ -129,26 +131,32 @@ describe("Liked Songs for a friend with thousands (scale 3)", () => {
     expect((await ownerStore().getLibraryTracks()).map((t) => t.id).sort()).toEqual(["a", "b", "c", "d", "pl-1-t"]);
     expect(n.get("recomputeUniqueSongCount")).toBe(1); // the library changed
 
-    // The daily check a day later, nothing changed: one page, no write, no unique-song recount.
+    // The daily check a day later, nothing changed: no write, no unique-song recount. It reads the
+    // whole list (finding 71058-1), which was one uncounted savedTracks call and is now pages from
+    // the top (lane 71812's fill, merged by lane 71758).
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + 25 * 3_600_000);
     try {
       const quiet = fakeSpotify({ liked, pageSize: 2 });
       const c2 = counted(ownerStore());
       await syncLibrary(quiet.sp, c2.store, undefined, { meId: "rem-spotify" });
-      expect(quiet.calls.filter((c) => c.startsWith("liked-page"))).toEqual(["liked-page:0"]);
+      expect(quiet.calls).not.toContain("liked-all");
+      expect(quiet.calls.filter((c) => c.startsWith("liked-page"))[0]).toBe("liked-page:0");
+      expect(await ownerStore().getLikedFill()).toBeNull();
       expect(c2.n.get("recomputeUniqueSongCount") ?? 0).toBe(0);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("an unlike the head cannot see refetches the whole list once", async () => {
+  it("an unlike the head cannot see re-reads the whole list once, page by page", async () => {
     await ownerStore().storeSavedTracks(three);
     // "b" unliked: the newest page still starts with stored rows, and the count disagrees.
     const { sp, calls } = fakeSpotify({ liked: [three[0], three[2]], pageSize: 1 });
     await syncLibrary(sp, ownerStore(), undefined, { meId: "rem-spotify" });
-    expect(calls).toContain("liked-all");
+    // The head's page, then the list from the top (lane 71812: resumable, so no getAll).
+    expect(calls.filter((c) => c.startsWith("liked-page"))).toEqual(["liked-page:0", "liked-page:0", "liked-page:1"]);
+    expect(calls).not.toContain("liked-all");
     expect((await ownerStore().getLibraryTracks()).map((t) => t.id).sort()).toEqual(["a", "c", "pl-1-t"]);
   });
 });
@@ -192,15 +200,25 @@ describe("the rescan's deadline (PLAN §7.2 step 4: one rescan a tick, under its
     expect(await ownerStore().getLibrarySyncedAt()).toBeNull();
   });
 
-  it("a head read that cannot meet the store by the deadline (a first scan of 299 likes) stops between its pages, writing nothing", async () => {
+  // Lane 71812 (71740 A5): this read used to write nothing and start over at every rescan, so a
+  // friend past about 1,350 likes never finished. Now it keeps its pages and the next carries on.
+  it("a first scan of 299 likes the deadline cuts keeps the pages it read, and the next rescan carries on from there", async () => {
     const pages = slowSpotify();
     const { spotifyClient } = await import("@/lib/spotify");
     const sp = spotifyClient(ownerUid(), { uid: ownerUid(), accessToken: "tok" }, true, "test");
     await syncLibrary(sp, ownerStore(), undefined, { meId: "rem-spotify", deadline: Date.now() + 150 });
-    vi.unstubAllGlobals();
     expect(pages.length).toBeLessThan(5);
-    expect(await ownerStore().readSavedRows()).toEqual([]);
+    const kept = (await ownerStore().readSavedRows()).length;
+    expect(kept).toBeGreaterThan(0);
+    expect(kept).toBeLessThan(299);
     expect(await ownerStore().getLibrarySyncedAt()).toBeNull();
+    const first = pages.length;
+    await syncLibrary(sp, ownerStore(), undefined, { meId: "rem-spotify", deadline: Date.now() + 60_000 });
+    vi.unstubAllGlobals();
+    expect(pages.slice(first)[0]).toBe(kept - 1);
+    expect(pages.slice(first)).not.toContain(0);
+    expect((await ownerStore().readSavedRows()).length).toBe(299);
+    expect(await ownerStore().getLibrarySyncedAt()).not.toBeNull();
   });
 
   it("…and with the time it needs, the same refetch writes the unlike", async () => {
@@ -210,7 +228,8 @@ describe("the rescan's deadline (PLAN §7.2 step 4: one rescan a tick, under its
     const sp = spotifyClient(ownerUid(), { uid: ownerUid(), accessToken: "tok" }, true, "test");
     await syncLibrary(sp, ownerStore(), undefined, { meId: "rem-spotify", deadline: Date.now() + 60_000 });
     vi.unstubAllGlobals();
-    expect(pages).toEqual([0, 0, 50, 100, 150, 200, 250]);
+    // The head's page, then the list from the top, each later page one row early (lane 71812).
+    expect(pages).toEqual([0, 0, 49, 98, 147, 196, 245, 294]);
     expect((await ownerStore().getLikedSignals()).total).toBe(299);
     expect(await ownerStore().getLibrarySyncedAt()).not.toBeNull();
   });

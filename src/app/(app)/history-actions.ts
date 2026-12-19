@@ -52,7 +52,7 @@ export async function dockDataAction(): Promise<DockData> {
     store.getStoredPlaylists(),
     store.getMeId(),
     store.getCleanBackupPref(),
-    store.getPlaylistsSyncedAt(),
+    store.getLibrarySyncedAt(),
   ]);
   return {
     playlists: playlists.map((p) => ({ ...p, mine: !!meId && p.ownerId === meId })),

@@ -447,6 +447,34 @@ describe("T4: the rest of the tick", () => {
     expect(stores[A].rescans + stores[B].rescans).toBe(0);
   });
 
+  // Lane 71812 (71740 A5): a rescan its deadline cut (a long Liked read) carries on 2 minutes on, not
+  // 30; one the client's scan held off (A6) keeps the claim's 10-minute retry.
+  it("a cut rescan books the next one 2 minutes on", async () => {
+    install({ [`at-${A}`]: healthy(A), [`at-${B}`]: healthy(B) });
+    stores[A].rescanOutcome = "cut";
+    stores[B].rescanOutcome = "cut";
+    const r = await runTick(tickDeps({ now: () => NOW, stores }).deps, ZEN);
+    expect(Number((await row(r.detail!.rescan as string)).next_rescan_at)).toBe(NOW + 2 * MIN);
+  });
+
+  it("a rescan the client's scan held off keeps the claim's 10-minute retry", async () => {
+    install({ [`at-${A}`]: healthy(A), [`at-${B}`]: healthy(B) });
+    stores[A].rescanOutcome = "busy";
+    stores[B].rescanOutcome = "busy";
+    const r = await runTick(tickDeps({ now: () => NOW, stores }).deps, ZEN);
+    expect(r.detail!.rescan).toBeUndefined();
+    const due = (await q("SELECT next_rescan_at FROM sync_state WHERE next_rescan_at IS NOT NULL")).map((x) => Number(x.next_rescan_at));
+    expect(due).toEqual([NOW + 10 * MIN]);
+  });
+
+  it("economy: a cut rescan still waits the 2-hour floor", async () => {
+    install({ [`at-${A}`]: healthy(A), [`at-${B}`]: healthy(B) });
+    stores[A].rescanOutcome = "cut";
+    stores[B].rescanOutcome = "cut";
+    const r = await runTick(tickDeps({ now: () => NOW, stores, budgetMode: async () => "economy" }).deps, ZEN);
+    expect(Number((await row(r.detail!.rescan as string)).next_rescan_at)).toBe(NOW + 120 * MIN);
+  });
+
   // The budget's app-wide mode (src/lib/budget/, CAPACITY §6): rescans every 30 minutes, 2 hours
   // or never. The tick's own cadence (30 minutes active, 2.5 hours idle) is the normal mode's.
   it("economy: a rescan schedules the next one at least 2 hours on", async () => {

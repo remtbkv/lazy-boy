@@ -132,6 +132,8 @@ export const DAILY_LOCK_MS = 15 * 60_000;
 const RESCAN_RETRY_MS = 10 * 60_000;
 const RESCAN_ACTIVE_MS = 30 * 60_000;
 const RESCAN_IDLE_MS = 150 * 60_000;
+/** A rescan its deadline cut (a long Liked list's read, 71740 A5) carries on this soon. */
+const RESCAN_RESUME_MS = 2 * 60_000;
 const GRANT_WINDOW_MS = 24 * 3_600_000;
 
 function withDeadline<T>(p: Promise<T>, at: number, late: () => T): Promise<T> {
@@ -324,14 +326,22 @@ export const rescanClient = (uid: Uid, token: () => Promise<OwnedToken>) =>
  *  floor under the next one's distance (2 hours in economy) or stops them (freeze), CAPACITY §6. */
 async function maybeRescan(deps: TickDeps, claim: Claim, served: Served[], now: number, deadline: number): Promise<string | null> {
   if (now < (claim.cooldowns.library ?? 0)) return null;
-  const floorMs = LIBRARY_RESCAN_MS[await deps.budgetMode()];
+  const mode = await deps.budgetMode();
+  const floorMs = LIBRARY_RESCAN_MS[mode];
   if (floorMs === null) return null;
   const due = served
     .filter((s) => s.outcome?.code === "ok" && s.store && (s.user.nextRescanAt === null || s.user.nextRescanAt <= now))
     .sort((a, b) => (a.user.nextRescanAt ?? 0) - (b.user.nextRescanAt ?? 0));
   const s = due[0];
   if (!s || !(await deps.queue.claimRescan(s.user.uid, now, now + RESCAN_RETRY_MS))) return null;
-  await s.store!.rescanLibrary(rescanClient(s.user.uid, s.token), deadline);
+  const outcome = await s.store!.rescanLibrary(rescanClient(s.user.uid, s.token), deadline);
+  // The client's kick holds the user's scan: the claim's retry time stands.
+  if (outcome === "busy") return null;
+  // A cut rescan carries on at the next tick or so in the normal mode; economy's floor still holds.
+  if (outcome === "cut" && mode === "normal") {
+    await deps.queue.scheduleRescan(s.user.uid, now + RESCAN_RESUME_MS);
+    return s.user.uid;
+  }
   const every = syncStateFor(s.outcome!.probe, now) === "active" ? RESCAN_ACTIVE_MS : RESCAN_IDLE_MS;
   await deps.queue.scheduleRescan(s.user.uid, now + Math.max(every, floorMs));
   return s.user.uid;

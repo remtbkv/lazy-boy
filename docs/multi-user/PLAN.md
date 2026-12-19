@@ -443,7 +443,7 @@ usage read follow `is_admin` and `db_name` on the row.
 | today | where it goes | how it is tied to one user |
 |---|---|---|
 | `tracks`, `plays`, `contexts`, `playlists`, `playlist_tracks`, `saved_tracks` | the user's database | by being in it. Per-user `contexts` also ends the shared negative cache: one user's 403 no longer hides a name from another for 30 days (01a D25) |
-| `meta`: `last_sync`, `write_seq`, `library_seq`, `slow_seq_pub`, `home_payload`, `alltime_stats`, `alltime_at`, `unique_song_count`, `contexts_full_check_at`, `playlists_synced_at`, `library_synced_at`, `library_scan_attempt_at`, `saved_synced_at`, `liked_total`, `liked_top_added_at`, `plsnap:*`, `player_last_active`, `rp_last_harvest`, `clean_backup_pref`, `lock:clean:*` | the user's database, unchanged | by being in it. The version markers become per user without a line of code, which stops one user's plays from invalidating every other user's caches (01a D21) |
+| `meta`: `last_sync`, `write_seq`, `library_seq`, `slow_seq_pub`, `home_payload`, `alltime_stats`, `alltime_at`, `unique_song_count`, `contexts_full_check_at`, `playlists_synced_at`, `library_synced_at`, `library_scan_attempt_at`, `saved_synced_at`, `liked_total`, `liked_top_added_at`, `liked_fill`, `plsnap:*`, `player_last_active`, `rp_last_harvest`, `clean_backup_pref`, `lock:clean:*` | the user's database, unchanged | by being in it. The version markers become per user without a line of code, which stops one user's plays from invalidating every other user's caches (01a D21) |
 | `meta.me_id` | the user's database | written only by that user's own library sync with that user's own token; used by the owned-playlist filter (`db.ts:2297, 2310`) and the page's `isMine`; never read for sign-in again |
 | `meta.user_tz_offset`, `HOME_TZ` (`db.ts:1270`) | `user_tz` (an IANA zone) in the user's database | written by `/api/sync` only when it changes; the Home payload buckets days in the user's zone, with the DST check against that zone (C §3.3) |
 | `meta.spotify_tokens` | `user_tokens`, encrypted | the uid key and the associated data (§5.3); Phase 2's runtime copies it on its first tick, so the key never leaves Vercel; the plaintext row stays in `lazyboy` for a week, then goes (§11.4) |
@@ -1243,6 +1243,15 @@ his ~150 calls a day out of everyone else's share, so the brake trips earlier fo
 - A new user's first scan (~150 calls for a Rem-sized library, 1-2 minutes at 150 ms pacing, 01c §5.6)
   starts from their first Home visit or the cron, whichever comes first; the client kick also stamps
   `library_scan_attempt_at`, so the two never scan one user at once (C §6.6).
+  As built (lane 71812, Dec 19, 2026): the key is a lease, `<epoch ms>:<holder>`, that the kick and the
+  cron's rescan each take before a scan and renew at each write; one that has not renewed in 60 s has
+  lost it. A rescan the lease refuses keeps the claim's 10-minute retry. The kick's client check and
+  its server gate both read `library_synced_at`.
+- A Liked list longer than one rescan's deadline allows (about 1,350 likes, 71740 A5) is read across
+  rescans (lane 71812): each page is written with the read's progress in `meta.liked_fill`, the next
+  rescan starts one row before where it stopped (stepping back a page when rows moved up), stored
+  likes the read has passed without meeting are deleted, and `library_synced_at` waits for the end. A
+  cut rescan books the next 2 minutes on in the normal mode (economy's 2-hour floor still holds).
 
 ### 7.8 Failure isolation
 

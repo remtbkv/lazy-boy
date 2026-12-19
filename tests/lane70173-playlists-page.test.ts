@@ -65,7 +65,9 @@ describe("70173: the playlists page's derived props", () => {
       ],
       "me",
     );
-    const stamp = await store.getPlaylistsSyncedAt();
+    // The kick reads library_synced_at, as its server gate does (lane 71812, 71740 A6).
+    await store.setLibrarySyncedAt();
+    const stamp = await store.getLibrarySyncedAt();
     const root = await page();
     const grid = named(root, "PlaylistsGrid")[0];
     const sync = named(root, "PlaylistsSync")[0];

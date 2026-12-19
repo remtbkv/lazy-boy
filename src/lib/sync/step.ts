@@ -30,8 +30,10 @@ export interface StepStore {
   /** One harvest's plays into the user's store (natural keys, safe to repeat), their contexts
    *  resolved with the user's own client; today's syncRecentPlays after its Spotify call. */
   recordHarvest(plays: RecentPlay[], sp: Spotify): Promise<{ added: number }>;
-  /** One resumable library rescan (§7.7), committing per playlist; today's syncLibrary. */
-  rescanLibrary(sp: Spotify, deadline: number): Promise<void>;
+  /** One resumable library rescan (§7.7), committing per playlist and per Liked page; today's
+   *  syncLibrary under the user's scan lease. "done": it reached the end; "cut": the deadline
+   *  stopped it, and the next carries on; "busy": another scan held the lease, no call made. */
+  rescanLibrary(sp: Spotify, deadline: number): Promise<"done" | "cut" | "busy">;
 }
 
 /** The step's own row of the due queue: what the claim read, and the brake's counter bound to

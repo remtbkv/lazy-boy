@@ -39,7 +39,7 @@ import {
   type AllTimeStats,
 } from "@/lib/skip-rule";
 import type { ProbeState } from "@/lib/harvest-policy";
-import { likedDiff, type LikedRow } from "@/lib/liked-diff";
+import { likedDiff, type LikedFill, type LikedRow } from "@/lib/liked-diff";
 import { makeStoreFetch } from "@/lib/store-fetch";
 import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
 import {
@@ -3491,10 +3491,6 @@ async function upsertStoredPlaylist(u: UserDb, p: StoredPlaylist): Promise<void>
   dropWriteSeqCache(u);
 }
 
-async function getPlaylistsSyncedAt(u: UserDb): Promise<string | null> {
-  return getMeta(u, "playlists_synced_at");
-}
-
 async function getMeId(u: UserDb): Promise<string | null> {
   return getMeta(u, "me_id");
 }
@@ -3745,6 +3741,51 @@ async function storeSavedDiff(
   topAddedAt: string | null,
   fields: Track[] = upserts,
 ): Promise<number> {
+  return writeSavedRows(u, upserts, deletes, [
+    metaStmt("liked_total", String(total)),
+    metaStmt("liked_top_added_at", topAddedAt ?? ""),
+    metaStmt("saved_synced_at", new Date().toISOString()),
+  ], fields);
+}
+
+/** One page of a Liked read that spans rescans (lane 71812, 71740 A5; liked-diff.ts LikedFill):
+ *  its rows and deletes with the read's progress, in one batch, so a rescan cut after it resumes
+ *  from here. At the list's end (`done`) the read's count and newest `added_at` are stamped as
+ *  storeSavedDiff stamps them, and the progress goes. `fields`: as storeSavedDiff's, the page's
+ *  every track, so a rename on a like that did not move still lands (70116-2). Returns the
+ *  saved_tracks rows written. */
+async function storeLikedFillPage(
+  u: UserDb,
+  upserts: Track[],
+  deletes: string[],
+  fill: LikedFill,
+  done: boolean,
+  fields: Track[] = upserts,
+): Promise<number> {
+  const meta: InStatement[] = done
+    ? [
+        metaStmt("liked_total", String(fill.total)),
+        metaStmt("liked_top_added_at", fill.top ?? ""),
+        metaStmt("saved_synced_at", new Date().toISOString()),
+        { sql: "DELETE FROM meta WHERE key = 'liked_fill'", args: [] },
+      ]
+    : [metaStmt("liked_fill", JSON.stringify(fill))];
+  return writeSavedRows(u, upserts, deletes, meta, fields);
+}
+
+/** The open Liked read, or null when none is open. */
+async function getLikedFill(u: UserDb): Promise<LikedFill | null> {
+  const v = await getMeta(u, "liked_fill");
+  return v ? (JSON.parse(v) as LikedFill) : null;
+}
+
+async function writeSavedRows(
+  u: UserDb,
+  upserts: Track[],
+  deletes: string[],
+  meta: InStatement[],
+  fields: Track[] = upserts,
+): Promise<number> {
   const client = await u.client();
   const incoming: TrackFields[] = fields.map((t) => ({
     id: t.id,
@@ -3780,14 +3821,12 @@ async function storeSavedDiff(
     });
   }
   // As in storePlaylistTracks: only the saved_tracks/tracks writes above feed a cached read,
-  // so a diff that came back empty writes the three stamps below and announces nothing.
+  // so a diff that came back empty writes the meta statements below and announces nothing.
   if (stmts.length > 0) stmts.push(writeSeqStmt(), librarySeqStmt());
   // saved_tracks is not read by the orphan verdict, but a renamed song is. In the batch, as in
   // storePlaylistTracks, so the rename never commits without its re-judgment (70116-2).
   stmts.push(...identityOrphanStmts(renamed));
-  stmts.push(metaStmt("liked_total", String(total)));
-  stmts.push(metaStmt("liked_top_added_at", topAddedAt ?? ""));
-  stmts.push(metaStmt("saved_synced_at", new Date().toISOString()));
+  stmts.push(...meta);
   await client.batch(stmts, "write");
   // A song's duration landed: re-rule the verdicts the batch re-opened. Not deferred to the
   // library sync's one refresh (storePlaylistTracks' `deferRefresh`): the Liked write returns its
@@ -3879,6 +3918,38 @@ async function getLibrarySyncedAt(u: UserDb): Promise<string | null> {
 }
 async function setLibrarySyncedAt(u: UserDb): Promise<void> {
   await setMeta(u, "library_synced_at", new Date().toISOString());
+}
+
+// The library scan's lease (multi-user PLAN §7.7, lane 71812, 71740 A6): `<epoch ms>:<holder>` in
+// `library_scan_attempt_at`. The client's kick and the cron's rescan each take it before a scan and
+// renew it as they go, so the two never scan one user at once, in one instance or two. A holder that
+// stops renewing (its instance died) loses it `holdMs` after its last renewal.
+const SCAN_LEASE_HOLDER = "substr(value, instr(value, ':') + 1)";
+async function claimLibraryScan(u: UserDb, holder: string, now: number, holdMs: number): Promise<boolean> {
+  const client = await u.client();
+  const r = await client.execute({
+    sql: `INSERT INTO meta (key, value) VALUES ('library_scan_attempt_at', :v)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value
+          WHERE CAST(meta.value AS INTEGER) <= :stale`,
+    args: { v: `${now}:${holder}`, stale: now - holdMs },
+  });
+  return r.rowsAffected === 1;
+}
+/** True while `holder` still holds the lease, now renewed to `now`. */
+async function renewLibraryScan(u: UserDb, holder: string, now: number): Promise<boolean> {
+  const client = await u.client();
+  const r = await client.execute({
+    sql: `UPDATE meta SET value = :v WHERE key = 'library_scan_attempt_at' AND ${SCAN_LEASE_HOLDER} = :h`,
+    args: { v: `${now}:${holder}`, h: holder },
+  });
+  return r.rowsAffected === 1;
+}
+async function releaseLibraryScan(u: UserDb, holder: string): Promise<void> {
+  const client = await u.client();
+  await client.execute({
+    sql: `DELETE FROM meta WHERE key = 'library_scan_attempt_at' AND ${SCAN_LEASE_HOLDER} = :h`,
+    args: { h: holder },
+  });
 }
 /** The browser's last-published tz offset (minutes to add to UTC), written through from the
  *  tzoffset cookie by /api/sync. Read by tzOffsetMinutes() as the no-cookie fallback and by
@@ -5080,6 +5151,7 @@ const USER_FNS = {
   acquireLock,
   benchStore,
   checkPlayedAtConvention,
+  claimLibraryScan,
   clearSpotifyTokens,
   findTrackWithPlaylists,
   getAllTimePlays,
@@ -5099,11 +5171,11 @@ const USER_FNS = {
   getLibraryIndexVersion,
   getLibrarySyncedAt,
   getLibraryTracks,
+  getLikedFill,
   getLikedSignals,
   getMeId,
   getPlaylistSnapshot,
   getPlaylistSnapshots,
-  getPlaylistsSyncedAt,
   getPlaylistTrackOrder,
   getPlaylistTracks,
   getPlaysByDay,
@@ -5128,7 +5200,9 @@ const USER_FNS = {
   recordContexts,
   recordPlays,
   refreshAfterDurationArrivals,
+  releaseLibraryScan,
   releaseLock,
+  renewLibraryScan,
   removeCachedPlaylistTrack,
   searchHistory,
   setContextsFullCheckAt,
@@ -5139,6 +5213,7 @@ const USER_FNS = {
   setUserTzOffset,
   storePlaylists,
   storePlaylistTracks,
+  storeLikedFillPage,
   storeSavedDiff,
   storeSavedTracks,
   unresolvedContextUris,

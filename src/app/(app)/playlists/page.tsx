@@ -24,7 +24,7 @@ export default async function DraftPlaylistsPage() {
     store.getStoredPlaylists(),
     store.getMeId(),
     store.getUniqueSongCount(),
-    store.getPlaylistsSyncedAt(),
+    store.getLibrarySyncedAt(),
   ]);
   const owned = meId ? playlists.filter((p) => p.ownerId === meId).length : 0;
 

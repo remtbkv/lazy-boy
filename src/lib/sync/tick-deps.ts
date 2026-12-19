@@ -7,7 +7,7 @@ import { cronCaller } from "@/lib/cron-auth";
 import { forUserAt, type UserStore } from "@/lib/db";
 import { signupsMode } from "@/lib/identity";
 import { recordRecentPlays } from "@/lib/sync/history";
-import { LIBRARY_SCAN_PACE_MS, syncLibrary } from "@/lib/sync/library";
+import { LIBRARY_SCAN_PACE_MS, leasedSyncLibrary, takeScanLease } from "@/lib/sync/library";
 import type { StepStore } from "@/lib/sync/step";
 import { appQueue, PHASE3_TICK, type TickDeps } from "@/lib/sync/tick";
 
@@ -16,7 +16,8 @@ import { appQueue, PHASE3_TICK, type TickDeps } from "@/lib/sync/tick";
 
 /** Phase 1's UserStore as the step's store: the probe in the user's `meta`, a harvest recorded
  *  as the single-user sync recorded it, the rescan as syncLibrary with the tick's deadline and
- *  the Spotify id from the user's row, so it makes no `/me` call (§7.7). */
+ *  the Spotify id from the user's row, so it makes no `/me` call (§7.7), under the user's scan
+ *  lease, so it never runs beside the client's kick (71740 A6). */
 export function stepStoreOf(store: UserStore, spotifyId: string): StepStore {
   return {
     readProbe: () => store.readProbe(),
@@ -29,7 +30,8 @@ export function stepStoreOf(store: UserStore, spotifyId: string): StepStore {
       afterResponse(() => store.ledgerSyncCall(added > 0 ? "sync_tick_landed" : "sync_tick_steady", added));
       return { added };
     },
-    rescanLibrary: (sp, deadline) => syncLibrary(sp, store, undefined, { paceMs: LIBRARY_SCAN_PACE_MS, deadline, meId: spotifyId }),
+    rescanLibrary: async (sp, deadline) =>
+      leasedSyncLibrary(sp, store, await takeScanLease(store), undefined, { paceMs: LIBRARY_SCAN_PACE_MS, deadline, meId: spotifyId }),
   };
 }
 
