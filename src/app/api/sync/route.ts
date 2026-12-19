@@ -32,14 +32,18 @@ export async function POST() {
   if (!SYNC_ON_LOAD[mode]) return Response.json({ ok: true, skipped: "freeze", intervalMs });
   // The browser's offset and IANA zone, written only when they change (PLAN §4.3): the Home
   // payload buckets days in them on the write path, where there is no cookie.
+  // A write that changed either value rebuilds the Home payload after the step below (lane 71769,
+  // 71740 A10): one built before the zone arrived (a first harvest from a tick, or from a first
+  // POST sent before TimezoneCookie wrote its cookies) otherwise kept New York's days until the
+  // next play landed.
   const store = forUser(user.uid);
   const jar = await cookies();
   const offset = Number(jar.get("tzoffset")?.value);
-  if (Number.isFinite(offset)) {
-    void store.setUserTzOffset(Math.max(-720, Math.min(840, Math.round(offset)))).catch(() => {});
-  }
   const zone = jar.get("tzname")?.value;
-  if (zone) void store.setUserTz(zone).catch(() => {});
+  const tzChanged = Promise.all([
+    Number.isFinite(offset) ? store.setUserTzOffset(Math.max(-720, Math.min(840, Math.round(offset)))).catch(() => false) : false,
+    zone ? store.setUserTz(zone).catch(() => false) : false,
+  ]).then(([a, b]) => a || b);
   // A load probes /me/player, the player bucket every user shares, and its lease ends with the
   // step: ten a minute per user (PLAN §6.6), so a tab flipping visibility in a loop cannot run it
   // up; past that the load waits like the timer, which still stands in when no tick has run.
@@ -48,6 +52,10 @@ export async function POST() {
     allowUserCall("open-app-load", user.uid, Date.now(), OPEN_APP_LOAD_LIMIT.limit, OPEN_APP_LOAD_LIMIT.windowMs);
   try {
     const r = await runOpenApp(liveTickDeps(), { uid: user.uid, load });
+    // After the step, so a harvest's own rebuild cannot land last with the old zone.
+    if (await tzChanged) {
+      await store.rebuildHomePayload().catch((e) => console.error("[home-payload] rebuild after zone change failed", e));
+    }
     // The timer's next post: 10 minutes while ticks run, since until then it does nothing
     // (sync-interval.ts TAB_TIMER_WHILE_CRON_MS, lane 71734 R6); the interval otherwise.
     const timerMs = r.reason === "cron" ? Math.max(intervalMs, TAB_TIMER_WHILE_CRON_MS) : intervalMs;

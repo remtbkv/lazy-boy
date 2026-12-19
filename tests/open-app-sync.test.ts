@@ -223,4 +223,22 @@ describe("POST /api/sync, the open app (PLAN §7.6)", () => {
     await owner.setUserTzOffset(-240);
     expect((await owner.rebuildHomePayload()).tzOffsetMinutes).toBe(-300);
   });
+
+  // Lane 71769, finding 71740 A10 (first bullet): a payload built before the browser published
+  // its zone (the first harvest, from a tick or from a first POST that ran before TimezoneCookie
+  // wrote its cookies) kept New York's days until the next play landed. The POST that stores a
+  // new zone or offset now rebuilds the payload in it; one that changes neither rebuilds nothing.
+  it("the POST that first stores the browser's zone rebuilds the Home payload in it; an unchanged zone rebuilds nothing", async () => {
+    const before = await owner.rebuildHomePayload(); // no zone yet: New York
+    expect(before.tzOffsetMinutes).not.toBe(540);
+    w.cookies.set("tzoffset", "540");
+    w.cookies.set("tzname", "Asia/Tokyo");
+    at(60_000);
+    await sync(false);
+    const after = await owner.getHomePayload();
+    expect(after?.tzOffsetMinutes).toBe(540);
+    at(120_000);
+    await sync(false);
+    expect((await owner.getHomePayload())?.builtAt).toBe(after?.builtAt);
+  });
 });
