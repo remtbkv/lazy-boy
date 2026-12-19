@@ -16,9 +16,11 @@ async function cookieRequestState(): Promise<RequestState> {
 
 export default async function JoinPage({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {
   const { error } = await searchParams;
-  const state = await cookieRequestState();
-  // SIGNUPS=owner: the door is shut, so the form is not offered at all (the POST refuses too).
+  // SIGNUPS=owner: the door is shut, so the form is not offered at all (the POST refuses too), and
+  // neither is a request cookie's state: no Connect button for an approved request whose sign-in the
+  // claim would refuse, and no read of the app database (PHASE4A.md §2 item 1; 71724 F4).
   const closed = signupsMode() !== "invite";
+  const state = closed ? null : await cookieRequestState();
   // The counter beside the form; a store error just leaves it out.
   const held = !closed && state === null ? await seatsHeld().catch(() => null) : null;
   return <JoinView state={state} closed={closed} held={held} error={Array.isArray(error) ? error[0] : error} />;
