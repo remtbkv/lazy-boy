@@ -1,5 +1,5 @@
 import "server-only";
-import { DeadlineError, spotifyClient } from "@/lib/spotify";
+import { DeadlineError, SpotifyError, spotifyClient } from "@/lib/spotify";
 import type { Track } from "@/lib/spotify/types";
 import { type UserStore } from "@/lib/db";
 import { likedHead, type LikedRow } from "@/lib/liked-diff";
@@ -83,13 +83,28 @@ export async function syncLibrary(
   let arrived = false;
   let threw = false;
   try {
-    for (const p of owned) {
+    for (const [i, p] of owned.entries()) {
       if (!p.snapshot || snapshots.get(p.id) !== p.snapshot) {
         if (late()) {
           cut = true;
           break;
         }
-        const tracks = await sp.playlistTracks(p.id, { paceMs });
+        // One playlist Spotify answers with an error every time (a 5xx, a 404, a malformed page)
+        // must not end every scan there: it keeps its stored rows and snapshot, so the next scan
+        // tries it again, and the rest of the library, Liked and the stamp still land (lane 71805,
+        // audit 71804 F2). A 429 or a 401 still stops the scan, as does anything not Spotify's answer.
+        let tracks: Track[];
+        try {
+          tracks = await sp.playlistTracks(p.id, { paceMs });
+        } catch (e) {
+          if (!(e instanceof SpotifyError) || e.status === 429 || e.status === 401) throw e;
+          // By position, never the id: the playlist may be a friend's.
+          console.warn(`[library] owned playlist ${i + 1} of ${owned.length} skipped: Spotify answered ${e.status}`);
+          if (paceMs) await sleep(paceMs);
+          processed += p.trackCount;
+          onProgress?.(processed, total);
+          continue;
+        }
         if (await store.storePlaylistTracks(p.id, tracks, p.snapshot, { deferRefresh: true })) arrived = true;
         changed = true;
         if (paceMs) await sleep(paceMs);
