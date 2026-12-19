@@ -13,7 +13,6 @@
 import { describe, expect, it } from "vitest";
 import { healthVerdict } from "@/lib/health";
 import { captureHealth, captureHealthMessage } from "@/lib/capture-health";
-import { shouldHarvest } from "@/lib/harvest-gate";
 
 const H = 3_600_000;
 const MIN = 60_000;
@@ -47,18 +46,15 @@ describe("capture health: the banner's age", () => {
   });
   it("a last_sync a few ms ahead of this instance's clock reads as 0 h, never negative", () => {
     const NOW = Date.parse("2026-12-10T10:00:00Z");
-    const h = captureHealth(NOW, new Date(NOW + 5).toISOString(), false);
+    // production's inputs (the app database's last_ok_at, a token row, the users status) and its
+    // minutes under an hour (lane 71710; main said "0 h ago")
+    const h = captureHealth(NOW, { lastOkAt: NOW + 5, hasToken: false, status: "active" });
     expect(h.staleForMs).toBe(0);
     expect(captureHealthMessage(h)).toBe(
-      "History capture stopped 0 h ago — Spotify is signed out. Sign in again.",
+      "History capture stopped 0 min ago — Spotify is signed out. Sign in again.",
     );
   });
 });
 
-describe("harvest gate: the hourly backstop", () => {
-  it("an idle store with the tail closed harvests 61 minutes after its last harvest", () => {
-    const T = 1_000_000_000;
-    expect(shouldHarvest({ lastActive: T - 10 * MIN, lastHarvest: T }, false, T + 59 * MIN)).toBe(false);
-    expect(shouldHarvest({ lastActive: T - 10 * MIN, lastHarvest: T }, false, T + 61 * MIN)).toBe(true);
-  });
-});
+// Lane 71710 (converge): the harvest gate's backstop case (70177-4) went with harvest-gate.ts.
+// Production's cron tick claims each user's step on its own schedule (src/lib/sync/tick.ts).

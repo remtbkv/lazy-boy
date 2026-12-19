@@ -26,6 +26,8 @@ import { rawClient, resetStore } from "./adversarial/helpers";
 import { FAR } from "./isolation/harness";
 import { A, B, seedUser, useUserFiles } from "./isolation/user-dbs";
 import { ownerStore } from "./owner-store";
+import { setAppMeta } from "@/lib/app-db";
+import { seedAdmin } from "./lane71710-admin-seed";
 
 let dir = "";
 beforeAll(async () => {
@@ -58,10 +60,13 @@ async function isolationRows(): Promise<string[]> {
 const H = 3_600_000;
 // Every health input measurable and healthy (tests/lane71245-health-isolation-window.test.ts).
 async function healthy(): Promise<void> {
+  // Lane 71710 (converge): production's health reads the admin's row, token and last step from the app
+  // database and the daily stamp from app_meta.daily_at; seedAdmin also clears the events table.
+  await seedAdmin();
+  await setAppMeta("daily_at", String(Date.now() - H));
   await ownerStore().setSpotifyTokens({ accessToken: "a", refreshToken: "r", expiresAt: FAR });
   const c = await rawClient();
   await c.execute({ sql: "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_sync', ?)", args: [new Date().toISOString()] });
-  await ownerStore().setHealthMark("daily_at", String(Date.now() - H));
   await ownerStore().setHealthMark("quota_pace", JSON.stringify({ at: Date.now() - H, ahead: false }));
   await setBudgetMode("normal");
   await meterFlush([{ day: new Date().toISOString().slice(0, 10), route: "/api/cron/sync", uid: "-", invocations: 1, cpuUs: 1, wallMs: 1, bytes: 0 }]);
