@@ -12,7 +12,6 @@ import { logSpotifyRequest, meterFlush, recordClientMetrics } from "@/lib/db";
 import { purgeDeparted } from "@/lib/deletion-runtime";
 import { deleteUserTelemetry } from "@/lib/telemetry-lifecycle";
 import { freshAppDb, seedUser } from "./harness";
-// @ts-expect-error -- plain-Node script with no type declarations
 import { macDeletionDeps } from "../../scripts/turso-mac.mjs";
 
 const A = "aaaaaaaaaaaa";

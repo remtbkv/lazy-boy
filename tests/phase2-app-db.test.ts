@@ -7,8 +7,9 @@ import path from "node:path";
 import { createClient, type Client } from "@libsql/client";
 import { beforeEach, describe, expect, it } from "vitest";
 import { APP_SCHEMA_VERSION } from "@/lib/app-schema";
-// @ts-expect-error -- a plain-Node script with no type declarations
-import { main } from "../scripts/phase2-app-db.mjs";
+import { main as phase2Main } from "../scripts/phase2-app-db.mjs";
+// Loosened: the script's inferred parameter types (env: ProcessEnv) reject these tests' partial fakes.
+const main = phase2Main as (...args: unknown[]) => ReturnType<typeof phase2Main>;
 
 const UID = "aaaaaaaaaaaa";
 const ENV = { OWNER_UID: UID, SPOTIFY_OWNER_ID: "rem" };

@@ -40,7 +40,6 @@ import { clearNowPlayingMemo, memoizedNowPlaying, rememberNowPlaying } from "@/l
 import { decryptTokens, encryptTokens, open, parseTokenKeys, seal, tokenAad, type TokenKey } from "@/lib/token-crypto";
 import { tokenKeysReady } from "@/lib/token-keys";
 import { appTokenStore } from "@/lib/token-store-app";
-// @ts-expect-error -- plain-Node script with no type declarations
 import { macDeletionDeps, platform } from "../../scripts/turso-mac.mjs";
 import { rawClient, resetStore } from "../adversarial/helpers";
 import * as faithful from "../stubs/next-cache-faithful";

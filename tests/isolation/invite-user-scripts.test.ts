@@ -12,11 +12,13 @@ import { createJoinRequest } from "@/lib/app-db";
 import { resolveSignIn } from "@/lib/identity-read";
 import { joinTokenHash } from "@/lib/request-cookie";
 import { appTokenStore } from "@/lib/token-store-app";
-// @ts-expect-error -- plain-Node scripts with no type declarations
-import { main as invite } from "../../scripts/invite.mjs";
-// @ts-expect-error -- plain-Node scripts with no type declarations
-import { main as user } from "../../scripts/user.mjs";
+import { main as inviteMain } from "../../scripts/invite.mjs";
+import { main as userMain } from "../../scripts/user.mjs";
 import { failingLookUpsAndDeletes, freshAppDb, listsAfterACopysDeleteFailed, listsAfterAStoppedRun, listsWithoutTheUid, seedApprovedInvite, seedUser } from "./harness";
+
+// Loosened: the script's inferred parameter types (env: ProcessEnv) reject these tests' partial fakes.
+const invite = inviteMain as (...args: unknown[]) => ReturnType<typeof inviteMain>;
+const user = userMain as (...args: unknown[]) => ReturnType<typeof userMain>;
 
 const SECRET = "PLATFORM-SECRET-do-not-print";
 const ADMIN = "aaaaaaaaaaaa";

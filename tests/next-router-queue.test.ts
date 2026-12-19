@@ -7,7 +7,6 @@
 import { readFileSync } from "node:fs";
 import Module, { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
-// @ts-expect-error -- a plain .mjs script, no types
 import { patchQueue } from "../scripts/patch-next-router-queue.mjs";
 
 const require = createRequire(import.meta.url);

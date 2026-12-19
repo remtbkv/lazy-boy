@@ -12,7 +12,6 @@ import { createClient } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runtimeDeletionDeps } from "@/lib/deletion-runtime";
 import { destroyUserDatabase, listDatabaseNames, userDatabaseOwner } from "@/lib/turso-platform";
-// @ts-expect-error -- plain-Node script with no type declarations
 import { macDeletionDeps, platform } from "../../scripts/turso-mac.mjs";
 import { expectDestroyFailsLoudly, expectDestroyRefusesOtherNames, expectListFailsLoudly, expectOwnerOfFailsLoudly, USERS_DB_NAMES } from "./harness";
 
