@@ -45,7 +45,8 @@ describe("user-schema.ts", () => {
     await c.execute(userMetaStatement("bbbbbbbbbbbb", "epoch-1"));
     await c.execute(userMetaStatement("cccccccccccc", "epoch-2"));
     const meta = Object.fromEntries((await c.execute("SELECT key, value FROM meta")).rows.map((r) => [r.key, r.value]));
-    expect(meta).toEqual({ owner_uid: "bbbbbbbbbbbb", schema_version: "1", min_reader: "1", store_epoch: "epoch-1" });
+    // Lane 71600: the version follows db.ts's (P2's step 2); min_reader stays 1, every step being additive.
+    expect(meta).toEqual({ owner_uid: "bbbbbbbbbbbb", schema_version: String(USER_SCHEMA_VERSION), min_reader: "1", store_epoch: "epoch-1" });
     c.close();
   });
 });
