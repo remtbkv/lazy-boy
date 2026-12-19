@@ -1840,6 +1840,10 @@ const NOT_SKIPPED = `(p.skipped IS NULL OR p.skipped = 0)`;
  *  columns it read as NULL: a stored verdict stays as it is when only listened_ms was missing (a
  *  row from before the column, or one an older build wrote). A batch that fills anything sets
  *  meta.alltime_dirty. */
+/** The skip pass's UPDATEs a write batch: with that batch's segment bumps (one statement per 500
+ *  months) and the dirty flag, under the 500 statements a batch the store's other writers keep. */
+const SKIP_PASS_CHUNK = 480;
+
 async function recomputeSkipFlags(u: UserDb): Promise<void> {
   const client = await u.client();
   // The window starts at the last real play BEFORE the oldest pending one, so that pending
@@ -1875,6 +1879,7 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
     durationMs: number | null;
   }[];
   const updates: InStatement[] = [];
+  const months: string[] = []; // the month of each update's row, in step with `updates`
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (r.skipped !== null && r.listenedMs !== null) continue;
@@ -1897,6 +1902,7 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
     // predecessor in the chain still ends where the one read did. A writer that landed a play
     // before it or a new duration after this read has re-ruled it (or will), and this stale
     // answer must not overwrite that (Codex review item 1, lane 71492).
+    months.push(r.playedAt.slice(0, 7));
     updates.push({
       sql: `UPDATE plays SET ${sets.join(", ")}
             WHERE id = ? AND ${sets.map((s) => `${s.split(" ")[0]} IS ?`).join(" AND ")}
@@ -1915,12 +1921,20 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
     });
   }
   if (updates.length > 0) {
-    // The months of the rows it writes (every one a real play) move (P3, PLAN §9.1).
-    updates.push(
-      ...segBumpStmts(rows.filter((r) => r.skipped === null || r.listenedMs === null).map((r) => r.playedAt.slice(0, 7))),
-    );
-    updates.push(ALLTIME_DIRTY_STMT);
-    await client.batch(updates, "write");
+    // At most SKIP_PASS_CHUNK UPDATEs a batch, each batch with the months of its rows (every one a
+    // real play; P3, PLAN §9.1) and the dirty flag: after schema step 2 without the fill every real
+    // play is pending, and one batch held them all (audit 71800 finding 1: ~23,000 statements in one
+    // request for Rem's store). A cut between batches leaves the rest pending for the next pass.
+    for (let i = 0; i < updates.length; i += SKIP_PASS_CHUNK) {
+      await client.batch(
+        [
+          ...updates.slice(i, i + SKIP_PASS_CHUNK),
+          ...segBumpStmts(months.slice(i, i + SKIP_PASS_CHUNK)),
+          ALLTIME_DIRTY_STMT,
+        ],
+        "write",
+      );
+    }
     // Same rule recomputeOrphanFlags follows: this ran AFTER the caller's batch already
     // bumped, and skipped is filtered by cached reads (day lists, counters, the history
     // payload) — without its own announcement, an entry cached between the insert-bump and
