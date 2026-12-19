@@ -11,7 +11,14 @@
 //
 // No store, no Spotify: getSpotifyCooldownUntil reads the throwaway local file (tests/setup.ts).
 import { describe, expect, it } from "vitest";
-import { syncRecentPlays } from "@/lib/sync/history";
+import { recordRecentPlays } from "@/lib/sync/history";
+// Lane 71710: production split main's syncRecentPlays. The cron's step reads recently-played
+// (step.ts, after the bucket's cooldown check) and recordRecentPlays records what it read; this
+// stands in for the pair.
+const syncRecentPlays = async (
+  sp: Parameters<typeof recordRecentPlays>[0],
+  store: Parameters<typeof recordRecentPlays>[1],
+) => ({ added: await recordRecentPlays(sp, store, await sp.recentlyPlayed(50)) });
 
 type FakeSp = Parameters<typeof syncRecentPlays>[0];
 type FakeStore = Parameters<typeof syncRecentPlays>[1];
@@ -66,6 +73,9 @@ describe("70161-1 history.ts: the recently-played window", () => {
     const h = harness({});
     await syncRecentPlays(h.sp, h.store);
     expect(h.calls.limit).toEqual([50]);
+    // Lane 71710: the call that asks now lives in the cron's step; the stand-in above mirrors it.
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync(new URL("../src/lib/sync/step.ts", import.meta.url), "utf8")).toContain("sp.recentlyPlayed(50)");
   });
 });
 

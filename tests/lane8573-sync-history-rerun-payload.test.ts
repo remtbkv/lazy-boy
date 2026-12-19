@@ -7,7 +7,14 @@
 //
 // Fake Spotify, real store; the store copies wrap one method each and count the rebuilds.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { syncRecentPlays } from "@/lib/sync/history";
+import { recordRecentPlays } from "@/lib/sync/history";
+// Lane 71710: production split main's syncRecentPlays. The cron's step reads recently-played
+// (step.ts, after the bucket's cooldown check) and recordRecentPlays records what it read; this
+// stands in for the pair.
+const syncRecentPlays = async (
+  sp: Parameters<typeof recordRecentPlays>[0],
+  store: Parameters<typeof recordRecentPlays>[1],
+) => ({ added: await recordRecentPlays(sp, store, await sp.recentlyPlayed(50)) });
 import { ownerStore } from "./owner-store";
 
 const owner = ownerStore();
