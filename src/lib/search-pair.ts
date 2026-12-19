@@ -59,6 +59,10 @@ export class SearchPair<L extends Payload, H extends Payload> {
   private histPatched: H | null = null;
   // A history refetch the retry window held: the held payload stays until the first load after it (70900-1).
   private histRefetchHeld = false;
+  // The visit's last good history payload (a network body, or one a refresh patched). A refetch that fails settles
+  // on it rather than on the copy stored at mount, and held() and patchHistory() read it while the history request
+  // is dropped (finding 71783-F3, lane 71788).
+  private lastHist: H | null = null;
 
   constructor(private readonly d: SearchPairDeps<L, H>) {}
 
@@ -95,6 +99,7 @@ export class SearchPair<L extends Payload, H extends Payload> {
         const h = this.histPatched ?? fetched;
         const stored = this.d.stored();
         const s = settleWithStored(stored.lib, h, stored.lib, stored.hist);
+        this.lastHist = h;
         this.d.onSettle({ ...s, clearLib: false, armRetry: false }, h);
       });
     }
@@ -105,7 +110,10 @@ export class SearchPair<L extends Payload, H extends Payload> {
       if (this.lib !== lib || this.histGen !== gen) return;
       const h = fetched && (this.histPatched ?? fetched);
       const stored = this.d.stored();
-      const s = settleWithStored(l, h, stored.lib, stored.hist);
+      // For the history half, the visit's last good payload comes before the copy stored at mount: a failed
+      // refetch keeps the plays search knew (finding 71783-F3).
+      const s = settleWithStored(l, h, stored.lib, this.lastHist ?? stored.hist);
+      if (h) this.lastHist = h;
       if (s.clearLib) this.lib = null;
       if (s.clearHist) this.hist = null;
       if (s.armRetry) this.retryAt = this.now() + this.d.retryMs;
@@ -113,12 +121,15 @@ export class SearchPair<L extends Payload, H extends Payload> {
     });
   }
 
-  /** The history payload in memory, once its request answers (null: none, or it failed). */
+  /** The history payload in memory, once its request answers; after a failed or dropped request, the visit's last
+   *  good payload (null: none ever landed). A half that failed is asked for again first once its retry window has
+   *  passed, so a refresh restarts it with no keystroke; before any half failed nothing starts early (71783-F3). */
   async held(): Promise<H | null> {
+    if (this.retryAt) this.load();
     for (;;) {
       const p = this.hist;
       const v = p ? await p : null;
-      if (this.hist === p) return v;
+      if (this.hist === p) return v ?? this.lastHist;
     }
   }
 
@@ -157,6 +168,15 @@ export class SearchPair<L extends Payload, H extends Payload> {
       hist = p ? await p : null;
       if (this.hist === p) break;
     }
+    if (!hist && this.lastHist) {
+      // The request failed or was dropped, but the visit holds a good payload: the delta is patched into it, and
+      // the dropped request stays dropped, so load() still asks for the half again (finding 71783-F3).
+      const patched = patch(this.lastHist);
+      if (!patched) return null;
+      this.lastHist = patched;
+      const lib = (this.lib ? await this.lib : null) ?? this.d.stored().lib;
+      return { lib, hist: patched };
+    }
     if (!hist) {
       this.hist = null;
       this.histGen++;
@@ -167,6 +187,7 @@ export class SearchPair<L extends Payload, H extends Payload> {
     if (!patched) return null;
     this.hist = Promise.resolve(patched);
     this.histPatched = patched;
+    this.lastHist = patched;
     // A failed library half answers from the browser's copy, as in the settle: the settle clears
     // the failed half's ref for its retry, and a patch after it built the set without every
     // never-played library song until the retry landed (F3b, lane 7657).
