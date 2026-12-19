@@ -6,6 +6,7 @@ import { currentMode } from "@/lib/budget/mode";
 import { NOW_PLAYING_MIN_POLL_MS } from "@/lib/budget/modes";
 import { meteredBody } from "@/lib/budget/request-meter";
 import { memoizedNowPlaying, rememberNowPlaying } from "@/lib/now-playing-memo";
+import { allowUserCall, FRESH_NOW_PLAYING_LIMIT } from "@/lib/user-bucket";
 
 // Live "what's playing right now". Returns { playing: null } when no track is loaded (nothing,
 // an episode, a local file) or there's no active device — never stale/last-played data; a paused
@@ -57,8 +58,13 @@ export async function GET(req?: Request) {
   const floor = currentMode().then((m) => NOW_PLAYING_MIN_POLL_MS[m]);
   // `?fresh=1`: the poll after an in-app play, pause or Save Queue walk, and the re-ask that
   // confirms an empty answer. The memo's answer predates what the tab is checking, so it reads
-  // Spotify (and still writes the memo). Bounded by user actions (code review 0156 H2).
-  const fresh = !!req && new URL(req.url).searchParams.get("fresh") === "1";
+  // Spotify (and still writes the memo). Bounded by user actions (code review 0156 H2), and by a
+  // per-user window: past ten a minute it reads as a plain poll, so a stuck tab or a script gets
+  // the memo instead of one /me/player call per request (lane 71750, 71735 finding 6).
+  const fresh =
+    !!req &&
+    new URL(req.url).searchParams.get("fresh") === "1" &&
+    allowUserCall("now-playing-fresh", uid, now, FRESH_NOW_PLAYING_LIMIT.limit, FRESH_NOW_PLAYING_LIMIT.windowMs);
   const memo = fresh ? null : memoizedNowPlaying(uid, now);
   if (memo) return reply(memo.playing, uid, await floor);
   try {
