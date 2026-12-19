@@ -86,8 +86,12 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
   resetSent();
 });
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllGlobals();
+  // A refusing-store case that failed midway leaves the table renamed; the next case needs it.
+  const c = await rawClient();
+  const off = await c.execute("SELECT 1 FROM sqlite_master WHERE name = 'api_log_off'");
+  if (off.rows.length) await c.execute("ALTER TABLE api_log_off RENAME TO api_log");
 });
 
 describe("R2: telemetry rows ride the meter's flush", () => {
