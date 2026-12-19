@@ -623,8 +623,9 @@ turns it off) and every query logs one console line:
 [lb-perf] “bitter” rows=6 paint=18ms art1=18ms artAll=18ms stats=276ms index=memory
 ```
 
-All times are from the **last keystroke** (each keystroke supersedes the previous probe, so a
-burst of typing reports the wait after you stopped). `paint` = rows on screen, `art1` / `artAll`
+All times are from the **keystroke that produced the query**. A probe still waiting when the
+next keystroke lands logs nothing; one that finished first has logged its line, so a burst of
+typing can log one line per keystroke. `paint` = rows on screen, `art1` / `artAll`
 = first and last album image of the VISIBLE rows (off-screen rows are `loading="lazy"` and never
 fetch at all), `stats` = the frame the rows are complete (at once on the payload path, when the
 server fallback answers otherwise), `index` = where the query was answered

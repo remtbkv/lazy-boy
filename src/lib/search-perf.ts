@@ -38,9 +38,9 @@ export type IndexStatus = "memory" | "idb" | "fetching" | "fallback";
  *  screen and its stats mark lands (stats = the frame the rows are complete: at once on the
  *  payload path, when the server fallback answers otherwise), then log a single line.
  *
- *  Returns a cancel function. Each keystroke supersedes the previous probe, so only the LAST
- *  one in a burst survives to log — which is what makes the numbers read as "after I stopped
- *  typing". A cancelled probe logs nothing.
+ *  Returns a cancel function, which the next keystroke calls. A probe still waiting when the
+ *  next keystroke lands logs nothing; one that finished first has logged its line, so a burst
+ *  of typing can log one line per keystroke.
  *
  *  The DOM contract is four data attributes on the results container (den-home.tsx):
  *  `data-search-results`, `data-query` (which query the DOM currently reflects — without it a
@@ -134,13 +134,15 @@ export function startSearchProbe(query: string, index: IndexStatus): () => void 
       }
       if (shown.length > 0 && times.every((t) => t != null)) {
         // Hold for a few frames: rows can still be arriving, and an early "all done" on the
-        // first row alone would be a lie.
+        // first row alone would be a lie. Recomputed every frame until the line is logged, so a
+        // cover that appears or loads after the hold is counted too.
         stable = shown.length === lastTracked ? stable + 1 : 0;
         lastTracked = shown.length;
-        if (stable >= 3 && artAll == null) artAll = Math.max(...(times as number[]));
+        artAll = stable >= 3 ? Math.max(...(times as number[])) : null;
       } else {
         stable = 0;
         lastTracked = shown.length;
+        artAll = null;
       }
       const artDone = shown.length === 0 ? answered : artAll != null;
       // Our rows are on screen, so wait for their paint mark too: a failed fallback search with

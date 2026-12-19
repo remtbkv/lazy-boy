@@ -751,7 +751,8 @@ export function DenHome({
   // Opt-in timing readout (lib/search-perf.ts): one console line per query, off unless the
   // `lb-perf` flag is set. Keyed on the query and the mode, not on the data — the search effect below also re-runs when
   // its data lands, and restarting the probe there would mean it never finished. Each keystroke
-  // supersedes the previous probe, so what gets logged is the wait after the last one.
+  // cancels the previous probe: one still waiting logs nothing, one that finished first has
+  // logged its line.
   useEffect(() => {
     if (!searchPerfEnabled() || !query.trim()) return;
     return startSearchProbe(query.trim(), indexStatus.current);
