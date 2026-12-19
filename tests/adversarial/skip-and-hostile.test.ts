@@ -191,7 +191,9 @@ describe("backfill rows (context_type = 'backfill')", () => {
     await store.recordPlays([backfill("cat1")]);
     await store.recordPlays([play("real1", iso(BASE), 200_000), play("real2", iso(BASE + 600_000), 200_000)]);
 
-    expect((await store.searchHistory("")).map((t) => t.id)).toContain("cat1");
+    // Lane 71486 (Codex review item 12): the empty query is the refresh's delta of new plays only, and a
+    // catalog row is no new play; the name search below still finds it.
+    expect((await store.searchHistory("")).map((t) => t.id)).not.toContain("cat1");
     expect((await store.searchHistory("Song cat1")).map((t) => t.id)).toEqual(["cat1"]);
     expect((await store.getAllTimePlays(500)).map((t) => t.id)).toContain("cat1");
     const idx = await store.getHistoryIndex("v");

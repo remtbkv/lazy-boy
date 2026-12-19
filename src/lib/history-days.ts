@@ -48,7 +48,9 @@ export function buildDays(
   offsetMin: number = -new Date().getTimezoneOffset(),
 ): MemoryDays {
   const localDay = localDayOf(offsetMin);
-  const { rows, playRows } = collectDays(hist, latestSources(hist), 0, hist.plays.length, localDay);
+  // The memo buildDay reads, so a later buildDay on this payload does not walk every play again (Codex review
+  // item 14: one source lookup per merged generation).
+  const { rows, playRows } = collectDays(hist, memoLatestSources(hist), 0, hist.plays.length, localDay);
   // Plays arrive newest-first, so each day's per-play list is already newest-first.
   // `newest` from the first play whose track REF RESOLVES — an unresolvable head play
   // named a frontier day the payload holds no rows for (wave-3 suite, C).

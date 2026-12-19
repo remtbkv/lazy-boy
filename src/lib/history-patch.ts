@@ -28,6 +28,10 @@ export type NewPlayRow = {
   durationMs: number | null;
   lastPlayed: string; // this play's ISO timestamp (searchHistory returns one row per play)
   source: string | null;
+  /** The play's plays.listened_ms (the refresh delta selects it, lane 71486): a number makes the patched play
+   *  [t, m, s, 0, listenedS] like a merged month play; null (not yet ruled) makes it [t, m, s, 0], pending, with no
+   *  seconds; absent keeps the three-slot play. */
+  listenedMs?: number | null;
 };
 
 /** Returns a NEW payload with `newPlays` (newest-first, as searchHistory returns them)
@@ -64,7 +68,7 @@ export function patchHistoryPayload(
   );
   const seen = new Set(out.plays.map(([t, m]) => `${idxKey[t] ?? t}:${m}`));
 
-  const fresh: [number, number, number][] = [];
+  const fresh: HistoryPayloadShape["plays"] = [];
   for (const p of newPlays) {
     const key = `${p.artist.toLowerCase()}\n${p.name.toLowerCase()}`;
     let t = trackAt.get(key);
@@ -84,7 +88,12 @@ export function patchHistoryPayload(
     const id = `${key}:${minute}`;
     if (seen.has(id)) continue;
     seen.add(id);
-    fresh.push([t, minute, intern(out.sources, p.source)]);
+    // A play with its listened seconds is [t, m, s, 0, listenedS]; a pending one (null) [t, m, s, 0]; a row
+    // without the field keeps the three slots (P3, lane 71486).
+    const play: HistoryPayloadShape["plays"][number] = [t, minute, intern(out.sources, p.source)];
+    if (typeof p.listenedMs === "number") play.push(0, Math.round(p.listenedMs / 1000));
+    else if (p.listenedMs === null) play.push(0);
+    fresh.push(play);
   }
   if (fresh.length === 0) return out;
   // Newest-first is a CONTRACT every consumer leans on (buildDays derives latestSource,

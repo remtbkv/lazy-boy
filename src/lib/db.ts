@@ -146,6 +146,9 @@ export type TrackStats = {
   lastPlayed: string;
   firstPlayed: string;
   source: string | null; // where it was played from on the MOST RECENT play
+  /** plays.listened_ms, on searchHistory's empty-query rows only (the refresh delta, lane 71486); null while the
+   *  play is not yet ruled. */
+  listenedMs?: number | null;
 };
 
 export type DayStats = {
@@ -1177,16 +1180,11 @@ async function getHistoryManifest(u: UserDb): Promise<HistoryManifest> {
 
 /** Insert plays, deduped on (track, played_at). Returns how many were new. */
 async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
+  // [Lane 71601: main's empty harvest also reads alltime_dirty (lane 71492, Codex review item 2). This
+  // line sends no statement for an empty list (tests/isolation/open.test.ts T8 pins it), so a flag left
+  // set is settled by the next harvest with rows, which reads it with its diff reads (dirtyAtRead).]
+  if (plays.length === 0) return 0;
   const client = await u.client();
-  // [Lane 71601, porting lane 71492 (Codex review item 2): this line's empty harvest stamps nothing
-  // and returns, as before, after one read of meta.alltime_dirty: a flag a cut-off call or a raced
-  // recompute left set is settled here too (the recompute rules every pending play first), not only
-  // on a tick that lands a play.]
-  if (plays.length === 0) {
-    const dirty = await client.execute("SELECT value FROM meta WHERE key = 'alltime_dirty'");
-    if (dirty.rows.length > 0) await recomputeAllTimeStats(u);
-    return 0;
-  }
   // Diff before writing: the sync hands us the same ~50 recently-played rows every couple
   // of minutes, and blindly upserting them burned ~50 billed row writes per tick on
   // identical data. Two small indexed reads find what actually changed; a no-change tick
@@ -1821,23 +1819,28 @@ const SELECT_TRACK = `
 
 // One row per individual play (no GROUP BY): each listen keeps its own timestamp and the
 // context it was played from. `lastPlayed` carries that single play's time; `plays` is 1.
-const SELECT_PLAY = `
+const selectPlay = (extra = "") => `
   SELECT t.id, t.name, t.artist, t.uri, t.album, t.album_image AS albumImage,
     t.duration_ms AS durationMs, 1 AS plays,
     p.played_at AS lastPlayed, p.played_at AS firstPlayed,
-    ${sourceExpr("p", "c")} AS source
+    ${sourceExpr("p", "c")} AS source${extra}
   FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
     LEFT JOIN contexts c ON c.uri = p.context_uri`;
+const SELECT_PLAY = selectPlay();
 
 /** Search history by track name or artist; "" returns most recently played. Returns each
  *  play as its own row (not collapsed into a per-song count), newest first, so you see the
- *  actual time of every listen. */
+ *  actual time of every listen. The "" rows are the refresh delta Home patches its history
+ *  with (lane 71486, Codex review item 12): real plays only, each with its listened_ms, so a
+ *  patched play is [t, m, s, 0, listenedS] like a merged month play, and a catalog row stamped
+ *  inside the window is not taken for a new play. */
 async function searchHistory(u: UserDb, query: string, limit = 300): Promise<TrackStats[]> {
   const client = await u.client();
   const q = query.trim();
   if (!q) {
     const res = await client.execute({
-      sql: `${SELECT_PLAY} WHERE ${NOT_SKIPPED} ORDER BY p.played_at DESC LIMIT ?`,
+      sql: `${selectPlay(", p.listened_ms AS listenedMs")} WHERE ${NOT_SKIPPED} AND ${NOT_BACKFILL}
+            ORDER BY p.played_at DESC LIMIT ?`,
       args: [limit],
     });
     return plainRows(res.rows) as unknown as TrackStats[];

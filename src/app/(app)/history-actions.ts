@@ -4,6 +4,7 @@ import { unstable_rethrow } from "next/navigation";
 import { requireActionUser } from "@/lib/require-user";
 import { forUser, ledgerAdd, type DayStats, type StoredPlaylist, type TrackStats, type UserStore } from "@/lib/db";
 import { DAILY_STATS_DAYS } from "@/lib/history-days";
+import type { HistoryManifest } from "@/lib/history-segments";
 import { HISTORY_REFRESH_EXTRA_ROWS } from "@/lib/read-costs";
 import { tzOffsetMinutes } from "@/lib/tz";
 import { allowUserCall, SEARCH_PLAYS_LIMIT } from "@/lib/user-bucket";
@@ -84,6 +85,11 @@ export type HistoryRefresh = {
    *  client can patch its in-memory search index instantly — the server payload only rebuilds
    *  every 10 min (db.ts, the slow marker). An indexed read bounded by the delta. */
   newPlays: TrackStats[] | null;
+  /** Home's segment manifest, read after the delta (so every play the delta carries is inside the versions it
+   *  names), when the client asks for it (a tab catching up): Home replaces the segments whose version or count
+   *  moved, which the minute patch cannot reconcile (a late insert below the held head, a play ruled skipped, a
+   *  renamed track; lane 71486, Codex review item 12). */
+  manifest?: HistoryManifest;
 };
 
 const NO_REFRESH: HistoryRefresh = {
@@ -119,6 +125,8 @@ export async function refreshHistoryAction(
   // returned in `newPlays` is computed against THIS: a play the cron tick stored seconds
   // earlier is missing from the client's index until then.
   sinceMinute: number | null = null,
+  // Whether to answer with the segment manifest too (HistoryRefresh.manifest).
+  wantManifest = false,
 ): Promise<HistoryRefresh> {
   // A refused caller gets the empty answer rather than a redirect mid-render.
   const store = await gated();
@@ -129,29 +137,37 @@ export async function refreshHistoryAction(
     // is charged here — the strip, the day and the all-time list below are ledgered under
     // their own readers, and counting them twice would hide a real residual.
     void ledgerAdd("history_refresh", HISTORY_REFRESH_EXTRA_ROWS).catch(() => {});
+    // The plays the client's index is missing, for its instant search patch.
+    // searchHistory with an empty query is "newest N plays, one row each" via
+    // idx_plays_played_at, so the steady-state cost is a 1-row head check and a delta
+    // fetch only runs when there is one — bounded by the delta, never a scan.
+    const newPlaysRead = (async (): Promise<TrackStats[] | null> => {
+      if (sinceMinute == null) return null;
+      const head = await store.searchHistory("", 1);
+      const newest = head[0] ? Math.floor(Date.parse(head[0].lastPlayed) / 60000) : null;
+      // `>=` on the boundary minute, not `>`: a second play landing in the SAME minute
+      // the client already holds was strictly-greater-filtered out of every delta and
+      // stayed missing until the next cold payload (audit 2026-08-19, T2.5). The client
+      // patch dedupes on (identity, minute), so re-delivering the boundary is free.
+      if (newest == null || newest < sinceMinute) return null;
+      const rows = await store.searchHistory("", 50);
+      const fresh = rows.filter(
+        (r) => Math.floor(Date.parse(r.lastPlayed) / 60000) >= sinceMinute,
+      );
+      return fresh.length > 0 ? fresh : null;
+    })();
+    // After the delta's reads, so the versions cover every play it carries. A failed read answers no manifest:
+    // Home keeps the one it has.
+    const manifestRead = newPlaysRead
+      .catch(() => null)
+      .then(() => (wantManifest ? store.getHistoryManifest() : undefined))
+      .catch(() => undefined);
     const tz = await tzOffsetMinutes(store);
-    const [daily, allTime, newPlays] = await Promise.all([
+    const [daily, allTime, newPlays, manifest] = await Promise.all([
       store.getDailyStats(tz, Math.max(14, Math.min(days, 100000))),
       store.getAllTimeStats(),
-      // The plays the client's index is missing, for its instant search patch.
-      // searchHistory with an empty query is "newest N plays, one row each" via
-      // idx_plays_played_at, so the steady-state cost is a 1-row head check and a delta
-      // fetch only runs when there is one — bounded by the delta, never a scan.
-      (async (): Promise<TrackStats[] | null> => {
-        if (sinceMinute == null) return null;
-        const head = await store.searchHistory("", 1);
-        const newest = head[0] ? Math.floor(Date.parse(head[0].lastPlayed) / 60000) : null;
-        // `>=` on the boundary minute, not `>`: a second play landing in the SAME minute
-        // the client already holds was strictly-greater-filtered out of every delta and
-        // stayed missing until the next cold payload (audit 2026-08-19, T2.5). The client
-        // patch dedupes on (identity, minute), so re-delivering the boundary is free.
-        if (newest == null || newest < sinceMinute) return null;
-        const rows = await store.searchHistory("", 50);
-        const fresh = rows.filter(
-          (r) => Math.floor(Date.parse(r.lastPlayed) / 60000) >= sinceMinute,
-        );
-        return fresh.length > 0 ? fresh : null;
-      })(),
+      newPlaysRead,
+      manifestRead,
     ]);
     const day =
       want === "latest"
@@ -165,7 +181,7 @@ export async function refreshHistoryAction(
         : day
           ? await store.getPlaysByDay(day, tz)
           : null;
-    return { ok: true, added: 0, daily, allTime, day, tracks, newPlays };
+    return { ok: true, added: 0, daily, allTime, day, tracks, newPlays, ...(manifest ? { manifest } : {}) };
   } catch (e) {
     // A missing/expired session throws a redirect — let it through rather than reporting it
     // as a failed sync.

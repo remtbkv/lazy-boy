@@ -37,6 +37,8 @@ import {
   writeStored,
   type Kind,
 } from "@/lib/search-cache";
+import { SegmentHistory } from "@/lib/search-pair";
+import type { HistoryManifest } from "@/lib/history-segments";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { useUid } from "@/components/user-context";
@@ -186,13 +188,17 @@ const fetchPayload = <T,>(
   uid: string,
   ok: (d: unknown) => boolean,
   keep: (text: string, d: T) => void,
+  // When given, the parse waits for it (Home's idle callback: a request started at mount must not parse
+  // during hydration, multi-user PLAN §9.2; lane 71486).
+  idle?: (cb: () => void) => void,
 ): Promise<T | null> =>
   fetch(url)
     .then((r) => {
       clearIfSignedOut(r, uid);
       return r.ok ? r.text() : Promise.reject(new Error(String(r.status)));
     })
-    .then((text) => {
+    .then(async (text) => {
+      if (idle) await new Promise<void>((done) => idle(done));
       const d: unknown = JSON.parse(text);
       if (!bodyIsFor(d, uid)) throw new Error(`${url}: a payload for another user`);
       if (!ok(d)) throw new Error(`${url}: unrecognised payload shape`);
@@ -200,6 +206,17 @@ const fetchPayload = <T,>(
       return d as T;
     })
     .catch(() => null);
+
+/** Run `cb` when the main thread is idle: where the payloads are parsed and merged once their bodies land, so the
+ *  work never competes with hydration (multi-user PLAN §9.2). A zero timer where requestIdleCallback is missing
+ *  (Safari): the bodies land after a network round trip, past the first paint. */
+function onIdle(cb: () => void): void {
+  const w = window as Window & {
+    requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+  };
+  if (w.requestIdleCallback) w.requestIdleCallback(() => cb(), { timeout: 2000 });
+  else setTimeout(cb, 0);
+}
 
 /** Merge the two payloads into the searchable set. Either may be missing — each payload is
  *  self-contained, so the library alone gives songs with no play data and the history alone
@@ -305,11 +322,14 @@ export function DenHome({
   allTime: initialAllTime,
   initialDay,
   initialTracks,
+  manifest = null,
 }: {
   daily: DayStats[];
   allTime: { plays: number; durationMs: number; since: string | null };
   initialDay: string;
   initialTracks: TrackStats[];
+  /** The history segments' manifest (page.tsx); null when its read failed: the single history body then loads. */
+  manifest?: HistoryManifest | null;
 }) {
   const uid = useUid();
   // ---- Day selection (client cache, one action call per uncached day) ----
@@ -635,6 +655,15 @@ export function DenHome({
   const markIdb = useRef(false);
   const libReq = useRef<Promise<LibraryPayload | null> | null>(null);
   const histReq = useRef<Promise<HistoryPayload | null> | null>(null);
+  // With a manifest on the page the history half is the monthly segments (search-pair.ts SegmentHistory, P3, lane
+  // 71486): one browser record per segment, the missing or moved ones requested at mount, parsed and merged on idle.
+  // Without one (its read failed), the single history body, as before P3. A stored segment that matches the page's
+  // manifest is as fresh as the server's and counts toward the history half (SegmentHistory.fetch), so a visit whose
+  // every segment is stored still reaches history-ready with no request (Codex review item 11); a stored segment of
+  // an older version still feeds search only (SegmentHistory.read).
+  const segments = useRef<SegmentHistory | null>(null);
+  // The page's manifest, read by the mount effect below (a later render's prop is the same page's).
+  const mountManifest = useRef(manifest);
   // Whether `entries` can be trusted about PLAYS. False when the library half loaded and the
   // history half did not: the set then finds songs but knows nothing about listening, and a
   // row that renders "Never played" off it is stating a fact it does not have. Rem hit exactly
@@ -666,37 +695,11 @@ export function DenHome({
     if (libReq.current && histReq.current) return;
     // A set built from the browser's copy is already answering; it stays "idb" until this lands.
     if (!libReq.current && indexStatus.current !== "idb") indexStatus.current = "fetching";
-    // The validators are search-cache.ts's, so a stored body is held to the same checks. Every
-    // route body carries its version as `v` (api/search/*/route.ts).
-    const keep = (kind: Kind) => (text: string, d: unknown) => {
-      const v = (d as { v?: string | null }).v ?? null;
-      void writeStored(idbKV(uidRef.current), slotFor(uidRef.current, kind), v, text);
-    };
-    libReq.current ??= fetchPayload<LibraryPayload>(
-      "/api/search/library",
-      uidRef.current,
-      libraryOk,
-      keep("library"),
-    );
-    histReq.current ??= fetchPayload<HistoryPayload>(
-      "/api/search/history",
-      uidRef.current,
-      historyOk,
-      keep("history"),
-    );
-    const [lib, hist] = [libReq.current, histReq.current];
-    void Promise.all([lib, hist]).then(([l, h]) => {
-      // A refresh that found new plays drops the history request to force a re-fetch; ignore a
-      // pair that was superseded while in flight.
-      if (libReq.current !== lib || histReq.current !== hist) return;
-      // home-recovery.ts settlePayloads owns the rules: a failed half drops its ref and arms a
-      // retry; both failed or both EMPTY → server fallback (an empty set is truthy and used to
-      // render "No songs match" for the visit, audit 2026-08-19 T2.6), keeping any earlier
-      // successful build; the library half alone cannot answer "have I played this", so it
-      // says so rather than rendering its silence as "never".
-      // settleWithStored adds the browser's copy: it answers a half the network failed to
-      // deliver (the retry still runs for that half).
-      const s = settleWithStored(l, h, stored.current.lib, stored.current.hist);
+    // One settle of the payload pair into the page's state (home-recovery.ts settleWithStored owns the rules).
+    const applySettle = (
+      s: ReturnType<typeof settleWithStored<LibraryPayload, HistoryPayload>>,
+      h: HistoryPayload | null,
+    ) => {
       indexStatus.current = s.status;
       if (s.clearLib) libReq.current = null;
       if (s.clearHist) histReq.current = null;
@@ -709,6 +712,51 @@ export function DenHome({
       // The history half also feeds the day list (buildDays). Only set on success: a failed
       // history fetch must leave an earlier payload — and the days derived from it — standing.
       if (h) setHistory(h);
+    };
+    // The validators are search-cache.ts's, so a stored body is held to the same checks. Every
+    // route body carries its version as `v` (api/search/*/route.ts).
+    const keep = (kind: Kind) => (text: string, d: unknown) => {
+      const v = (d as { v?: string | null }).v ?? null;
+      void writeStored(idbKV(uidRef.current), slotFor(uidRef.current, kind), v, text);
+    };
+    const seg = segments.current;
+    libReq.current ??= fetchPayload<LibraryPayload>(
+      "/api/search/library",
+      uidRef.current,
+      libraryOk,
+      keep("library"),
+      seg ? onIdle : undefined,
+    );
+    const histStarting = !histReq.current;
+    histReq.current ??= seg
+      ? seg.fetch()
+      : fetchPayload<HistoryPayload>("/api/search/history", uidRef.current, historyOk, keep("history"));
+    const [lib, hist] = [libReq.current, histReq.current];
+    // The history half settles on its own when it lands first (multi-user PLAN §9.2, lane 71486): the day list
+    // needs only the history, so history-ready no longer waits for the library. The library half is still in
+    // flight, so it is answered by the browser's copy, neither dropped nor retried; the pair settles again on
+    // both below. A failed history half waits for that settle, which drops it and arms the retry.
+    let libLanded = false;
+    void lib.then(() => (libLanded = true));
+    if (histStarting) {
+      void hist.then((h) => {
+        if (libLanded || !h || libReq.current !== lib || histReq.current !== hist) return;
+        const s = settleWithStored(stored.current.lib, h, stored.current.lib, stored.current.hist);
+        applySettle({ ...s, clearLib: false, armRetry: false }, h);
+      });
+    }
+    void Promise.all([lib, hist]).then(([l, h]) => {
+      // A refresh that found new plays drops the history request to force a re-fetch; ignore a
+      // pair that was superseded while in flight.
+      if (libReq.current !== lib || histReq.current !== hist) return;
+      // home-recovery.ts settlePayloads owns the rules: a failed half drops its ref and arms a
+      // retry; both failed or both EMPTY → server fallback (an empty set is truthy and used to
+      // render "No songs match" for the visit, audit 2026-08-19 T2.6), keeping any earlier
+      // successful build; the library half alone cannot answer "have I played this", so it
+      // says so rather than rendering its silence as "never".
+      // settleWithStored adds the browser's copy: it answers a half the network failed to
+      // deliver (the retry still runs for that half).
+      applySettle(settleWithStored(l, h, stored.current.lib, stored.current.hist), h);
     });
   };
 
@@ -728,9 +776,21 @@ export function DenHome({
     // (userStorageName), and a body whose `u` is anyone else's is dropped (readStored).
     const key = uidRef.current;
     const kv = idbKV(key);
+    // With a manifest, the segment loader lists the browser's segment records here, at mount, and its read() is
+    // the stored copy for search; the single history body's record is deleted (search-cache.ts readStoredSegments).
+    if (mountManifest.current && !segments.current) {
+      segments.current = new SegmentHistory({
+        uid: key,
+        manifest: mountManifest.current,
+        kv,
+        fetch: (url) => fetch(url),
+        idle: onIdle,
+      });
+    }
+    const seg = segments.current;
     void Promise.all([
       readStored<LibraryPayload>(kv, slotFor(key, "library"), libraryOk),
-      readStored<HistoryPayload>(kv, slotFor(key, "history"), historyOk),
+      seg ? seg.read() : readStored<HistoryPayload>(kv, slotFor(key, "history"), historyOk),
     ]).then(([l, h]) => {
       stored.current = { lib: l, hist: h };
       // Same rules as the network pair: nothing or nothing but empties → no set from it.
@@ -764,7 +824,16 @@ export function DenHome({
   // history half too, so this fetch is what ends the page's dependence on the store, whether or
   // not anyone types. Both halves start here — the day list needs one of them, and splitting
   // the start would just move the library's build cost onto the first keystroke again.
+  //
+  // With the segments (a manifest on the page), both requests start HERE, at mount: the server
+  // answers from the Data Cache or one month's rows, and the wait before the first byte was the
+  // idle callback's (multi-user PLAN §9.2). What the idle callback protected, hydration, is kept
+  // safe by parsing and merging there instead (SegmentHistory, fetchPayload's `idle`).
   useEffect(() => {
+    if (segments.current) {
+      loadIndex();
+      return;
+    }
     const w = window as Window & {
       requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
       cancelIdleCallback?: (h: number) => void;
@@ -834,7 +903,7 @@ export function DenHome({
     selRef.current = selected;
   }, [selected]);
 
-  const doRefresh = useRef<(force?: boolean) => Promise<void>>(async () => {});
+  const doRefresh = useRef<(force?: boolean, catchUp?: boolean) => Promise<void>>(async () => {});
   // Ordering guard: three independent triggers (track change + its 4s echo, the 120s
   // interval, visibilitychange) used to run doRefresh concurrently with no sequencing —
   // the slower run could land LAST with staler rows, resurrecting provisionals the faster
@@ -846,7 +915,7 @@ export function DenHome({
   // ambient triggers (interval, visibility) skip if a refresh ran in the last 45s.
   const lastRefreshAt = useRef(0);
   useEffect(() => {
-    doRefresh.current = async (force = false) => {
+    doRefresh.current = async (force = false, catchUp = false) => {
       // 45 s normally; under the budget's economy and freeze, /api/sync's interval (sync-interval.ts).
       if (!force && Date.now() - lastRefreshAt.current < ambientGapMs(45_000)) return;
       lastRefreshAt.current = Date.now();
@@ -860,7 +929,20 @@ export function DenHome({
       // back exactly the plays the index is missing — including ones the cron tick synced
       // (those return added=0 here and would otherwise slip through until the next payload).
       const held = histReq.current ? await histReq.current : null;
-      const r = await refreshHistoryAction(want, daily.length, held?.plays[0]?.[1] ?? null);
+      const since = held?.plays[0]?.[1] ?? null;
+      // A tab catching up (visible again) asks for the segment manifest too: what the minute patch
+      // below cannot reconcile (a late insert below the held head, a play ruled skipped, a renamed
+      // track) moves a segment's version, and the segments that moved are fetched again (Codex
+      // review item 12, lane 71486).
+      const seg = segments.current;
+      const r = seg && catchUp
+        ? await refreshHistoryAction(want, daily.length, since, true)
+        : await refreshHistoryAction(want, daily.length, since);
+      // Segments that moved: the history half comes again, and only the moved ones are requested.
+      if (seg && r.manifest && seg.setManifest(r.manifest)) {
+        histReq.current = null;
+        loadIndex();
+      }
       // New plays the index is missing. The server payload only rebuilds every 10 min (the
       // slow marker), so a refetch would come back without them — instead PATCH the copy in
       // memory with the delta, and search knows the play instantly. The next cold load
@@ -1065,7 +1147,8 @@ export function DenHome({
     };
     id = setTimeout(tick, syncIntervalMs());
     const onVisible = () => {
-      if (document.visibilityState === "visible") void doRefresh.current();
+      // A catch-up: the refresh also brings the segment manifest (doRefresh).
+      if (document.visibilityState === "visible") void doRefresh.current(false, true);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {

@@ -78,10 +78,14 @@ export default async function HomePage() {
   // boxes the gate's call already filled; it is here for the greeting's name.
   // The capture line and the cooldown that explains a pause come from the user's sync_state and
   // the recently-played bucket's cooldown, one app-database statement (multi-user PLAN §7.10).
-  const [session, payload, capture] = await Promise.all([
+  // The history segments' manifest rides the page (multi-user PLAN §9.1, P3; lane 71486): one meta read beside the
+  // payload's, so Home knows at mount which segments its browser copy lacks. A failed read never takes the page
+  // down: Home then loads the single history body as before.
+  const [session, payload, capture, manifest] = await Promise.all([
     auth(),
     store.getHomePayload().catch(() => null),
     readCapture(user.uid).catch(() => null),
+    store.getHistoryManifest().catch(() => null),
   ]);
   const cooldownUntil = capture?.rpCooldownUntil ?? 0;
   const captureHealth = capture?.health ?? null;
@@ -130,6 +134,7 @@ export default async function HomePage() {
             allTime={{ plays: allTime.plays, durationMs: allTime.durationMs, since: allTime.since }}
             initialDay={initialDay}
             initialTracks={initialTracks}
+            manifest={manifest}
           />
         </div>
       </main>
