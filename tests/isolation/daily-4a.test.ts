@@ -36,11 +36,14 @@ beforeEach(async () => {
 afterEach(() => {
   db.close();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
 describe("the deletion chores", () => {
   beforeEach(async () => {
+    // Friends exist under SIGNUPS=invite; the freeze holds day 4 (71736 F3, tests/lane71749-f3-freeze-holds-day4.test.ts).
+    vi.stubEnv("SIGNUPS", "invite");
     const rows: [string, string, number, boolean?][] = [
       ["aaaaaaaaaaaa", "revoked", NOW - 10 * DAY, true], // the admin, revoked long ago: never
       ["bbbbbbbbbbbb", "revoked", NOW - 3 * DAY], // day 4

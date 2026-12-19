@@ -5,8 +5,9 @@
 //   - deletion retries: every `deleting` user through the deletion job until it answers done;
 //   - day 4 of `revoked` (§5.4 step 5): a friend whose grant was confirmed revoked three days
 //     after the first failure is deleted, unless a `grant-wide` event stands (no automatic
-//     deletion during an app-wide event) or they signed in again (the job refuses a row no longer
-//     `revoked`, and its compare-and-set covers a sign-in after that read); one
+//     deletion during an app-wide event), SIGNUPS=owner stands (the freeze refuses the friend's
+//     sign-in, the one way to stop the clock) or they signed in again (the job refuses a row no
+//     longer `revoked`, and its compare-and-set covers a sign-in after that read); one
 //     whose first failure had another user's (or the admin's) within 24 hours either side was part
 //     of an app-wide event however the failures were ordered, and goes back to needs_reconnect;
 //   - the 14-day invite expiry: an unclaimed invite withdrawn, its databases destroyed (withdrawInvite);
@@ -22,6 +23,7 @@ import { ensureCronJobsEnabled } from "@/lib/cronjob-jobs";
 import { DELETED_ROW_SWEEP_MS, LEASE_WINDOW_MS, type DeletionOutcome } from "@/lib/deletion";
 import { deleteAccount, purgeDeparted, withdrawExpiredInvite } from "@/lib/deletion-runtime";
 import { GRANT_WIDE_HOLD_MS, GRANT_WINDOW_MS, REVOKED_DELETE_AFTER_MS } from "@/lib/grant-policy";
+import { signupsMode } from "@/lib/identity";
 
 export type Chore = [name: string, run: () => Promise<unknown>];
 
@@ -74,7 +76,14 @@ export function phase4aChores(deps: DailyDeps = runtime): Chore[] {
         const waiting: string[] = [];
         const retried = await each(c.deleting, (uid) => deps.deleteAccount(uid), waiting);
         for (const uid of c.revokedWide) await moveStatus(uid, "revoked", "needs_reconnect", now);
-        const day4 = c.grantWideRecent > 0 ? (c.revokedDue.length ? "held:grant-wide" : "none") : await each(c.revokedDue, (uid) => deps.deleteAccount(uid, "revoked"), waiting);
+        // Under SIGNUPS=owner (the freeze) a friend's sign-in is refused, so a revoked friend cannot
+        // reconnect to stop the clock: no day-4 deletion while it stands (71736 F3).
+        const held = c.grantWideRecent > 0 ? "held:grant-wide" : signupsMode() === "owner" ? "held:signups-owner" : null;
+        const day4 = held
+          ? c.revokedDue.length
+            ? held
+            : "none"
+          : await each(c.revokedDue, (uid) => deps.deleteAccount(uid, "revoked"), waiting);
         const invites = await each(c.invitesExpired, deps.withdrawInvite);
         // A deletion this run started waits out the lease window before its last step; finish it
         // in this run, once, rather than leave it `deleting` until tomorrow's, past the health

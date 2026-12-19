@@ -129,6 +129,8 @@ describe("T14 through the tick", () => {
   it("a revocation with no other failure within 24 hours either side is still deleted on day 4", async () => {
     await ticks([X], [NOW, NOW + 11 * MIN]);
     await markGrantDead(Y, NOW + 25 * 60 * MIN);
+    // Friends exist under SIGNUPS=invite; the freeze holds day 4 (71736 F3).
+    vi.stubEnv("SIGNUPS", "invite");
     const d = dayFour(NOW + 3 * DAY + 60 * MIN);
     await d.run();
     expect(d.deleted).toEqual([X]);
