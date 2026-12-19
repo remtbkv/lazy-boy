@@ -104,7 +104,8 @@ export async function spotifyAccessTokenFor(uid: Uid): Promise<OwnedToken | unde
 
 /** spotifyAccessTokenFor without the swallow: undefined only when the user has no token row,
  *  and a failed read rejects. getSpotify needs the difference, because it answers undefined
- *  with a redirect to /login, which a store blip must never send (8024-5, lane 8074). */
+ *  with a redirect to /reconnect, which a store blip must never send (8024-5, lane 8074; lane
+ *  71786 F6 on the port line). */
 export async function readSpotifyAccessToken(uid: Uid): Promise<OwnedToken | undefined> {
   const t = await readTokensShared(uid);
   return t ? { uid: t.uid, accessToken: t.accessToken } : undefined;
