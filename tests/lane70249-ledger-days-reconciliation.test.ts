@@ -91,3 +91,32 @@ describe("labels and per-call figures", () => {
     expect(html.indexOf(">zz_new_path<")).toBeGreaterThan(html.indexOf(">day_plays<"));
   });
 });
+
+// Lane 71643 (finding 71361-8): ledger-days.tsx says "A reader with nothing on this day still
+// holds its line, dimmed", but no case read a row's class, so a negated dim test in the reader
+// block or `!row || ...` in the reserved block (present rows dimmed, absent ones at full
+// strength) passed the suite.
+/** The class tokens of a reader's `<tr>`. */
+function rowClass(html: string, reader: string): string[] {
+  const tr = html.match(new RegExp(`<tr([^>]*)><td[^>]*>${reader}</td>`));
+  return (tr?.[1].match(/class="([^"]*)"/)?.[1] ?? "").split(/\s+/).filter(Boolean);
+}
+
+describe("which rows are dimmed: a reader with nothing on the day, in each block", () => {
+  // day_plays and _platform_total have rows on D; sync_tick_steady and _residual have none.
+  const day = [r(D, "day_plays", 300, 3), r(D, "_platform_total", 500)];
+
+  it("the reader block dims the absent reader and draws the present one at full strength", async () => {
+    const html = await render(day);
+    expect(rowClass(html, "sync_tick_steady")).toContain("text-muted-foreground/50");
+    expect(rowClass(html, "day_plays")).not.toContain("text-muted-foreground/50");
+  });
+
+  it("the reserved block dims the absent row and leaves the present one muted, not dimmed", async () => {
+    const html = await render(day);
+    expect(rowClass(html, "_residual")).toContain("text-muted-foreground/50");
+    const present = rowClass(html, "_platform_total");
+    expect(present).toContain("text-muted-foreground");
+    expect(present).not.toContain("text-muted-foreground/50");
+  });
+});

@@ -127,3 +127,36 @@ describe("control: every day in the window has rows", () => {
     expect(p.dayPlays[3]).toBe("—");
   });
 });
+
+// Lane 71643 (finding 71361-9): page() reads no button state, so the Older chevron could stay
+// enabled on the oldest day (`index > days.length - 1`) and the suite still passed.
+/** Whether the pager button with this aria-label renders `disabled`. */
+function disabled(html: string, label: string): boolean | undefined {
+  const attrs = [...html.matchAll(/<button([^>]*)>/g)]
+    .map((m) => m[1])
+    .find((a) => a.includes(`aria-label="${label}"`));
+  return attrs === undefined ? undefined : /\sdisabled=""/.test(attrs);
+}
+
+describe("the chevrons at the ends of the window", () => {
+  const full = [row(D, 100), row(D1, 40), row(D2, 30)];
+
+  it("the newest page (index 0) disables Newer day and leaves Older day enabled", async () => {
+    const html = await render(full, 0);
+    expect(disabled(html, "Newer day")).toBe(true);
+    expect(disabled(html, "Older day")).toBe(false);
+  });
+
+  it("the middle page (index 1) leaves both enabled", async () => {
+    const html = await render(full, 1);
+    expect(disabled(html, "Newer day")).toBe(false);
+    expect(disabled(html, "Older day")).toBe(false);
+  });
+
+  it("the oldest page (index 2, the last) disables Older day and leaves Newer day enabled", async () => {
+    const html = await render(full, 2);
+    expect(page(html).pager).toBe("3/3");
+    expect(disabled(html, "Older day")).toBe(true);
+    expect(disabled(html, "Newer day")).toBe(false);
+  });
+});
