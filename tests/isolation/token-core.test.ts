@@ -113,7 +113,7 @@ describe("token core, two users in one process", () => {
       core.setTokens(B, { uid: A, accessToken: "at-secret", refreshToken: "rt-secret", expiresAt: FAR } as never),
     ).rejects.toThrow(/owner/);
     expect((await db.raw().execute("SELECT uid, code FROM events")).rows).toEqual([{ uid: B, code: "token-owner" }]);
-    expect(logged).toContain(`[isolation] token-owner uid=${B}`);
+    expect(logged).toContain("[isolation] token-owner"); // lane 71710: the uid is in the events row, never the log (main lane 71551)
     expect(logged.join("\n")).not.toMatch(/secret/);
     db.close();
     vi.restoreAllMocks();

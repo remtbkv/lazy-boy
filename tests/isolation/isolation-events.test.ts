@@ -20,22 +20,22 @@ afterEach(() => {
 });
 
 describe("reportIsolation", () => {
-  it("writes the events row, the telemetry row and the log line, with the uid and code only", async () => {
+  it("writes the events row, the telemetry row and the log line, with the uid in the events row only", async () => {
     await reportIsolation("cache-stamp", "bbbbbbbbbbbb");
     expect((await db.raw().execute("SELECT uid, code, alarmed FROM events")).rows).toEqual([
       { uid: "bbbbbbbbbbbb", code: "cache-stamp", alarmed: 0 },
     ]);
     const t = await (await rawClient()).execute("SELECT meta FROM client_metrics WHERE event = 'isolation'");
-    expect(t.rows.map((r) => r.meta)).toEqual(["cache-stamp|bbbbbbbbbbbb"]);
-    expect(logged[0]).toBe("[isolation] cache-stamp uid=bbbbbbbbbbbb");
+    expect(t.rows.map((r) => r.meta)).toEqual(["cache-stamp"]); // lane 71710: no uid in telemetry or logs (main lane 71551, DECIDED Q14); the events row keeps it
+    expect(logged[0]).toBe("[isolation] cache-stamp");
   });
 
   it("with the app database unreachable, still logs and still writes telemetry", async () => {
     vi.stubEnv("APP_DATABASE_URL", "libsql://not-allowed.example.invalid");
     await reportIsolation("decrypt", "aaaaaaaaaaaa");
     const t = await (await rawClient()).execute("SELECT meta FROM client_metrics WHERE event = 'isolation'");
-    expect(t.rows.map((r) => r.meta)).toEqual(["decrypt|aaaaaaaaaaaa"]);
-    expect(logged[0]).toBe("[isolation] decrypt uid=aaaaaaaaaaaa");
+    expect(t.rows.map((r) => r.meta)).toEqual(["decrypt"]);
+    expect(logged[0]).toBe("[isolation] decrypt");
     expect(logged.some((l) => /events row not written/.test(l))).toBe(true);
   });
 });

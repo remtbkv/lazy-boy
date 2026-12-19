@@ -34,7 +34,7 @@ beforeEach(() => {
 
 describe("reportIsolation with the telemetry host down, lane 70193 (70128-5)", () => {
   it("resolves when the telemetry write fails (the catch)", async () => {
-    await expect(reportIsolation("cache-stamp")).resolves.toBeUndefined();
+    await expect(reportIsolation("cache-stamp", "ownerownerow")).resolves.toBeUndefined();
   });
 
   it("a forged cache entry still serves B's own data when telemetry is down", async () => {
@@ -46,7 +46,7 @@ describe("reportIsolation with the telemetry host down, lane 70193 (70128-5)", (
   });
 
   it("logs the event under the fixed prefix with its code, no uid (the log line; lane 71551)", async () => {
-    await reportIsolation("token-owner");
+    await reportIsolation("token-owner", "ownerownerow");
     expect(logged).toContain("[isolation] token-owner");
   });
 });

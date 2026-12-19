@@ -15,7 +15,7 @@ beforeEach(async () => {
 
 describe("70118-1: server-only rows stay out of /usage's per-page table", () => {
   it("an isolation event adds no 'server' page and no error", async () => {
-    await reportIsolation("owner-mismatch");
+    await reportIsolation("owner-mismatch", "ownerownerow");
     const { pages, errors } = await getClientLoadSpeed();
     console.log(`70131 pages=${JSON.stringify(pages)}`);
     expect(pages).toEqual([]);
@@ -30,7 +30,7 @@ describe("70118-1: server-only rows stay out of /usage's per-page table", () => 
   });
 
   it("control: a browser's page beside an isolation event still counts", async () => {
-    await reportIsolation("owner-mismatch");
+    await reportIsolation("owner-mismatch", "ownerownerow");
     await recordClientMetrics([
       { session: "tab", page: "/home", event: "pageview", meta: "pv:a" },
       { session: "tab", page: "/home", event: "lcp", value: 900, meta: "pv:a" },

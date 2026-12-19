@@ -152,7 +152,7 @@ describe("/api/cron/health", () => {
 
   it("an isolation event turns it red once; the next check has reported it", async () => {
     await healthy();
-    await reportIsolation("cache-stamp");
+    await reportIsolation("cache-stamp", ownerUid());
     const red = await call("Bearer ext-secret");
     expect(red.status).toBe(500);
     expect((await red.json()).reasons).toEqual(["isolation"]);
