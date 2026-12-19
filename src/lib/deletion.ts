@@ -185,7 +185,10 @@ async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refus
     const owner = await deps.ownerOf(name);
     if (owner === null) continue;
     if (byName.includes(name) && !listed.includes(name)) throw new Error(`deletion ${uid}: Turso's list does not name ${name}`);
-    if (owner !== uid && (name === row.db || owner !== "")) return { refused: "owner-mismatch" };
+    // A `provisioning` row's own database may have none: `invite.mjs --approve` stopped after it
+    // created `lb-u-<uid>` for this freshly minted uid and before the `meta` keys (lane 71712 finding 2).
+    const ownless = owner === "" && (name !== row.db || row.status === "provisioning");
+    if (owner !== uid && !ownless) return { refused: "owner-mismatch" };
     existing.push(name);
   }
   return { existing };
