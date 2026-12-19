@@ -28,7 +28,7 @@ describe("/join's form screen (§1.2)", () => {
       expect(i, s).toBeGreaterThanOrEqual(0);
       return i;
     };
-    const intro = at("Lazy Boy keeps your Spotify listening history and tidies your playlists. It's Rem's app, with room for four friends.");
+    const intro = at("Lazy Boy keeps your Spotify listening history and tidies your playlists. It's Rem's app, with room for five friends.");
     const email = at("Your Spotify e-mail");
     const button = at("Ask to join");
     const counter = at("2 of 6 spots taken");
@@ -54,7 +54,7 @@ describe("/join's form screen (§1.2)", () => {
   it("no intro line or help line where there is no form", async () => {
     for (const p of [{ closed: true }, { state: "pending" }, { state: "approved" }]) {
       const h = text(await html(p));
-      expect(h).not.toContain("room for four friends");
+      expect(h).not.toContain("room for five friends");
       expect(h).not.toContain("spotify.com/account");
     }
   });

@@ -107,7 +107,7 @@ describe("/join", () => {
   it("without a request: what a friend gets, the form, and the policy and terms to accept", async () => {
     const { JoinView } = await import("@/app/(auth)/join/join-view");
     const html = renderToStaticMarkup(createElement(JoinView, { state: null }));
-    for (const s of ["Spotify Premium", "last 50 plays", "Disconnect deletes everything within five days", "not backed up", "Five people in all", "can technically read it"]) {
+    for (const s of ["Spotify Premium", "last 50 plays", "Disconnect deletes everything within five days", "not backed up", "Six people in all", "can technically read it"]) {
       expect(html).toContain(s);
     }
     const form = html.match(/<form[^>]*action="\/api\/join"[^>]*>/)?.[0] ?? "";
@@ -122,7 +122,7 @@ describe("/join", () => {
     expect(await view("approved")).toContain("Connect Spotify");
     expect(await view("approved")).not.toContain("Ask to join");
     expect(await view("claimed")).toContain("Sign in");
-    expect(await view(null, "full")).toContain("five people");
+    expect(await view(null, "full")).toContain("six people");
   });
   it("beside the form, how many of the six places are taken; nothing when the count is unknown or there is no form", async () => {
     const { JoinView } = await import("@/app/(auth)/join/join-view");

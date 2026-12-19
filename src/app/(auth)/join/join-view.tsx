@@ -11,7 +11,7 @@ const ERRORS: Record<string, string> = {
   name: "That name is too long.",
   busy: "Too many requests just now. Try again in an hour.",
   waiting: "Too many requests are waiting for Rem just now. Try again in a few days.",
-  full: "Lazy Boy is full: Spotify lets it have five people, Rem included.",
+  full: "Lazy Boy is full: Spotify lets it have six people, Rem included.",
   link: "That link has expired or was already used. If you've connected before, sign in. Otherwise ask Rem for a new one.",
   unavailable: "Something went wrong on our side. Try again in a minute.",
 };
@@ -105,7 +105,7 @@ function WhatYouGet() {
         everything within five days. Your data is not backed up. Rem runs the servers and can technically read it.
       </p>
       <p>
-        <strong>Five people in all</strong>, Rem included: that is Spotify&apos;s limit for an app like this.
+        <strong>Six people in all</strong>, Rem included: that is Spotify&apos;s limit for an app like this.
       </p>
     </div>
   );
@@ -186,7 +186,7 @@ export function JoinView({
           <>
             <p className="text-sm text-muted-foreground">
               Lazy Boy keeps your Spotify listening history and tidies your playlists. It&apos;s Rem&apos;s app, with
-              room for four friends.
+              room for five friends.
             </p>
             {/* The form before the detail, so a phone screen opens on it (lane 71715 §1.2). */}
             <RequestForm />
