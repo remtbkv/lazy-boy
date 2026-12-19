@@ -312,6 +312,10 @@ const CALLBACK_CELLS: Record<Principal, Cell> = {
   staleLogout: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
   forged: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
 };
+// The admin page's actions (lane 71796) answer { ok: false } for a missing request too; only the
+// gate's two answers (no session, not the admin) are a refusal.
+const adminActionRefused = (o: Outcome) =>
+  o.kind === "value" && ["Not authenticated", "Not found"].includes(String((o.value as { error?: unknown } | null)?.error));
 
 // ── The entries ──────────────────────────────────────────────────────────────────────────
 export const ENTRIES: Entry[] = [
@@ -929,6 +933,7 @@ export const ENTRIES: Entry[] = [
   // Lane 71796 (A1): Rem's decisions on join requests, behind his session and the admin flag.
   {
     id: "page /admin/requests",
+    reaches: false,
     file: "src/app/(app)/admin/requests/page.tsx",
     kind: "page",
     gate: "if (!user.admin) notFound();",
@@ -941,6 +946,7 @@ export const ENTRIES: Entry[] = [
   },
   {
     id: "action decideRequestAction",
+    reaches: false,
     file: "src/app/(app)/admin/requests/actions.ts",
     kind: "action",
     gate: "if (!gate.admin) return { ok: false, error: \"Not found\" };",
@@ -949,6 +955,7 @@ export const ENTRIES: Entry[] = [
       friendA: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
       friendB: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
     }),
+    refused: adminActionRefused,
     invoke: async () => {
       const mod = await import("@/app/(app)/admin/requests/actions");
       return mod.decideRequestAction("aaaaaaaaaaaa", "decline");
@@ -956,6 +963,7 @@ export const ENTRIES: Entry[] = [
   },
   {
     id: "action joinLinkAction",
+    reaches: false,
     file: "src/app/(app)/admin/requests/actions.ts",
     kind: "action",
     gate: "if (!gate.admin) return { ok: false, error: \"Not found\" };",
@@ -964,6 +972,7 @@ export const ENTRIES: Entry[] = [
       friendA: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
       friendB: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
     }),
+    refused: adminActionRefused,
     invoke: async () => {
       const mod = await import("@/app/(app)/admin/requests/actions");
       return mod.joinLinkAction("aaaaaaaaaaaa");
