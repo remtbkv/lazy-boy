@@ -13,9 +13,12 @@
 //     verdict in the last 26 hours (unconfigured, or the platform API down) = unchecked;
 //   - the budget (CAPACITY §6, src/lib/budget/): red while the stored app-wide mode or any
 //     dimension in the latest daily record is economy or freeze (the two part when the mode's
-//     write fails after the record's); neither recorded yet = unchecked;
+//     write fails after the record's); neither recorded yet = unchecked, and so is one
+//     unreadable while the other says normal;
 //   - the CPU meter: red when it has written nothing for six hours, or never (every cron tick
-//     is metered, so a healthy meter writes every few minutes); telemetry down = unchecked.
+//     is metered, so a healthy meter writes every few minutes); telemetry down = unchecked;
+//   - the cron secrets: red while CRON_SECRET and CRON_SECRET_EXT are both set and equal
+//     (cron-job.org's secret then opens every cron route, docs/SECURITY.md); never unchecked.
 // The owner's capture uses capture-health.ts's rule (no token row, or no harvest in two
 // hours). PLAN.md says 30 minutes since his last successful tick; before Phase 3 there is no
 // per-tick stamp, and `last_sync` moves only on a harvest, which the harvest gate holds back
@@ -31,13 +34,16 @@ export type HealthInputs = {
   dailyAgeMs: number | null;
   /** Turso's month-to-date reads ahead of the month's pace; null = not measurable. */
   quotaAhead: boolean | null;
-  /** The worst of the stored app-wide budget mode and the daily record's; null = neither readable. */
+  /** The worst of the stored app-wide budget mode and the daily record's; null = neither readable,
+   *  or one unreadable while the other says normal. */
   budgetMode: Mode | null;
   /** Since the meter's last write (Infinity = never); null = not measurable. */
   meterAgeMs: number | null;
+  /** CRON_SECRET and CRON_SECRET_EXT both set and equal; absent = not equal. */
+  cronSecretsEqual?: boolean;
 };
 
-export type HealthReason = "isolation" | "owner-capture" | "daily" | "quota-pace" | "budget" | "meter";
+export type HealthReason = "isolation" | "owner-capture" | "daily" | "quota-pace" | "budget" | "meter" | "cron-secrets";
 export type HealthVerdict = { ok: boolean; reasons: HealthReason[]; unchecked: string[] };
 
 export const DAILY_STALE_MS = 26 * 3_600_000;
@@ -58,5 +64,6 @@ export function healthVerdict(i: HealthInputs): HealthVerdict {
   else if (i.budgetMode !== "normal") reasons.push("budget");
   if (i.meterAgeMs === null) unchecked.push("meter");
   else if (i.meterAgeMs > METER_QUIET_MS) reasons.push("meter");
+  if (i.cronSecretsEqual) reasons.push("cron-secrets");
   return { ok: reasons.length === 0, reasons, unchecked };
 }

@@ -54,16 +54,24 @@ export async function GET(req: Request) {
 
   // The budget (lib/budget/): the stored mode, uncached, and the daily record's modes, the worst
   // of them (the chores write the record before the mode, so a failed mode write leaves only the
-  // record saying economy); the meter's last write, any day.
+  // record saying economy); the meter's last write, any day. With one source unreadable, the
+  // other's normal is no verdict: the unread one may say economy (finding 71084-3).
   const [storedMode, record, meter] = await Promise.all([
-    getBudgetMode(0).catch(() => null),
-    readBudgetDay().catch(() => []),
+    getBudgetMode(0).catch(() => undefined),
+    readBudgetDay().catch(() => null),
     readMeter(new Date().toISOString().slice(0, 10)).catch(() => null),
   ]);
-  const modes = [storedMode, ...record.map((r) => r.mode)].filter(isMode);
-  const budgetMode = modes.length ? worstMode(modes) : null;
+  const modes = [storedMode, ...(record ?? []).map((r) => r.mode)].filter(isMode);
+  const worst = modes.length ? worstMode(modes) : null;
+  const budgetMode = worst === "normal" && (storedMode === undefined || record === null) ? null : worst;
+
+  // cronCaller tests CRON_SECRET first, so CRON_SECRET_EXT set to the same value opens every
+  // cron route to cron-job.org (finding 71017-1). Named only: neither secret leaves the process.
+  const zen = process.env.CRON_SECRET;
+  const cronSecretsEqual = !!zen && zen === process.env.CRON_SECRET_EXT;
 
   const v = healthVerdict({
+    cronSecretsEqual,
     isolationEvents: events ? events.count : null,
     ownerCapture,
     dailyAgeMs: dailyAt ? Date.now() - dailyAt : null,

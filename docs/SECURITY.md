@@ -92,6 +92,7 @@ a rollback and for a suspected cross-user exposure are at the end.
   slated for removal, not update (burn lazyboy-review 2026-10-03, Z1/Z2).
 - **`CRON_SECRET_EXT` holders:** Vercel production env (`CRON_SECRET_EXT`, Sensitive) and the
   cron-job.org job's `Authorization` header. Nowhere else: it opens `/api/cron/sync` and `/api/cron/health` (`cronCaller`), no other route.
+  It must differ from `CRON_SECRET`: set to the same value, it passes as the Zenbook's and opens every cron route, and `/api/cron/health` answers 500 with reason `cron-secrets` while the two are set and equal.
 - **CSRF.** Auth.js protects its routes; Next.js server actions are POST-only with origin checks. The
   POST route handlers (`/api/sync`, `/api/playlists/sync`, `/api/playlists/[id]/tracks`,
   `/api/metrics`) check no origin: they rely on the session cookie's `SameSite=Lax` (Auth.js's default, not overridden in
