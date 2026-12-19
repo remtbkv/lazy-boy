@@ -62,7 +62,9 @@ export default async function PlaylistDetailPage({
     } catch (e) {
       if (e instanceof SpotifyError && e.status === 404) notFound();
       // Nothing cached to fall back on — show a note naming the cause instead of a 500
-      // error page: another account's playlist (403), a rate limit (429), or anything else.
+      // error page: another account's playlist (403), a rate limit (429), or anything else. In the
+      // page container every other return uses: the layout has no <main>, so without it the note ran
+      // edge to edge under the header (lane 71787, finding 8).
       const status = e instanceof SpotifyError ? e.status : 0;
       const message =
         status === 403
@@ -71,18 +73,20 @@ export default async function PlaylistDetailPage({
             ? "Couldn't load this playlist right now — Spotify rate-limited the request. Refresh to try again."
             : "Couldn't load this playlist right now. Refresh to try again.";
       return (
-        <div className="space-y-6">
-          <Link
-            href="/playlists"
-            className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
-          >
-            <ArrowLeft className="size-4" />
-            All playlists
-          </Link>
-          <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-            {message}
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-20 sm:pt-6">
+          <div className="space-y-6">
+            <Link
+              href="/playlists"
+              className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
+            >
+              <ArrowLeft className="size-4" />
+              All playlists
+            </Link>
+            <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+              {message}
+            </div>
           </div>
-        </div>
+        </main>
       );
     }
   }
