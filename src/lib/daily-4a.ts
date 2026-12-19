@@ -17,13 +17,15 @@
 //     telemetry rows a request or task in flight wrote after the job's telemetry step, and the
 //     user's entries in Vercel's Data Cache (deletion-runtime.ts purgeDeparted);
 //   - the sweeps: `deleted` rows before their fifth day ends, orphan token, queue and lock rows, requests still
-//     pending after 14 days, health records past 30 days;
+//     pending after 14 days, health records past 30 days, alarmed events whose uid has no row;
+//   - the telemetry store's lifecycle log, each line deleted as a `deleted` row is (lane 71737 F2);
 //   - re-enabling the two cron-job.org jobs.
 import "server-only";
 import { dailyCandidates, dailySweeps, moveStatus } from "@/lib/app-db";
 import { ensureCronJobsEnabled } from "@/lib/cronjob-jobs";
-import { DELETED_ROW_SWEEP_MS, LEASE_WINDOW_MS, type DeletionOutcome } from "@/lib/deletion";
+import { DELETED_ROW_SWEEP_MS, LEASE_WINDOW_MS, LIFECYCLE_LOG_SWEEP_MS, type DeletionOutcome } from "@/lib/deletion";
 import { deleteAccount, purgeDeparted, withdrawExpiredInvite } from "@/lib/deletion-runtime";
+import { pruneLifecycleLog } from "@/lib/telemetry-lifecycle";
 import { GRANT_WIDE_HOLD_MS, GRANT_WINDOW_MS, REVOKED_DELETE_AFTER_MS } from "@/lib/grant-policy";
 import { signupsMode } from "@/lib/identity";
 
@@ -37,6 +39,8 @@ export type DailyDeps = {
   /** A departed friend's late telemetry rows and Data Cache entries (deletion-runtime.ts). */
   purgeDeparted: (uid: string) => Promise<void>;
   reenableJobs: () => Promise<unknown>;
+  /** Deletes lifecycle-log lines at or before the time given; lines deleted (telemetry-lifecycle.ts). */
+  pruneLifecycle?: (before: number) => Promise<number>;
   /** Waits out the lease window before a deletion's last step (real time in the runtime). */
   wait?: (ms: number) => Promise<void>;
 };
@@ -47,6 +51,7 @@ const runtime: DailyDeps = {
   withdrawInvite: withdrawExpiredInvite,
   purgeDeparted,
   reenableJobs: () => ensureCronJobsEnabled(),
+  pruneLifecycle: pruneLifecycleLog,
   wait: (ms) => new Promise((r) => setTimeout(r, ms)),
 };
 
@@ -113,6 +118,7 @@ export function phase4aChores(deps: DailyDeps = runtime): Chore[] {
       },
     ],
     ["sweeps", async () => JSON.stringify(await dailySweeps(deps.now(), DELETED_ROW_SWEEP_MS))],
+    ["lifecycleLog", async () => (deps.pruneLifecycle ? `pruned ${await deps.pruneLifecycle(deps.now() - LIFECYCLE_LOG_SWEEP_MS)}` : "skipped")],
     ["cronJobs", async () => JSON.stringify(await deps.reenableJobs())],
   ];
 }

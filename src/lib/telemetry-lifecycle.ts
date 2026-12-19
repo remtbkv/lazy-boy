@@ -35,3 +35,12 @@ export function appendLifecycle(e: LifecycleEntry): Promise<void> {
     await c.execute({ sql: TELEMETRY_SQL.appendLifecycle, args: e });
   });
 }
+
+/** The daily chores' prune of the lifecycle log: lines at or before `before` go. A store with no
+ *  log yet (no deletion has run) has nothing to prune, and none is created. Lines deleted. */
+export function pruneLifecycleLog(before: number): Promise<number> {
+  return withClient(async (c) => {
+    if ((await c.execute(TELEMETRY_SQL.hasLifecycle)).rows.length === 0) return 0;
+    return (await c.execute({ sql: TELEMETRY_SQL.pruneLifecycle, args: { before } })).rowsAffected;
+  });
+}

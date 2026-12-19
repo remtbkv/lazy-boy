@@ -131,7 +131,14 @@ export const TELEMETRY_SQL = {
   lifecycleTable: `CREATE TABLE IF NOT EXISTS lifecycle_log (
                      id INTEGER PRIMARY KEY, at INTEGER NOT NULL, uid TEXT NOT NULL, action TEXT NOT NULL, by TEXT NOT NULL)`,
   appendLifecycle: "INSERT INTO lifecycle_log (at, uid, action, by) VALUES (:at, :uid, :action, :by)",
+  hasLifecycle: "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lifecycle_log'",
+  pruneLifecycle: "DELETE FROM lifecycle_log WHERE at <= :before",
 } as const;
+
+/** A lifecycle line is kept this long, then the daily chores delete it, as they do a `deleted` row
+ *  (lane 71737 F2: a deleted friend's uid outlived the account here with no limit). §12.5 reads the
+ *  log only after an app-database restore, and Turso's point-in-time window is one day. */
+export const LIFECYCLE_LOG_SWEEP_MS = DELETED_ROW_SWEEP_MS;
 
 type TelemetryExec = (stmt: string | { sql: string; args: Record<string, string> }) => Promise<{ rows: ArrayLike<Record<string, unknown>> }>;
 
