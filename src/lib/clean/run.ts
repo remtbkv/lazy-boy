@@ -1,5 +1,6 @@
 import "server-only";
-import { spotifyClient } from "@/lib/spotify";
+import { spotifyClient, SpotifyError } from "@/lib/spotify";
+import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { intersect, subtract } from "@/lib/spotify/domain";
 import type { Track } from "@/lib/spotify/types";
 import { type UserStore } from "@/lib/db";
@@ -62,13 +63,19 @@ export async function cleanPhase1(
   // the first scan stamps library_synced_at when it reaches the end.
   if (!(await store.getLibrarySyncedAt())) throw new Error(LIBRARY_NOT_READY);
 
-  const target = await sp.playlist(targetId);
+  // The target's reads only: a 403 there is another account's playlist in development mode (the
+  // dock's picker lists followed ones, whose tracks the scan never caches), and the toast was
+  // Spotify's raw body (finding 71785-8). The writes below keep their own errors.
+  const forbidden = (e: unknown) => {
+    throw e instanceof SpotifyError && e.status === 403 ? new SpotifyError(403, FORBIDDEN_PLAYLIST) : e;
+  };
+  const target = await sp.playlist(targetId).catch(forbidden);
   let targetTracks = await store.getPlaylistTracks(targetId);
   // The entries the copy cannot hold (71740 For Rem 6): counted on a fresh read; from a stored
   // copy of the same snapshot, every entry Spotify lists that the copy lacks; unknown otherwise.
   let leftOut: number | undefined;
   if (targetTracks.length === 0) {
-    const read = await sp.playlistTracksCounted(targetId);
+    const read = await sp.playlistTracksCounted(targetId).catch(forbidden);
     targetTracks = read.tracks;
     leftOut = read.leftOut;
     if (targetTracks.length) await store.storePlaylistTracks(targetId, targetTracks, target.snapshot);
