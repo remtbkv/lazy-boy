@@ -30,15 +30,20 @@ vi.mock("@/lib/require-user", async () => {
     requireRouteUser: async () => ({ uid: ownerUid(), admin: true }),
   };
 });
-vi.mock("@/lib/token-store-owner", () => ({
-  ownerTokenStore: () => ({
+// Lane 71710: production's token store (token-store-app.ts); main stubbed Phase 1's owner store.
+vi.mock("@/lib/token-store-app", () => ({
+  appTokenStore: () => ({
     async get(uid: string) {
       if (state.tokenRead === "fail") throw new Error("store unavailable (stub)");
       if (state.tokenRead === "none") return null;
       return { uid, accessToken: "tok", refreshToken: "r", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
     },
     async set() {},
+    async update() {
+      return true;
+    },
     async clear() {},
+    async remove() {},
     async lock() {
       return "l";
     },

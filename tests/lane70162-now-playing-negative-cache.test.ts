@@ -44,6 +44,9 @@ vi.mock("@/lib/db", () => ({
 }));
 
 const { GET } = await import("@/app/api/now-playing/route");
+const { clearNowPlayingMemo } = await import("@/lib/now-playing-memo");
+// Production's per-user 5 s answer memo (Phase 4a) would replay one case's answer to the next.
+beforeEach(() => clearNowPlayingMemo());
 
 describe("/api/now-playing negative context cache (lane 70162, M52)", () => {
   beforeEach(() => {

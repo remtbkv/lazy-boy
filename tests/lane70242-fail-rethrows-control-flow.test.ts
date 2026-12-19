@@ -47,11 +47,11 @@ describe("70159-2: fail() rethrows Next's redirect (real next/navigation)", () =
     ["subtractPreviewAction", (a: Actions) => a.subtractPreviewAction("l70242a", [{ id: "l70242b", name: "B" }])],
     ["saveCompareDiffAction", (a: Actions) => a.saveCompareDiffAction("A minus B", ["spotify:track:x"])],
     ["removeFromPlaylistAction", (a: Actions) => a.removeFromPlaylistAction("l70242a", "spotify:track:x", 0)],
-  ])("%s with no token row leaves as the /login redirect, not a NEXT_REDIRECT toast", async (_name, call) => {
+  ])("%s with no token row leaves as the /reconnect redirect (production's decision 20; /login on main), not a NEXT_REDIRECT toast", async (_name, call) => {
     token.value = null;
     vi.stubGlobal("fetch", async () => new Response("no Spotify call expected", { status: 500 }));
     const out = await outcome(call(await import("@/app/(app)/actions")));
-    expect(out).toMatch(/^threw NEXT_REDIRECT;.*\/login/);
+    expect(out).toMatch(/^threw NEXT_REDIRECT;.*\/reconnect/);
   });
 
   it("control: a real Spotify error still answers { ok: false } instead of throwing", async () => {

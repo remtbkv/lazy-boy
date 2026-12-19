@@ -20,15 +20,20 @@ vi.mock("next/navigation", () => ({
     throw new Error(`REDIRECT ${to}`);
   },
 }));
-vi.mock("@/lib/token-store-owner", () => ({
-  ownerTokenStore: () => ({
+// Lane 71710: production's token store (token-store-app.ts); main stubbed Phase 1's owner store.
+vi.mock("@/lib/token-store-app", () => ({
+  appTokenStore: () => ({
     async get(uid: string) {
       if (state.tokenRead === "fail") throw new Error("store unavailable (stub)");
       if (state.tokenRead === "none") return null;
       return { uid, accessToken: "tok", refreshToken: "r", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
     },
     async set() {},
+    async update() {
+      return true;
+    },
     async clear() {},
+    async remove() {},
     async lock() {
       return "l";
     },
@@ -53,12 +58,12 @@ describe("getSpotify on a token read failure (8024-5)", () => {
     expect(sp.token.accessToken).toBe("tok");
   });
 
-  it("control: no token row redirects to /login (session.ts's stated case)", async () => {
+  it("control: no token row redirects to /reconnect (session.ts's stated case, production's decision 20; /login on main)", async () => {
     state.tokenRead = "none";
-    await expect(getSpotify(uid, "test")).rejects.toThrow("REDIRECT /login");
+    await expect(getSpotify(uid, "test")).rejects.toThrow("REDIRECT /reconnect");
   });
 
-  it("a store blip on the token read is not answered with a redirect to /login", async () => {
+  it("a store blip on the token read is not answered with a redirect to /reconnect or /login", async () => {
     state.tokenRead = "fail";
     const out = await getSpotify(uid, "test").then(
       () => "resolved",
@@ -66,5 +71,6 @@ describe("getSpotify on a token read failure (8024-5)", () => {
     );
     console.log(`[8024-5] token read failed -> getSpotify: ${out}`);
     expect(out).not.toBe("REDIRECT /login");
+    expect(out).not.toBe("REDIRECT /reconnect");
   });
 });

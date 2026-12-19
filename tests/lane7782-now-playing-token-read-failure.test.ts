@@ -23,15 +23,20 @@ vi.mock("@/lib/auth", async (orig) => {
   const real = await orig<typeof import("@/lib/auth")>();
   return { ...real, auth: async () => ({ user: {}, uid: "aaaaaaaaaaaa", admin: true, expires: "2099-01-01" }) };
 });
-vi.mock("@/lib/token-store-owner", () => ({
-  ownerTokenStore: () => ({
+// Lane 71710: production's token store (token-store-app.ts); main stubbed Phase 1's owner store.
+vi.mock("@/lib/token-store-app", () => ({
+  appTokenStore: () => ({
     async get(uid: string) {
       if (state.tokenRead === "fail") throw new Error("store unavailable (stub)");
       if (state.tokenRead === "none") return null;
       return { uid, accessToken: "tok", refreshToken: "r", expiresAt: Math.floor(Date.now() / 1000) + 3600 };
     },
     async set() {},
+    async update() {
+      return true;
+    },
     async clear() {},
+    async remove() {},
     async lock() {
       return "l";
     },
@@ -63,6 +68,9 @@ vi.mock("@/lib/db", async (orig) => ({
 vi.mock("@/lib/budget/mode", () => ({ currentMode: async () => "normal" }));
 
 const { GET } = await import("@/app/api/now-playing/route");
+const { clearNowPlayingMemo } = await import("@/lib/now-playing-memo");
+// Production's per-user 5 s answer memo (Phase 4a) would replay one case's answer to the next.
+beforeEach(() => clearNowPlayingMemo());
 
 beforeEach(() => {
   state.tokenRead = "ok";

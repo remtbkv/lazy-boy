@@ -4,7 +4,7 @@
 // (route.ts:28) passed every test that imports the route. The REAL route, Spotify service and
 // client run against a scripted fetch; the gate, token, store and meter are stubbed.
 // Finding 71228-2, landed by lane 71248.
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/require-user", () => ({
   requireUser: async () => ({ kind: "allowed", gate: { uid: "aaaaaaaaaaaa", admin: true } }),
@@ -46,6 +46,9 @@ afterAll(() => {
 });
 
 const { GET } = await import("@/app/api/now-playing/route");
+const { clearNowPlayingMemo } = await import("@/lib/now-playing-memo");
+// Production's per-user 5 s answer memo (Phase 4a) would replay one case's answer to the next.
+beforeEach(() => clearNowPlayingMemo());
 
 describe("71228 R2: every 200 now-playing reply carries the build id", () => {
   it("a playing track's 200 carries build", async () => {

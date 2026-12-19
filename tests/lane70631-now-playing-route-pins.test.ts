@@ -59,6 +59,9 @@ vi.mock("@/lib/db", () => ({
 }));
 
 const { GET } = await import("@/app/api/now-playing/route");
+const { clearNowPlayingMemo } = await import("@/lib/now-playing-memo");
+// Production's per-user 5 s answer memo (Phase 4a) would replay one case's answer to the next.
+beforeEach(() => clearNowPlayingMemo());
 
 const PLAYING = {
   track: { id: "t1", name: "Song" },

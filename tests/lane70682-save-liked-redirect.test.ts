@@ -35,14 +35,14 @@ async function outcome(p: Promise<unknown>): Promise<string> {
   }
 }
 
-describe("70682: Save to Liked with no token row leaves as the /login redirect (real next/navigation)", () => {
+describe("70682: Save to Liked with no token row leaves as the /reconnect redirect (production's decision 20; /login on main) (real next/navigation)", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("saveToLikedAction with no token row throws Next's /login redirect, not the couldn't-save toast", async () => {
+  it("saveToLikedAction with no token row throws Next's /reconnect redirect, not the couldn't-save toast", async () => {
     token.value = null;
     vi.stubGlobal("fetch", async () => new Response("no Spotify call expected", { status: 500 }));
     const { saveToLikedAction } = await import("@/app/(app)/actions");
-    expect(await outcome(saveToLikedAction("l70682liked"))).toMatch(/^threw NEXT_REDIRECT;.*\/login/);
+    expect(await outcome(saveToLikedAction("l70682liked"))).toMatch(/^threw NEXT_REDIRECT;.*\/reconnect/);
   });
 
   it("control: a Spotify failure still answers the couldn't-save sentence", async () => {
