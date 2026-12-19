@@ -21,6 +21,9 @@ vi.mock("react", async (orig) => {
     useEffect: (fn: () => void | (() => void)) => {
       fn();
     },
+    useLayoutEffect: (fn: () => void | (() => void)) => {
+      fn();
+    },
     useRef: (v: unknown) => ({ current: v }),
     useState: (v: unknown) => [v, () => {}],
   };

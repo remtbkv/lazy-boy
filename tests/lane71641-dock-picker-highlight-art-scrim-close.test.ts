@@ -9,9 +9,10 @@
 // lane70405-dock-deep-gaps.test.ts's: the six server actions, the now-playing provider, the toast,
 // writeCleanActive, PlaylistsSync, window's key listeners and document.body's style. Real: dock.tsx, cn.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYLISTS, S, all, home, reset } from "./lane70405-harness";
+import { EXIT_MS, PLAYLISTS, S, all, home, reset } from "./lane70405-harness";
 
 vi.mock("react", async (orig) => (await import("./lane70405-harness")).hooks(await orig<typeof import("react")>()) as never);
+vi.mock("@/lib/dock-motion", async (orig) => ({ ...(await orig<typeof import("@/lib/dock-motion")>()), exitDone: (await import("./lane70405-harness")).exitDone }));
 vi.mock("@/components/user-context", () => ({ useUid: () => "ownerownerow" }));
 vi.mock("@/components/now-playing-context", async () => {
   const { S } = await import("./lane70405-harness");
@@ -84,16 +85,19 @@ describe("71641: Home's dock sheet (dock.tsx ActionSheet)", () => {
     expect(two).toContain("hover:bg-white/[0.03]");
   });
 
-  it("71358-2: after Escape the sheet stays mounted for 229 ms and unmounts at 230 ms", () => {
+  // Lane 71710: production ends the exit when its transitions have played (dock-motion.ts
+  // exitDone, 2bc26885), not on main's 230 ms timer; the harness plays it for EXIT_MS. The case
+  // still fails if Escape unmounts the sheet at once or never.
+  it("71358-2: after Escape the sheet stays mounted until its exit has played, and unmounts when it has", () => {
     const h = home(ActionDock, dockProps());
     h.pill("Merge");
     h.key("Escape");
-    vi.advanceTimersByTime(229);
+    vi.advanceTimersByTime(EXIT_MS - 1);
     h.sync();
     const at229 = h.sheetOpen();
     vi.advanceTimersByTime(1);
     h.sync();
-    console.log(`71358-2: sheet open 229 ms after Escape ${at229}, at 230 ms ${h.sheetOpen()}`);
+    console.log(`71358-2: sheet open ${EXIT_MS - 1} ms after Escape ${at229}, at ${EXIT_MS} ms ${h.sheetOpen()}`);
     expect(at229).toBe(true);
     expect(h.sheetOpen()).toBe(false);
   });
@@ -110,15 +114,16 @@ describe("71641: Home's dock sheet (dock.tsx ActionSheet)", () => {
     expect(without).toBe(0);
   });
 
-  it("71358-4: the den-scrim button lacks den-closing while the sheet is open and has it after Escape", () => {
+  // Lane 71710: production renamed the classes (den-scrim to dock-scrim, den-closing to dock-leaving).
+  it("71358-4: the dock-scrim button lacks dock-leaving while the sheet is open and has it after Escape", () => {
     const h = home(ActionDock, dockProps());
     h.pill("Merge");
-    const scrim = () => h.sheetEls().find((e) => e.type === "button" && cls(e).split(" ").includes("den-scrim"));
+    const scrim = () => h.sheetEls().find((e) => e.type === "button" && cls(e).split(" ").includes("dock-scrim"));
     const open = cls(scrim());
     h.key("Escape");
     const closing = cls(scrim());
     console.log(`71358-4: scrim className open "${open}"; after Escape "${closing}"`);
-    expect(open.split(" ")).not.toContain("den-closing");
-    expect(closing.split(" ")).toContain("den-closing");
+    expect(open.split(" ")).not.toContain("dock-leaving");
+    expect(closing.split(" ")).toContain("dock-leaving");
   });
 });

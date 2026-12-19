@@ -16,9 +16,10 @@
 //
 // Harness and stubs as in lane70405-dock-deep-gaps.test.ts (server actions stubbed, no Spotify).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYLISTS, S, home, reset } from "./lane70405-harness";
+import { PLAYLISTS, S, home, reset, text } from "./lane70405-harness";
 
 vi.mock("react", async (orig) => (await import("./lane70405-harness")).hooks(await orig<typeof import("react")>()) as never);
+vi.mock("@/lib/dock-motion", async (orig) => ({ ...(await orig<typeof import("@/lib/dock-motion")>()), exitDone: (await import("./lane70405-harness")).exitDone }));
 vi.mock("@/components/user-context", () => ({ useUid: () => "ownerownerow" }));
 vi.mock("@/components/now-playing-context", () => ({
   useNowPlaying: () => ({ playOptimistic: () => {}, refresh: () => {}, holdDuring: (fn: () => unknown) => fn() }),
@@ -82,10 +83,10 @@ describe("70753: Subtract's save and refusals (dock.tsx saveDiff, the confirm's 
     let release!: () => void;
     S.gate = new Promise((r) => (release = r));
     h.press(h.go());
-    const held = { disabled: h.go().props.disabled, label: h.go().props.children };
+    const held = { disabled: h.go().props.disabled, label: text(h.go().props.children) };
     if (live(h.go())) h.press(h.go()); // a browser fires no click on a disabled button
     release();
-    await h.settle();
+    await h.finish();
     console.log(`70753 A10 A11: while saving ${JSON.stringify(held)}; saves ${JSON.stringify(named("saveDiff"))}; toasts ${JSON.stringify(S.toasts)}`);
     expect(held).toEqual({ disabled: true, label: "Working…" });
     expect(named("saveDiff")).toEqual([["saveDiff", "Two minus Three", ["spotify:track:a", "spotify:track:b"]]]);
@@ -100,9 +101,7 @@ describe("70753: Subtract's save and refusals (dock.tsx saveDiff, the confirm's 
     h.press(h.go());
     const during = { row: live(h.row("One")), clear: live(h.clear()), go: live(h.go()) };
     release();
-    await h.settle();
-    vi.advanceTimersByTime(230);
-    h.sync();
+    await h.finish();
     const lifted = !h.sheetOpen() || (live(h.row("One")) && live(h.clear()));
     console.log(`70753 A16: during ${JSON.stringify(during)}; toasts ${JSON.stringify(S.toasts)}; open ${h.sheetOpen()}; lifted ${lifted}`);
     expect(during).toEqual({ row: false, clear: false, go: false });
@@ -116,9 +115,7 @@ describe("70753: Subtract's save and refusals (dock.tsx saveDiff, the confirm's 
     h.press(h.go());
     await h.settle();
     h.press(h.go());
-    await h.settle();
-    vi.advanceTimersByTime(230);
-    h.sync();
+    await h.finish();
     const lifted = !h.sheetOpen() || live(h.go());
     console.log(`70753 A21: saves ${named("saveDiff").length}; toasts ${JSON.stringify(S.toasts)}; open ${h.sheetOpen()}; lifted ${lifted}`);
     expect(named("saveDiff").length).toBe(1);
@@ -131,9 +128,7 @@ describe("70753: Subtract's save and refusals (dock.tsx saveDiff, the confirm's 
     const h = picked();
     h.press(h.go());
     let threw: unknown = null;
-    await h.settle().catch((e) => (threw = e));
-    vi.advanceTimersByTime(230);
-    h.sync();
+    await h.finish().catch((e) => (threw = e));
     const previewEnd = { threw: threw && String(threw), lifted: !h.sheetOpen() || live(h.row("One")) };
 
     delete S.answers.preview;
@@ -143,9 +138,7 @@ describe("70753: Subtract's save and refusals (dock.tsx saveDiff, the confirm's 
     await h2.settle();
     h2.press(h2.go());
     threw = null;
-    await h2.settle().catch((e) => (threw = e));
-    vi.advanceTimersByTime(230);
-    h2.sync();
+    await h2.finish().catch((e) => (threw = e));
     const saveEnd = { threw: threw && String(threw), lifted: !h2.sheetOpen() || live(h2.go()) };
     console.log(`70753 A22 A23: preview ${JSON.stringify(previewEnd)}; save ${JSON.stringify(saveEnd)}; toasts ${JSON.stringify(S.toasts)}`);
     expect(previewEnd).toEqual({ threw: null, lifted: true });

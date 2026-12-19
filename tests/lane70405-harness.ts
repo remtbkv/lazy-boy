@@ -3,9 +3,18 @@
 // useTransition whose pending flag is true until the action's promise settles; effect cleanups run
 // on unmount). The vi.mock calls live in each test file (vitest hoists them per file); this module
 // holds the state they read and the renderer.
-export type Slot = { kind: string; v?: unknown; set?: (u: unknown) => void; ref?: { current: unknown }; deps?: unknown[]; cleanup?: void | (() => void) };
+import { vi } from "vitest";
+
+export type Slot ={ kind: string; v?: unknown; set?: (u: unknown) => void; ref?: { current: unknown }; deps?: unknown[]; cleanup?: void | (() => void) };
 export type Inst = { slots: Slot[]; i: number; effects: (() => void)[] };
 export type El = { type: unknown; props: Record<string, unknown> };
+
+/** Lane 71710: production's dock ends an exit when its transitions have played (dock-motion.ts
+ *  exitDone, 2bc26885), not on main's 180/230 ms timers. The dock test files mock exitDone with
+ *  this: the exit plays for den.css's --dock-dur (240 ms of fake time) and its callback runs
+ *  inside vi.advanceTimersByTime, as main's setTimeout(onClose) did. */
+export const EXIT_MS = 240;
+export const exitDone = () => ({ then: (cb: () => void) => void setTimeout(cb, EXIT_MS) });
 
 export const track = (k: string) => ({ id: `t-${k}`, uri: `spotify:track:${k}`, title: `Song ${k}`, artist: "Artist", albumImage: null });
 
@@ -44,6 +53,18 @@ export function hooks(real: typeof import("react")) {
     }
     return [r.slots[k].v, r.slots[k].set];
   };
+  const useEffect = (fn: () => void | (() => void), deps?: unknown[]) => {
+    const r = S.cur!;
+    const k = r.i++;
+    const s = r.slots[k];
+    if (s && deps && same(s.deps, deps)) return;
+    r.slots[k] = { kind: "effect", deps, cleanup: s?.cleanup };
+    r.effects.push(() => {
+      const slot = r.slots[k];
+      if (typeof slot.cleanup === "function") slot.cleanup();
+      slot.cleanup = fn();
+    });
+  };
   return {
     ...real,
     useState,
@@ -53,18 +74,10 @@ export function hooks(real: typeof import("react")) {
       r.slots[k] ??= { kind: "ref", ref: { current: init } };
       return r.slots[k].ref;
     },
-    useEffect: (fn: () => void | (() => void), deps?: unknown[]) => {
-      const r = S.cur!;
-      const k = r.i++;
-      const s = r.slots[k];
-      if (s && deps && same(s.deps, deps)) return;
-      r.slots[k] = { kind: "effect", deps, cleanup: s?.cleanup };
-      r.effects.push(() => {
-        const slot = r.slots[k];
-        if (typeof slot.cleanup === "function") slot.cleanup();
-        slot.cleanup = fn();
-      });
-    },
+    useEffect,
+    // Lane 71710: production's dock grows its sheet out of the pressed pill in a layout effect
+    // (2bc26885); it runs in the same slot order as an effect here.
+    useLayoutEffect: useEffect,
     useTransition: () => {
       const [pending, set] = useState(false) as [boolean, (v: boolean) => void];
       const start = (fn: () => Promise<unknown>) => {
@@ -91,12 +104,19 @@ export const all = (tree: unknown) => {
   walk(tree, out);
   return out;
 };
-/** Every string and number under a node, joined (host elements only; components are not expanded). */
+/** Every visible string and number under a node, joined (host elements only; components are not
+ *  expanded, except production's Labels, which stacks a button's labels and shows one; lane
+ *  71710). An element with the `invisible` class adds nothing, as on screen. */
 export function text(node: unknown): string {
   if (node == null || typeof node === "boolean") return "";
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(text).join("");
-  if (typeof node === "object" && "props" in node) return text((node as El).props.children);
+  if (typeof node === "object" && "props" in node) {
+    const el = node as El;
+    if (typeof el.type === "function" && (el.type as { name: string }).name === "Labels") return text((el.type as (p: unknown) => unknown)(el.props));
+    if (String(el.props.className ?? "").split(" ").includes("invisible")) return "";
+    return text(el.props.children);
+  }
   return "";
 }
 const fnName = (e: El) => (typeof e.type === "function" ? (e.type as { name: string }).name : "");
@@ -168,7 +188,7 @@ export function home(ActionDock: unknown, props: Record<string, unknown>) {
   const go = () =>
     sheetEls().find((e) => e.type === "button" && typeof e.props.onClick === "function" && ["confirm", "saveDiff"].includes((e.props.onClick as { name: string }).name))!;
   const groupBtn = (g: "Base" | "Subtract") =>
-    sheetEls().find((e) => e.type === "button" && typeof e.props.children === "string" && (e.props.children as string).startsWith(g));
+    sheetEls().find((e) => e.type === "button" && Array.isArray(e.props.children) && e.props.children[0] === g);
   const clear = () => sheetEls().find((e) => e.type === "button" && e.props.children === "Clear");
   /** What the row's SelectionBadge draws: its text, or "on"/"off" for the single-pick dot. */
   const badge = (name: string) => {
@@ -181,15 +201,26 @@ export function home(ActionDock: unknown, props: Record<string, unknown>) {
   const popSave = () => popEls().find((e) => e.type === "button" && (e.props.onClick as { name?: string })?.name === "save")!;
   const popX = () => popEls().filter((e) => e.type === "button" && e.props["aria-label"] === "Close");
   const sheetX = () => sheetEls().filter((e) => e.type === "button" && e.props["aria-label"] === "Close");
+  // Lane 71710: renders between the awaits, as React would. Production's confirm awaits the
+  // sheet's exit (useLeave), which starts only once the leaving flag has rendered, so awaiting the
+  // action before rendering again never returned. An action still waiting on the exit's timer is
+  // left running; the next settle after the timers advance picks it up.
   const settle = async () => {
-    for (let k = 0; k < 6; k++) {
-      await Promise.all(S.pending.splice(0));
-      await Promise.resolve();
+    for (let k = 0; k < 30; k++) {
+      sync();
+      for (let j = 0; j < 3; j++) await Promise.resolve();
     }
     sync();
   };
+  /** Lane 71710: lets the open surface's exit play out, then settles what was waiting on it
+   *  (production's confirm toasts after the sheet has left). */
+  const finish = async () => {
+    await settle();
+    vi.advanceTimersByTime(EXIT_MS);
+    await settle();
+  };
   return {
-    dock, sync, pill, row, press, go, groupBtn, clear, badge, settle, sheetEls, popEls, popSave, popX, sheetX,
+    dock, sync, pill, row, press, go, groupBtn, clear, badge, settle, finish, sheetEls, popEls, popSave, popX, sheetX,
     sheetOpen: () => !!kids.ActionSheet,
     popOpen: () => !!kids.QueuePopover,
     sheetText: () => text(kids.ActionSheet?.tree()),
