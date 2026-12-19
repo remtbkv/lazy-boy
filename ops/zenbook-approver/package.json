@@ -1,11 +1,18 @@
 {
   "name": "lazyboy-approver",
   "private": true,
-  "description": "The Zenbook's approver (README.md). Installed by install.sh into ~/lazyboy-approver/app; not part of the Next app's build.",
+  "type": "module",
+  "description": "The Zenbook's join-request approver: request mail to Rem, his replies read back, the Spotify allowlist (README.md). Installed by install.sh into ~/lazyboy-approver/app; not part of the Next app's build. Node 20, no build step.",
   "engines": {
     "node": ">=20"
   },
+  "scripts": {
+    "test": "node --test"
+  },
   "dependencies": {
-    "playwright": "1.66.1"
+    "imapflow": "2.15.0",
+    "mailparser": "3.15.5",
+    "nodemailer": "10.6.7",
+    "playwright": "1.63.0"
   }
 }
