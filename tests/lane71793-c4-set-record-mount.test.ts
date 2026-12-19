@@ -153,7 +153,6 @@ const row = (id: string, name: string) => ({
 const STRIP = [{ day: T, plays: 1, uniqueTracks: 1, durationMs: 200_000 }];
 const ALL = { plays: 1, durationMs: 200_000, since: "2026-01-01T00:00:00.000Z" };
 const MANIFEST = { epoch: "0", segments: [["2026-12", 3, 1], ["2026-11", 2, 4]] };
-const MOVED = { epoch: "0", segments: [["2026-12", 4, 1], ["2026-11", 2, 4]] };
 // 120 library songs, so "song" matches more than one page (RESULT_PAGE, 50) and the sentinel is painted.
 const LIB = {
   images: [],
@@ -220,11 +219,6 @@ async function mount(manifest: unknown) {
   render();
   await flush();
 }
-/** The tab comes back into view: every visibilitychange listener runs (document.visibilityState is "visible"). */
-async function becomeVisible() {
-  for (const f of H.listeners.get("visibilitychange") ?? []) f();
-  await flush();
-}
 const island = () => named(tree, "SearchIsland")[0].props as { onQuery: (q: string) => void };
 async function type(q: string) {
   island().onQuery(q);
@@ -232,7 +226,6 @@ async function type(q: string) {
   await flush(200);
 }
 const songs = () => named(tree, "SongResult").length;
-const sentinel = () => all(tree).find((e) => e.type === "div" && e.props.className === "h-px" && e.props.ref);
 
 beforeEach(() => {
   vi.useFakeTimers();
