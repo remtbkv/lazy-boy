@@ -70,6 +70,14 @@ describe("70415 request log: /usage's 'last 24h by source' and the prune", () =>
     expect(rows.map((r) => ({ source: r.source, calls: Number(r.calls) }))).toEqual([{ source: "cron-sync", calls: 1 }]);
   });
 
+  // Lane 71643 (finding 71372-1): the case above is an hour off each side, so `ts >= ?` in place
+  // of `ts > ?` passed. The edge as db.ts has it: a call exactly 24 h old is out.
+  it("leaves out a call stamped exactly 24 h before the read", async () => {
+    await apiCall(NOW - 24 * H);
+    vi.setSystemTime(NOW);
+    expect(await getSpotifyCallBreakdown(24)).toEqual([]);
+  });
+
   it("errors are 4xx/5xx and network failures (status 0), never the 429s, which count apart", async () => {
     for (const s of [200, 204, 400, 404, 0, 500, 429]) await apiCall(NOW - H, s, "now-playing");
     vi.setSystemTime(NOW);
