@@ -130,4 +130,18 @@ describe("71724 F3: an address's open request is not disclosed", () => {
     vi.stubEnv("AUTH_SECRET", "rotated-secret-0123456789abcdef");
     expect(await joinPage(decoy)).toContain('action="/api/join"');
   });
+
+  it("two answers in the same second differ for taken addresses as they do for new ones", async () => {
+    // A decoy keyed on its expiry alone would repeat within a second: a script posting a taken address
+    // it knows and the one it probes, in the same second, would see the same id twice only for a taken one.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await post("known@example.com");
+    await post("probed@example.com");
+    const ids = [];
+    for (const email of ["known@example.com", "probed@example.com", "known@example.com"]) {
+      ids.push(verifyRequestCookie(cookieOf(await post(email)), Date.now()));
+    }
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) expect(id).toMatch(/^[a-z2-7]{12}$/);
+  });
 });
