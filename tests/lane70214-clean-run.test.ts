@@ -50,6 +50,8 @@ function fakeSpotify(init: { playlists: Pl[]; liked?: Track[] }) {
       return { id: p.id, name: p.name, ownerId: p.ownerId, image: null, trackCount: p.tracks.length, description: "" };
     },
     playlistTracks: async (id: string) => [...get(id).tracks],
+    // Clean reads an uncached target through it since 71769 (71740 For Rem 6).
+    playlistTracksCounted: async (id: string) => ({ tracks: [...get(id).tracks], leftOut: 0 }),
     savedTracksHead: async () => ({ total: liked.length, topAddedAt: null }),
     savedTracks: async () => [...liked],
     savedTracksPage: async () => {

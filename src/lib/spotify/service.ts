@@ -52,6 +52,11 @@ export class Service {
   playlistTracks(id: string, opts: { paceMs?: number; deadline?: number } = {}) {
     return this.resources.playlistTracks(id, undefined, opts);
   }
+
+  /** The tracks and how many local files or episodes the copy leaves out (71740 For Rem 6). */
+  playlistTracksCounted(id: string) {
+    return this.resources.playlistTracksCounted(id);
+  }
   recentlyPlayed(limit = 50) {
     return this.resources.recentlyPlayed(limit);
   }
@@ -144,14 +149,18 @@ export class Service {
   }
 
   /** Merge sources (in order) into a new playlist without duplicates. */
-  async mergePlaylists(sourceIds: string[]): Promise<{ id: string; name: string; count: number }> {
+  /** `leftOut`: the sources' local files and podcast episodes, which the copy cannot hold. */
+  async mergePlaylists(sourceIds: string[]): Promise<{ id: string; name: string; count: number; leftOut: number }> {
     const names: string[] = [];
     const lists: Track[][] = [];
+    let leftOut = 0;
     for (const id of sourceIds) {
       try {
         const pl = await this.resources.playlist(id);
         names.push(pl.name);
-        lists.push(await this.resources.playlistTracks(id));
+        const read = await this.resources.playlistTracksCounted(id);
+        lists.push(read.tracks);
+        leftOut += read.leftOut;
       } catch (e) {
         // A source read's 403 is another account's playlist in development mode (the dock lists
         // followed ones); without this the toast was Spotify's raw body (8362-2). The writes below
@@ -164,7 +173,7 @@ export class Service {
     // The joined name can pass Spotify's 100 characters; record the clamped name the create sent.
     const created = await this.resources.createPlaylist(names.join(" + "));
     await this.resources.addItems(created.id, merged.map((t) => t.uri));
-    return { id: created.id, name: created.name, count: merged.length };
+    return { id: created.id, name: created.name, count: merged.length, leftOut };
   }
 
   /** Duplicates within a single playlist. */

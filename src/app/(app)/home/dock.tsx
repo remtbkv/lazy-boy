@@ -18,6 +18,7 @@ import { useUid } from "@/components/user-context";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { playThenShow } from "@/lib/np-change";
 import { settleAction } from "@/lib/home-recovery";
+import { leftOutNote } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import type { DockData } from "../history-actions";
@@ -423,7 +424,7 @@ function ActionSheet({
                 ? `"${r.name}" — nothing to strip, every song is new`
                 : `Cleaning "${r.name}" — ${r.removed} already-saved removed, ${r.kept} kept${
                     r.deduped ? `, ${r.deduped} duplicate cop${r.deduped === 1 ? "y" : "ies"} collapsed` : ""
-                  }`,
+                  }${leftOutNote(r.leftOut)}`,
             );
           };
           break;
@@ -435,7 +436,8 @@ function ActionSheet({
         }
         case "merge": {
           const r = await settleAction(mergeAction(picked)); // click order is the merge order
-          after = () => (r.ok ? toast.success(`Merged ${r.count} songs into "${r.name}"`) : toast.error(r.error));
+          after = () =>
+            r.ok ? toast.success(`Merged ${r.count} songs into "${r.name}"${leftOutNote(r.leftOut)}`) : toast.error(r.error);
           break;
         }
         case "subtract": {

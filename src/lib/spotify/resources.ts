@@ -142,6 +142,16 @@ export class Resources {
     onProgress?: (collected: number, total: number) => void,
     opts: { paceMs?: number; deadline?: number } = {},
   ): Promise<Track[]> {
+    return (await this.playlistTracksCounted(id, onProgress, opts)).tracks;
+  }
+
+  /** The playlist's tracks, and how many of its entries were local files or podcast episodes,
+   *  which normTrack leaves out of every copy (Merge and Clean say so: 71740 For Rem 6). */
+  async playlistTracksCounted(
+    id: string,
+    onProgress?: (collected: number, total: number) => void,
+    opts: { paceMs?: number; deadline?: number } = {},
+  ): Promise<{ tracks: Track[]; leftOut: number }> {
     // Spotify migrated playlist tracks to the `/items` endpoint; the old
     // `/tracks` endpoint now returns 403.
     const items = await this.http.getAll<RawPlaylistTrackItem>(
@@ -150,11 +160,14 @@ export class Resources {
       opts,
     );
     const out: Track[] = [];
+    let leftOut = 0;
     for (const i of items) {
-      const t = normTrack(i.item ?? i.track ?? null);
+      const raw = i.item ?? i.track ?? null;
+      if (raw && (raw.is_local || raw.type === "episode")) leftOut++;
+      const t = normTrack(raw);
       if (t) out.push({ ...t, addedAt: i.added_at });
     }
-    return out;
+    return { tracks: out, leftOut };
   }
 
   async createPlaylist(name: string, isPublic = false): Promise<{ id: string; name: string }> {

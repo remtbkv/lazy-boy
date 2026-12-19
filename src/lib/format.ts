@@ -108,3 +108,10 @@ export function dayLabel(day: string): string {
     day: "numeric",
   });
 }
+
+/** The tail Merge's and Clean's toasts add when a copy had to leave entries out: ", 3 local files
+ *  or episodes left out"; empty for none (71740 For Rem 6, pending Rem). */
+export function leftOutNote(n: number | undefined): string {
+  if (!n || n < 1) return "";
+  return n === 1 ? ", 1 local file or episode left out" : `, ${n} local files or episodes left out`;
+}

@@ -35,6 +35,8 @@ function fakeSpotify() {
     myPlaylistsAll: rec("playlists", [{ id: "pl-1", name: "mine", ownerId: "rem-spotify", image: null, trackCount: 2, snapshot: "s1" }]),
     playlist: rec("playlist", { id: "pl-1", name: "mine", snapshot: "s1" }),
     playlistTracks: rec("tracks", [track("a"), track("b")]),
+    // Clean reads an uncached target through it since 71769 (71740 For Rem 6).
+    playlistTracksCounted: rec("tracks", { tracks: [track("a"), track("b")], leftOut: 0 }),
     savedTracksHead: rec("liked-head", { total: 0, topAddedAt: null }),
     savedTracksPage: rec("liked-page", { tracks: [], total: 0, next: null }),
     savedTracks: rec("liked-all", []),

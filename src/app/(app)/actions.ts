@@ -152,7 +152,7 @@ const MAX_PICKED = 50;
 
 export async function mergeAction(
   sourceIds: string[],
-): Promise<ActionResult<{ name: string; count: number; id: string }>> {
+): Promise<ActionResult<{ name: string; count: number; id: string; leftOut: number }>> {
   try {
     if (sourceIds.length < 2) throw new Error("Pick at least two playlists.");
     if (sourceIds.length > MAX_PICKED) throw new Error(`Pick at most ${MAX_PICKED} playlists.`);
@@ -187,6 +187,7 @@ export async function startCleanAction(
     kept: number;
     removed: number;
     deduped?: number;
+    leftOut?: number;
     taskId?: string;
     unique?: boolean;
   }>
@@ -235,7 +236,7 @@ export async function startCleanAction(
       // writes (api_log, the ledger) join the queue it holds open and land too (lane 71726).
       after(() => taskDone(task.id));
       revalidatePath("/playlists");
-      return { ok: true, name: result.name, kept: result.kept, removed: result.removed, deduped: result.deduped, taskId: task.id };
+      return { ok: true, name: result.name, kept: result.kept, removed: result.removed, deduped: result.deduped, leftOut: result.leftOut, taskId: task.id };
     } finally {
       await store.releaseLock(`clean:${playlistId}`, lock).catch(() => {});
     }

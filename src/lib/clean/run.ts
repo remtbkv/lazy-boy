@@ -32,6 +32,9 @@ export type CleanResult = {
    *  stays). Surfaced so the user isn't told "0 removed" when a track count dropped
    *  (wave-3 adversarial review, K2). */
   deduped?: number;
+  /** The target's local files and podcast episodes, which "Cleaned: X" cannot hold; absent when
+   *  the stored copy is of another snapshot (71740 For Rem 6). */
+  leftOut?: number;
   backupId?: string;
   // True when nothing was a duplicate — no "Cleaned: …" playlist was created.
   unique?: boolean;
@@ -61,9 +64,16 @@ export async function cleanPhase1(
 
   const target = await sp.playlist(targetId);
   let targetTracks = await store.getPlaylistTracks(targetId);
+  // The entries the copy cannot hold (71740 For Rem 6): counted on a fresh read; from a stored
+  // copy of the same snapshot, every entry Spotify lists that the copy lacks; unknown otherwise.
+  let leftOut: number | undefined;
   if (targetTracks.length === 0) {
-    targetTracks = await sp.playlistTracks(targetId);
+    const read = await sp.playlistTracksCounted(targetId);
+    targetTracks = read.tracks;
+    leftOut = read.leftOut;
     if (targetTracks.length) await store.storePlaylistTracks(targetId, targetTracks, target.snapshot);
+  } else if (target.snapshot && (await store.getPlaylistSnapshot(targetId)) === target.snapshot) {
+    leftOut = Math.max(0, target.trackCount - targetTracks.length);
   }
 
   // Other cleaned playlists count as library (so a song kept in an earlier clean is purged
@@ -104,6 +114,7 @@ export async function cleanPhase1(
       kept: kept.length,
       removed: removed.length,
       deduped: deduped > 0 ? deduped : undefined,
+      leftOut: leftOut ? leftOut : undefined,
       backupId: backupId ?? undefined,
     },
     ctx: { targetId, name, cleanedId, backupId, backup, backupName, kept, removed },

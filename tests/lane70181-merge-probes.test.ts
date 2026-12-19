@@ -25,6 +25,8 @@ function scripted(sources: Record<string, { name: string; tracks: Track[] }>) {
   Object.assign(svc.resources, {
     playlist: async (id: string) => ({ id, name: sources[id].name }),
     playlistTracks: async (id: string) => sources[id].tracks,
+    // Merge reads through playlistTracksCounted since 71769 (71740 For Rem 6).
+    playlistTracksCounted: async (id: string) => ({ tracks: sources[id].tracks, leftOut: 0 }),
     createPlaylist: async (name: string) => {
       s.created.push(name);
       return { id: "new1", name };
@@ -46,7 +48,7 @@ describe("lane 70181 merge probes", () => {
     });
     const r = await svc.mergePlaylists(["A", "B"]);
     expect(s.written).toEqual([["spotify:track:a1", "spotify:track:dupA", "spotify:track:b1"]]);
-    expect(r).toEqual({ id: "new1", name: "Road trip + Gym", count: 3 });
+    expect(r).toEqual({ id: "new1", name: "Road trip + Gym", count: 3, leftOut: 0 });
   });
 
   it("Save diff (createFromUris) fails when its add fails, not a success toast over an empty playlist (70125-8)", async () => {
