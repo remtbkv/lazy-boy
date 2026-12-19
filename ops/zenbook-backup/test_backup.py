@@ -348,6 +348,26 @@ class Filter(unittest.TestCase):
         self.assertEqual(self.run_backup(), 0, self.log)
         self.assertEqual(([p for p in aged if os.path.exists(p)], [p for p in kept if not os.path.exists(p)]), ([], []))
 
+    # ── lane 71803, finding 71802-3: after a restore the copy is of the database users names ──
+    def test_after_a_restore_an_env_naming_the_old_database_fails_the_copy(self):
+        # Rem restores `lazyboy` as `lazyboy-r1` and moves his users row; the env still names `lazyboy`.
+        c = sqlite3.connect(self.files["lazyboy-app"])
+        c.execute("UPDATE users SET db_name = 'lazyboy-r1' WHERE is_admin = 1")
+        c.commit()
+        c.close()
+        self.assertEqual(self.run_backup(), 1, self.log)
+        self.assertIsNone(self.uploaded("lazyboy-turso/lazyboy-r1"), "the old database shipped under the new name")
+        self.assertIn("FAIL turso:lazyboy-r1", self.log)
+        self.assertIn("update ~/lazyboy-backup/env", self.log)
+        self.assertNotIn("lazyboy", self.turso.dumped)
+
+    def test_the_url_check_reads_turso_hosts(self):
+        sys.path.insert(0, HERE)
+        import backup
+        self.assertTrue(backup.url_names("https://lazyboy-r1-rem.aws-us-east-1.turso.io", "lazyboy-r1"))
+        self.assertFalse(backup.url_names("https://lazyboy-rem.aws-us-east-1.turso.io", "lazyboy-r1"))
+        self.assertTrue(backup.url_names("https://lazyboy-app-rem.aws-us-east-1.turso.io", "lazyboy-app"))
+
 
 if __name__ == "__main__":
     unittest.main()

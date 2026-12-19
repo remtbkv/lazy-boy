@@ -2208,7 +2208,10 @@ restore re-issues (§4.5). The runbook, per kind of database (migration 1):
   `owner_uid`, and destroy a copy that fails the check then and there (`turso db destroy`), since the
   deletion job refuses all of a uid's databases while one names someone else; write a new
   `store_epoch`; set the user's `sync_state` to `paused`; move `users.db_name`; delete the old
-  database's `owner_uid`, so any process still holding it refuses it at the next open; resume. Warm
+  database's `owner_uid`, so any process still holding it refuses it at the next open; resume. For Rem's, also point the Zenbook's
+  `~/lazyboy-backup/env` (`LAZYBOY_TURSO_URL`, `LAZYBOY_TURSO_RO_TOKEN`) and the deployment's
+  `TURSO_DATABASE_NAME` at the new database: the nightly copy refuses a URL that is not the database
+  `users` names (lane 71803). Warm
   instances pick up the new name at their next identity read or claim. Rem's restored from a nightly
   backup holds no plaintext token, so he signs in once (§12.4). A friend's new name is
   `lb-u-<uid>-r<N>`, N from 1 to 999 and not yet in `turso db list`: the deletion job destroys

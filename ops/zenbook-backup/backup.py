@@ -46,7 +46,7 @@ admin's database, LAZYBOY_APP_URL and LAZYBOY_APP_RO_TOKEN for `lazyboy-app`. No
 Zenbook sets the two knobs below; LAZYBOY_BACKUP_REMOTE=<a name rclone does not have> is the fault
 injection (every upload fails, nothing on OneDrive is touched; README.md).
 """
-import glob, gzip, json, os, re, shutil, sqlite3, subprocess, time, urllib.request
+import glob, gzip, json, os, re, shutil, sqlite3, subprocess, time, urllib.parse, urllib.request
 
 HOME = os.path.expanduser("~/lazyboy-backup")
 KEEP_LOCAL_DAYS = 14
@@ -400,7 +400,22 @@ def admin_identity():
     return uid, db
 
 
+def url_names(url, db):
+    """True when the URL is the database `db`: Turso's host is `<db>-<org>.<region>.turso.io`. The
+    test server on loopback names it in the path instead (`/db/<db>`)."""
+    u = urllib.parse.urlsplit(url)
+    host = u.hostname or ""
+    if host in ("127.0.0.1", "localhost"):
+        return u.path.rstrip("/").split("/")[-1] == db
+    return host.startswith(db + "-")
+
+
 def turso(db, url, token, local_dir, remote, keep):
+    # A restore makes a database under a new name and moves users.db_name to it (PLAN §12.5); an env
+    # file still naming the old one would ship the old database under the new name (71802 finding 3).
+    if not url_names(url, db):
+        raise RuntimeError("the env's URL %s is not database %s: update ~/lazyboy-backup/env after a restore"
+                           % (urllib.parse.urlsplit(url).hostname, db))
     before = turso_counts(url, token)
     req = urllib.request.Request(url + "/dump", headers={"Authorization": "Bearer " + token})
     with urllib.request.urlopen(req, timeout=300) as r:
