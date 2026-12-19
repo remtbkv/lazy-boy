@@ -72,11 +72,14 @@ function WhatYouGet() {
 
 export function JoinView({
   state,
+  email,
   error,
   closed = false,
   held = null,
 }: {
   state: RequestState;
+  /** The address the cookie's own request asked with (page.tsx); shown on the waiting and approved screens. */
+  email?: string;
   error?: string;
   closed?: boolean;
   held?: number | null;
@@ -96,14 +99,31 @@ export function JoinView({
           </p>
         )}
         {state === "pending" && (
-          <p className="text-sm">
-            Your request is in. Rem adds your Spotify e-mail to the app and approves it, then sends you a link. You can
-            close this page.
-          </p>
+          <div className="space-y-3 text-sm">
+            <p>
+              <strong className="font-semibold">You&apos;re on the list.</strong> Rem adds each person by hand, so give
+              it a day or two. He&apos;ll send you a link when you&apos;re in. You can close this page.
+            </p>
+            {email && (
+              <p className="text-muted-foreground">
+                You asked with <span className="break-all text-foreground">{email}</span>. Wrong address? Tell Rem and
+                he&apos;ll clear it so you can ask again.
+              </p>
+            )}
+          </div>
         )}
         {state === "approved" && (
           <form action={login}>
-            <p className="mb-4 text-sm">Rem approved your request. Connect the Spotify account with the e-mail you gave.</p>
+            <p className="mb-4 text-sm">
+              <strong className="font-semibold">You&apos;re in.</strong>{" "}
+              {email ? (
+                <>
+                  Connect the Spotify account that uses <span className="break-all">{email}</span>.
+                </>
+              ) : (
+                "Connect the Spotify account with the e-mail you gave."
+              )}
+            </p>
             <Button type="submit" size="lg" className="w-full font-medium">
               Connect Spotify
             </Button>

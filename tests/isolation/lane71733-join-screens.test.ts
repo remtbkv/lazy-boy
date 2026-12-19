@@ -1,10 +1,18 @@
 // Lane 71733 (lane 71715's onboarding design, L3, §1.2-1.5): /join's form screen opens on the form
-// with a help line under each field, the detail text after it.
+// with a help line under each field, the detail text after it; the waiting and approved screens
+// show the address the cookie's own request asked with, and nobody else's.
+import { randomBytes } from "node:crypto";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createJoinRequest, requestState } from "@/lib/app-db";
+import { decoyRequestCookieHeader, REQUEST_COOKIE, signRequestCookie } from "@/lib/request-cookie";
+import { appTokenStore } from "@/lib/token-store-app";
+import { ctx, resetContext } from "./authz-context";
+import { freshAppDb, seedApprovedInvite, seedUser } from "./harness";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
+vi.mock("next/headers", async () => (await import("./authz-context")).nextHeadersMock());
 
 const html = async (p: Record<string, unknown>) => {
   const { JoinView } = await import("@/app/(auth)/join/join-view");
@@ -48,6 +56,92 @@ describe("/join's form screen (§1.2)", () => {
       const h = text(await html(p));
       expect(h).not.toContain("room for four friends");
       expect(h).not.toContain("spotify.com/account");
+    }
+  });
+});
+
+describe("/join's waiting and approved screens (§1.3, §1.5)", () => {
+  let db: ReturnType<typeof freshAppDb>;
+  const SECRET = "test-auth-secret-0123456789";
+  beforeEach(async () => {
+    db = freshAppDb();
+    resetContext();
+    vi.stubEnv("TOKEN_KEYS", `v1:${randomBytes(32).toString("base64")}`);
+    vi.stubEnv("SIGNUPS", "invite");
+    vi.stubEnv("AUTH_SECRET", SECRET);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await appTokenStore().get("aaaaaaaaaaaa" as never);
+    await seedUser(db.raw(), { uid: "aaaaaaaaaaaa", status: "active", admin: true });
+  });
+  afterEach(() => {
+    db.close();
+    resetContext();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  const ask = async (email: string) => {
+    const r = await createJoinRequest({ email, name: "", agreed: true, now: Date.now() });
+    if (!r.ok) throw new Error(r.reason);
+    return r.id;
+  };
+  const page = async () =>
+    text(renderToStaticMarkup(await (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) })));
+
+  it("requestState answers the state and the address of the request it is given, and only that one", async () => {
+    const a = await ask("jo@example.com");
+    const b = await ask("sam@example.com");
+    expect(await requestState(a)).toEqual({ state: "pending", email: "jo@example.com" });
+    expect(await requestState(b)).toEqual({ state: "pending", email: "sam@example.com" });
+    expect(await requestState("zzzzzzzzzzzz")).toBeNull();
+  });
+
+  // Land (71758): the waiting screen names no address, since a decoy (71724 F3) has none and the
+  // line would tell a stranger that an address had asked before. The approved screen names it.
+  it("waiting: the cookie's holder sees the copy, no address, never another request's", async () => {
+    const a = await ask("jo@example.com");
+    await ask("sam@example.com");
+    ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(a, Date.now()));
+    const h = await page();
+    expect(h).toContain(
+      "You're on the list. Rem adds each person by hand, so give it a day or two. He'll send you a link when you're in. You can close this page.",
+    );
+    expect(h).not.toContain("jo@example.com");
+    expect(h).not.toContain("sam@example.com");
+    expect(h).not.toContain("Ask to join");
+  });
+
+  it("waiting: a decoy cookie (an address that already asked) and a real request's render the same page", async () => {
+    const a = await ask("jo@example.com");
+    ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(a, Date.now()));
+    const real = await page();
+    const decoy = decoyRequestCookieHeader(Date.now(), false).split(";")[0].slice(REQUEST_COOKIE.length + 1);
+    ctx.cookies.set(REQUEST_COOKIE, decoy);
+    expect(await page()).toBe(real);
+  });
+
+  it("approved: the copy names the address to connect with", async () => {
+    const a = await ask("jo@example.com");
+    await seedApprovedInvite(db.raw(), { rid: a, uid: "xxxxxxxxxxxx", invitedAt: Date.now() - 1000 });
+    ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(a, Date.now()));
+    const h = await page();
+    expect(h).toContain("You're in. Connect the Spotify account that uses jo@example.com.");
+    expect(h).toContain("Connect Spotify");
+  });
+
+  it("no cookie, an expired one, or one signed under another secret: the form, and no address at all", async () => {
+    const a = await ask("jo@example.com");
+    const cookies = [
+      null,
+      signRequestCookie(a, Date.now() - 400 * 86_400_000),
+      signRequestCookie(a, Date.now(), "another-secret-0123456789"),
+    ];
+    for (const c of cookies) {
+      resetContext();
+      if (c) ctx.cookies.set(REQUEST_COOKIE, c);
+      const h = await page();
+      expect(h).toContain("Ask to join");
+      expect(h).not.toContain("jo@example.com");
     }
   });
 });

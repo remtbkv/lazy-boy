@@ -118,7 +118,7 @@ describe("/join", () => {
     expect(html).toContain('href="/terms"');
   });
   it("with a request: only where it stands", async () => {
-    expect(await view("pending")).toContain("Your request is in");
+    expect(await view("pending")).toContain("on the list");
     expect(await view("approved")).toContain("Connect Spotify");
     expect(await view("approved")).not.toContain("Ask to join");
     expect(await view("claimed")).toContain("Sign in");

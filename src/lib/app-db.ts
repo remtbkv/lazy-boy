@@ -328,11 +328,14 @@ export async function seatsHeld(): Promise<number> {
 
 export type RequestState = "pending" | "approved" | "claimed" | null;
 
-/** What /join shows the holder of a request cookie: where their request stands, nothing else. */
-export async function requestState(id: string): Promise<RequestState> {
-  const r = await one({ sql: "SELECT status FROM requests WHERE id = :id", args: { id } });
+/** What /join shows the holder of a request cookie: where their request stands and the address it
+ *  asked with, so a typo shows before Spotify refuses it (lane 71715 §1.3), nothing else. The id
+ *  comes only from a verified request cookie (join/page.tsx), so the address goes back only to the
+ *  browser that typed it or the one Rem's join link opened. */
+export async function requestState(id: string): Promise<{ state: Exclude<RequestState, null>; email: string } | null> {
+  const r = await one({ sql: "SELECT status, email FROM requests WHERE id = :id", args: { id } });
   const s = r.rows[0]?.status;
-  return s === "pending" || s === "approved" || s === "claimed" ? s : null;
+  return s === "pending" || s === "approved" || s === "claimed" ? { state: s, email: String(r.rows[0].email) } : null;
 }
 
 /** The join link (`/api/join/link?t=…`): the request whose approved invite its token opens, while
