@@ -7,7 +7,9 @@
 
 // [Lane 71600: version 2 is P2's step (plays.listened_ms and idx_plays_listened_null, db.ts
 // migrateListenedMs), additive, so min_reader stays 1 below.]
-export const USER_SCHEMA_VERSION = 2;
+// [Lane 71601: version 3 is P3's step (idx_plays_catalog, db.ts migrateCatalogIndex, main 90b89a94,
+// lane 71525), additive too; main copies it into scripts/provision-store.mjs, which this line lacks.]
+export const USER_SCHEMA_VERSION = 3;
 /** The oldest code that may read a database this file provisions: db.ts's MIN_READER_WRITTEN.
  *  Every step so far is additive, so it stays 1 while the version moves. */
 const MIN_READER = 1;
@@ -64,6 +66,7 @@ export const USER_SCHEMA_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_plays_context ON plays (context_uri)`,
   `CREATE INDEX IF NOT EXISTS idx_plays_orphan_null ON plays (id) WHERE ctx_orphan IS NULL`,
   `CREATE INDEX IF NOT EXISTS idx_plays_listened_null ON plays (played_at) WHERE listened_ms IS NULL AND (context_type IS NULL OR context_type <> 'backfill')`,
+  `CREATE INDEX IF NOT EXISTS idx_plays_catalog ON plays (played_at) WHERE context_type = 'backfill'`,
 ];
 
 /** The four keys of §4.5: whose database this is, its version, the oldest code that may read it,
