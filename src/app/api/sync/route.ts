@@ -14,7 +14,9 @@ import { allowUserCall, OPEN_APP_LOAD_LIMIT } from "@/lib/user-bucket";
 //   - a load or a return probes /me/player and harvests when the policy says so: a track change
 //     the probe saw, or a change the brake held back, at least 60 s after the last harvest;
 //   - the 2-minute timer runs a step only when no tick has stamped `tick_at` in 5 minutes (both
-//     pingers down), so an open app keeps capturing on its own.
+//     pingers down), so an open app keeps capturing on its own;
+//   - every ping stamps `sync_state.tab_at`, so while the tab is open the cron harvests each track
+//     change at once; with no ping in 5 minutes a change waits for a 20-minute batch (lane 71805).
 // Before Phase 3 this harvested whenever the last harvest was a minute old, playing or not,
 // which an app-heavy friend's open tab would have turned into ~240 scarce calls a day.
 export async function POST() {

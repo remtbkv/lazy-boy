@@ -100,6 +100,14 @@ const MIN_GAP_MS = 60_000;
 const BLIND_ACTIVE_MS = 3 * 3_600_000;
 const BLIND_EVERY_MS = 30 * 60_000;
 const BATCH_MS: Record<BrakeMode, number> = { normal: 0, share: 15 * 60_000, all: 30 * 60_000 };
+/** A track change waits this long after the last harvest unless the user's tab was seen in the
+ *  last `WATCHED_MS` (lane 71805, audit 71804 F1): three quarters of Rem's scarce calls were
+ *  per-track harvests made while no tab was open. The cap that keeps every play: a harvest returns
+ *  the last 50 plays, and 20 minutes plus one late probe (2 minutes) of the shortest listed plays
+ *  (30 s, audit 71804) is 44. A stop still fires its tail at once, and opening the app catches up. */
+export const UNWATCHED_BATCH_MS = 20 * 60_000;
+/** The tab pings /api/sync every 2 minutes while visible; 5 minutes allows one missed ping. */
+export const WATCHED_MS = 5 * 60_000;
 
 export type HarvestInput = {
   now: number;
@@ -115,6 +123,8 @@ export type HarvestInput = {
   cooldownUntil: number;
   /** A load or a return to the tab (/api/sync, §7.6). */
   openApp: boolean;
+  /** When the user's tab last pinged /api/sync (`sync_state.tab_at`); null or absent when never. */
+  tabAt?: number | null;
 };
 
 /** Which trigger fires, or null. Ordered so a harvest the cron would make anyway is tagged as
@@ -131,7 +141,8 @@ export function decideHarvest(i: HarvestInput): HarvestTrigger | null {
   const held = i.brake === "all" && since < BATCH_MS.all;
   if (p?.tail && !held) return "tail";
   if (p && p.changes >= COMPLETENESS_CHANGES) return "completeness";
-  if (p && p.changes > 0 && since >= BATCH_MS[i.brake]) return "change";
+  const watched = i.tabAt != null && i.now - i.tabAt <= WATCHED_MS;
+  if (p && p.changes > 0 && since >= Math.max(BATCH_MS[i.brake], watched ? 0 : UNWATCHED_BATCH_MS)) return "change";
   if (p?.retryAt != null && i.now >= p.retryAt - EARLY_MS && !held) return "tail-retry";
   if (since >= i.backstopMs) return "backstop";
   if (!i.probeOk && p && (p.stoppedAt === null || i.now - p.stoppedAt <= BLIND_ACTIVE_MS) && since >= BLIND_EVERY_MS) {

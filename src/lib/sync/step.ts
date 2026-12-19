@@ -40,6 +40,8 @@ export type StepQueue = {
   lastHarvestAt: number | null;
   quotaDay: string | null;
   rpCalls: number;
+  /** When the user's tab last pinged /api/sync (`sync_state.tab_at`); null or absent when never. */
+  tabAt?: number | null;
   countRpCall(day: string): Promise<number>;
 };
 
@@ -206,6 +208,7 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
     backstopMs: view.backstopMs,
     cooldownUntil: view.cooldowns["recently-played"] ?? 0,
     openApp: view.openApp,
+    tabAt: ctx.queue.tabAt,
   });
   if (!trigger || Date.now() >= ctx.deadline) return outcome(settled(), { probe, cooldown });
   if (view.takeHarvest && !view.takeHarvest()) return outcome(settled(), { probe, cooldown });

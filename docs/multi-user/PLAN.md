@@ -1130,6 +1130,17 @@ tags its trigger in `api_log.source` (`harvest:change`, `:tail`, `:tail-retry`, 
 `:backstop`, `:open-app`), which is what that soak reads (completeness L4). The decision is a pure
 function next to `shouldHarvest`, with known answers in `tests/harvest-gate.test.ts`.
 
+[Lane 71805, Dec 19, 2026, branch fix/71805-port, pending Rem (it changes decision 28's two minutes):
+the track-change row fires at once only while the user's own tab pinged /api/sync in the last 5
+minutes (`sync_state.tab_at`, app schema step 3; `WATCHED_MS`). Otherwise a change waits 20 minutes
+after the last harvest (`UNWATCHED_BATCH_MS`), or the brake's batch when that is longer. The tail, its
+retry, completeness, the backstop and opening the app are unchanged. Reason (audit 71804 F1, Rem's
+`api_log`, 29 quota days): 147.1 recently-played calls a day, 0.751 of them `harvest:change`, with the
+tab's poller making 120 calls in 30 days, so nobody was looking; five such users reach 735.5 a day,
+inside the 725-800 ban line. The audit's replay puts six at 323.2 a day with the batch. 20 minutes plus
+one late probe of 30-second plays is 44, under the 50 a harvest returns (known answers and a 480-play
+simulation in `tests/lane71805-unwatched-batch.test.ts`).]
+
 ### 7.5 The fair-share brake
 
 Under the shared reading, one person's heavy day can get every user's capture banned until ~10:50 AM

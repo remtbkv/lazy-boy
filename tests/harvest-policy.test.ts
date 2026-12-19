@@ -106,6 +106,8 @@ describe("the probe: what counts as a track change, and when it writes", () => {
 });
 
 describe("the harvest decision (§7.4) and its trigger tag", () => {
+  // The tab is open (pinged /api/sync at `now`), so a track change fires at once: with no tab it
+  // waits for a 20-minute batch (lane 71805, tests/lane71805-unwatched-batch.test.ts).
   const base = (over: Partial<HarvestInput> = {}): HarvestInput => ({
     now: T0 + 10 * MIN,
     probe: state(),
@@ -115,6 +117,7 @@ describe("the harvest decision (§7.4) and its trigger tag", () => {
     backstopMs: HOUR,
     cooldownUntil: 0,
     openApp: false,
+    tabAt: over.now ?? T0 + 10 * MIN,
     ...over,
   });
 
@@ -241,7 +244,8 @@ describe("the harvest decision (§7.4) and its trigger tag", () => {
 });
 
 describe("a listening session, probe by probe", () => {
-  // The step's own order: observe, decide, and on a harvest that landed, afterHarvest.
+  // The step's own order: observe, decide, and on a harvest that landed, afterHarvest. The tab is
+  // open throughout (`tabAt`), so each change harvests at once (lane 71805).
   function run(seq: { at: number; obs: PlayerObservation }[], backstopMs = HOUR) {
     let p: ProbeState | null = null;
     let last: number | null = T0 - 30 * MIN;
@@ -251,7 +255,7 @@ describe("a listening session, probe by probe", () => {
       const o = observe(p, obs, at);
       p = o.next;
       let w = o.write;
-      const t = decideHarvest({ now: at, probe: p, probeOk: true, lastHarvestAt: last, brake: "normal", backstopMs, cooldownUntil: 0, openApp: false });
+      const t = decideHarvest({ now: at, probe: p, probeOk: true, lastHarvestAt: last, brake: "normal", backstopMs, cooldownUntil: 0, openApp: false, tabAt: at });
       tags.push(t);
       if (t) {
         const after = afterHarvest(p, t, at);

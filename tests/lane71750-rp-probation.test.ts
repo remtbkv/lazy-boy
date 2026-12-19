@@ -116,6 +116,8 @@ describe("one harvest per tick after a recently-played refusal (71735 row 2)", (
     // A cooldown that lapsed before those harvests landed, and a new track for everyone at NOW.
     await setCooldown(NOW - 10 * MIN);
     await q("UPDATE sync_state SET next_probe_at = :n", { n: NOW });
+    // Every tab open, so a change harvests at once (lane 71805: with none it waits for the batch).
+    await q("UPDATE sync_state SET tab_at = :n", { n: NOW - MIN });
     const next = install((u) => paused(u, `${u}-next`));
     await tickAt(NOW);
     expect(harvests(next)).toBe(6);

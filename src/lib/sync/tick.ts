@@ -66,6 +66,7 @@ export type TickQueue = Pick<
   | "getAppMeta"
   | "markGrantDead"
   | "decideDeadGrant"
+  | "stampTab"
 >;
 export const appQueue: TickQueue = appDb;
 
@@ -266,7 +267,7 @@ async function serve(
               store: s.store,
               token: s.token,
               deadline,
-              queue: { lastHarvestAt: u.lastHarvestAt, quotaDay: u.quotaDay, rpCalls: u.rpCalls, countRpCall: (day) => queue.countRpCall(u.uid, day) },
+              queue: { lastHarvestAt: u.lastHarvestAt, quotaDay: u.quotaDay, rpCalls: u.rpCalls, tabAt: u.tabAt, countRpCall: (day) => queue.countRpCall(u.uid, day) },
             },
             view,
           ),
@@ -449,6 +450,9 @@ export async function runOpenApp(
 ): Promise<{ ran: boolean; outcome?: StepCode; trigger?: HarvestTrigger | null; reason?: string }> {
   const started = Date.now();
   const now = deps.now();
+  // The tab is open: the cron's steps harvest this user's track changes at once while it is
+  // (harvest-policy.ts WATCHED_MS). A failed stamp only batches them, so it does not fail the ping.
+  await deps.queue.stampTab(o.uid, now).catch((e) => console.error("[sync] tab stamp failed", e));
   if (!o.load) {
     const at = Number(await deps.queue.getAppMeta("tick_at")) || 0;
     if (now - at < TAB_TAKES_OVER_MS) return { ran: false, reason: "cron" };

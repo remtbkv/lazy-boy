@@ -92,7 +92,7 @@ describe("the schema, versioned (PLAN.md §4.5)", () => {
     await v1.execute("INSERT INTO users (uid, spotify_id, db_name, status, status_at, invited_at) VALUES ('aaaaaaaaaaaa', 'rem', 'lazyboy', 'active', 0, 0)");
     await app.ensureAppSchema(v1, true);
     const meta = Object.fromEntries((await v1.execute("SELECT key, value FROM app_meta")).rows.map((r) => [r.key, r.value]));
-    expect(meta).toEqual({ schema_version: "2", min_reader: "1" });
+    expect(meta).toEqual({ schema_version: String(app.APP_SCHEMA_VERSION), min_reader: "1" });
     expect((await v1.execute("SELECT count(*) AS n FROM users")).rows[0].n).toBe(1);
     expect((await v1.execute("SELECT count(*) AS n FROM requests")).rows[0].n).toBe(0);
     v1.close();

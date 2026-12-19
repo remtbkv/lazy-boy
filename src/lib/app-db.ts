@@ -737,6 +737,17 @@ export async function stampTick(now: number, windowMs: number): Promise<boolean>
   return r.rowsAffected === 1;
 }
 
+/** The user's own tab pinged /api/sync (`sync_state.tab_at`): the policy harvests a track change at
+ *  once while the tab was seen in the last 5 minutes (harvest-policy.ts WATCHED_MS). Written at most
+ *  once a minute, so a visible tab's 2-minute timer costs one row a ping. No row, no write: the
+ *  claim makes the row. */
+export async function stampTab(uid: Uid | string, now: number): Promise<void> {
+  await one({
+    sql: `UPDATE sync_state SET tab_at = :now WHERE uid = :uid AND (tab_at IS NULL OR tab_at < :fresh)`,
+    args: { uid, now, fresh: now - 60_000 },
+  });
+}
+
 /** A user the claim leased, joined to where their data lives and their token row. */
 export type ClaimedUser = {
   uid: Uid;
@@ -756,6 +767,8 @@ export type ClaimedUser = {
   lastHarvestAt: number | null;
   quotaDay: string | null;
   rpCalls: number;
+  /** When their tab last pinged /api/sync (`tab_at`, stampTab); null when never. */
+  tabAt: number | null;
 };
 
 /** The claim's answer: the leased users and what the tick needs once for everyone. */
@@ -780,7 +793,7 @@ export type Claim = {
 
 const ACTIVE_LEASABLE = `u.status = 'active' AND (:signups = 'invite' OR u.is_admin = 1)`;
 const CLAIMED_COLS = `s.uid, u.db_name, u.spotify_id, u.is_admin, t.blob, t.expires_at, s.state, s.next_probe_at, s.next_rescan_at,
-                      s.failures, s.last_error, s.last_harvest_at, s.quota_day, s.rp_calls`;
+                      s.failures, s.last_error, s.last_harvest_at, s.quota_day, s.rp_calls, s.tab_at`;
 const toClaimed = (r: Record<string, unknown>): ClaimedUser => ({
   uid: mintUid(String(r.uid)),
   dbName: String(r.db_name),
@@ -796,6 +809,7 @@ const toClaimed = (r: Record<string, unknown>): ClaimedUser => ({
   lastHarvestAt: numOrNull(r.last_harvest_at),
   quotaDay: r.quota_day == null ? null : String(r.quota_day),
   rpCalls: Number(r.rp_calls),
+  tabAt: numOrNull(r.tab_at),
 });
 
 type ClaimArgs = { tick: string; now: number; signups: "owner" | "invite"; until: number; day: string; recent: number };

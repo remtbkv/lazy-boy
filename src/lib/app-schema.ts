@@ -105,6 +105,15 @@ export const APP_SCHEMA: readonly SchemaStep[] = [
       `CREATE INDEX IF NOT EXISTS idx_requests_created ON requests (created_at)`,
     ],
   },
+  {
+    // When the user's own tab last pinged /api/sync (load, return or its 2-minute timer while
+    // visible). A track change is harvested at once only while the tab was seen in the last 5
+    // minutes; otherwise it waits for a 20-minute batch (harvest-policy.ts UNWATCHED_BATCH_MS,
+    // lane 71805, audit 71804 F1).
+    version: 3,
+    kind: "additive",
+    statements: [`ALTER TABLE sync_state ADD COLUMN tab_at INTEGER`],
+  },
 ];
 
 export const APP_SCHEMA_VERSION = APP_SCHEMA[APP_SCHEMA.length - 1].version;

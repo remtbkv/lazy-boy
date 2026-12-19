@@ -237,6 +237,8 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "readOwnerAlarm (function)",
     "releaseLease (function)",
     "scheduleRescan (function)",
+    // The open tab's stamp on its own sync_state row (lane 71805): scheduling only, like stampTick.
+    "stampTab (function)",
     "stampTick (function)",
     // Phase 4a, sign-up. Cross-user by design: createJoinRequest (no uid: a stranger's insert,
     // bounded in SQL), requestForJoinToken (the join link), claimInvite (binds the signing-in
