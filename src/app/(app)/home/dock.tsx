@@ -357,6 +357,9 @@ function ActionSheet({
   // h−75 and, centred on desktop, its top 38 px lower).
   const [hold, setHold] = useState<{ sheet: number; head: number } | null>(null);
 
+  // Keyboard focus moves into the sheet when it opens and back to what had it (the pill) when it
+  // closes: it stayed on the pill under the scrim, and Tab walked the rest of the dock before the
+  // sheet (lane 71787, finding 10). The sheet ref is the motion's, above.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") void requestClose();
@@ -364,9 +367,12 @@ function ActionSheet({
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const opener = document.activeElement as HTMLElement | null;
+    sheet.current?.focus({ preventScroll: true });
     return () => {
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
+      opener?.focus?.({ preventScroll: true });
     };
     // requestClose closes over refs and a state setter only; re-binding per render is noise.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -512,8 +518,9 @@ function ActionSheet({
         role="dialog"
         aria-modal
         aria-label={action.label}
+        tabIndex={-1}
         className={cn(
-          "dock-surface relative flex max-h-[78dvh] w-full flex-col rounded-t-2xl border border-border bg-popover pb-[env(safe-area-inset-bottom)] sm:max-h-[70vh] sm:max-w-md sm:rounded-2xl",
+          "dock-surface relative flex outline-none max-h-[78dvh] w-full flex-col rounded-t-2xl border border-border bg-popover pb-[env(safe-area-inset-bottom)] sm:max-h-[70vh] sm:max-w-md sm:rounded-2xl",
           leaving && "dock-leaving",
         )}
         style={hold ? { height: hold.sheet } : undefined}
