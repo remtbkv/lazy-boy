@@ -39,10 +39,13 @@
 // about the same (4.8 ms), so text is a simplicity choice, not a speed one. Every storage failure (private mode, quota, no IndexedDB) reads as a
 // miss and is otherwise silent: the page then behaves exactly as it did before this existed.
 import { isSegmentKey, segmentOfMinute, SEGMENT_CATALOG, type HistoryManifest } from "@/lib/history-segments";
-import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
+import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE, SEARCH_SET_SHAPE } from "@/lib/search-shape";
 import { bodyIsFor, browserCleared, clearIfSignedOut, userStorageName } from "@/lib/user-storage";
 
-export type Kind = "library" | "history";
+// "set" is Home's built search set (home/search-set.ts, lane 71793): one record, segment "all", read at mount so a
+// repeat visit searches without parsing, merging and building the two halves first. The segment read
+// (readStoredSegments) and dropUnlistedSegments touch only "history" records, so they leave it be.
+export type Kind = "library" | "history" | "set";
 export type Slot = { userKey: string; epoch: string; kind: Kind; segment: string; shape: string };
 
 /** The storage the module needs; IndexedDB in the browser (idbKV), a Map in the tests. */
@@ -73,7 +76,13 @@ export function slotFor(userKey: string, kind: Kind, segment: string = SEGMENT, 
     kind,
     segment,
     shape:
-      kind === "library" ? LIBRARY_INDEX_SHAPE : segment === SEGMENT ? HISTORY_INDEX_SHAPE : HISTORY_SEGMENT_SHAPE,
+      kind === "library"
+        ? LIBRARY_INDEX_SHAPE
+        : kind === "set"
+          ? SEARCH_SET_SHAPE
+          : segment === SEGMENT
+            ? HISTORY_INDEX_SHAPE
+            : HISTORY_SEGMENT_SHAPE,
   };
 }
 

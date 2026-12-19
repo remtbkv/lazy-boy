@@ -9,6 +9,7 @@ import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/sea
 import { DELTA_ROWS, patchHistoryPayload } from "@/lib/history-patch";
 import { DAILY_STATS_DAYS, iso, type HistoryPayload } from "@/lib/history-days";
 import { manifestKey, readHomeMemo, writeHomeMemo } from "./home-memo";
+import { entriesFromSet, setBody, setOk, type SetBody } from "./search-set";
 import { matchSongs, recencyOrder, tier } from "./song-match";
 import {
   foldHandoff,
@@ -32,7 +33,7 @@ import { keepOlderCards } from "@/lib/day-strip";
 import { toast } from "@/lib/toast";
 import { addPlay, bumpToday, reconcilePlays, songPlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
-import { historyOk, idbKV, libraryOk, PayloadCopy, slotFor } from "@/lib/search-cache";
+import { historyOk, idbKV, libraryOk, PayloadCopy, readStoredCopy, slotFor, writeStored } from "@/lib/search-cache";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { useUid } from "@/components/user-context";
@@ -667,6 +668,8 @@ export function DenHome({
   // A set from this tab's memo was built by the network pair too.
   const fresh = useRef(memoAtMount !== null);
   const markIdb = useRef(false);
+  /** Set once the stored set record answered (search-set.ts): the stored halves then build no second set. */
+  const fromSet = useRef(false);
   // The memo's history, when it came back, is the history half as of the page's manifest: the pair's first
   // history load answers with it instead of a request (fetchHist below, lane 71793 C2).
   const memoHist = useRef<HistoryPayload | null>(memoAtMount?.history ?? null);
@@ -743,13 +746,20 @@ export function DenHome({
       // says so rather than rendering its silence as "never".
       // settleWithStored adds the browser's copy: it answers a half the network failed to
       // deliver (the retry still runs for that half).
-      onSettle: (s, h) => {
+      onSettle: (s, h, pair) => {
         indexStatus.current = s.status;
         if (!s.build) return;
         fresh.current = true;
         markIdb.current = false;
         setPlaysKnown(s.playsKnown);
-        setEntries(buildEntries(s.lib, s.hist));
+        const built = buildEntries(s.lib, s.hist);
+        setEntries(built);
+        // The pair's settle on both halves: its set is stored for the next visit's mount (search-set.ts).
+        if (pair && s.status === "memory") {
+          const u = uidRef.current;
+          const known = s.playsKnown;
+          onIdle(() => void writeStored(idbKV(u), slotFor(u, "set"), null, JSON.stringify(setBody(u, built, known))));
+        }
         // The history half also feeds the day list (buildDays). Only set on success: a failed
         // history fetch must leave an earlier payload — and the days derived from it — standing.
         if (h) setHistory(h);
@@ -784,11 +794,23 @@ export function DenHome({
     // Keyed by the page's user, the uid the (app) layout renders: the database is theirs
     // (userStorageName), and a body whose `u` is anyone else's is dropped (readStoredCopy).
     const c = copies.current!;
+    // The set the last visit's network pair built, one record (search-set.ts, lane 71793 C4): search answers from
+    // it as soon as it is read, with no parse of the halves, merge or build. The halves below are still read, for a
+    // half the network then fails to deliver, but build no second set over it.
+    void readStoredCopy<SetBody>(idbKV(uidRef.current), slotFor(uidRef.current, "set"), setOk).then((copy) => {
+      const b = copy?.body;
+      if (!b || fresh.current || indexStatus.current === "idb") return;
+      indexStatus.current = "idb";
+      markIdb.current = true;
+      fromSet.current = true;
+      setPlaysKnown(b.k);
+      setEntries(entriesFromSet(b));
+    });
     void Promise.all([c.lib.read(), c.hist.read()]).then(([l, h]) => {
       stored.current = { lib: l, hist: h };
       // Same rules as the network pair: nothing or nothing but empties → no set from it.
       const s = settlePayloads(l, h);
-      if (!s.build || fresh.current) return;
+      if (!s.build || fresh.current || fromSet.current) return;
       indexStatus.current = "idb";
       markIdb.current = true;
       setPlaysKnown(s.playsKnown);

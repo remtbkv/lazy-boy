@@ -49,8 +49,9 @@ export type SearchPairDeps<L extends Payload, H extends Payload> = {
   /** Called just before the requests start; `libStarting` when the library half is refetched. */
   onStart?: (libStarting: boolean) => void;
   /** The pair settled and was not superseded: `h` is the history half as it arrived, with any
-   *  patch a refresh made while the pair was in flight. */
-  onSettle: (s: PairSettle<L, H>, h: H | null) => void;
+   *  patch a refresh made while the pair was in flight. `pair` on the settle of both halves, not the
+   *  history-first one (den-home stores that set for the next visit, lane 71793 C4). */
+  onSettle: (s: PairSettle<L, H>, h: H | null, pair?: true) => void;
   retryMs: number;
   now?: () => number;
   /** held() and patchHistory()'s wait on an unanswered history request; HELD_WAIT_MS when unset. */
@@ -129,7 +130,7 @@ export class SearchPair<L extends Payload, H extends Payload> {
       if (s.clearLib) this.lib = null;
       if (s.clearHist) this.hist = null;
       if (s.armRetry) this.retryAt = this.now() + this.d.retryMs;
-      this.d.onSettle(s, h);
+      this.d.onSettle(s, h, true);
     });
   }
 

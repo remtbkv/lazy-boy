@@ -8,3 +8,6 @@ export const HISTORY_INDEX_SHAPE = "v3";
 // One month of the history, or the catalog rows (P3, history-segments.ts): a play is
 // [track, minute, source, listenedS]. Moving it re-fetches every segment.
 export const HISTORY_SEGMENT_SHAPE = "s1";
+// Home's built search set as one browser record (home/search-set.ts, lane 71793): its entries with their folded
+// names. Move it with any change to that record's body or to han-fold.ts's table (the stored folds would be stale).
+export const SEARCH_SET_SHAPE = "e1";
