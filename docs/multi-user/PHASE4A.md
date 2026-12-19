@@ -245,9 +245,12 @@ the hour after is green again.
   capability). A stranger can fill the 8 waiting places in about two hours; `--decline` clears them and pending
   requests expire after 14 days.
   Dec 19, lane 71760 (71724 F2, F3): one waiting request per client network as well (`requests.client_key`,
-  app schema step 3), so filling the 8 places takes 8 networks. A duplicate still gets no cookie for its
-  request, but it now gets a decoy cookie that names no request, so its answer matches a new address's and the
-  form no longer tells a stranger who has asked; the decoy is no capability (the claim finds nothing).
+  app schema step 3 on its branch, step 5 on converge), so filling the 8 places takes 8 networks. A duplicate
+  still gets no cookie for its request, but it now gets a decoy cookie that names no request, so its answer
+  matches a new address's and the form no longer tells a stranger who has asked; the decoy is no capability
+  (the claim finds nothing). A spent limit (places, waiting, the hour's five) answers before `duplicate`, so
+  once it is spent every address gets the same answer (lane 71766, finding 71723-1); each address probed while
+  no limit is spent that has no open request is stored and counts against the limits.
 - **The request cookie lasts two days**; the join link 14 (the invite's life) and can be opened again.
 - **Disconnect's word is "disconnect"**, not the display name PLAN §5.4 suggests: display names can hold
   characters a keyboard does not type easily, and the word's job is to make the act deliberate.

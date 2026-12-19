@@ -298,7 +298,7 @@ export async function createJoinRequest(o: {
   const s = state.rows[0];
   // The caps before the address: an address that already has an open request gets the refusal a
   // new address would get now, and `duplicate` only where a new one would have been stored, which
-  // the form answers as it answers a stored request (71724 F3).
+  // the form answers as it answers a stored request (71724 F3, lane 71723 finding 1).
   if (Number(s.held) >= SEATS) return { ok: false, reason: "full" };
   // Places are free but the queue is at its cap, or this client's request is already in it: "full"
   // would contradict /join's counter.
