@@ -13,7 +13,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { meterRelease, meterRequest, meterStart } from "@/lib/budget/request-meter";
 import { gateFromSession, type Gate, type GateResult } from "@/lib/session-gate";
-import { SIGNED_OUT_HEADER } from "@/lib/user-storage";
+import { RECONNECT_HEADER, SIGNED_OUT_HEADER } from "@/lib/user-storage";
 
 export type { Gate };
 
@@ -52,7 +52,11 @@ export async function requireRouteUser(): Promise<Gate | Response> {
   if (r.kind === "unavailable") {
     return Response.json({ error: "unavailable", retry: true }, { status: 503, headers: { "retry-after": "5" } });
   }
-  return Response.json({ error: "unauthorized" }, { status: 401, headers: { [SIGNED_OUT_HEADER]: "1" } });
+  // A dead grant says so, and the tab goes to /reconnect instead of /login (lane 71786 F4).
+  return Response.json(
+    { error: "unauthorized" },
+    { status: 401, headers: { [SIGNED_OUT_HEADER]: "1", ...(r.deadGrant ? { [RECONNECT_HEADER]: "1" } : {}) } },
+  );
 }
 
 export type ActionRefusal = { ok: false; error: string; retry?: true };

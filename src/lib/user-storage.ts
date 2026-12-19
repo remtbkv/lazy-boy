@@ -55,6 +55,10 @@ export function clearUserStorage(stores: KeyedStorage[]): string[] {
 
 export const SIGNED_OUT_HEADER = "x-lb-signed-out";
 
+/** Beside the signed-out marker when the session is gone because its Spotify grant died, so the tab
+ *  goes to /reconnect, which explains it, rather than /login (lane 71786 F4). */
+export const RECONNECT_HEADER = "x-lb-reconnect";
+
 /** True only for the app's own 401 that says the session is gone. */
 export function isSignedOutResponse(res: { status: number; headers: { get(name: string): string | null } }): boolean {
   return res.status === 401 && res.headers.get(SIGNED_OUT_HEADER) === "1";
@@ -183,13 +187,27 @@ export function clearOtherUsers(pageUid: string): string[] {
   }
 }
 
+// Until when this tab's own Log out or Disconnect is under way (markLeaving): its redirect is
+// coming, and a 401 that the action's own effect causes must not send the tab to /login first.
+let leavingUntil = 0;
+
+/** Called by the Log out and Disconnect forms as they submit. */
+export function markLeaving(now = Date.now()): void {
+  leavingUntil = now + 30_000;
+}
+
 /** For the app's own fetchers: clear this browser's user data if the response says the
- *  session is gone. Anything else (a 5xx, a 503, a plain 401) clears nothing. */
+ *  session is gone, then leave for sign-in: /reconnect when the grant is what died, /login
+ *  otherwise, so a tab whose session ended elsewhere stops looking alive (lane 71786 F4).
+ *  Anything else (a 5xx, a 503, a plain 401) clears nothing. */
 export function clearIfSignedOut(
   res: { status: number; headers: { get(name: string): string | null } },
   pageUid: string,
 ): void {
-  if (isSignedOutResponse(res)) clearThisBrowser(pageUid);
+  if (!isSignedOutResponse(res)) return;
+  clearThisBrowser(pageUid);
+  if (Date.now() < leavingUntil || typeof location === "undefined") return;
+  location.assign(res.headers.get(RECONNECT_HEADER) === "1" ? "/reconnect" : "/login");
 }
 
 /** For a tab whose server answers name another user (namesAnotherUser): the previous user is

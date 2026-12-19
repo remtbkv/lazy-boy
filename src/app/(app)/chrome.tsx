@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { announceTabReset, isTabResetClick } from "@/lib/tab-reset";
 import { choose, commit, IDLE, press, tabOf, type TabNav } from "@/lib/tab-nav";
 import { clearStored, idbKV } from "@/lib/search-cache";
-import { clearThisBrowser, userStorageName } from "@/lib/user-storage";
+import { clearThisBrowser, markLeaving, userStorageName } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
 
 // App chrome: ONE top bar, both sizes (the mobile bottom tab bar is gone — two bars ate
@@ -419,6 +419,7 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
           <form
             action={logout}
             onSubmit={() => {
+              markLeaving();
               void clearStored(idbKV(uid));
               clearThisBrowser(uid);
             }}
