@@ -425,8 +425,10 @@ export function DenHome({
 
   // Extend the day strip further back (2wk → 4wk → all). The whole daily set is one fast
   // query, so we fetch it ONCE and reveal more by slicing on the client — the chevron and
-  // "See all" are then instant instead of paying a server round-trip each press. Prefetched
-  // on mount so the full set is usually already in hand before the first click.
+  // "See all" are then instant after the first press. Fetched on that first press, not at
+  // mount: the read walks the whole history, and a mount prefetch paid it on every Home open
+  // whether or not the strip was ever extended (22,130 rows on a 7,376-play store by sqld's
+  // count; lane 71738 row 4).
   const allDailyPromise = useRef<{ p: ReturnType<typeof dailyStatsAction>; at: number } | null>(
     null,
   );
@@ -439,9 +441,6 @@ export function DenHome({
     }
     return allDailyPromise.current.p;
   };
-  useEffect(() => {
-    void loadAllDaily();
-  }, []);
   const extendDays = async (days: number): Promise<boolean> => {
     let all: DayStats[];
     try {
