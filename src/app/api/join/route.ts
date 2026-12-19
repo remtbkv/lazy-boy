@@ -13,7 +13,23 @@ const MAX_BODY = 4_096;
 const back = (q: string, cookie?: string) =>
   new Response(null, { status: 303, headers: { location: `/join${q}`, ...(cookie ? { "set-cookie": cookie } : {}) } });
 
+/** A post another site's page made from the visitor's browser (lane 71724 F1): Next's origin check
+ *  covers server actions, not route handlers. The form on /join posts same-origin. */
+function crossSite(req: Request): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site !== null) return site !== "same-origin" && site !== "none";
+  const origin = req.headers.get("origin");
+  if (origin === null) return false;
+  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? new URL(req.url).host;
+  try {
+    return new URL(origin).host !== host;
+  } catch {
+    return true;
+  }
+}
+
 export async function POST(req: Request) {
+  if (crossSite(req)) return new Response(null, { status: 403 });
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return back("?error=email");
   const text = await req.text();
   if (text.length > MAX_BODY) return back("?error=email");

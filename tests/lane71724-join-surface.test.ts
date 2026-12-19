@@ -243,6 +243,27 @@ describe("1e. CSRF", () => {
     expect(r.headers.get("set-cookie"), "a cross-site post sets the request cookie").toBeNull();
     expect(await count(), "a cross-site post stores a request").toBe(0);
   });
+
+  // Lane 71721: a browser that sends no Sec-Fetch-Site is judged by Origin against the host it posted to; the
+  // form's own posts still land.
+  it("without Sec-Fetch-Site, another Origin is refused; the form's own posts store", async () => {
+    for (const h of [{ origin: "https://evil.example" }, { origin: "null" }, { "sec-fetch-site": "same-site" }]) {
+      const r = await post(form("attacker@evil.example"), h);
+      expect(r.headers.get("set-cookie"), JSON.stringify(h)).toBeNull();
+    }
+    expect(await count()).toBe(0);
+    const own = [
+      { origin: "https://lazy.example", "sec-fetch-site": "same-origin" },
+      { origin: "https://lazy.example" },
+      { origin: "https://lazy.example", host: "lazy.example" },
+      {},
+    ];
+    for (const [i, h] of own.entries()) {
+      const r = await post(form(`friend${i}@example.com`), h);
+      expect(r.headers.get("location"), JSON.stringify(h)).toBe("/join");
+    }
+    expect(await count()).toBe(own.length);
+  });
 });
 
 describe("1f. open redirect", () => {
