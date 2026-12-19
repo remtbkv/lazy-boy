@@ -27,6 +27,9 @@
 // The owner's capture uses capture-health.ts's rule over his sync_state row (capture-read.ts):
 // red when he has no usable grant, or when his last successful cron step is over 30 minutes
 // old. Each step stamps `last_ok_at` whether or not it harvested, so a quiet evening stays green.
+// That is also why a recently-played ban needs its own input (lane 71784 F3): during one every
+// step harvests nothing and still stamps `last_ok_at`, so `spotify-ban` is red while the
+// bucket's stored cooldown (`app_meta` `cooldown:recently-played`, capture-read.ts) has time left.
 import type { CaptureHealth } from "@/lib/capture-health";
 import type { Mode } from "@/lib/budget/modes";
 
@@ -34,6 +37,9 @@ export type HealthInputs = {
   /** Isolation events committed after the last one a check reported (row id; at most 48 hours back); null = not measurable. */
   isolationEvents: number | null;
   ownerCapture: CaptureHealth | null;
+  /** What the recently-played bucket's cooldown has left (a QUOTA_EXCEEDED ban); over 0 is red.
+   *  The route reads it beside the owner's capture; absent = not given. */
+  rpCooldownLeftMs?: number;
   /** Age of the daily chores' completion stamp; null = not measurable. */
   dailyAgeMs: number | null;
   /** Turso's month-to-date reads ahead of the month's pace; null = not measurable. */
@@ -70,6 +76,8 @@ export type HealthReason =
   | "grant"
   | "event"
   | "owner-capture"
+  /** Spotify's recently-played ban: no user's plays past their last 50 are being kept. */
+  | "spotify-ban"
   | "daily"
   | "quota-pace"
   | "budget"
@@ -105,6 +113,7 @@ export function healthVerdict(i: HealthInputs): HealthVerdict {
   else if (i.isolationEvents > 0) reasons.push("isolation");
   if (i.ownerCapture === null) unchecked.push("owner-capture");
   else if (!i.ownerCapture.ok) reasons.push("owner-capture");
+  if ((i.rpCooldownLeftMs ?? 0) > 0) reasons.push("spotify-ban");
   if (i.dailyAgeMs === null) unchecked.push("daily");
   else if (i.dailyAgeMs > DAILY_STALE_MS) reasons.push("daily");
   if (i.quotaAhead === null) unchecked.push("quota-pace");

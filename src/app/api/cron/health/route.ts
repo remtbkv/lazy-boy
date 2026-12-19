@@ -22,7 +22,7 @@ export async function GET(req: Request) {
     return Response.json({ ok: false, error: "forbidden" }, { status: 401 });
   }
   const now = Date.now();
-  let ownerCapture = null;
+  let capture: Awaited<ReturnType<typeof readCapture>>;
   let marks;
   let app: Awaited<ReturnType<typeof readHealth>>;
   try {
@@ -32,8 +32,9 @@ export async function GET(req: Request) {
       await recordHealthRed(now, ["store"]).catch(() => {});
       return Response.json({ ok: false, reasons: ["store"] }, { status: 500 });
     }
-    [ownerCapture, marks, app] = await Promise.all([
-      readCapture(store.uid).then((c) => c.health),
+    // The capture read also carries the recently-played cooldown (one identity-row statement).
+    [capture, marks, app] = await Promise.all([
+      readCapture(store.uid, now),
       store.getHealthMarks(),
       readHealth(now),
     ]);
@@ -81,7 +82,8 @@ export async function GET(req: Request) {
   const v = healthVerdict({
     cronSecretsEqual,
     isolationEvents: isolationCount(app.app),
-    ownerCapture,
+    ownerCapture: capture.health,
+    rpCooldownLeftMs: capture.rpCooldownUntil - now,
     dailyAgeMs: dailyAt ? now - dailyAt : null,
     quotaAhead,
     budgetMode,
