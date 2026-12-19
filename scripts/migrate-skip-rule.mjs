@@ -98,7 +98,6 @@ try {
         "write",
       );
     }
-    const now = String(Date.now());
     await client.batch(
       [
         {
@@ -106,10 +105,13 @@ try {
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
           args: [JSON.stringify(after)],
         },
+        // These totals carry no throughId, so mark them for the recompute from the stored
+        // columns (the same SQL as scripts/import-tail.mjs and db.ts ALLTIME_DIRTY_STMT). No
+        // alltime_at: only a build without P2 reads it, and this build's recompute deletes it.
         {
-          sql: `INSERT INTO meta (key, value) VALUES ('alltime_at', ?)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-          args: [now],
+          sql: `INSERT INTO meta (key, value) VALUES ('alltime_dirty', '1')
+                ON CONFLICT(key) DO UPDATE SET value = '1'`,
+          args: [],
         },
         // Home rebuilds a missing payload on its next load (db.ts rebuildHomePayload).
         { sql: "DELETE FROM meta WHERE key = 'home_payload'", args: [] },
