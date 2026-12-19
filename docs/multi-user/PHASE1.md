@@ -83,7 +83,9 @@ generate one). Nothing else changes for a single user.
   data uncached. No caller yet: db.ts's seven cached reads move onto it in Phase 1's turn.
 - **Isolation events** (§6.5): `src/lib/isolation.ts`. Phase 1 has no app database, so an event is
   a log line with a fixed prefix and a telemetry row (`client_metrics`, event `isolation`, meta
-  `<code>|<uid>`).
+  `<code>`). Neither carries the uid, nor does db.ts's `[store] refused` line, since /privacy says
+  server errors are logged "with no account's ID" (lane 71551, DECIDED.md Q14; until then the meta
+  was `<code>|<uid>` and the row's `user_id` the uid).
 - **Browser storage per user** (§6.2 layer 6): `src/lib/user-storage.ts`. `userStorageName` puts the
   uid in every storage, channel and lock name that holds user data; `clearUserStorage` removes
   every user's entries, prefixed or legacy, and keeps device-level keys; `isSignedOutResponse`

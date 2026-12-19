@@ -955,7 +955,8 @@ page reads user data or calls Spotify (completeness M1).
   check turns red on any new row (§7.10), so the first sign of a bug the tests missed reaches Rem the
   same hour, and each one is a candidate for Spotify's 24-hour breach notice (01f §1.5) under the
   runbook of §13.6. In Phase 1, before the app database exists and with one user, events go to
-  telemetry and the log alone, and the health check reads them there.
+  telemetry and the log alone, and the health check reads them there; there they carry the code
+  without the uid, since /privacy says server errors are logged "with no account's ID" (lane 71551).
 - **An adversarial review** of each multi-user phase's diff in a fresh context, told to find a
   cross-user path, before it deploys (the pattern of lanes 1902 and 1906).
 - **A canary week (Phase 4a)**: a second Spotify account Rem controls, the only invitee for a week

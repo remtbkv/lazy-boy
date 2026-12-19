@@ -6,7 +6,7 @@ import { GET } from "@/app/api/cron/health/route";
 import { meterFlush, recordBudgetDay, setBudgetMode } from "@/lib/db";
 import { rawClient, resetStore } from "../adversarial/helpers";
 import { reportIsolation } from "@/lib/isolation";
-import { ownerStore, ownerUid } from "../owner-store";
+import { ownerStore } from "../owner-store";
 import { FAR } from "./harness";
 
 const healthy = { ok: true, staleForMs: 60_000, reason: null } as const;
@@ -116,7 +116,7 @@ describe("/api/cron/health", () => {
 
   it("an isolation event turns it red once; the next check has reported it", async () => {
     await healthy();
-    await reportIsolation("cache-stamp", ownerUid());
+    await reportIsolation("cache-stamp");
     const red = await call("Bearer ext-secret");
     expect(red.status).toBe(500);
     expect((await red.json()).reasons).toEqual(["isolation"]);

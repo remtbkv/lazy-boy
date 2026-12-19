@@ -45,7 +45,7 @@ export function userCache<A extends unknown[], R>(
     const got = await cached(uid, ...args);
     if (got?.o === uid) return got.v;
     // The row rides afterResponse(), never awaited: the telemetry host can stall (70128-6).
-    afterResponse(() => reportIsolation("cache-stamp", uid));
+    afterResponse(() => reportIsolation("cache-stamp"));
     return fn(uid, ...args);
   };
 }

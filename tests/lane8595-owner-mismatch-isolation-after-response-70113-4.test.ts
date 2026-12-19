@@ -50,13 +50,14 @@ beforeAll(async () => {
 
 const fileOf = (db: string) => path.join(dir, `${db}.db`);
 
-/** B's owner-mismatch rows in client_metrics (0 before the table exists). */
+/** B's owner-mismatch rows in client_metrics (0 before the table exists). Since lane 71551 the row
+ *  carries no uid, so this counts every owner-mismatch row; B is the only refused opener here. */
 async function eventsForB(): Promise<number> {
   const c = createClient({ url: process.env.TURSO_DATABASE_URL as string });
   const r = await c
     .execute({
-      sql: "SELECT count(*) AS n FROM client_metrics WHERE event = 'isolation' AND meta = ? AND user_id = ?",
-      args: [`owner-mismatch|${B}`, B],
+      sql: "SELECT count(*) AS n FROM client_metrics WHERE event = 'isolation' AND meta = ? AND user_id IS NULL",
+      args: ["owner-mismatch"],
     })
     .catch(() => ({ rows: [{ n: 0 }] }));
   c.close();

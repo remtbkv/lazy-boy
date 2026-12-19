@@ -39,7 +39,7 @@ import { GET } from "@/app/api/cron/health/route";
 import { meterFlush, setBudgetMode } from "@/lib/db";
 import { reportIsolation } from "@/lib/isolation";
 import { rawClient, resetStore } from "./adversarial/helpers";
-import { ownerStore, ownerUid } from "./owner-store";
+import { ownerStore } from "./owner-store";
 import { FAR } from "./isolation/harness";
 
 const call = () => GET(new Request("http://x/api/cron/health", { headers: { authorization: "Bearer ext-secret" } }));
@@ -84,7 +84,7 @@ describe("/api/cron/health, the promises no test held (lane 70630)", () => {
   });
 
   it("H03: an unreported isolation event 30 hours old still turns it red", async () => {
-    await reportIsolation("cache-stamp", ownerUid());
+    await reportIsolation("cache-stamp");
     const c = await rawClient();
     await c.execute({
       sql: "UPDATE client_metrics SET ts = ? WHERE event = 'isolation'",
@@ -94,7 +94,7 @@ describe("/api/cron/health, the promises no test held (lane 70630)", () => {
   });
 
   it("H04: an isolation_seen write that fails still answers the red verdict and its reasons", async () => {
-    await reportIsolation("cache-stamp", ownerUid());
+    await reportIsolation("cache-stamp");
     f.seenWriteDown = true;
     expect(await answer()).toEqual({ status: 500, body: { ok: false, reasons: ["isolation"], unchecked: [] } });
   });

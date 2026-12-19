@@ -102,7 +102,7 @@ describe("T8: a users row pointing B at A's database", () => {
     await expect(asB.recordPlays([])).rejects.toMatchObject({ code: "owner-mismatch" });
     expect(await dumpDb("t8")).toBe(before);
     await drainAfter();
-    expect(await isolationEvents()).toContain(`owner-mismatch|${B}/${B}`);
+    expect(await isolationEvents()).toContain("owner-mismatch/null"); // filed without the uid (lane 71551)
     // A, already open in this process, is unaffected.
     expect((await a.searchHistory("")).length).toBeGreaterThan(0);
   });

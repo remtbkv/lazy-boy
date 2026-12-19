@@ -35,7 +35,7 @@ import { GET } from "@/app/api/cron/health/route";
 import { meterFlush, setBudgetMode } from "@/lib/db";
 import { reportIsolation } from "@/lib/isolation";
 import { rawClient, resetStore } from "./adversarial/helpers";
-import { ownerStore, ownerUid } from "./owner-store";
+import { ownerStore } from "./owner-store";
 import { FAR } from "./isolation/harness";
 
 const H = 3_600_000;
@@ -60,7 +60,7 @@ async function healthy(): Promise<void> {
 
 // One isolation event at `ts` (only rows newer than `after` are restamped).
 async function eventAt(ts: string, after = ""): Promise<void> {
-  await reportIsolation("cache-stamp", ownerUid());
+  await reportIsolation("cache-stamp");
   const c = await rawClient();
   await c.execute({
     sql: "UPDATE client_metrics SET ts = ? WHERE event = 'isolation' AND ts > ? AND ts > ?",

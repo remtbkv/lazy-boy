@@ -92,8 +92,7 @@ export class HttpClient {
     const t = typeof this.token === "function" ? await this.token() : this.token;
     if (this.owner === null) return typeof t === "string" ? t : t.accessToken;
     if (typeof t === "string" || t.uid !== this.owner) {
-      const owner = this.owner;
-      afterResponse(() => reportIsolation("token-owner", owner));
+      afterResponse(() => reportIsolation("token-owner"));
       throw new TokenOwnerError();
     }
     return t.accessToken;

@@ -442,8 +442,8 @@ async function settleOpen(uid: Uid, dbName: string, c: Client, keys: OpenKeys | 
     return false;
   }
   if (verdict.kind === "refuse") {
-    if (verdict.code === "owner-mismatch") afterResponse(() => reportIsolation("owner-mismatch", uid));
-    console.error(`[store] refused ${dbName} for ${uid}: ${verdict.message}`);
+    if (verdict.code === "owner-mismatch") afterResponse(() => reportIsolation("owner-mismatch"));
+    console.error(`[store] refused ${dbName}: ${verdict.message}`);
     throw new StoreRefusedError(verdict.code, verdict.message);
   }
   const from = verdict.kind === "apply" ? verdict.from : Number(keys?.schema_version ?? "0") || 0;
@@ -482,7 +482,7 @@ async function settleOpen(uid: Uid, dbName: string, c: Client, keys: OpenKeys | 
   // Decide again from what the database now says, with no second chance to provision.
   const after = openVerdict(openKeysOf(await c.execute(OPEN_READ)), uid, { local: false, mayApply: false });
   if (after.kind !== "open") {
-    if (after.kind === "refuse" && after.code === "owner-mismatch") afterResponse(() => reportIsolation("owner-mismatch", uid));
+    if (after.kind === "refuse" && after.code === "owner-mismatch") afterResponse(() => reportIsolation("owner-mismatch"));
     throw new StoreRefusedError(after.kind === "refuse" ? after.code : "schema-behind", "the open did not settle");
   }
   openedDbs().set(openKey(uid, dbName), { epoch: after.epoch });
