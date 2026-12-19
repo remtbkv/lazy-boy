@@ -2,7 +2,8 @@
 // friend's first visit. It stores one request through app-db.ts createJoinRequest, which bounds
 // what a stranger can store and is shut under SIGNUPS=owner, and leaves the signed request cookie
 // the friend's sign-in claims. It creates no database and calls nothing outside the app database.
-// A plain form post (no script needed), answered 303 back to /join either way.
+// A plain form post (no script needed), answered 303 back to /join either way, except a cross-site
+// post (403, nothing read or stored).
 import { createJoinRequest } from "@/lib/app-db";
 import { requestCookieHeader } from "@/lib/request-cookie";
 
@@ -13,22 +14,25 @@ const MAX_BODY = 4_096;
 const back = (q: string, cookie?: string) =>
   new Response(null, { status: 303, headers: { location: `/join${q}`, ...(cookie ? { "set-cookie": cookie } : {}) } });
 
-/** A post another site's page made from the visitor's browser (lane 71724 F1): Next's origin check
- *  covers server actions, not route handlers. The form on /join posts same-origin. */
+// A page elsewhere that submits this form from a visitor's browser (71724 F1): Next's origin check
+// covers server actions, not a route handler. Browsers send Sec-Fetch-Site; one too old to send it
+// still sends Origin on a POST, compared with the host the way Next compares it for server actions.
+// No header at all is not a browser, so not a forged visit.
 function crossSite(req: Request): boolean {
   const site = req.headers.get("sec-fetch-site");
   if (site !== null) return site !== "same-origin" && site !== "none";
   const origin = req.headers.get("origin");
   if (origin === null) return false;
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? new URL(req.url).host;
+  const host = (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? new URL(req.url).host).split(",")[0].trim();
   try {
     return new URL(origin).host !== host;
   } catch {
-    return true;
+    return true; // `Origin: null` and anything else unparseable
   }
 }
 
 export async function POST(req: Request) {
+  // Refused before the body is read: nothing stored, no cookie set or replaced.
   if (crossSite(req)) return new Response(null, { status: 403 });
   if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return back("?error=email");
   const text = await req.text();
