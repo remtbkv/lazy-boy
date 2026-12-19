@@ -3713,7 +3713,8 @@ async function storeSavedTracks(
   );
   const changed = new Set(upserts.map((r) => r.trackId));
   const sig = opts.signals ?? { total: tracks.length, topAddedAt: tracks[0]?.addedAt ?? null };
-  return storeSavedDiff(u, tracks.filter((t) => changed.has(t.id)), deletes, sig.total, sig.topAddedAt);
+  // Every track read refreshes its fields (only the changed ones are written, tracksNeedingWrite).
+  return storeSavedDiff(u, tracks.filter((t) => changed.has(t.id)), deletes, sig.total, sig.topAddedAt, tracks);
 }
 
 /** The stored Liked Songs as (track, added_at) pairs: what the scan's head read compares the
@@ -3726,16 +3727,20 @@ async function readSavedRows(u: UserDb): Promise<LikedRow[]> {
 
 /** Write a Liked Songs diff the scan already worked out: `upserts` (new likes, or a moved
  *  added_at) and `deletes` (unliked track ids), with the list's count and newest added_at as
- *  Spotify reported them. Returns the saved_tracks rows written. */
+ *  Spotify reported them. `fields`: the tracks whose name, artist, album, art and duration this
+ *  write refreshes (default `upserts`); a full list passes every track it read, so a rename on a
+ *  like whose (track, added_at) did not move still lands, with its identity pass (70116-2).
+ *  Returns the saved_tracks rows written. */
 async function storeSavedDiff(
   u: UserDb,
   upserts: Track[],
   deletes: string[],
   total: number,
   topAddedAt: string | null,
+  fields: Track[] = upserts,
 ): Promise<number> {
   const client = await u.client();
-  const incoming: TrackFields[] = upserts.map((t) => ({
+  const incoming: TrackFields[] = fields.map((t) => ({
     id: t.id,
     name: t.title,
     artist: t.artist,
