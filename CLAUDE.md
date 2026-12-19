@@ -83,7 +83,8 @@ src/app/api/cron/sync/   the tick (lib/sync/tick.ts, wired in tick-deps.ts): two
 src/app/api/cron/daily/  the daily chores (lib/daily-chores.ts; Vercel cron, 09:00 UTC, or a tick
                          when app_meta.daily_at is 26 h old): all-time heal + Home payload
                          rebuild, api_log/client_metrics prunes, the played_at convention check,
-                         the usage check, the budget record, then Phase 4a's (daily-4a.ts:
+                         the usage check, the budget record, the token-key rotation's re-encrypt
+                         (lib/token-rekey.ts), then Phase 4a's (daily-4a.ts:
                          deletion retries, day 4 of revoked, invite expiry, sweeps, the
                          cron-job.org jobs). Each isolated; answers 200; notifies nobody
 src/app/api/cron/probe/  the planted probe (CRON_SECRET only): one forged cache entry, read back,
@@ -95,12 +96,13 @@ src/app/api/cron/store-bench/  store round-trip timings from a production functi
                          core|telemetry; STORE_MIGRATION R1). All cron routes: lib/cron-auth.ts
 src/app/api/cron/health/ the hourly health check (cron-job.org, failure e-mail): the owner's
                          capture, isolation events (lazyboy-app's `events`, each reported once),
-                         the daily stamp, Turso's pace, the budget mode, a quiet CPU meter
-                         (lib/health.ts)
+                         the daily stamp, Turso's pace, the budget mode, a quiet CPU meter,
+                         token blobs under a key other than TOKEN_KEYS' first (lib/health.ts)
 src/lib/auth.ts          Auth.js config; the session names a uid (multi-user Phases 1-2)
 src/lib/token-core.ts    Spotify token refresh (centralized), keyed by uid, writes conditional on
                          the row read; token-store-app.ts is its store (user_tokens, encrypted by
-                         token-crypto.ts under TOKEN_KEYS, checked by token-keys.ts's sentinels);
+                         token-crypto.ts under TOKEN_KEYS, checked by token-keys.ts's sentinels,
+                         which also refuses a list that drops a key a blob still uses);
                          token-move.ts copies the admin's plaintext row in once (and back on
                          LB_TOKEN_ROLLBACK=1)
 src/lib/app-db.ts        every statement on the app database `lazyboy-app` (users, user_tokens,

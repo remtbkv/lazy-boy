@@ -149,12 +149,22 @@ cross-user exposure are at the end.
 1. Put the new key first: `TOKEN_KEYS=v2:<new>,v1:<old>` (generated inside the pipe that sets
    it, one copy kept somewhere safe), and redeploy. The first runtime to hold `v2` writes its
    sentinel; new writes take `v2`, old blobs still read under `v1`.
-2. Re-encrypt every blob not under the first key (the daily chore, once it exists; until then
-   a refresh rewrites each user's blob within the hour).
-3. Drop `v1` only after `SELECT count(*) FROM user_tokens WHERE blob LIKE 'v1.%'` reads 0. The
-   cold-start check covers the configured keys only: with `v1` dropped early, each blob still
-   under it fails one user at a time (a `decrypt` event each, the user left `active`, nothing
-   written), and that user signs in again.
+2. Re-encrypt every blob not under the first key: the daily chore `rekeyTokens`
+   (`src/lib/token-rekey.ts`, finding 71736 F5) does it at the next daily run, for every user
+   whatever their status, each under that user's refresh lease; its outcome in the daily reply
+   reads `by key v2:<n>` once nothing is left under `v1`. A refresh also rewrites an active
+   user's blob within the hour, but a friend who is not leased (any status but `active`, or any
+   friend while `SIGNUPS=owner` stands) gets no refresh, so only the chore moves theirs. Until
+   it has, the hourly health check is red with `token-key`.
+3. Drop `v1` only after the health check is green again (or
+   `SELECT count(*) FROM user_tokens WHERE blob LIKE 'v1.%'` reads 0). A new key placed last by
+   mistake (`v1,v2`) leaves the blobs under `v1`, which the health check reads as green, so
+   check that the daily outcome names `v2`. A list that drops a key a blob still uses is refused at
+   cold start (`TOKEN_KEYS: key v1 is not listed, and <n> token blob(s) still use it`): the
+   deploy answers every request "unavailable" and touches no user, as a wrong key does, until
+   `v1` is listed again. Before this check, the cold-start check covered the configured keys
+   only, and each blob still under a dropped key failed one user at a time (a `decrypt` event
+   each, the user left `active`, nothing written) until that user signed in again.
 
 ## Restores (multi-user PLAN §12.5)
 
