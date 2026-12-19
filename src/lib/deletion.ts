@@ -187,13 +187,17 @@ async function guard(deps: DeletionDeps, uid: string, row: Row): Promise<{ refus
   return { existing };
 }
 
-/** Delete one user's account and data (§12.3). Resumable: call again until it answers done. */
-export async function runDeletion(uid: string, deps: DeletionDeps): Promise<DeletionOutcome> {
+/** Delete one user's account and data (§12.3). Resumable: call again until it answers done.
+ *  `from`: the status a trigger read when it chose the uid (the day-4 run's `revoked`); a row
+ *  that has moved off it since, and is not already `deleting`, is refused, so a friend who signed
+ *  in again after the list was read keeps their account (lane 71712 finding 1). */
+export async function runDeletion(uid: string, deps: DeletionDeps, from?: string): Promise<DeletionOutcome> {
   let row = await readRow(deps, uid);
   if (!row) return { kind: "refused", reason: "unknown" };
   if (row.admin) return { kind: "refused", reason: "admin" };
   if (row.status === "deleted") return { kind: "done" };
   if (!DELETABLE.includes(row.status)) return { kind: "refused", reason: "status" };
+  if (from !== undefined && row.status !== from && row.status !== "deleting") return { kind: "refused", reason: "status" };
   let g: Awaited<ReturnType<typeof guard>>;
   try {
     g = await guard(deps, uid, row);
