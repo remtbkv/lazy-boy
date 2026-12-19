@@ -380,6 +380,11 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/search-cache.ts: ended": BROWSER,
     // Set by clearThisBrowser (sign-out, the signed-out 401, another user's sign-in) for the rest of that page load.
     "src/lib/user-storage.ts: cleared": BROWSER,
+    // Lane 71793 (C2): Home's last set and history for a remount, written only in an effect, which a server render
+    // never runs; read back only for the same uid, the history only under the same manifest.
+    "src/app/(app)/home/home-memo.ts: memo": BROWSER,
+    // Lane 71793 (C9): the recency order of a search set, derived from that array alone.
+    "src/app/(app)/home/song-match.ts: orders": "WeakMap keyed by a search set's entries array, derived from that array alone",
     "src/lib/db.ts: g":
       "clients by db_name, each uid's db_name as its users row last said, owner verdicts and schema runs by (uid, db_name), the telemetry client, the app-wide budget mode's memo",
     "src/lib/budget/request-meter.ts: g": "the process's meter: counts by (day, route, uid), the in-flight requests by Next's request scope and as a set, the cold-start flag, the process CPU already in a row",
