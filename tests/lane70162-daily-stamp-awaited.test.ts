@@ -20,7 +20,8 @@ vi.mock("@/lib/db", () => ({
   pruneApiLog: async () => undefined,
   pruneClientMetrics: async () => undefined,
 }));
-vi.mock("@/lib/identity-read", () => ({ adminStore: async () => store }));
+// No friend: the per-user half runs for the admin alone (lane 71754's file tests friends).
+vi.mock("@/lib/identity-read", () => ({ adminStore: async () => store, friendStores: async () => [] }));
 vi.mock("@/lib/app-db", () => ({
   getAppMeta: async () => null,
   // A store write that answers on a later turn of the event loop, as a network store does.
