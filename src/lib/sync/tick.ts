@@ -363,6 +363,9 @@ async function serve(
         u.lastError === "not-registered" &&
         (okNow.some((uid) => uid !== u.uid) || claim.okRecent.some((o) => o.uid !== u.uid && o.at > refusedAt));
       if (alone && !u.isAdmin && (await queue.moveStatus(u.uid, "active", "removed", now).catch(() => false))) {
+        // Capture for this friend stops here: the next hourly check reports it (`event`), where
+        // the `removed` clock alone waited seven days (finding 71806-F2).
+        await queue.recordAppEvent("removed", u.uid, now).catch((e) => console.error(`[tick] removed event: ${String(e)}`));
         await queue.releaseLease(s.user.uid, tick, clock(), { ...releaseFor(s.user, s.outcome!, now, config.backstopMs, asleep(s.user)), state: "idle" }).catch(() => {});
       } else {
         await settle(s, s.outcome!).catch(() => {});
