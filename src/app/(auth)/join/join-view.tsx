@@ -25,7 +25,7 @@ export const EMAIL_MISMATCH = "The e-mail you typed doesn't match your Spotify a
 // signInDecision), worded by where that request stands. A cookie whose request is gone gets
 // /login's no-request line, above the form.
 function spotifyRefusal(state: RequestState): string {
-  if (state === "pending") return "Rem hasn't added you yet. He'll send a link when you're in.";
+  if (state === "pending") return "Rem hasn't let you in yet. This page shows Connect Spotify once he has.";
   if (state === null) return "Lazy Boy is invite-only, and Spotify doesn't know this account yet. Ask to join first.";
   return `${EMAIL_MISMATCH} Connect the Spotify account that uses the address you gave, or ask again below with the one your Spotify account uses.`;
 }
@@ -142,8 +142,9 @@ export function JoinView({
         {state === "pending" && (
           <div className="space-y-3 text-sm">
             <p>
-              <strong className="font-semibold">You&apos;re on the list.</strong> Rem adds each person by hand, so give
-              it a day or two. He&apos;ll send you a link when you&apos;re in. You can close this page.
+              <strong className="font-semibold">You&apos;re on the list.</strong> Rem approves each person himself, so give
+              it a day or two. Come back to this page on this device: it shows Connect Spotify once you&apos;re in.
+              You can close it now.
             </p>
             {email && (
               <p className="text-muted-foreground">

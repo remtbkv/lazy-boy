@@ -110,7 +110,7 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     const [req] = await listRequests("pending");
     expect(await approverMove(req.id, "rem_ok")).toBe(200);
     const t = await joinPage("spotify");
-    expect(t).toContain("Rem hasn't added you yet.");
+    expect(t).toContain("Rem hasn't let you in yet.");
     expect(t).not.toContain(MISMATCH);
     expect(t).not.toContain("Ask to join");
   });

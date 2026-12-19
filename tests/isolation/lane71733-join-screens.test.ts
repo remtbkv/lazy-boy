@@ -104,7 +104,7 @@ describe("/join's waiting and approved screens (§1.3, §1.5)", () => {
     ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(a, Date.now()));
     const h = await page();
     expect(h).toContain(
-      "You're on the list. Rem adds each person by hand, so give it a day or two. He'll send you a link when you're in. You can close this page.",
+      "You're on the list. Rem approves each person himself, so give it a day or two. Come back to this page on this device: it shows Connect Spotify once you're in. You can close it now.",
     );
     expect(h).not.toContain("jo@example.com");
     expect(h).not.toContain("sam@example.com");

@@ -26,7 +26,7 @@ const q = async (sql: string, args: Record<string, string | number> = {}) => (aw
 const APPROVED_403 =
   "The e-mail you typed doesn't match your Spotify account. Connect the Spotify account that uses the address you " +
   "gave, or ask again below with the one your Spotify account uses.";
-const WAITING_403 = "Rem hasn't added you yet. He'll send a link when you're in.";
+const WAITING_403 = "Rem hasn't let you in yet. This page shows Connect Spotify once he has.";
 const NO_REQUEST_403 = "Lazy Boy is invite-only, and Spotify doesn't know this account yet. Ask to join first.";
 
 beforeEach(async () => {
