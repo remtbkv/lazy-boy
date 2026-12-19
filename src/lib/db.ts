@@ -1901,7 +1901,9 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
     // listened_ms being measured again), its song still has the duration read, and its
     // predecessor in the chain still ends where the one read did. A writer that landed a play
     // before it or a new duration after this read has re-ruled it (or will), and this stale
-    // answer must not overwrite that (Codex review item 1, lane 71492).
+    // answer must not overwrite that (Codex review item 1, lane 71492). The `q.played_at <=` bound
+    // repeats what the OR implies so the predecessor is a range search of idx_plays_played_at; the
+    // OR alone walked the index from the newest play to this row (audit 71800 finding 2).
     months.push(r.playedAt.slice(0, 7));
     updates.push({
       sql: `UPDATE plays SET ${sets.join(", ")}
@@ -1909,7 +1911,7 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
               AND (SELECT t.duration_ms FROM tracks t WHERE t.id = plays.track_id) IS ?
               AND (SELECT q.played_at FROM plays q
                    WHERE (q.context_type IS NULL OR q.context_type <> 'backfill')
-                     AND (q.played_at < plays.played_at OR (q.played_at = plays.played_at AND q.track_id < plays.track_id))
+                     AND q.played_at <= plays.played_at AND (q.played_at < plays.played_at OR q.track_id < plays.track_id)
                    ORDER BY q.played_at DESC, q.track_id DESC LIMIT 1) IS ?`,
       args: [
         ...args,

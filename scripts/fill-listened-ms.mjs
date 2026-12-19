@@ -51,13 +51,16 @@ const playsSql = (hasColumn) => `
 
 // The guarded write (lane 71492): the value read, the song's duration read and the predecessor's
 // played_at read must all still hold at commit. The predecessor is the newest real play before the row
-// in the chain order (played_at, track_id), as the walk above orders it.
+// in the chain order (played_at, track_id), as the walk above orders it. The `q.played_at <=` bound
+// repeats what the OR implies so each lookup is a range search of idx_plays_played_at; the OR alone
+// walked the index from the newest play to the row, quadratic over the fill (audit 71800 finding 2:
+// 153,111 ms for 23,000 plays as written, 21,331 ms with the bound, on a local libSQL file).
 const GUARDED_UPDATE_SQL = `UPDATE plays SET listened_ms = ?
   WHERE id = ? AND listened_ms IS ?
     AND (SELECT t.duration_ms FROM tracks t WHERE t.id = plays.track_id) IS ?
     AND (SELECT q.played_at FROM plays q
          WHERE (q.context_type IS NULL OR q.context_type <> 'backfill')
-           AND (q.played_at < plays.played_at OR (q.played_at = plays.played_at AND q.track_id < plays.track_id))
+           AND q.played_at <= plays.played_at AND (q.played_at < plays.played_at OR q.track_id < plays.track_id)
          ORDER BY q.played_at DESC, q.track_id DESC LIMIT 1) IS ?`;
 const DIRTY_STMT = {
   sql: `INSERT INTO meta (key, value) VALUES ('alltime_dirty', '1')
