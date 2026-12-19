@@ -117,8 +117,19 @@ async function friendsChores(admin: UserStore): Promise<string | null> {
   return `${users.length - failed} ok, ${failed} failed`;
 }
 
+/** The chores whose outcome says they did not do their work (finding 71806-F4): a throw, and the
+ *  cron-job.org watchdog when a job check errs, or when it skipped in production (its two
+ *  variables unset there: a health job cron-job.org disabled stays off, cronjob-jobs.ts). */
+export function failedChores(out: Record<string, string>, production: boolean): string[] {
+  return Object.entries(out)
+    .filter(([name, o]) => o.startsWith("failed") || (name === "cronJobs" && (o.includes('"error"') || (production && o === '"skipped"'))))
+    .map(([name]) => name);
+}
+
 /** Every daily chore once, each isolated, the friends' per-user chores after the admin's and
- *  Phase 4a's after those; their outcomes by name. */
+ *  Phase 4a's after those; their outcomes by name. The failed chores' names go to
+ *  `app_meta.daily_failed` (empty when none) whichever caller ran them, which the hourly health
+ *  check answers `chore` on (71806-F4): the reply goes nowhere. */
 export async function runDailyChores(store: UserStore): Promise<Record<string, string>> {
   const chores: Record<string, string> = {};
   for (const [name, run] of CHORES) {
@@ -133,5 +144,8 @@ export async function runDailyChores(store: UserStore): Promise<Record<string, s
   }
   const friends = await friendsChores(store);
   if (friends !== null) chores.friends = friends;
-  return { ...chores, ...(await runPhase4aChores()) };
+  const out = { ...chores, ...(await runPhase4aChores()) };
+  const failed = failedChores(out, process.env.VERCEL_ENV === "production");
+  await setAppMeta("daily_failed", failed.join(",")).catch((e) => console.error(`[cron/daily] daily_failed not recorded: ${String(e)}`));
+  return out;
 }

@@ -104,6 +104,7 @@ export async function GET(req: Request) {
     ownerCapture: capture.health,
     rpCooldownLeftMs: capture.rpCooldownUntil - now,
     dailyAgeMs: dailyAt ? now - dailyAt : null,
+    failedChores: app.failedChores,
     quotaAhead,
     conventionInverted,
     budgetMode,

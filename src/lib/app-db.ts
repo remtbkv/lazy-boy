@@ -559,6 +559,7 @@ export async function readHealth(now: number): Promise<{
   dailyAt: number | null;
   pingers: { zenbook: number | null; ext: number | null };
   telemetryDownSince: number | null;
+  failedChores: string[];
 }> {
   const args = { day: now - 24 * 3_600_000, six: now - 6 * 3_600_000, two: now - 2 * 3_600_000, week: now - 7 * 24 * 3_600_000 };
   const [ev, , st] = await (await appClient()).batch(
@@ -580,7 +581,8 @@ export async function readHealth(now: number): Promise<{
                 (SELECT value FROM app_meta WHERE key = 'daily_at') AS daily_at,
                 (SELECT value FROM app_meta WHERE key = 'tick_at:zenbook') AS tick_zenbook,
                 (SELECT value FROM app_meta WHERE key = 'tick_at:ext') AS tick_ext,
-                (SELECT value FROM app_meta WHERE key = 'telemetry_down_since') AS telemetry_down_since`,
+                (SELECT value FROM app_meta WHERE key = 'telemetry_down_since') AS telemetry_down_since,
+                (SELECT value FROM app_meta WHERE key = 'daily_failed') AS daily_failed`,
         args,
       },
     ],
@@ -599,6 +601,7 @@ export async function readHealth(now: number): Promise<{
     dailyAt: x.daily_at == null ? null : Number(x.daily_at),
     pingers: { zenbook: numOrNull(x.tick_zenbook), ext: numOrNull(x.tick_ext) },
     telemetryDownSince: x.telemetry_down_since == null ? null : Number(x.telemetry_down_since),
+    failedChores: x.daily_failed == null ? [] : String(x.daily_failed).split(",").filter(Boolean),
   };
 }
 
@@ -826,6 +829,7 @@ const GLOBAL_KEYS = [
   /^claim_at$/, // the last tick whose claim answered; the open tab's fallback reads it (sync/tick.ts)
   /^tick_at:(zenbook|ext)$/, // each pinger's last call of the tick, refused or not (stampTick, §7.10)
   /^daily_at$/,
+  /^daily_failed$/, // the last daily run's failed chores, comma-separated, empty when none (71806-F4)
   /^lock:daily$/,
   /^worker_at$/, // the Zenbook tick worker's last claim that answered; the route's standby reads it (sync/handoff.ts)
   /^budget_mode$/, // the app-wide budget mode the daily chores record (src/lib/budget/, CAPACITY §6)

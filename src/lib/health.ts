@@ -7,7 +7,8 @@
 //     reported; the route marks them `alarmed`, so each turns it red once; the app database
 //     not answering = unchecked;
 //   - the daily chores' stamp (`daily_at`, written when /api/cron/daily finishes); never
-//     stamped yet = unchecked;
+//     stamped yet = unchecked; and the chores the last run says failed (`daily_failed`, 71806-F4),
+//     since the stamp is written whatever failed;
 //   - Turso's month-to-date pace, as the daily chores' usage check last measured it; no
 //     verdict in the last 26 hours (unconfigured, or the platform API down) = unchecked;
 //   - the played_at convention, as the daily chores' check last found it on the owner's store
@@ -69,6 +70,9 @@ export type HealthInputs = {
   /** How long the telemetry store has failed the meter read, from the first failed check since
    *  the last that answered (finding 71806-F3); absent or 0 = it answered. */
   telemetryDownMs?: number;
+  /** The last daily run's failed chores (`app_meta.daily_failed`, finding 71806-F4); absent or
+   *  empty = none failed. */
+  failedChores?: string[];
   /** Phase 4a's conditions, from the app database (app-db.ts readHealth); absent before it. */
   app?: AppHealth;
 };
@@ -98,6 +102,7 @@ export type HealthReason =
   /** Spotify's recently-played ban: no user's plays past their last 50 are being kept. */
   | "spotify-ban"
   | "daily"
+  | "chore"
   | "quota-pace"
   /** Spotify's played_at no longer looks like an end stamp: every skip verdict is inverted. */
   | "convention"
@@ -147,6 +152,7 @@ export function healthVerdict(i: HealthInputs): HealthVerdict {
   if ((i.rpCooldownLeftMs ?? 0) > 0) reasons.push("spotify-ban");
   if (i.dailyAgeMs === null) unchecked.push("daily");
   else if (i.dailyAgeMs > DAILY_STALE_MS) reasons.push("daily");
+  if (i.failedChores?.length) reasons.push("chore");
   if (i.quotaAhead === null) unchecked.push("quota-pace");
   else if (i.quotaAhead) reasons.push("quota-pace");
   if (i.conventionInverted === null) unchecked.push("convention");
