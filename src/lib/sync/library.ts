@@ -121,7 +121,7 @@ export async function syncLibrary(
     if (!cut && (stale || sig.total !== head.total || sig.topAddedAt !== head.topAddedAt)) {
       // A first read (no stamp) is a head read to the end already; a stamp over a day old refetches.
       const daily = !!savedAt && Date.now() - Date.parse(savedAt) > LIKED_FULL_MAX_AGE_MS;
-      const written = late() ? null : await syncLiked(sp, store, paceMs, opts.deadline, daily);
+      const written = late() ? null : await syncLiked(sp, store, paceMs, opts.deadline, daily, sig.total);
       if (written === null) cut = true;
       else if (written > 0) changed = true;
     }
@@ -167,6 +167,7 @@ async function syncLiked(
   paceMs: number,
   deadline?: number,
   full = false,
+  storedTotal?: number,
 ): Promise<number | null> {
   const late = () => deadline !== undefined && Date.now() >= deadline;
   const stored = await store.readSavedRows();
@@ -192,7 +193,7 @@ async function syncLiked(
     read.push(...page.tracks);
     // The daily full check refetches whatever the head shows: an unlike and a skipped song from one
     // shifted read leave the count right, which the head alone never sees (finding 71058-1).
-    const v = full ? ({ kind: "refetch" } as const) : likedHead(read.map(row), page.total, stored, page.next === null);
+    const v = full ? ({ kind: "refetch" } as const) : likedHead(read.map(row), page.total, stored, page.next === null, storedTotal);
     if (v.kind === "refetch") {
       // The page-through's own first raw page (finding 71051-1); this head read's only when the
       // client did not report it.

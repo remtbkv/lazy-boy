@@ -32,14 +32,24 @@ export type LikedHeadVerdict =
   | { kind: "refetch" };
 
 /** After each page of `/me/tracks`, newest first: `read` is every row so far, `total` Spotify's
- *  count, `exhausted` whether the last page had no `next`. */
-export function likedHead(read: LikedRow[], total: number, stored: LikedRow[], exhausted: boolean): LikedHeadVerdict {
+ *  count, `exhausted` whether the last page had no `next`. `storedTotal`: Spotify's count when
+ *  `stored` was written (meta liked_total); the head is enough when the count grew from it by the
+ *  new rows, and `stored.length` stands in while it is unknown (0). Spotify's count includes items
+ *  the store drops (normTrack), so comparing with `stored.length` alone refetched the whole list on
+ *  every like of a list holding one (lane 71805, audit 71804 F5). */
+export function likedHead(
+  read: LikedRow[],
+  total: number,
+  stored: LikedRow[],
+  exhausted: boolean,
+  storedTotal?: number,
+): LikedHeadVerdict {
   const storedPairs = new Set(stored.map(pair));
   const met = read.findIndex((r) => storedPairs.has(pair(r)));
   if (met === -1) return exhausted ? { kind: "diff", ...likedDiff(read, stored) } : { kind: "more" };
   const head = read.slice(0, met);
   const storedIds = new Set(stored.map((r) => r.trackId));
-  const after = stored.length + head.filter((r) => !storedIds.has(r.trackId)).length;
+  const after = (storedTotal || stored.length) + head.filter((r) => !storedIds.has(r.trackId)).length;
   if (after === total) return { kind: "diff", upserts: head, deletes: [] };
   return exhausted ? { kind: "diff", ...likedDiff(read, stored) } : { kind: "refetch" };
 }
