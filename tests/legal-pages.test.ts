@@ -136,6 +136,19 @@ describe("/privacy says what the code stores and logs", () => {
     expect(t).toContain("those copies hold none of yours");
   });
 
+  it("names where a request's name and address go and how long a declined one stays (lane 71796)", async () => {
+    const t = await text();
+    // app-db.ts dailySweeps: rejected requests deleted 14 days after created_at.
+    expect(t).toContain("If Rem declines your request, it is kept, with your name and address, for up to 14 days after you asked, then deleted");
+    // /admin/requests (admin only) shows them; notify.sh's push carries a count only.
+    expect(t).toContain("Rem sees your name and address on a page of the app only he can open");
+    expect(t).toContain("names no one");
+    // mail.mjs (APPROVAL_CHANNEL=email) and approver.mjs's blockNotice name the request.
+    expect(t).toContain("each notice carries your name and address to his mailbox");
+    // spotify-allowlist.mjs on the Zenbook (ALLOWLIST_MODE robot).
+    expect(t).toContain("type your name and address into Spotify's dashboard");
+  });
+
   it("names Phase 2's accounts database, the account ID and the encrypted tokens", async () => {
     const t = await text();
     expect(t).toContain("your Spotify user ID and account ID"); // users.account_id (identity-read.ts resolveSignIn)

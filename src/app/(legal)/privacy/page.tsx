@@ -24,8 +24,13 @@ export default function PrivacyPage() {
         <li>
           when you ask to join: the e-mail address on your Spotify account and the name you give
           (or a placeholder). Rem uses the address to add you in Spotify&apos;s dashboard, which an
-          app like this needs before it may serve you, and to tell you about your account. While
-          your request waits for Rem, it also keeps a code made from your IP address that cannot be
+          app like this needs before it may serve you, and to tell you about your account. Rem sees
+          your name and address on a page of the app only he can open; the phone notification that
+          tells him someone asked names no one. If Rem has approvals sent to him by e-mail instead,
+          each notice carries your name and address to his mailbox. A computer Rem owns may type
+          your name and address into Spotify&apos;s dashboard for him. If Rem declines your request,
+          it is kept, with your name and address, for up to 14 days after you asked, then deleted.
+          While your request waits for Rem, it also keeps a code made from your IP address that cannot be
           turned back into the address, so that each network can have only one request waiting; the
           code is deleted when Rem approves the request;
         </li>
