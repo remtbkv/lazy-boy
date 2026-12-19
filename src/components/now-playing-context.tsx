@@ -22,7 +22,11 @@ import { settleAction } from "@/lib/home-recovery";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { npChange, npChangeMeta, npInApp } from "@/lib/np-change";
 import {
+  ACTION_CONFIRM_MS,
+  ACTION_CONFIRM_TRIES,
+  ACTION_RECHECK_MS,
   agePlaying,
+  contradictsAction,
   holdWhile,
   leaderElection,
   NO_SCREEN_MEMORY,
@@ -31,6 +35,7 @@ import {
   screenAnswer,
   STEADY_MS,
   suppress,
+  type ActionWant,
   type PollOutcome,
   type ScreenMemory,
   type SuppressionEvent,
@@ -214,6 +219,9 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
   const refreshSeq = useRef(0);
   // screenAnswer's memory: a held empty answer, and the last change (for the flip-back rule).
   const screenRef = useRef<ScreenMemory>(NO_SCREEN_MEMORY);
+  // What the last in-app play or pause (here or relayed) should show, and how many contradicting
+  // answers may still be asked again before one is applied (now-playing-poll.ts contradictsAction).
+  const actionWantRef = useRef<{ want: ActionWant; left: number; until: number } | null>(null);
 
   // Stale-build detection. The poll's reply carries the server's build id; a tab whose own
   // id no longer matches is running a bundle the deploy left behind and must reload itself
@@ -388,6 +396,17 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       checkSkew(data.build, "poll");
       if (data.minPollMs !== undefined) floorRef.current = data.minPollMs;
       if (aliveRef.current && seq === refreshSeq.current && Date.now() >= suppressUntil.current) {
+        // Spotify still reporting the state from before an in-app play or pause: kept off the bar and
+        // asked again in a second (fresh), up to ACTION_CONFIRM_TRIES times (lane 71787, finding 5).
+        const action = actionWantRef.current;
+        if (action && data.playing) {
+          if (action.left > 0 && Date.now() < action.until && contradictsAction(action.want, data.playing)) {
+            action.left -= 1;
+            freshRef.current = true;
+            return { kind: "skipped", retryInMs: ACTION_RECHECK_MS };
+          }
+          actionWantRef.current = null;
+        }
         // A lone empty answer is asked again before Home finishes the song on it, and a flip back
         // to the song that just ended is ignored (now-playing-poll.ts screenAnswer).
         const screened = screenAnswer(playingRef.current, data.playing, Date.now(), screenRef.current);
@@ -551,6 +570,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         // A user action elsewhere — apply it and match its suppression so neither this tab's
         // view nor the leader's next poll clobbers it before Spotify catches up.
         moveSuppression(suppressUntil, holdUntil, freshRef, { kind: "action", until: msg.until });
+        if (msg.playing) actionWantRef.current = { want: { id: msg.playing.track.id, isPlaying: msg.playing.isPlaying }, left: ACTION_CONFIRM_TRIES, until: Date.now() + ACTION_CONFIRM_MS };
         if (msg.at > lastAppliedAt.current) {
           lastAppliedAt.current = msg.at;
           if (aliveRef.current) setPlaying(msg.playing);
@@ -639,6 +659,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       const until = Date.now() + 2000;
       moveSuppression(suppressUntil, holdUntil, freshRef, { kind: "action", until });
       const next: Playing = { track, isPlaying: true, progressMs: 0, durationMs, context: null };
+      actionWantRef.current = { want: { id: track.id, isPlaying: true }, left: ACTION_CONFIRM_TRIES, until: Date.now() + ACTION_CONFIRM_MS };
       const at = Date.now();
       lastAppliedAt.current = at;
       setPlaying(next);
@@ -674,6 +695,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       const cur = playingRef.current;
       if (!cur) return { ok: true };
       const nextPlaying = !cur.isPlaying;
+      actionWantRef.current = { want: { id: cur.track.id, isPlaying: nextPlaying }, left: ACTION_CONFIRM_TRIES, until: Date.now() + ACTION_CONFIRM_MS };
       const until = Date.now() + 2000;
       moveSuppression(suppressUntil, holdUntil, freshRef, { kind: "action", until });
       const optimistic: Playing = {
@@ -690,6 +712,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       const r = await settleAction(playerSetPlayingAction(nextPlaying));
       if (!r.ok) {
         moveSuppression(suppressUntil, holdUntil, freshRef, { kind: "failed" }); // failed → drop the optimistic flip, show real state (a hold stays)
+        actionWantRef.current = null; // the pause never happened: the next answer is the truth
         refresh();
       }
       return r;

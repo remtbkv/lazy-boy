@@ -173,6 +173,25 @@ export function screenAnswer(
   return { action: "apply", mem: changed ? { ...calm, lastChange: { fromId: shown.track.id, at: now } } : calm };
 }
 
+/** An in-app play or pause sets what the next answers should show; Spotify's player state can
+ *  lag the command past the 2 s window, and that stale answer used to be applied and kept for a
+ *  full steady period (the bar snapped back to the old song, or to "playing", for up to 15 s; lane
+ *  71787, finding 5). An answer that contradicts the action is asked again ACTION_RECHECK_MS
+ *  later, up to ACTION_CONFIRM_TRIES times, then applied whatever it says. An answer received
+ *  ACTION_CONFIRM_MS or more after the action is applied as it stands: Spotify's lag is seconds,
+ *  so a contradiction that late (after a backoff, or at a steady poll) is a change made elsewhere. */
+export const ACTION_CONFIRM_TRIES = 3;
+export const ACTION_RECHECK_MS = 1000;
+export const ACTION_CONFIRM_MS = 10_000;
+export type ActionWant = { id: string; isPlaying: boolean };
+
+/** Whether an answer contradicts an in-app action: another song after a play, or the other
+ *  playing state after a play or a pause. An empty answer is screenAnswer's. */
+export function contradictsAction(want: ActionWant, incoming: PolledPlaying): boolean {
+  if (!incoming) return false;
+  return incoming.track.id !== want.id || incoming.isPlaying !== want.isPlaying;
+}
+
 /** A state received `at` (a relayed broadcast, the localStorage cache) with a playing song's
  *  progress moved on to `now`, capped at the song. Home dates a song's start as receipt minus
  *  progress, so an unaged 30-second-old cache paint made the song look 30 s younger. */
