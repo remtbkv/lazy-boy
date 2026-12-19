@@ -46,7 +46,11 @@ export function liveTickDeps(dailyChores: TickDeps["dailyChores"] = async () => 
     queue: appQueue,
     storeFor: (u) => stepStoreOf(forUserAt(u.uid, u.dbName), u.spotifyId),
     tokenFor: tokenForTick,
-    after: (work) => after(work),
+    // As a callback, not the promise: the queue Next runs after() callbacks in stays open while
+    // the tick runs, so each afterResponse() the tick makes after the reply (api_log, the ledger)
+    // joins it and the function lives until that write is done. Handed the promise, only
+    // waitUntil held the tick, and a write started near its end was lost (lane 71726).
+    after: (work) => after(() => work),
     dailyChores,
     budgetMode: currentMode,
     config: { ...PHASE3_TICK, signups: signupsMode() },
