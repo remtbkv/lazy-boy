@@ -47,8 +47,9 @@ beforeEach(async () => {
   vi.stubEnv("TOKEN_KEYS", v1);
   await tokenKeysReady();
   await seedUser(db.raw(), { uid: A, status: "active", admin: true });
-  await seedUser(db.raw(), { uid: B, status: "active" });
-  await seedUser(db.raw(), { uid: C, status: "active" });
+  // Activated just now, so 71806-F1's two-hour friend-capture clock has not run out.
+  await seedUser(db.raw(), { uid: B, status: "active", statusAt: Date.now() });
+  await seedUser(db.raw(), { uid: C, status: "active", statusAt: Date.now() });
   const store = appTokenStore();
   await store.set(A, { accessToken: "at-A", refreshToken: "rt-A", expiresAt: FAR });
   await store.set(B, { accessToken: "at-B", refreshToken: "rt-B", expiresAt: FAR });

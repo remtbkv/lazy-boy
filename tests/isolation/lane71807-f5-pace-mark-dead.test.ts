@@ -16,7 +16,9 @@ import { createClient } from "@libsql/client";
 const HOUR = 3_600_000;
 const call = async () => {
   const r = await GET(new Request("http://x/api/cron/health", { headers: { authorization: "Bearer zen-secret" } }));
-  return { status: r.status, body: await r.json() };
+  // Converge's other unchecked conditions (convention, token-key, the pingers) have no input here.
+  const body = (await r.json()) as { ok: boolean; reasons: string[]; unchecked: string[] };
+  return { status: r.status, body: { ...body, unchecked: body.unchecked.filter((u) => u === "quota-pace") } };
 };
 
 beforeEach(async () => {

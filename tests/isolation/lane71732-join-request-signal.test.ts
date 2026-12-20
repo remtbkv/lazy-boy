@@ -88,7 +88,7 @@ describe("createJoinRequest writes no event (lane 71796, A8)", () => {
 describe("the health check after a request (lane 71796, A8)", () => {
   it("a stray join-request event, as an older build wrote, reads as the generic `event`", () => {
     const base = { isolationEvents: 0, ownerCapture: null, dailyAgeMs: 0, quotaAhead: false, budgetMode: "normal" as const, meterAgeMs: 0 };
-    const app = (events: Record<string, number>) => ({ events, stuckDeletions: 0, reconnect: 0, backoff: 0, removed: 0 });
+    const app = (events: Record<string, number>) => ({ events, stuckDeletions: 0, reconnect: 0, backoff: 0, friendCapture: 0, removed: 0 });
     expect(healthVerdict({ ...base, app: app({ "join-request": 1 }) }).reasons).toEqual(["event"]);
     expect(healthVerdict({ ...base, app: app({ "join-request": 0 }) }).reasons).toEqual([]);
   });

@@ -17,6 +17,8 @@ vi.mock("@/lib/usage-check", () => ({
   runUsageCheck: async () => ({ status: 200, body: { ok: true, breached: [] } }),
 }));
 vi.mock("@/lib/budget/daily", () => ({ runBudgetChore: () => chores.budget() }));
+// Converge's key-rotation chore (lane 71765) has no TOKEN_KEYS here; it is not this test's chore.
+vi.mock("@/lib/token-rekey", () => ({ rekeyTokens: async () => "none" }));
 vi.mock("@/lib/daily-4a", () => ({
   runPhase4aChores: async () => ({ deletions: "retried none; day4 none; invites none", sweeps: "{}", cronJobs: chores.jobs }),
 }));

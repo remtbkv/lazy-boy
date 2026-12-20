@@ -38,9 +38,14 @@ vi.mock("@/lib/app-db", () => ({
   readHealth: async (now: number) => ({
     dailyAt: now - 3_600_000,
     // Both pingers a minute ago (lane 71789, 71784 F6).
-    app: { events: {}, stuckDeletions: 0, reconnect: 0, backoff: 0, removed: 0 },
+    app: { events: {}, stuckDeletions: 0, reconnect: 0, backoff: 0, friendCapture: 0, removed: 0 },
     pingers: { zenbook: now - 60_000, ext: now - 60_000 },
+    // The telemetry store answered last hour, and the last daily run failed nothing (71806-F3, F4).
+    telemetryDownSince: null,
+    failedChores: [],
   }),
+  deleteAppMeta: async () => {},
+  setAppMetaIfAbsent: async () => true,
   recordHealthRed: async () => {},
   // No token row under another key (71765 F5's count, measured with the stubbed TOKEN_KEYS).
   countTokenBlobsByKey: async () => ({}),

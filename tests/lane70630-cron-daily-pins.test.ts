@@ -107,6 +107,7 @@ describe("/api/cron/daily, the promises no test held (lane 70630)", () => {
   it("control: with every write landing, the usage check is ok and both marks land", async () => {
     const body = (await (await call()).json()) as { chores: Record<string, string> };
     expect(body.chores.runUsageCheck).toBe("ok");
-    expect(spy.marks).toEqual(["quota_pace", "daily_at"]);
+    // Every run also records its failed chores' names, empty or not (71806-F4).
+    expect(spy.marks).toEqual(["quota_pace", "daily_failed", "daily_at"]);
   });
 });
