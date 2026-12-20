@@ -17,7 +17,7 @@ let db: ReturnType<typeof freshAppDb>;
 const q = async (sql: string, args: Record<string, string | number | null> = {}) => (await db.raw().execute({ sql, args })).rows;
 let stores: { [k: string]: ReturnType<typeof memoryStepStore> };
 let errors: ReturnType<typeof vi.spyOn>;
-const logged = () => errors.mock.calls.map((c) => c.map(String).join(" "));
+const logged = (): string[] => errors.mock.calls.map((c: unknown[]) => c.map(String).join(" "));
 
 const healthy = (uid: string): Script => ({
   player: { trackId: `${uid}-now`, isPlaying: true, progressMs: 5_000 },

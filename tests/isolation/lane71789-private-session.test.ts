@@ -4,6 +4,7 @@
 // recently-played call per track. /me/player carries device.is_private_session.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAppMeta } from "@/lib/app-db";
+import { UNWATCHED_BATCH_MS } from "@/lib/harvest-policy";
 import { mintUid, type Uid } from "@/lib/identity";
 import { Resources } from "@/lib/spotify/resources";
 import { runTick } from "@/lib/sync/tick";
@@ -103,10 +104,15 @@ describe("71784 F1: a private session", () => {
     clock += 120_000;
     expect((await runTick(deps, ZEN)).detail?.steps[0]).toEqual({ uid: R, outcome: "ok" });
     expect(sp.harvests()).toBe(2);
-    // Normal playback returns with a new track: that is a change again.
+    // Normal playback returns with a new track: that is a change again. On land (converge/final) an unwatched
+    // change waits UNWATCHED_BATCH_MS after the last harvest (lane 71805, audit 71804 F1): counted now, harvested
+    // once that long has passed since the tail's harvest.
     now.private = false;
     now.track = "n2";
     clock += 120_000;
+    expect((await runTick(deps, ZEN)).detail?.steps[0]).toEqual({ uid: R, outcome: "ok" });
+    expect(sp.harvests()).toBe(2);
+    clock = NOW + 120_000 + UNWATCHED_BATCH_MS;
     expect((await runTick(deps, ZEN)).detail?.steps[0]).toMatchObject({ outcome: "ok", trigger: "change" });
     expect(sp.harvests()).toBe(3);
   }, 30_000);

@@ -56,6 +56,7 @@ describe("/api/sync pins (lane 70631)", () => {
 
   it("70631-9 (SY4): the harvest's client is the user's fail-fast one, labeled by its trigger (step.ts)", () => {
     const src = readFileSync(new URL("../src/lib/sync/step.ts", import.meta.url), "utf8");
-    expect(src).toContain("spotifyClient(ctx.uid, ctx.token, false, `harvest:${trigger}`)");
+    // The step's own "tick" client since lane 71789 (71784 F2): it fails fast and never sleeps on a 429.
+    expect(src).toContain("spotifyClient(ctx.uid, ctx.token, \"tick\", `harvest:${trigger}`)");
   });
 });

@@ -68,6 +68,10 @@ async function healthy(): Promise<void> {
   const c = await rawClient();
   await c.execute({ sql: "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_sync', ?)", args: [new Date().toISOString()] });
   await ownerStore().setHealthMark("quota_pace", JSON.stringify({ at: Date.now() - H, ahead: false }));
+  // The daily convention check's last result, and both pingers a minute ago (lane 71789, 71784 F5/F6).
+  await ownerStore().setHealthMark("played_at_convention", JSON.stringify({ inverted: false, at: new Date(Date.now() - H).toISOString() }));
+  await setAppMeta("tick_at:zenbook", String(Date.now() - 60_000));
+  await setAppMeta("tick_at:ext", String(Date.now() - 60_000));
   await setBudgetMode("normal");
   await meterFlush([{ day: new Date().toISOString().slice(0, 10), route: "/api/cron/sync", uid: "-", invocations: 1, cpuUs: 1, wallMs: 1, bytes: 0 }]);
 }
