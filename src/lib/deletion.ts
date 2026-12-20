@@ -109,6 +109,8 @@ export const DELETION_SQL = {
   clearStalled: `DELETE FROM events WHERE ${STALLED} AND ${IF_DELETING}`,
   holdInvite: `UPDATE users SET status = 'provisioning'
                WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
+  releaseInvite: `UPDATE users SET status = :from
+                  WHERE uid = :uid AND status = 'provisioning' AND account_id IS NULL AND is_admin = 0`,
   withdraw:`DELETE FROM users WHERE uid = :uid AND status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0`,
   withdrawRequest: `DELETE FROM requests WHERE uid = :uid AND status IN ('pending', 'approved')`,
   refusedEvent: "INSERT INTO events (at, uid, code) VALUES (:now, :uid, 'deletion-refused')",
@@ -290,9 +292,8 @@ export async function runDeletion(uid: string, deps: DeletionDeps, from?: string
  *  destroyed and its row and request gone. The same refusals as a deletion. Before any destroy the
  *  row is moved to `provisioning` by compare-and-set, which a claim (app-db.ts claimInvite, `invited`
  *  only) cannot take: a claim that landed first makes the withdrawal refuse and destroy nothing, and
- *  one that comes later finds nothing to claim (lane 71712 finding 6). A failed destroy leaves the row
- *  `provisioning`, unclaimable, until the next withdrawal (a rerun of --revoke, or the expiry, which
- *  reads provisioning rows too) finishes it (lane 71760, 71724 F5). */
+ *  one that comes later finds nothing to claim (lane 71712 finding 6; lane 71760, 71724 F5). A failed
+ *  destroy puts the row back as it was found, and the next withdrawal holds it again. */
 export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<DeletionOutcome> {
   const row = await readRow(deps, uid);
   if (!row) return { kind: "done" };
@@ -310,6 +311,8 @@ export async function withdrawInvite(uid: string, deps: DeletionDeps): Promise<D
   try {
     for (const name of g.existing) await deps.destroy(name);
   } catch {
+    // A stopped run leaves the row as it found it; the next run holds it again.
+    await deps.exec([s(DELETION_SQL.releaseInvite, { uid, from: row.status })]).catch(() => {});
     return { kind: "pending", step: "destroy" };
   }
   await deps.exec([s(DELETION_SQL.withdrawRequest, { uid }), s(DELETION_SQL.withdraw, { uid })]);

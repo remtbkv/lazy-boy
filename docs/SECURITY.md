@@ -291,8 +291,8 @@ every friend with one redeploy.
    request; `--revoke <uid>` withdraws an unclaimed invite and destroys its databases (a restore's too). It
    moves the row from `invited` back to `provisioning` before the destroy, so a sign-in landing
    during the withdrawal claims nothing, and one that landed first keeps the account and the
-   withdrawal refuses (lane 71712 finding 6; lane 71760, 71724 F5). A failed destroy leaves the
-   row `provisioning` until the next withdrawal finishes it.
+   withdrawal refuses (lane 71712 finding 6; lane 71760, 71724 F5). A failed destroy puts the row
+   back as it was, and the next withdrawal holds it again.
 5. The friend connects, from the browser that filled in the form or through the link; their
    sign-in claims the invite once, by compare-and-set (`claimInvite`; T9,
    `tests/isolation/claim-signin.test.ts`). An unclaimed invite expires on its 14th day.

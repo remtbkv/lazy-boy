@@ -108,7 +108,9 @@ describe("71724 F5: a withdrawal racing the friend's claim", () => {
     expect(await q("SELECT id FROM requests")).toEqual([]);
   });
 
-  it("a destroy that fails leaves the row unclaimable (provisioning), and the next withdrawal finishes it", async () => {
+  // Converge keeps lane 71712 F6's release: a failed destroy puts the row back as it was found
+  // (invite-user-scripts.test.ts pins it for --revoke), so 71760's "stays provisioning" is not landed (lane 71758).
+  it("a destroy that fails puts the row back (invited), and the next withdrawal finishes it", async () => {
     const rid = await request();
     await seedApprovedInvite(db.raw(), { rid, uid: X, invitedAt: NOW - 1000 });
     let fail = true;
@@ -125,8 +127,7 @@ describe("71724 F5: a withdrawal racing the friend's claim", () => {
       by: "test",
     };
     expect(await withdrawInvite(X, deps)).toEqual({ kind: "pending", step: "destroy" });
-    expect(await q("SELECT status FROM users WHERE uid = :u", { u: X })).toEqual([{ status: "provisioning" }]);
-    expect(await resolveSignIn(profile, NOW, rid)).toEqual({ kind: "refused", code: "AccessDenied" });
+    expect(await q("SELECT status FROM users WHERE uid = :u", { u: X })).toEqual([{ status: "invited" }]);
     fail = false;
     expect(await withdrawInvite(X, deps)).toEqual({ kind: "done" });
     expect(await q("SELECT uid FROM users WHERE uid = :u", { u: X })).toEqual([]);
