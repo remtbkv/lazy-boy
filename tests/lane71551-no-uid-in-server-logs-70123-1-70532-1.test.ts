@@ -111,6 +111,8 @@ describe("lane 71551: no account's ID in a refused open's log line or its isolat
   });
 
   it("the health check still turns red on the uid-less isolation row, and green without it", async () => {
+    // A first key, so 71765's token-key count (71736 F5) is measured, as health-4a.test.ts does.
+    vi.stubEnv("TOKEN_KEYS", `v1:${Buffer.alloc(32).toString("base64")}`);
     await healthy();
     expect(await health()).toEqual({ status: 200, body: { ok: true, reasons: [], unchecked: [] } });
     copyFileSync(fileOf("src"), fileOf("hc"));
