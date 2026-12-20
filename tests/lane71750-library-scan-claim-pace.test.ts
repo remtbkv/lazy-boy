@@ -26,8 +26,9 @@ vi.mock("@/lib/db", async (orig) => ({
   logSpotifyRequest: async () => {},
 }));
 
-/** The parts of a UserStore a scan touches, answering at once. */
-function memoryLibrary(): UserStore {
+/** The parts of a UserStore a scan touches, answering at once. `scanHeld`: another scan (the
+ *  cron's) holds the user's scan lease. */
+function memoryLibrary(o: { scanHeld?: boolean } = {}): UserStore {
   const known: Record<string, unknown> = {
     getLibrarySyncedAt: async () => null,
     getMeId: async () => ME,
@@ -38,7 +39,7 @@ function memoryLibrary(): UserStore {
     storeSavedTracks: async (t: unknown[]) => t.length,
     storeSavedDiff: async (t: unknown[]) => t.length,
     // Lane 71812 (71740 A5, A6), merged by lane 71758: the scan lease and the Liked fill.
-    claimLibraryScan: async () => true,
+    claimLibraryScan: async () => !o.scanHeld,
     renewLibraryScan: async () => true,
     getLikedFill: async () => null,
     storeLikedFillPage: async (t: unknown[]) => t.length,
@@ -148,6 +149,9 @@ describe("the client kick's scan (71735 row 7)", () => {
     // The tick's claim (tick.ts maybeRescan): due, taken, held 10 minutes.
     await q("INSERT INTO sync_state (uid, state, next_probe_at) VALUES (:u, 'idle', :n)", { u: UID, n: now });
     expect(await app.claimRescan(UID, now, now + 10 * 60_000)).toBe(true);
+    // The cron's scan holds the user's scan lease (tick-deps.ts takeScanLease): that, not the
+    // claim's future next_rescan_at, is what answers running (lane 71751 B2).
+    fake.store = memoryLibrary({ scanHeld: true });
     const { getTaskFor } = await import("@/lib/tasks/registry");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const r = await startLibrarySync({ uid: UID } as Parameters<typeof startLibrarySync>[0]);
@@ -155,6 +159,23 @@ describe("the client kick's scan (71735 row 7)", () => {
     if (r.taskId) await runToEnd(() => getTaskFor(r.taskId!, UID)?.status !== "running" && getTaskFor(r.taskId!, UID)?.status !== "queued");
     expect(r).toEqual({ skipped: "running" });
     expect(stamps).toEqual([]);
+  });
+
+  it("71751 B2: a rescan the last cron rescan scheduled 30 min on, with no scan running: the kick scans", async () => {
+    // Every cron rescan, done or cut, sets next_rescan_at 30 or 150 minutes on (tick.ts
+    // maybeRescan), so the kick's claim misses for that long while nothing runs. Lane 71758
+    // (continued by 71830), lane 71751 B2 (Rem, 5:55 AM).
+    const { startLibrarySync } = await import("@/lib/playlists-sync");
+    const { getTaskFor } = await import("@/lib/tasks/registry");
+    const now = Date.now();
+    await q("INSERT INTO sync_state (uid, state, next_probe_at, next_rescan_at) VALUES (:u, 'idle', :n, :r)", { u: UID, n: now, r: now + 30 * 60_000 });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const r = await startLibrarySync({ uid: UID } as Parameters<typeof startLibrarySync>[0]);
+    if (r.taskId) await runToEnd(() => getTaskFor(r.taskId!, UID)?.status === "done");
+    console.log(`71751-B2 scheduled-not-running answer=${JSON.stringify(r.skipped ?? "task")} calls=${stamps.length}`);
+    expect(r.skipped).toBeUndefined();
+    expect(r.taskId).toBeDefined();
+    expect(stamps.length, "the scan reached Spotify").toBeGreaterThan(0);
   });
 
   it("the kick's claim holds off the cron's rescan, for a user with no queue row yet", async () => {

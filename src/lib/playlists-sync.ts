@@ -84,15 +84,16 @@ export async function startLibrarySync(user: Gate): Promise<
     }
   }
 
-  // The cron's rescan and this kick take the same claim (sync_state.next_rescan_at), so the two
-  // never scan one library together; another instance's kick holds it too (lane 71750, 71735
-  // finding 8). The running answer is a skip: the scan that holds it fills the store.
-  if (!(await claimKickRescan({ uid, now: Date.now(), retryAt: Date.now() + KICK_HOLD_MS, signups: signupsMode() }))) {
-    return { skipped: "running" };
-  }
+  // The cron's rescan and this kick take the same claim (sync_state.next_rescan_at), so a kick's
+  // scan holds the cron's off for KICK_HOLD_MS (lane 71750, 71735 finding 8). A missed claim is not
+  // a running scan: every cron rescan, done or cut, sets next_rescan_at 30 or 150 minutes on, and
+  // answering "running" then held a stale library off for that long with nothing scanning (lane
+  // 71751 B2). The scan lease below is what says whether a scan runs.
+  await claimKickRescan({ uid, now: Date.now(), retryAt: Date.now() + KICK_HOLD_MS, signups: signupsMode() });
 
   // The user's scan lease (PLAN §7.7, 71740 A6): while the cron's rescan, or a kick in another
-  // instance, is scanning this user, this kick starts none.
+  // instance, is scanning this user, this kick starts none. The running answer is a skip: the
+  // scan that holds it fills the store.
   const lease = await takeScanLease(store);
   if (!lease) return { skipped: "running" };
 
