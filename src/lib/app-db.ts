@@ -440,7 +440,10 @@ export async function moveRequest(id: string, action: Exclude<RequestAction, "ap
     if (m.kind === "repeat") return { kind: "repeat", state: m.to };
     if (m.kind === "illegal") return { kind: "illegal", state: status };
     const r = await one({
-      sql: "UPDATE requests SET status = :to, status_at = :now WHERE id = :id AND status = :from",
+      // A decline ends the wait, so the IP code goes with it (/privacy; 71760 F2's client_key).
+      sql: `UPDATE requests SET status = :to, status_at = :now,
+                   client_key = CASE WHEN :to = 'rejected' THEN NULL ELSE client_key END
+            WHERE id = :id AND status = :from`,
       args: { id, from: m.from, to: m.to, now },
     });
     if (r.rowsAffected === 1) return { kind: "moved", state: m.to };
@@ -505,7 +508,7 @@ export async function finishApproval(id: string, uid: string, now: number): Prom
     [
       { sql: "UPDATE users SET status = 'invited', status_at = :now WHERE uid = :uid AND status = 'provisioning'", args: { uid, now } },
       {
-        sql: `UPDATE requests SET status = 'approved', status_at = :now
+        sql: `UPDATE requests SET status = 'approved', status_at = :now, client_key = NULL
               WHERE id = :rid AND uid = :uid AND status = 'allowlisted'
                 AND EXISTS (SELECT 1 FROM users WHERE uid = :uid AND status = 'invited')`,
         args: { uid, rid: id, now },

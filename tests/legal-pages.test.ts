@@ -159,9 +159,9 @@ describe("/privacy says what the code stores and logs", () => {
 
   it("names the join form's per-network code (lane 71760, 71724 F2; pending Rem)", async () => {
     const t = await text();
-    // join-client.ts joinClientKey: an HMAC of the network, requests.client_key; invite.mjs --approve sets it NULL.
+    // join-client.ts joinClientKey: an HMAC of the network, requests.client_key; invite.mjs --approve, the approver's approval and a decline set it NULL (land 71758).
     expect(t).toContain("a code made from your IP address that cannot be turned back into the address");
-    expect(t).toContain("the code is deleted when Rem approves the request");
+    expect(t).toContain("the code is deleted when Rem approves or declines the request");
   });
 
   it("names Phase 3's timezone name beside its offset", async () => {

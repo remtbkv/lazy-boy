@@ -32,7 +32,7 @@ export default function PrivacyPage() {
           it is kept, with your name and address, for up to 14 days after you asked, then deleted.
           While your request waits for Rem, it also keeps a code made from your IP address that cannot be
           turned back into the address, so that each network can have only one request waiting; the
-          code is deleted when Rem approves the request;
+          code is deleted when Rem approves or declines the request;
         </li>
         <li>your Spotify user ID and account ID, and a random ID Lazy Boy gives your account;</li>
         <li>
