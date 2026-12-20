@@ -174,6 +174,9 @@ describe("scenario 4A: F1 disconnects and the deletion chore removes them; the o
 
   it("five days on, the sweep removes the deleted row: no app-database row names F1 at all", async () => {
     vi.setSystemTime(Date.now() + 5 * 86_400_000);
+    // The hourly health check runs in those days: it reports step 1's friend-left event (lane 71803,
+    // finding 71802-1), and the orphan-events sweep takes an event only once reported (lane 71737 F2).
+    await (await import("@/lib/app-db")).readHealth(Date.now());
     await dailyChores();
     expect(await appRowsNaming(w.uid.F1)).toEqual([]);
   });
