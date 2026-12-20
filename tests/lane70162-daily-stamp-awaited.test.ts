@@ -48,7 +48,7 @@ describe("/api/cron/daily holds its reply until daily_at has landed (lane 70162,
 
   it("the daily_at stamp is written before the 200 is returned", async () => {
     const res = await call();
-    expect({ status: res.status, marksAtReply: [...spy.marks] }).toEqual({ status: 200, marksAtReply: ["daily_at"] });
+    expect({ status: res.status, marksAtReply: [...spy.marks] }).toEqual({ status: 200, marksAtReply: ["daily_failed", "daily_at"] }); // daily_failed: 71806-F4
   });
 
   it("control: the same run answers every chore's outcome", async () => {

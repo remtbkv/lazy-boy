@@ -283,7 +283,8 @@ describe("user.mjs", () => {
     failList = false;
     expect(await user(["--remove", B], deps())).toBe(0);
     expect((await q("SELECT status FROM users WHERE uid = :u", { u: B }))[0].status).toBe("deleted");
-    expect(await q("SELECT uid FROM events")).toEqual([]);
+    // The stalled event is cleared; step 1 records friend-left for Rem (lane 71803, finding 71802-1).
+    expect(await q("SELECT uid, code FROM events")).toEqual([{ uid: B, code: "friend-left" }]);
   });
 
   it("--remove deletes a user restored under a new name, and the original the restore left behind (PLAN §12.5)", async () => {
