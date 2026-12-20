@@ -100,6 +100,9 @@ vi.mock("@/lib/metrics-client", () => ({ recordAppEvent: () => {}, discardMetric
 vi.mock("@/lib/search-perf", () => ({ searchPerfEnabled: () => false, startSearchProbe: () => () => {} }));
 vi.mock("@/lib/search-cache", () => ({
   idbKV: () => ({}),
+  // Land 71758: lane 71793 C4's set record (none stored here) and its write.
+  readStoredCopy: async () => null,
+  writeStored: async () => {},
   // The slot is the half's kind, so the PayloadCopy stub below can answer each half on its own.
   slotFor: (_uid: string, kind: string) => kind,
   historyOk: () => true,

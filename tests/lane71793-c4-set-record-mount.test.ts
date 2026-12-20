@@ -108,10 +108,22 @@ vi.mock("@/lib/search-cache", () => ({
   slotFor: (_u: string, kind: string) => kind,
   historyOk: () => true,
   libraryOk: () => true,
-  readStored: async (_kv: unknown, slot: string) => (slot === "set" ? C4.setRecord : null),
+  readStoredCopy: async (_kv: unknown, slot: string) =>
+    slot === "set" && C4.setRecord ? { body: C4.setRecord, etag: null } : null,
   writeStored: async (_kv: unknown, slot: string, _v: unknown, text: string) => void C4.writes.push([slot, text]),
+  // Land 71758: converge's den-home reads each copy through PayloadCopy; this one has no stored copy and asks
+  // the stubbed fetch, as the port line's den-home did.
+  PayloadCopy: class {
+    read = async () => null;
+    fetch = async (url: string) => {
+      const r = (await fetch(url)) as unknown as { ok: boolean; text: () => Promise<string> };
+      return r.ok ? JSON.parse(await r.text()) : null;
+    };
+  },
 }));
-vi.mock("@/lib/search-pair", () => ({
+// Land 71758: the real SearchPair runs the pair, as the port line's den-home ran it inline.
+vi.mock("@/lib/search-pair", async (orig) => ({
+  ...(await orig<typeof import("@/lib/search-pair")>()),
   SegmentHistory: class {
     constructor(public d: unknown) {}
     setManifest(m: unknown) {

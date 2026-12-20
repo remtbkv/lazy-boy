@@ -127,6 +127,9 @@ vi.mock("@/lib/search-perf", () => ({
 }));
 vi.mock("@/lib/search-cache", () => ({
   idbKV: () => ({}),
+  // Land 71758: lane 71793 C4's set record (none stored here) and its write.
+  readStoredCopy: async () => null,
+  writeStored: async () => {},
   slotFor: () => "slot",
   historyOk: () => true,
   libraryOk: () => true,

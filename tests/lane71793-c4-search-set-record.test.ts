@@ -7,7 +7,11 @@
 //    uid's key in the store clears it (readStored's rule), and the segment read (readStoredSegments) leaves it be.
 import { describe, expect, it } from "vitest";
 import { entriesFromSet, setBody, setOk, type SetEntry } from "@/app/(app)/home/search-set";
-import { readStored, readStoredSegments, slotFor, writeStored, type SearchKV } from "@/lib/search-cache";
+import { readStoredCopy, readStoredSegments, slotFor, writeStored, type SearchKV, type Slot } from "@/lib/search-cache";
+
+// Converge reads a slot as readStoredCopy, the body with its ETag (land 71758); the record carries no ETag.
+const readStored = async <T,>(kv: SearchKV, slot: Slot, ok: (d: unknown) => boolean): Promise<T | null> =>
+  (await readStoredCopy<T>(kv, slot, ok))?.body ?? null;
 import { SEARCH_SET_SHAPE } from "@/lib/search-shape";
 
 const UID = "ownerownerow";
