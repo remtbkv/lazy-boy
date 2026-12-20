@@ -702,10 +702,19 @@ token. Vercel KMS only signs; AWS KMS brings the AWS dependency Rem ruled out (0
 - **`invalid_grant`** for a friend (security R4, completeness H2; decision 21). Spotify answers it for
   refresh tokens that are "expired, revoked, or otherwise invalid" (01e §5.7), and what else
   invalidates a grant is undocumented (01e §8), so the app treats it as a question, not a verdict:
-  1. Stop at once: no Spotify call for that user, status `needs_reconnect`, data and blob kept.
-  2. Confirm: one more refresh at least 10 minutes later. The claim never leases a `needs_reconnect`
-     user (T6), so the tick makes this call itself after its steps: one token-endpoint call for at most
-     one such user whose confirmation is due, and no data calls. If it succeeds, back to `active`.
+  1. Stop at once: no Spotify call for that user, status `needs_reconnect`, data kept. [Dec 19,
+     2026, lane 71808: the blob is no longer kept. Steps 3-5 are decided at the failure, then the
+     stored tokens are discarded through the compare-before-clear guard (`clearTokensIfStale`), so a
+     grant a rotation or a sign-in stored meanwhile survives and is used.]
+  2. [Removed Dec 19, 2026, lane 71808, Rem, 2:58 AM: "sure, you can drop it". Spotify's
+     authorization guide says "Do not retry the refresh request" after `invalid_grant`, and this
+     step resent the same refresh token. It read: "Confirm: one more refresh at least 10 minutes
+     later. The claim never leases a `needs_reconnect` user (T6), so the tick makes this call itself
+     after its steps: one token-endpoint call for at most one such user whose confirmation is due,
+     and no data calls. If it succeeds, back to `active`." Lane 71749's refresh right before the
+     day-4 deletion went with it. What still guards a friend against a Spotify-side failure with no
+     retry: step 3 at the failure, the daily run's unscheduling of a revocation with another user's
+     failure within 24 hours either side, and signing in again during the four days.]
   3. If two or more users, or the admin, got `invalid_grant` within 24 hours, it is an app-wide
      event: everyone stays `needs_reconnect` with their data, nothing is scheduled for deletion, and
      the health check reports it (§7.10).

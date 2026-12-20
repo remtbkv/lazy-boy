@@ -116,26 +116,19 @@ describe("the claim (§7.2 step 2, security R2, T6's claim half)", () => {
     expect(c.users.map((u) => u.uid).sort()).toEqual([A, ADMIN, B].sort());
   });
 
-  it("the tick's view: the quota day's total, N, the daily stamp, the cooldowns and one due confirmation", async () => {
+  // Lane 71808 removed the view's confirmation pick (confirmUid) and the case "a confirmation is due
+  // 10 minutes after the failure, once": there is no confirming refresh (Rem, Dec 19, 2:58 AM).
+  it("the tick's view: the quota day's total, N, the daily stamp and the cooldowns; a stopped user is not leased", async () => {
     await sync(A, { quota_day: "2026-10-16", rp_calls: 7 });
     await sync(B, { quota_day: "2026-10-15", rp_calls: 400 });
     await q("INSERT INTO app_meta (key, value) VALUES ('daily_at', '123'), ('cooldown:recently-played', '456'), ('cooldown:player', '789')");
     await seedUser(db.raw(), { uid: C, status: "needs_reconnect", statusAt: NOW - 11 * 60_000 });
     await sync(C, { last_error: "invalid_grant" });
     const c = await app.claimDueUsers({ tick: "t1", now: NOW, signups: "invite" });
-    expect(c).toMatchObject({ rpTotal: 7, activeUsers: 3, dailyAt: 123, cooldowns: { "recently-played": 456, player: 789 }, confirmUid: C });
+    expect(c).toMatchObject({ rpTotal: 7, activeUsers: 3, dailyAt: 123, cooldowns: { "recently-played": 456, player: 789 } });
+    expect(c).not.toHaveProperty("confirmUid");
     expect(c.users.find((u) => u.uid === A)).toMatchObject({ quotaDay: "2026-10-16", rpCalls: 7 });
-  });
-
-  it("a confirmation is due 10 minutes after the failure, once", async () => {
-    await seedUser(db.raw(), { uid: C, status: "needs_reconnect", statusAt: NOW - 9 * 60_000 });
-    await sync(C, { last_error: "invalid_grant" });
-    expect((await app.claimDueUsers({ tick: "t1", now: NOW, signups: "invite" })).confirmUid).toBeNull();
-    await q("UPDATE users SET status_at = :t WHERE uid = :u", { t: NOW - 10 * 60_000, u: C });
-    expect((await app.claimDueUsers({ tick: "t2", now: NOW + 60_000, signups: "invite" })).confirmUid).toBe(C);
-    expect(await app.startGrantConfirm(C)).toBe(true);
-    expect(await app.startGrantConfirm(C)).toBe(false);
-    expect((await app.claimDueUsers({ tick: "t3", now: NOW + 120_000, signups: "invite" })).confirmUid).toBeNull();
+    expect(c.users.map((u) => u.uid)).not.toContain(C);
   });
 });
 

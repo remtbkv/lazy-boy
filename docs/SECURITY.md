@@ -282,10 +282,20 @@ every friend with one redeploy.
 - **Rem's**: `node scripts/user.mjs --remove <uid>` with `TELEMETRY_DATABASE_URL` and
   `TELEMETRY_AUTH_TOKEN` in the shell (after a friend asks by e-mail, or after the health check
   reports them `removed` from the allowlist for a week). `--disable` / `--enable` end and restore
-  their sessions and sync without deleting.
+  their sessions and sync without deleting. `--hold <uid>` keeps a friend off the day-4 list
+  (app_meta `deletion_hold:<uid>`, their status and sign-in untouched) until `--unhold <uid>`
+  (lane 71749).
 - **Automatic**: day 4 of a confirmed revocation, held while an app-wide `invalid_grant` event
   stands, run by the daily chores (`/api/cron/daily`, and the tick when they are overdue), which
-  also retry any deletion still `deleting`.
+  also retry any deletion still `deleting`. Also held while `SIGNUPS=owner` stands (the freeze
+  refuses the friend's sign-in, the one way to stop the clock) and while Rem holds the uid. No
+  refresh precedes the deletion: lane 71749's refresh right before each day-4 deletion and the
+  tick's confirming refresh 10 minutes after the failure were removed (lane 71808, Rem, Dec 19,
+  2:58 AM), since Spotify's docs say not to retry a refresh after `invalid_grant`. The failure
+  itself decides `revoked` or not and discards the stored tokens (`clearTokensIfStale`).
+  A sign-in carrying an approved invite for the same Spotify account claims over the `deleted`
+  row, which then keeps no account_id; without one it is still told the account was deleted and
+  when (lane 71749).
 - **What it removes**: the sessions (epoch + 1), the token, queue, lock and request rows, every
   database of the uid's, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>` (the row's own and
   `lb-u-<uid>` looked up by name, any other found in Turso's list; Turso's Platform API,

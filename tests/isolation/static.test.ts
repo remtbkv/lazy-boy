@@ -228,14 +228,12 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "clearDeletionStalled (function)",
     "countRpCall (function)",
     "extendCooldown (function)",
-    "finishGrantConfirm (function)",
     "grantFailuresSince (function)",
     "oneAttemptFetch (function)",
     "readOwnerAlarm (function)",
     "releaseLease (function)",
     "scheduleRescan (function)",
     "stampTick (function)",
-    "startGrantConfirm (function)",
     // Phase 4a, sign-up. Cross-user by design: createJoinRequest (no uid: a stranger's insert,
     // bounded in SQL), requestForJoinToken (the join link), claimInvite (binds the signing-in
     // account to the invite its request cookie names, once); join-request.test.ts, t9-claim.test.ts.
@@ -256,11 +254,13 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "execDeletionStatements (function)",
     // Log out: one user's epoch and token row, by the gate's uid (logout-disconnect.test.ts).
     "endSessionsAndCapture (function)",
-    // invalid_grant (§5.4): the request path's stop-and-keep, steps 3-5's read, the revocation;
+    // invalid_grant (§5.4): the stop, steps 3-5 at the failure (decideDeadGrant, stopDeadGrant; lane 71808), the read, the revocation;
     // each takes one uid (t14-invalid-grant.test.ts).
+    "decideDeadGrant (function)",
     "markGrantDead (function)",
     "markRevoked (function)",
     "readGrantCase (function)",
+    "stopDeadGrant (function)",
     // The daily chores (§7.11): uids and times for the deletion job, and the sweeps (daily-4a.test.ts).
     "DailyCandidates (type)",
     "dailyCandidates (function)",

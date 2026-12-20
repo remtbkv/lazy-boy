@@ -94,6 +94,9 @@ export async function resolveSignIn(profile: SignInProfile, now = Date.now(), re
   let user = (await findUserByAccountId(aid)) ?? (await bindAdminAccount(aid, sid, now));
   // SIGNUPS=owner refuses a claim before it is attempted, so nothing is written.
   if (!user && requestId && signupsMode() === "invite") user = await claimInvite(requestId, aid, sid, now);
+  // A deleted account invited again: the new invite claims over the `deleted` row, which then
+  // keeps no account_id; with nothing to claim the row still answers AccountDeleted (71736 F7).
+  else if (user?.status === "deleted" && requestId && signupsMode() === "invite") user = (await claimInvite(requestId, aid, sid, now)) ?? user;
   // Every refusal comes before any write. A fresh consent is what needs_reconnect and revoked
   // were waiting for; if someone else moved the row first (the deletion job), decide again on
   // what it says now.

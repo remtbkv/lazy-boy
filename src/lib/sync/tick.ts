@@ -20,22 +20,21 @@
 //      Zenbook's ping.log holds no record of when a friend listens (RULES 11; PHASE3.md §4.11).
 //   6. The daily chores in after() when `daily_at` is over 26 hours old, under `lock:daily`.
 // Then the bookkeeping only the tick can do: a 403 "not registered" marks a friend `removed` only
-// when it is theirs alone (refused twice, someone else's calls working in between); invalid_grant's confirmation (§5.4 step 2) for at most one
-// user, one token-endpoint call; two or more users, or the admin, hit within 24 h is an app-wide
-// event (step 3).
+// when it is theirs alone (refused twice, someone else's calls working in between); an invalid_grant
+// stops the user and decides the verdict at once, with no second refresh of that token (Rem, Dec 19,
+// 2:58 AM; lane 71808); two or more users, or the admin, hit within 24 h is an app-wide event (step 3).
 import { randomUUID } from "node:crypto";
 import * as appDb from "@/lib/app-db";
 import type { Claim, ClaimedUser, OwnerAlarmRow, Release } from "@/lib/app-db";
 import { BRAKE_ON } from "@/lib/brake";
 import { LIBRARY_RESCAN_MS, type Mode } from "@/lib/budget/modes";
 import type { CronCaller } from "@/lib/cron-auth";
-import { confirmedDeadGrant, GRANT_WIDE_HOLD_MS } from "@/lib/grant-policy";
 import { DAILY_STALE_MS } from "@/lib/health";
 import { EARLY_MS, backoffMs, nextDue, syncStateFor, type HarvestTrigger } from "@/lib/harvest-policy";
 import type { Uid } from "@/lib/identity";
 import { spotifyClient, type OwnedToken } from "@/lib/spotify";
 import { NoTokenError, runStep, type StepCode, type StepOutcome, type StepStore, type StepView } from "@/lib/sync/step";
-import { RefreshError, type UserTokens } from "@/lib/token-core";
+import type { UserTokens } from "@/lib/token-core";
 
 /** The app-database statements the tick runs (app-db.ts in production). */
 export type TickQueue = Pick<
@@ -50,16 +49,14 @@ export type TickQueue = Pick<
   | "moveStatus"
   | "recordAppEvent"
   | "grantFailuresSince"
-  | "startGrantConfirm"
-  | "finishGrantConfirm"
   | "claimRescan"
   | "scheduleRescan"
   | "acquireAppLock"
   | "releaseAppLock"
   | "setAppMeta"
   | "getAppMeta"
-  | "readGrantCase"
-  | "markRevoked"
+  | "markGrantDead"
+  | "decideDeadGrant"
 >;
 export const appQueue: TickQueue = appDb;
 
@@ -94,7 +91,8 @@ export type TickDeps = {
   queue: TickQueue;
   /** The user's store, from the claimed row's uid and db_name (forUser checks the pair). */
   storeFor: (user: ClaimedUser) => StepStore;
-  /** auth.ts tokenForTick: throws every failure, never clears (token-core.ts). */
+  /** auth.ts tokenForTick: throws every failure; a dead grant after stopping the user and
+   *  discarding the row (token-core.ts). */
   tokenFor: (uid: Uid) => Promise<UserTokens | null>;
   after: (work: Promise<unknown>) => void;
   /** The daily route's chores (§7.11), idempotent and resumable. */
@@ -176,7 +174,7 @@ function releaseFor(u: ClaimedUser, o: StepOutcome, now: number): Release {
         lastHarvestAt: o.harvestedAt,
       };
     case "invalid-grant":
-      // Not leasable once needs_reconnect; the error is what the confirmation looks for.
+      // Not leasable once needs_reconnect.
       return { state: "idle", nextProbeAt: u.nextProbeAt, failures: u.failures, lastError: "invalid_grant", lastOkAt: null, lastHarvestAt: null };
     default:
       return {
@@ -227,11 +225,13 @@ async function serve(
     if (o.code === "decrypt") return;
     const released = await queue.releaseLease(s.user.uid, tick, clock(), releaseFor(s.user, o, now));
     if (o.code === "invalid-grant" && released) {
-      // §5.4 step 1: stop at once, keep the data and the blob. Only once the release has landed
-      // (it writes the error the confirmation looks for), so a slow store cannot leave the user
-      // stopped with no confirmation due, and a step that outlived its lease writes nothing.
-      await queue.moveStatus(s.user.uid, "active", "needs_reconnect", now);
-      await queue.recordAppEvent("invalid-grant", s.user.uid, now);
+      // §5.4 step 1: stop at once and keep the data. Only once the release has landed, so a step
+      // that outlived its lease writes nothing. The request path's one batch (status by
+      // compare-and-set, the event, the queue marker), so a user stopped here is always counted
+      // by the two-or-more rule (71736 F6). Then steps 3-5 at once, with no second refresh (lane
+      // 71808). The production token read (tokenForTick) has already done both and discarded
+      // the row, so this compare-and-set finds the user stopped and writes nothing.
+      if (await queue.markGrantDead(s.user.uid, now)) await queue.decideDeadGrant(s.user.uid, now);
     }
   };
 
@@ -294,25 +294,6 @@ async function serve(
   if (served.some((s) => s.outcome?.code === "invalid-grant")) {
     const hit = await queue.grantFailuresSince(now - GRANT_WINDOW_MS).catch(() => null);
     if (hit && (hit.users >= 2 || hit.admin)) await queue.recordAppEvent("grant-wide", null, now).catch(() => {});
-  }
-}
-
-/** §5.4 step 2: one more refresh, at least 10 minutes on, for at most one user; no data calls. */
-async function confirmGrant(deps: TickDeps, uid: Uid, now: number): Promise<void> {
-  if (!(await deps.queue.startGrantConfirm(uid))) return;
-  let result: "ok" | "dead" | "unknown";
-  try {
-    result = (await deps.tokenFor(uid)) ? "ok" : "dead";
-  } catch (e) {
-    result = e instanceof RefreshError && e.terminal ? "dead" : "unknown";
-  }
-  if (result === "ok") await deps.queue.moveStatus(uid, "needs_reconnect", "active", now);
-  await deps.queue.finishGrantConfirm(uid, result, now);
-  // Steps 3-5 (Phase 4a): app-wide, expired or the admin's stays needs_reconnect; a friend's young
-  // grant is a revocation, deleted on day 4 by the daily chores unless they sign in first.
-  if (result === "dead") {
-    const c = await deps.queue.readGrantCase(uid, now, now - GRANT_WIDE_HOLD_MS);
-    if (confirmedDeadGrant({ ...c, nowMs: now }) === "revoked") await deps.queue.markRevoked(uid, now);
   }
 }
 
@@ -414,7 +395,6 @@ async function tick(deps: TickDeps, zenbook: boolean, after: (work: Promise<unkn
   const extra: { rescan?: string } = {};
   const work = (async () => {
     await serve(deps, claim, served, tick, now, clock, false);
-    if (claim.confirmUid) await confirmGrant(deps, claim.confirmUid, now).catch((e) => console.error(`[tick] confirm: ${String(e)}`));
     if (replyAt - Date.now() >= deps.config.rescanMinLeftMs) {
       const uid = await maybeRescan(deps, claim, served, now, replyAt).catch((e) => {
         console.error(`[tick] rescan: ${String(e)}`);

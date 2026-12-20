@@ -3,11 +3,13 @@
 // its own, and so does the tick when `daily_at` is over 26 hours old (Phase 4a's turn wires both).
 // Each is idempotent and resumable, so a run cut off finishes on the next:
 //   - deletion retries: every `deleting` user through the deletion job until it answers done;
-//   - day 4 of `revoked` (§5.4 step 5): a friend whose grant was confirmed revoked three days
-//     after the first failure is deleted, unless a `grant-wide` event stands (no automatic
+//   - day 4 of `revoked` (§5.4 step 5): a friend whose grant was found revoked at its first
+//     failure (no second refresh: lane 71808) is deleted three days later, unless a `grant-wide` event stands (no automatic
 //     deletion during an app-wide event), SIGNUPS=owner stands (the freeze refuses the friend's
 //     sign-in, the one way to stop the clock) or they signed in again (the job refuses a row no
-//     longer `revoked`, and its compare-and-set covers a sign-in after that read); one
+//     longer `revoked`, and its compare-and-set covers a sign-in after that read), or Rem
+//     holds them (`user.mjs --hold`) (71736 F2; lane 71808 removed F2's refresh right before the
+//     deletion, since Spotify's docs say not to retry a refresh after invalid_grant); one
 //     whose first failure had another user's (or the admin's) within 24 hours either side was part
 //     of an app-wide event however the failures were ordered, and goes back to needs_reconnect;
 //   - the 14-day invite expiry: an unclaimed invite withdrawn, its databases destroyed (withdrawInvite);
@@ -60,7 +62,15 @@ async function each(
       return null;
     });
     if (o?.kind === "pending" && o.step === "window") waiting.push(uid);
-    out.push(o === null ? "error" : o.kind === "done" ? "done" : o.kind === "pending" ? `pending:${o.step}` : `refused:${o.reason}`);
+    out.push(
+      o === null
+        ? "error"
+        : o.kind === "done"
+          ? "done"
+          : o.kind === "pending"
+            ? `pending:${o.step}`
+            : `refused:${o.reason}`,
+    );
   }
   // Outcome codes only: the uids are in the log line above when something failed, never in a reply.
   return out.length ? out.join(",") : "none";
@@ -79,6 +89,9 @@ export function phase4aChores(deps: DailyDeps = runtime): Chore[] {
         // Under SIGNUPS=owner (the freeze) a friend's sign-in is refused, so a revoked friend cannot
         // reconnect to stop the clock: no day-4 deletion while it stands (71736 F3).
         const held = c.grantWideRecent > 0 ? "held:grant-wide" : signupsMode() === "owner" ? "held:signups-owner" : null;
+        // No refresh before the deletion: Spotify already refused this grant, and its docs say not
+        // to retry (Rem, Dec 19, 2:58 AM; lane 71808). What calls the deletion off is the friend
+        // signing in again (the job's compare-and-set), an app-wide event, the freeze or Rem's hold.
         const day4 = held
           ? c.revokedDue.length
             ? held
@@ -94,7 +107,7 @@ export function phase4aChores(deps: DailyDeps = runtime): Chore[] {
           finished = `; after the window ${await each(waiting, (uid) => deps.deleteAccount(uid))}`;
         }
         const departed = await each(c.departed, async (uid) => (await deps.purgeDeparted(uid), { kind: "done" }));
-        return `retried ${retried}; day4 ${day4}${c.revokedWide.length ? " held:app-wide" : ""}; invites ${invites}${finished}${
+        return `retried ${retried}; day4 ${day4}${c.revokedWide.length ? " held:app-wide" : ""}${c.revokedHeld.length ? " held:hold" : ""}; invites ${invites}${finished}${
           c.departed.length ? `; departed ${departed}` : ""
         }`;
       },

@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execDeletionStatements, getAppMeta } from "@/lib/app-db";
 import { runPhase4aChores, type DailyDeps } from "@/lib/daily-4a";
-import { runDeletion, type DeletionDeps, type DeletionExpect } from "@/lib/deletion";
+import { runDeletion, type DeletionDeps } from "@/lib/deletion";
 import { resolveSignIn } from "@/lib/identity-read";
 import { freshAppDb, seedUser } from "./isolation/harness";
 
@@ -27,6 +27,7 @@ const statusOf = async (uid: string) => (await q("SELECT status, status_at FROM 
 function delDeps(): DeletionDeps {
   return {
     exec: execDeletionStatements,
+    databases: async () => [...owners.keys()],
     ownerOf: async (name) => owners.get(name) ?? null,
     async destroy(name) {
       owners.delete(name);
@@ -41,7 +42,7 @@ function delDeps(): DeletionDeps {
 function daily(): DailyDeps {
   return {
     now: () => NOW,
-    deleteAccount: (uid: string, expect?: DeletionExpect) => (asked.push(uid), runDeletion(uid, delDeps(), expect)),
+    deleteAccount: (uid: string, from?: string) => (asked.push(uid), runDeletion(uid, delDeps(), from)),
     withdrawInvite: async () => ({ kind: "done" }),
     purgeDeparted: async () => {},
     reenableJobs: async () => "skipped",

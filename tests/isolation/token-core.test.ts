@@ -168,14 +168,14 @@ describe("the tick's token read (PLAN.md §5.4 step 1, §7.2 step 3)", () => {
     expect(await core.tokenForTick(mintUid("cccccccccccc"))).toBeNull();
   });
 
-  it("invalid_grant stops and keeps: it throws the terminal error and leaves the row for the confirmation", async () => {
+  it("invalid_grant throws the terminal error and discards the row, so nothing re-sends it (lane 71808)", async () => {
     const { core, rows, writes } = setup({ [A]: { accessToken: "old-A", refreshToken: "rt-A", expiresAt: EXPIRED } }, { dead: ["rt-A"] });
-    await expect(core.tokenForTick(A)).rejects.toMatchObject({ name: "RefreshError", terminal: true });
-    expect(rows.get(A)?.refreshToken).toBe("rt-A");
-    expect(writes.filter((w) => w.op === "clear")).toEqual([]);
-    // The request path's read still clears a dead grant (single-user behaviour, unchanged here).
-    expect(await core.getValidAccessToken(A)).toBeNull();
+    await expect(core.tokenForTick(A)).rejects.toMatchObject({ name: "RefreshError", terminal: true, attemptedRefreshToken: "rt-A" });
     expect(rows.has(A)).toBe(false);
+    expect(writes.filter((w) => w.op === "clear")).toHaveLength(1);
+    // With no row left, neither read asks Spotify again.
+    expect(await core.getValidAccessToken(A)).toBeNull();
+    expect(await core.tokenForTick(A)).toBeNull();
   });
 
   it("a store that fails the read throws, so the step can tell it from no row", async () => {

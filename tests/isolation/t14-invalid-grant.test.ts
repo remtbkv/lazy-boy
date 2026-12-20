@@ -1,12 +1,13 @@
-// T14 (PLAN.md §5.4, §6.4; decision 21 as ruled): invalid_grant is a question, not a verdict. One
-// friend's, confirmed 10 minutes later, is a revocation with day 4 scheduled (status_at, the first
-// failure, is the clock); two users within the window, or the admin, is Spotify's event and deletes
-// nothing; an old grant has expired and waits; the admin is never revoked. On the request path the
-// user stops with the row kept, exactly as the tick does, and a dead grant is not re-sent to Spotify
-// at every request; a refresh racing a sign-in leaves the sign-in's grant.
+// T14 (PLAN.md §5.4, §6.4; decision 21 as ruled). One friend's invalid_grant is a revocation with
+// day 4 scheduled (status_at, the first failure, is the clock), decided at the failure with no
+// confirming refresh (lane 71808, Rem, Dec 19, 2:58 AM; it was "confirmed 10 minutes later"); two
+// users within the window, or the admin, is Spotify's event and deletes nothing; an old grant has
+// expired and waits; the admin is never revoked. On the request path the user stops exactly as the
+// tick does and the row is discarded (lane 71808; it was kept), so a dead grant is never re-sent to
+// Spotify; a refresh racing a sign-in leaves the sign-in's grant.
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAppMeta, markGrantDead } from "@/lib/app-db";
+import { getAppMeta, markGrantDead, stopDeadGrant } from "@/lib/app-db";
 import { runPhase4aChores } from "@/lib/daily-4a";
 import { confirmedDeadGrant, EXPIRY_AGE_S } from "@/lib/grant-policy";
 import { mintUid, type Uid } from "@/lib/identity";
@@ -65,7 +66,7 @@ describe("T14 through the tick", () => {
     }
   }
 
-  it("one friend's, confirmed 10 minutes later: revoked, its clock the first failure, Rem alarmed, nothing deleted yet", async () => {
+  it("one friend's: revoked at the failure (lane 71808: no confirming refresh), its clock the first failure, Rem alarmed, nothing deleted yet", async () => {
     await ticks([X], [NOW, NOW + 11 * MIN]);
     expect(await status(X)).toEqual({ status: "revoked", status_at: NOW });
     expect(await codes()).toEqual([`invalid-grant:${X}`, `revoked:${X}`]);
@@ -173,31 +174,31 @@ describe("T14 on the request path", () => {
     vi.restoreAllMocks();
   });
 
-  it("a dead grant stops and keeps (needs_reconnect, the row, the confirmation's error, an event), and is not re-sent", async () => {
+  it("a dead grant stops (needs_reconnect, then the verdict), discards the row, records an event, and is not re-sent", async () => {
     const store = appTokenStore();
     await store.set(X, { accessToken: "old", refreshToken: "rt-X", expiresAt: 1_000 });
     const spotify = scriptedSpotify({ dead: ["rt-X"] });
     vi.stubGlobal("fetch", spotify.fetch);
-    const core = createTokenCore(store, { onDeadGrant: (uid) => markGrantDead(uid, NOW) });
+    const core = createTokenCore(store, { onDeadGrant: (uid) => stopDeadGrant(uid, NOW) });
     expect(await core.getValidAccessToken(X)).toBeNull();
-    expect((await q("SELECT status, status_at FROM users WHERE uid = :u", { u: X }))[0]).toEqual({ status: "needs_reconnect", status_at: NOW });
-    expect((await q("SELECT count(*) AS n FROM user_tokens WHERE uid = :u", { u: X }))[0].n).toBe(1);
+    // Lane 71808: the verdict at once (a friend's young grant: revoked, status_at the failure),
+    // and the row discarded, so no confirmation can re-send the refresh token.
+    expect((await q("SELECT status, status_at FROM users WHERE uid = :u", { u: X }))[0]).toEqual({ status: "revoked", status_at: NOW });
+    expect((await q("SELECT count(*) AS n FROM user_tokens WHERE uid = :u", { u: X }))[0].n).toBe(0);
     expect((await q("SELECT last_error FROM sync_state WHERE uid = :u", { u: X }))[0].last_error).toBe("invalid_grant");
-    expect((await q("SELECT code FROM events WHERE uid = :u", { u: X })).map((r) => r.code)).toEqual(["invalid-grant"]);
+    expect((await q("SELECT code FROM events WHERE uid = :u", { u: X })).map((r) => r.code)).toEqual(["invalid-grant", "revoked"]);
     const sent = spotify.calls.filter((c) => c.url.includes("/api/token")).length;
-    expect(sent).toBeGreaterThan(0);
+    expect(sent).toBe(1);
 
-    // An open tab's next requests: no token-endpoint call for the grant already known dead.
+    // An open tab's next requests and the tick's read: no token-endpoint call for the dead grant.
     expect(await core.getValidAccessToken(X)).toBeNull();
     await expect(core.refreshForRequest(X, "rt-X")).rejects.toThrow(/invalid_grant/);
+    expect(await core.tokenForTick(X)).toBeNull();
     expect(spotify.calls.filter((c) => c.url.includes("/api/token")).length).toBe(sent);
-    // The tick's confirmation still asks Spotify.
-    await expect(core.tokenForTick(X)).rejects.toThrow(/invalid_grant/);
-    expect(spotify.calls.filter((c) => c.url.includes("/api/token")).length).toBeGreaterThan(sent);
     // Only one event: the second failure found the user already stopped. Another instance's
     // failure later (no memo there) writes nothing either, and leaves the clock alone.
     await markGrantDead(X, NOW + 5 * MIN);
-    expect((await q("SELECT count(*) AS n FROM events WHERE uid = :u", { u: X }))[0].n).toBe(1);
+    expect((await q("SELECT count(*) AS n FROM events WHERE uid = :u AND code = 'invalid-grant'", { u: X }))[0].n).toBe(1);
     expect((await q("SELECT status_at FROM users WHERE uid = :u", { u: X }))[0].status_at).toBe(NOW);
   });
 

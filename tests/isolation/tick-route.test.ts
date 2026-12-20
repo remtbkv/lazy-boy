@@ -184,13 +184,15 @@ describe("T4 through the route", () => {
     expect(await playsOf(A)).toEqual([]);
   });
 
-  it("A's grant dead (invalid_grant): A stops, its token kept for the confirmation; B ok", async () => {
+  it("A's grant dead (invalid_grant): A stops and is revoked at once, its token discarded (lane 71808: no confirming refresh); B ok", async () => {
     await seed({ expired: true });
     w.scripts[A] = { deadGrant: true };
     const body = (await (await call(ZEN)).json()) as { steps: unknown[] };
     expect(body.steps).toEqual(expect.arrayContaining([{ uid: A, outcome: "invalid-grant" }, { uid: B, outcome: "ok", trigger: "backstop", added: 1 }]));
-    expect((await q("SELECT status FROM users WHERE uid = :u", { u: A }))[0].status).toBe("needs_reconnect");
-    expect((await q("SELECT count(*) AS n FROM user_tokens WHERE uid = :u", { u: A }))[0].n).toBe(1);
+    // Lane 71808: the verdict at the failure (a lone friend's young grant: revoked), and the row
+    // discarded, so no confirmation can re-send the refresh token (it was needs_reconnect, row kept).
+    expect((await q("SELECT status FROM users WHERE uid = :u", { u: A }))[0].status).toBe("revoked");
+    expect((await q("SELECT count(*) AS n FROM user_tokens WHERE uid = :u", { u: A }))[0].n).toBe(0);
     expect(await playsOf(B)).toEqual([`${B}-only-song-1`]);
   });
 

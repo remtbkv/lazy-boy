@@ -17,7 +17,8 @@ import path from "node:path";
 import { createClient, type Client, type InStatement, type ResultSet } from "@libsql/client";
 import { APP_SCHEMA, APP_SCHEMA_VERSION, appSchemaBatches, USER_STATUSES, type UserStatus } from "@/lib/app-schema";
 import { quotaDay } from "@/lib/brake";
-import { DELETION_SQL, type ExecResult as DeletionExecResult, type Stmt as DeletionStmt } from "@/lib/deletion";
+import { DELETION_HOLD_PREFIX, DELETION_SQL, type ExecResult as DeletionExecResult, type Stmt as DeletionStmt } from "@/lib/deletion";
+import { confirmedDeadGrant, GRANT_WIDE_HOLD_MS, type GrantVerdict } from "@/lib/grant-policy";
 import type { AppHealth } from "@/lib/health";
 import { mintUid, newUid, signupsMode, type IdentityRow, type Uid } from "@/lib/identity";
 import { makeStoreFetch, type FetchLike } from "@/lib/store-fetch";
@@ -318,11 +319,22 @@ export async function requestForJoinToken(tokenHash: string, now: number): Promi
 /** The claim (PLAN.md §5.1's compare-and-set, keyed on the request the cookie names): binds this
  *  account_id to that request's `invited` row, once, while it is unclaimed and under 14 days old,
  *  copying the terms the request accepted; and marks the request claimed. Cross-user by design (no
- *  uid yet). Null when there is nothing to claim. */
+ *  uid yet). Null when there is nothing to claim.
+ *  A `deleted` row still holding this account_id (kept five days so a returning sign-in is told
+ *  when, deletion.ts step 5) gives it up in the same transaction, and only when the claim below can
+ *  land, so a friend Rem invites again after a deletion can sign in at once (71736 F7). */
 export async function claimInvite(requestId: string, accountId: string, spotifyId: string, now: number): Promise<UserRow | null> {
   const args = { rid: requestId, aid: accountId, sid: spotifyId, now, expiry: now - INVITE_TTL_MS };
-  const [claimed] = await (await appClient()).batch(
+  const [, claimed] = await (await appClient()).batch(
     [
+      {
+        sql: `UPDATE users SET account_id = NULL
+              WHERE account_id = :aid AND status = 'deleted' AND is_admin = 0
+                AND EXISTS (SELECT 1 FROM users i JOIN requests r ON r.uid = i.uid
+                            WHERE r.id = :rid AND r.status = 'approved' AND i.status = 'invited'
+                              AND i.account_id IS NULL AND i.is_admin = 0 AND i.invited_at > :expiry)`,
+        args: { aid: accountId, rid: requestId, expiry: now - INVITE_TTL_MS },
+      },
       {
         sql: `UPDATE users SET account_id = :aid, spotify_id = :sid, status = 'active', status_at = :now,
                      claimed_at = :now, last_sign_in = :now,
@@ -416,6 +428,8 @@ export async function recordHealthRed(now: number, reasons: string[]): Promise<v
 export type DailyCandidates = {
   deleting: string[];
   revokedDue: string[];
+  /** Due, but Rem holds them (`user.mjs --hold`, app_meta `deletion_hold:<uid>`): not deleted (71736 F2). */
+  revokedHeld: string[];
   /** Due, but another user (or the admin) also got invalid_grant within the window of this one's
    *  first failure, or a `grant-wide` event fell in it: the same app-wide event (§5.4 step 3),
    *  however the failures were ordered, so these are unscheduled rather than deleted. */
@@ -437,9 +451,10 @@ export async function dailyCandidates(
       {
         sql: `SELECT u.uid, EXISTS (SELECT 1 FROM events e
                                     WHERE e.at BETWEEN u.status_at - :window AND u.status_at + :window
-                                      AND (e.code = 'grant-wide' OR (e.code = 'invalid-grant' AND e.uid <> u.uid))) AS wide
+                                      AND (e.code = 'grant-wide' OR (e.code = 'invalid-grant' AND e.uid <> u.uid))) AS wide,
+                     EXISTS (SELECT 1 FROM app_meta h WHERE h.key = :hold || u.uid) AS held
               FROM users u WHERE u.status = 'revoked' AND u.is_admin = 0 AND u.status_at <= :revoked ORDER BY u.uid`,
-        args: { window: o.grantWindowMs, revoked: now - o.revokedAfterMs },
+        args: { window: o.grantWindowMs, revoked: now - o.revokedAfterMs, hold: DELETION_HOLD_PREFIX },
       },
       {
         sql: `SELECT uid FROM users WHERE status IN ('provisioning', 'invited') AND account_id IS NULL AND is_admin = 0
@@ -454,7 +469,8 @@ export async function dailyCandidates(
   const uids = (r: ResultSet) => r.rows.map((x) => String(x.uid));
   return {
     deleting: uids(del),
-    revokedDue: rev.rows.filter((x) => Number(x.wide) === 0).map((x) => String(x.uid)),
+    revokedDue: rev.rows.filter((x) => Number(x.wide) === 0 && Number(x.held) === 0).map((x) => String(x.uid)),
+    revokedHeld: rev.rows.filter((x) => Number(x.wide) === 0 && Number(x.held) !== 0).map((x) => String(x.uid)),
     revokedWide: rev.rows.filter((x) => Number(x.wide) !== 0).map((x) => String(x.uid)),
     invitesExpired: uids(inv),
     grantWideRecent: Number(wide.rows[0].n),
@@ -650,7 +666,6 @@ export async function clearDeletionStalled(uid: string): Promise<void> {
 export const TICK_STATEMENT_TIMEOUT_MS = 5_000;
 const LEASE_MS = 50_000;
 const DUE_EARLY_MS = 30_000;
-const CONFIRM_AFTER_MS = 10 * 60_000;
 const OK_RECENT_MS = 10 * 60_000;
 
 /** The fetch under one request of a tick statement: one attempt, `timeoutMs` long. */
@@ -751,8 +766,6 @@ export type Claim = {
   dailyAt: number | null;
   /** `cooldown:<bucket>` → until (epoch ms). */
   cooldowns: Record<string, number>;
-  /** At most one `needs_reconnect` user whose invalid_grant is due its confirming refresh (§5.4). */
-  confirmUid: Uid | null;
   /** Users whose last success is within 10 minutes, and when it was: a 403 "not registered"
    *  removes a friend only when someone else's calls worked after that friend's previous refusal
    *  (§7.8), whichever tick served them. */
@@ -779,31 +792,26 @@ const toClaimed = (r: Record<string, unknown>): ClaimedUser => ({
   rpCalls: Number(r.rp_calls),
 });
 
-type ClaimArgs = { tick: string; now: number; signups: "owner" | "invite"; until: number; day: string; confirm: number; recent: number };
+type ClaimArgs = { tick: string; now: number; signups: "owner" | "invite"; until: number; day: string; recent: number };
 const claimArgs = (o: { tick: string; now: number; signups: "owner" | "invite"; quotaDay?: string }): ClaimArgs => ({
   tick: o.tick,
   now: o.now,
   signups: o.signups,
   until: o.now + LEASE_MS,
   day: o.quotaDay ?? quotaDay(o.now),
-  confirm: o.now - CONFIRM_AFTER_MS,
   recent: o.now - OK_RECENT_MS,
 });
 
 // The tick's view, read in the claim's batch: app-wide scalars and uids, never a user's data.
 // Each statement of the claim gets exactly the names its SQL uses: Turso refuses an arg a
 // statement does not name, which a local file accepts (docs/GOTCHAS.md, lane 23).
-const viewStatements = ({ day, signups, confirm, recent }: ClaimArgs): InStatement[] => [
+const viewStatements = ({ day, signups, recent }: ClaimArgs): InStatement[] => [
   {
     sql: `SELECT
             (SELECT COALESCE(SUM(rp_calls), 0) FROM sync_state WHERE quota_day = :day) AS rp_total,
             (SELECT count(*) FROM users u WHERE ${ACTIVE_LEASABLE}) AS active_users,
-            (SELECT value FROM app_meta WHERE key = 'daily_at') AS daily_at,
-            (SELECT u.uid FROM users u JOIN sync_state s ON s.uid = u.uid
-               WHERE u.status = 'needs_reconnect' AND (:signups = 'invite' OR u.is_admin = 1)
-                 AND s.last_error = 'invalid_grant' AND u.status_at <= :confirm
-               ORDER BY u.status_at LIMIT 1) AS confirm_uid`,
-    args: { day, signups, confirm },
+            (SELECT value FROM app_meta WHERE key = 'daily_at') AS daily_at`,
+    args: { day, signups },
   },
   "SELECT key, value FROM app_meta WHERE key LIKE 'cooldown:%'",
   { sql: "SELECT uid, last_ok_at FROM sync_state WHERE last_ok_at >= :recent", args: { recent } },
@@ -817,7 +825,6 @@ function toClaim(leased: ResultSet, [view, cooldowns, ok]: ResultSet[]): Claim {
     activeUsers: Number(v.active_users),
     dailyAt: numOrNull(v.daily_at),
     cooldowns: Object.fromEntries(cooldowns.rows.map((r) => [String(r.key).slice("cooldown:".length), Number(r.value)])),
-    confirmUid: v.confirm_uid == null ? null : mintUid(String(v.confirm_uid)),
     okRecent: ok.rows.map((r) => ({ uid: mintUid(String(r.uid)), at: Number(r.last_ok_at) })),
   };
 }
@@ -976,40 +983,13 @@ export async function scheduleRescan(uid: Uid | string, at: number): Promise<voi
   await one({ sql: "UPDATE sync_state SET next_rescan_at = :at WHERE uid = :uid", args: { uid, at } });
 }
 
-/** §5.4 step 2: take a due confirmation, so two ticks never send it twice. */
-export async function startGrantConfirm(uid: Uid | string): Promise<boolean> {
-  const r = await one({
-    sql: "UPDATE sync_state SET last_error = 'invalid_grant:confirming' WHERE uid = :uid AND last_error = 'invalid_grant'",
-    args: { uid },
-  });
-  return r.rowsAffected === 1;
-}
-
-/** The confirmation's outcome: `ok` clears the error and makes the user due now (the caller
- *  moves the status back to `active`); `dead` records that it was confirmed; `unknown` (the
- *  refresh could not tell) leaves it for a later tick. */
-export async function finishGrantConfirm(uid: Uid | string, outcome: "ok" | "dead" | "unknown", now: number): Promise<void> {
-  const set =
-    outcome === "ok"
-      ? "last_error = NULL, failures = 0, next_probe_at = :now"
-      : outcome === "dead"
-        ? "last_error = 'invalid_grant:confirmed'"
-        : "last_error = 'invalid_grant'";
-  await one({
-    sql: `UPDATE sync_state SET ${set} WHERE uid = :uid AND last_error = 'invalid_grant:confirming'`,
-    // Only `ok`'s SET names :now.
-    args: outcome === "ok" ? { uid, now } : { uid },
-  });
-}
-
-/** §5.4 step 1 on the request path (Phase 4a): a refresh answered invalid_grant during a page or
- *  route, so the user stops, keeping their data and blob, exactly as the tick does: active →
- *  needs_reconnect by compare-and-set, and only if that landed, the queue row's error (what the
- *  confirmation looks for) and an `invalid-grant` event. */
-export async function markGrantDead(uid: Uid | string, now: number): Promise<void> {
+/** §5.4 step 1 (Phase 4a): a refresh answered invalid_grant, on the request path or in the tick,
+ *  so the user stops, keeping their data: active → needs_reconnect by compare-and-set, and only if
+ *  that landed, the queue row's error and an `invalid-grant` event. True when it landed. */
+export async function markGrantDead(uid: Uid | string, now: number): Promise<boolean> {
   // changes() is the previous statement's count on this connection: each later statement runs only
   // when the compare-and-set before it moved the row, so a second failure writes nothing.
-  await (await appClient()).batch(
+  const [moved] = await (await appClient()).batch(
     [
       { sql: "UPDATE users SET status = 'needs_reconnect', status_at = :now WHERE uid = :uid AND status = 'active'", args: { uid, now } },
       { sql: "INSERT INTO events (at, uid, code) SELECT :now, :uid, 'invalid-grant' WHERE changes() = 1", args: { uid, now } },
@@ -1021,9 +1001,29 @@ export async function markGrantDead(uid: Uid | string, now: number): Promise<voi
     ],
     "write",
   );
+  return moved.rowsAffected === 1;
 }
 
-/** What §5.4 steps 3-5 decide a confirmed dead grant from: whether it is the admin's, when the
+/** §5.4 steps 3-5 at the failure itself, with no second refresh (Rem, Dec 19, 2:58 AM; lane
+ *  71808): app-wide, expired or the admin's stays needs_reconnect; a friend's young grant is a
+ *  revocation, deleted on day 4 by the daily chores unless they sign in first. Reads granted_at,
+ *  so it runs before the token row is discarded. A burst that starts after this verdict still
+ *  saves the friend: the daily run unschedules a revocation with another user's failure within
+ *  24 hours either side (dailyCandidates' revokedWide). */
+export async function decideDeadGrant(uid: Uid | string, now: number): Promise<GrantVerdict> {
+  const c = await readGrantCase(uid, now, now - GRANT_WIDE_HOLD_MS);
+  const verdict = confirmedDeadGrant({ ...c, nowMs: now });
+  if (verdict === "revoked") await markRevoked(uid, now);
+  return verdict;
+}
+
+/** The request path's and the tick token read's hook (token-core.ts onDeadGrant): stop the user,
+ *  then the verdict, only when this failure is the one that stopped them. */
+export async function stopDeadGrant(uid: Uid | string, now: number): Promise<void> {
+  if (await markGrantDead(uid, now)) await decideDeadGrant(uid, now);
+}
+
+/** What §5.4 steps 3-5 decide a dead grant from: whether it is the admin's, when the
  *  stored refresh token was granted (epoch s), and the app-wide picture: users hit by invalid_grant
  *  in the last 24 hours, and `grant-wide` events since `wideSince`. */
 export async function readGrantCase(

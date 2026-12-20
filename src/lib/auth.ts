@@ -6,7 +6,7 @@ import Spotify from "next-auth/providers/spotify";
 import { cookies } from "next/headers";
 import { cache } from "react";
 import { mintUid, ownerUid, type IdentityVerdict, type Uid } from "@/lib/identity";
-import { markGrantDead } from "@/lib/app-db";
+import { stopDeadGrant } from "@/lib/app-db";
 import { readIdentity, resolveSignIn, signedInUser, signInRedirect } from "@/lib/identity-read";
 import { REQUEST_COOKIE, verifyRequestCookie } from "@/lib/request-cookie";
 import { spotifyScopes } from "@/lib/scopes";
@@ -47,7 +47,7 @@ type SpotifyToken = {
 // all keyed by uid), over Phase 2's encrypted `user_tokens` (token-store-app.ts). The admin's
 // first read in a process copies his plaintext `meta` row in once ever, or, with
 // LB_TOKEN_ROLLBACK=1, writes it back (token-move.ts, PLAN.md §11.4).
-const core = createTokenCore(withAdminTokenMove(appTokenStore(), ownerUid), { onDeadGrant: (uid) => markGrantDead(uid, Date.now()) });
+const core = createTokenCore(withAdminTokenMove(appTokenStore(), ownerUid), { onDeadGrant: (uid) => stopDeadGrant(uid, Date.now()) });
 
 // ── Request-scoped reads ───────────────────────────────────────────────────────────────
 // One tokens read per request instead of one per callback. /home calls auth() twice (the
@@ -121,7 +121,8 @@ export async function getValidAccessTokenFor(uid: Uid): Promise<OwnedToken | nul
 }
 
 /** The cron tick's token read (PLAN.md §5.4, §7.2): src/lib/sync/tick.ts's token getter. Unlike
- *  getValidAccessTokenFor it throws every failure and never clears a dead grant (token-core.ts). */
+ *  getValidAccessTokenFor it throws every failure, a dead grant after stopping the user and
+ *  discarding the row (token-core.ts). */
 export function tokenForTick(uid: Uid): Promise<UserTokens | null> {
   return core.tokenForTick(uid);
 }
@@ -255,9 +256,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         if (e instanceof RefreshError && e.terminal) {
           // Refresh token is genuinely dead → real re-login required, unless another
           // process already rotated to a fresh one (then this failure is a stale race).
-          // Phase 4a: the user stops with the row kept (needs_reconnect, PLAN.md §5.4 step 1),
-          // so the tick's confirmation can ask Spotify again. Guarded so a DB error while
-          // checking doesn't itself crash the callback.
+          // Phase 4a: the user stops (needs_reconnect, then revoked or not, PLAN.md §5.4) and
+          // the row is discarded; nothing sends that refresh token again (lane 71808). Guarded
+          // so a DB error while checking doesn't itself crash the callback.
           try {
             await core.deadGrant(uid, e.attemptedRefreshToken ?? stored.refreshToken);
             // DIRECT read: it has to see the post-check state, which the request box can't

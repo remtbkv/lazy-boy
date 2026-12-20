@@ -72,6 +72,11 @@ export const DELETED_ROW_SWEEP_MS = DELETED_ROW_TTL_MS - 26 * 3_600_000;
 // withdrawn: `withdrawInvite`), and never the admin, whatever his status.
 const DELETABLE = ["active", "needs_reconnect", "revoked", "disabled", "removed", "deleting"];
 
+/** Rem's hold on a friend's day-4 deletion (71736 F2): the app_meta key `deletion_hold:<uid>`,
+ *  set and lifted by `user.mjs --hold` and `--unhold`; while it exists the daily chores do not
+ *  start that friend's day-4 deletion. */
+export const DELETION_HOLD_PREFIX = "deletion_hold:";
+
 const userDb = (uid: string) => `lb-u-${uid}`;
 /** Whether a database is the uid's: `lb-u-<uid>` or a restore's `lb-u-<uid>-r<N>`. The same names
  *  the destroy takes (turso-platform.ts, scripts/turso-mac.mjs), and no others. */
