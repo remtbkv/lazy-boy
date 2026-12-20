@@ -80,9 +80,14 @@ beforeAll(async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});
   installFetch();
+  // Enrolment runs on the simulated clock, half an hour before DAY0 (lane 71758, continued by
+  // 71830): it ran on the wall clock, so each token's hour started at the real time of the run,
+  // and once the wall clock passed F2_DEAD_AT (Dec 20, 07:00 UTC) F2's first refresh after its
+  // revocation came later than an hour after it, and the case below failed on every line.
+  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
+  vi.setSystemTime(DAY0 - 30 * 60_000);
   w = await enrollAll();
   spotify.dayStart = DAY0;
-  vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
   try {
     for (let t = DAY0; t < DAY0 + HOURS * 3_600_000 + 15 * 60_000; t += TICK_MS) {
       vi.setSystemTime(t);
