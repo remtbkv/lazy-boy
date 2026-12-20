@@ -3,5 +3,7 @@
 // as their "Last updated" date, so a change to either page moves it.
 // Dec 19, 2026 (lane 71794): Spotify's 2027 terms, 71779 C5 (who is responsible for the processing,
 // what a person can do about cookies) and C7 (six people, Rem included).
-export const TERMS_VERSION = "2026-12-19";
-export const TERMS_DATE = "December 19, 2026";
+// Dec 20, 2026 (lane 71758, continued by 71830; 71727 row 10): the /privacy wording of rows 1, 2, 3, 5
+// and 11, on the day converge/final moved; the deploy lane (71774) moves it again if the deploy lands later.
+export const TERMS_VERSION = "2026-12-20";
+export const TERMS_DATE = "December 20, 2026";
