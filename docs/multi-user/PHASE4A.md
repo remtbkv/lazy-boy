@@ -55,7 +55,8 @@ Numbered as the brief's items.
    [Lane 71770, Dec 19, 2026: `invite.mjs` no longer imports `turso-mac.mjs` or anything in `src/`. It carries
    copies of the user schema, the join-token hash and the withdrawal's statements, which
    `tests/lane71770-invite-standalone.test.ts` holds equal to `src/lib/user-schema.ts`, `request-cookie.ts` and `deletion.ts`,
-   and it refuses an app database whose `schema_version` is not the one its SQL is written for (2). It talks
+   and it refuses an app database whose `schema_version` is not the one its SQL is written for (2; 5 from land/71758, whose app schema steps 3-5 it follows). Its
+   `--revoke` runs deletion.ts's guard and hold, restores included (land/71758). It talks
    to Turso through `@libsql/client` when the checkout has it and through its own Hrana HTTP client when it does
    not. `--env <file>` takes the platform token from a `vercel env pull --environment=production` file outside
    the repo, the Keychain's when the file has none; `--dry-run` writes nothing.]
