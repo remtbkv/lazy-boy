@@ -14,10 +14,13 @@ import { APP_SCHEMA_VERSION, appSchemaBatches } from "@/lib/app-schema";
 import { clientNetwork, joinClientKey } from "@/lib/join-client";
 import { REQUEST_COOKIE, verifyRequestCookie } from "@/lib/request-cookie";
 import { appTokenStore } from "@/lib/token-store-app";
-// @ts-expect-error -- plain-Node scripts with no type declarations
-import { main as invite } from "../scripts/invite.mjs";
+import { main as inviteMain } from "../scripts/invite.mjs";
 import { freshAppDb, seedUser } from "./isolation/harness";
 import { scriptedPlatform } from "./lane71724-script-deps";
+
+// converge/final types the .mjs through allowJs: called as tests/lane71724-invite-script-states.test.ts
+// calls it (lane 71758).
+const invite = inviteMain as (...args: unknown[]) => ReturnType<typeof inviteMain>;
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("next/headers", async () => (await import("./isolation/authz-context")).nextHeadersMock());

@@ -5,10 +5,13 @@ import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJoinRequest } from "@/lib/app-db";
 import { appTokenStore } from "@/lib/token-store-app";
-// @ts-expect-error -- plain-Node scripts with no type declarations
-import { main as invite } from "../scripts/invite.mjs";
+import { main as inviteMain } from "../scripts/invite.mjs";
 import { freshAppDb, seedUser } from "./isolation/harness";
 import { scriptedPlatform, type Scripted } from "./lane71724-script-deps";
+
+// converge/final types the .mjs through allowJs: called as tests/lane71724-invite-script-states.test.ts
+// calls it (lane 71758).
+const invite = inviteMain as (...args: unknown[]) => ReturnType<typeof inviteMain>;
 
 const ADMIN = "aaaaaaaaaaaa";
 let db: ReturnType<typeof freshAppDb>;

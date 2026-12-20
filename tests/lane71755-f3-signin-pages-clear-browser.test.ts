@@ -86,7 +86,7 @@ describe("71737 F3: the app shell keeps only the page user's stored data", () =>
   it("deletes another user's IndexedDB copy and the bare one, never the page user's", async () => {
     const live = new Set([userStorageName(A, "lb-search"), userStorageName(B, "lb-search"), "lb-search", "unrelated"]);
     const idb = { deleteDatabase: (n: string) => void live.delete(n), databases: async () => [...live].map((name) => ({ name })) };
-    await clearOtherUsersDatabases(idb, A);
+    await clearOtherUsersDatabases(idb as unknown as Parameters<typeof clearOtherUsersDatabases>[0], A);
     expect([...live].sort()).toEqual([userStorageName(A, "lb-search"), "unrelated"].sort());
   });
 
