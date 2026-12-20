@@ -43,6 +43,7 @@ const invite = inviteModule as unknown as {
   userMetaStatement(uid: string, epoch: string): unknown;
   joinTokenHash(token: string): string;
   WITHDRAW_SQL: Record<string, string>;
+  OWNER_SQL: Record<string, string>;
 };
 
 const SCRIPT = path.resolve(__dirname, "../scripts/invite.mjs");
