@@ -48,7 +48,7 @@ async function cookieFor(state: "pending" | "approved" | "claimed"): Promise<str
 
 describe("71724 F4: /join under SIGNUPS=owner with a request cookie", () => {
   it("shows the closed notice and nothing about the request, in each request state", async () => {
-    const seen: Record<string, string> = { pending: "Your request is in", approved: "Connect Spotify", claimed: "Your account is connected" };
+    const seen: Record<string, string> = { pending: "on the list.", approved: "Connect Spotify", claimed: "Your account is connected" };
     for (const state of ["pending", "approved", "claimed"] as const) {
       await db.raw().execute("DELETE FROM requests");
       await db.raw().execute("DELETE FROM users WHERE is_admin = 0");

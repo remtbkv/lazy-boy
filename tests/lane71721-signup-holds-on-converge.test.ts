@@ -38,7 +38,8 @@ describe("70119-3: a 429 or a 503 on /v1/me is not 'not registered'", () => {
 
   it("the sign-in sends each profile to its own /login code, and the unavailable text says nothing of the allowlist", () => {
     const auth = readFileSync(path.join(ROOT, "src/lib/auth.ts"), "utf8");
-    expect(auth).toContain('if (profile?.id === SPOTIFY_NOT_REGISTERED) return "/login?error=SpotifyNotRegistered";');
+    // 71732 L1: with a request cookie the 403 lands on /join?error=spotify instead.
+    expect(auth).toContain('if (profile?.id === SPOTIFY_NOT_REGISTERED) return rid ? "/join?error=spotify" : "/login?error=SpotifyNotRegistered";');
     expect(auth).toContain('if (profile?.id === SPOTIFY_UNAVAILABLE) return "/login?error=SpotifyUnavailable";');
     const said = loginErrorMessage("SpotifyUnavailable") ?? "";
     expect(said).toMatch(/try again/i);

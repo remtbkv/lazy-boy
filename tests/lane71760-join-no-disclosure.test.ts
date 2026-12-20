@@ -78,7 +78,7 @@ describe("71724 F3: an address's open request is not disclosed", () => {
       expect(probe.status, taken).toBe(fresh.status);
       expect(probe.headers.get("location"), taken).toBe(fresh.headers.get("location"));
       expect(shape(probe), taken).toBe(shape(fresh));
-      expect(shape(probe), taken).toMatch(/^lb-request=v1\.ID\.EXP\.MAC; Path=\/; Max-Age=172800; HttpOnly; SameSite=Lax; Secure$/);
+      expect(shape(probe), taken).toMatch(/^lb-request=v1\.ID\.EXP\.MAC; Path=\/; Max-Age=1209600; HttpOnly; SameSite=Lax; Secure$/);
       const decoy = cookieOf(probe)!;
       expect(verifyRequestCookie(decoy, Date.now()), taken).not.toBeNull();
       expect([asked, approved], taken).not.toContain(verifyRequestCookie(decoy, Date.now()));
@@ -111,8 +111,8 @@ describe("71724 F3: an address's open request is not disclosed", () => {
     expect(Number((await q("SELECT count(*) AS n FROM requests WHERE status = 'pending'"))[0].n)).toBe(JOIN_PENDING_CAP);
     expect((await post("taken@example.com")).headers.get("location")).toBe("/join?error=waiting");
     expect((await post("new2@example.com")).headers.get("location")).toBe("/join?error=waiting");
-    // full: five places held.
-    for (const u of ["bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee"]) await seedUser(db.raw(), { uid: u, status: "active" });
+    // full: six places held (SEATS 6 since 71775).
+    for (const u of ["bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "ffffffffffff"]) await seedUser(db.raw(), { uid: u, status: "active" });
     expect((await post("taken@example.com")).headers.get("location")).toBe("/join?error=full");
     expect((await post("new3@example.com")).headers.get("location")).toBe("/join?error=full");
   });

@@ -76,7 +76,8 @@ describe("signInDecision on Spotify's 403", () => {
     const good = ctx.cookies.get(REQUEST_COOKIE)!;
     ctx.cookies.set(REQUEST_COOKIE, `${good.slice(0, -2)}xx`);
     expect(await decide(notRegistered)).toBe("/login?error=SpotifyNotRegistered");
-    ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(rid, NOW - 3 * 86_400_000));
+    // Past the 14-day life 71733 gave the cookie.
+    ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(rid, NOW - 15 * 86_400_000));
     expect(await decide(notRegistered)).toBe("/login?error=SpotifyNotRegistered");
     ctx.cookies.set(REQUEST_COOKIE, `v1.${rid}.9999999999.x`);
     expect(await decide(notRegistered)).toBe("/login?error=SpotifyNotRegistered");
@@ -133,7 +134,7 @@ describe("/join?error=spotify, by where the cookie's request stands", () => {
     const t = await text("pending", "spotify");
     expect(t).toContain(WAITING_403);
     expect(t).not.toContain(APPROVED_403);
-    expect(t.indexOf(WAITING_403)).toBeLessThan(t.indexOf("Your request is in"));
+    expect(t.indexOf(WAITING_403)).toBeLessThan(t.indexOf("You're on the list"));
   });
   it("a cookie whose request is gone: the no-request line above the form", async () => {
     const t = await text(null, "spotify");

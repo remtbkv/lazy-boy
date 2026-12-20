@@ -48,10 +48,10 @@ describe("finding 71723-1: a spent limit answers every address alike", () => {
     expect(await count()).toBe(JOIN_PENDING_CAP);
   });
 
-  it("five places held: both get full", async () => {
+  it("six places held (SEATS 6 since 71775): both get full", async () => {
     expect((await ask(TARGET, NOW)).ok).toBe(true);
-    for (const [i, status] of ["active", "invited", "needs_reconnect", "disabled"].entries()) {
-      await seedUser(db.raw(), { uid: `${"bcde"[i]}`.repeat(12), status });
+    for (const [i, status] of ["active", "invited", "needs_reconnect", "disabled", "active"].entries()) {
+      await seedUser(db.raw(), { uid: `${"bcdef"[i]}`.repeat(12), status });
     }
     expect(await ask(TARGET, NOW + 1)).toEqual({ ok: false, reason: "full" });
     expect(await ask(OTHER, NOW + 1)).toEqual({ ok: false, reason: "full" });

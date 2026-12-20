@@ -118,7 +118,7 @@ describe("3. each entry point in each mode", () => {
     const { rid } = await approvedRequest();
     ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(rid, NOW));
     setMode("invite");
-    expect(await page()).toContain("Rem approved your request");
+    expect(await page()).toContain("Connect the Spotify account that uses"); // 71733 L3's approved copy
     setMode("owner");
     const html = await page();
     expect(html, "under SIGNUPS=owner /join still offers Connect Spotify").not.toContain("Connect Spotify");

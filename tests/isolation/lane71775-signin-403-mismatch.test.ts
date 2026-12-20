@@ -100,7 +100,8 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     expect(await ask("right@example.test")).toBe("/join");
     const after = await joinPage();
     expect(after).toContain("You're on the list.");
-    expect(after).toContain("right@example.test");
+    // Land's waiting screen names no address: a decoy (71724 F3) has none (join/page.tsx).
+    expect(after).not.toContain("right@example.test");
     expect(after).not.toContain("typo@example.test");
   });
 

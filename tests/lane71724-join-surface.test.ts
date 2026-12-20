@@ -219,7 +219,7 @@ describe("1d. request-cookie forgery", () => {
     ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(rid, Date.now(), "attacker-guess"));
     const { renderToStaticMarkup } = await import("react-dom/server");
     const html = renderToStaticMarkup(await (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) }));
-    expect(html).not.toContain("Rem approved your request");
+    expect(html).not.toContain("Connect the Spotify account that uses"); // 71733 L3's approved copy
     expect(html).toContain('action="/api/join"');
     resetContext();
   });
