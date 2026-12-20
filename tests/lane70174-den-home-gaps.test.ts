@@ -493,13 +493,13 @@ describe("70174: the refresh (den-home.tsx doRefresh and its triggers)", () => {
   it("D15: an ambient trigger inside 45 s of the last refresh is skipped", async () => {
     await mount();
     await answerRefresh(0, NOT_OK);
-    await flush(4 * S); // the song-change echo
-    expect(H.refresh.length).toBe(2);
+    await flush(4 * S); // no song-change echo since lane 71734 R6 (lane 71758)
+    expect(H.refresh.length).toBe(1);
     await vi.advanceTimersByTimeAsync(6 * S);
     for (const fn of H.listeners.get("visibilitychange") ?? []) fn();
     await flush();
-    console.log(`D15: refreshes after a tab return 6 s past the echo = ${H.refresh.length} (want 2)`);
-    expect(H.refresh.length).toBe(2);
+    console.log(`D15: refreshes after a tab return 10 s past the mount's refresh = ${H.refresh.length} (want 1)`);
+    expect(H.refresh.length).toBe(1);
   });
 
   it("D28: a hidden tab's interval tick refreshes nothing", async () => {

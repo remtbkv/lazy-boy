@@ -31,14 +31,23 @@ vi.mock("@/lib/spotify", () => ({
     return {};
   },
 }));
-vi.mock("@/lib/sync/library", () => ({
-  LIBRARY_SCAN_PACE_MS: 500, // lane 71750 row 7: both scans pace every call 500 ms apart
-  syncLibrary: async (_sp: unknown, _store: unknown, _onProgress: unknown, opts: unknown) => {
-    spy.librarySyncs++;
-    spy.opts.push(opts);
-    if (spy.hold) await new Promise<void>((r) => (spy.release = r));
-  },
-}));
+vi.mock("@/lib/sync/library", () => {
+  const m = {
+    LIBRARY_SCAN_PACE_MS: 500, // lane 71750 row 7: both scans pace every call 500 ms apart
+    syncLibrary: async (_sp: unknown, _store: unknown, _onProgress: unknown, opts: unknown) => {
+      spy.librarySyncs++;
+      spy.opts.push(opts);
+      if (spy.hold) await new Promise<void>((r) => (spy.release = r));
+    },
+    // Lane 71812 (71740 A6), merged by lane 71758: the kick takes the scan lease and scans under it.
+    takeScanLease: async () => ({ renew: async () => true, release: async () => {} }),
+    leasedSyncLibrary: async (sp: unknown, store: unknown, _lease: unknown, onProgress: unknown, opts: unknown) => {
+      await (m.syncLibrary as (...a: unknown[]) => Promise<void>)(sp, store, onProgress, opts);
+      return "done";
+    },
+  };
+  return m;
+});
 
 import { createClient } from "@libsql/client";
 import { appDatabaseUrl, extendCooldown } from "@/lib/app-db";

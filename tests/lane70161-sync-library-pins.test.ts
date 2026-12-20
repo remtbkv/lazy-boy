@@ -53,6 +53,9 @@ function harness(opts: {
     getMeId: async () => null,
     getPlaylistSnapshots: async () => new Map(playlists.map((p) => [p.id, p.cached ?? null])),
     readSavedRows: async () => [],
+    // Lane 71812 (71740 A5), merged by lane 71758: the Liked read that spans rescans.
+    getLikedFill: async () => null,
+    storeLikedFillPage: async (ups: unknown[]) => ups.length,
     storeSavedDiff: async (ups: unknown[]) => ups.length,
     storePlaylistTracks: async () => false,
     getLikedSignals: async () => opts.signals ?? head,

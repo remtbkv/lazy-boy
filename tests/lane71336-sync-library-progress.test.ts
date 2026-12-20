@@ -32,6 +32,9 @@ it("two owned playlists of 3 and 4 songs, one followed playlist and 2 liked song
     getMeId: async () => null,
     getPlaylistSnapshots: async () => new Map(playlists.map((p) => [p.id, "old"])),
     readSavedRows: async () => [],
+    // Lane 71812 (71740 A5), merged by lane 71758: the Liked read that spans rescans.
+    getLikedFill: async () => null,
+    storeLikedFillPage: async (ups: unknown[]) => ups.length,
     storeSavedDiff: async () => 0,
     getPlaylistSnapshot: async () => "old",
     storePlaylistTracks: async () => false,

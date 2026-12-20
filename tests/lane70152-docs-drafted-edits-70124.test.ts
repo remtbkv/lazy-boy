@@ -44,7 +44,8 @@ describe("lane 70152 controls: the code facts", () => {
   });
 
   it("70124-11: each saved queue is its own playlist named with the save time", () => {
-    expect(service).toContain("const name = `Saved queue — ${exactTime(new Date().toISOString())}`;");
+    // Lane 71758: 71752 A9 names it in the user's stored zone.
+    expect(service).toContain("const name = `Saved queue — ${exactTime(new Date().toISOString(), timeZone ?? undefined)}`;");
   });
 });
 

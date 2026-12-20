@@ -37,6 +37,11 @@ function memoryLibrary(): UserStore {
     readSavedRows: async () => [],
     storeSavedTracks: async (t: unknown[]) => t.length,
     storeSavedDiff: async (t: unknown[]) => t.length,
+    // Lane 71812 (71740 A5, A6), merged by lane 71758: the scan lease and the Liked fill.
+    claimLibraryScan: async () => true,
+    renewLibraryScan: async () => true,
+    getLikedFill: async () => null,
+    storeLikedFillPage: async (t: unknown[]) => t.length,
   };
   return new Proxy(known, { get: (o, k: string) => o[k] ?? (async () => undefined) }) as unknown as UserStore;
 }

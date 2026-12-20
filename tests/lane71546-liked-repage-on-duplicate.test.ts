@@ -78,12 +78,16 @@ describe("lane 71546 (finding 71058-2): a duplicate id across Liked pages forces
     await resetStore();
     liked = songs(120);
     const base = liked;
-    afterPage = { 0: () => { liked = [Y, ...base]; }, 50: () => { liked = base; } };
+    // Lane 71758: lane 71812's fill reads each later page one row early (offsets 0, 49, 98), so
+    // the undo is keyed to the second page's offset there.
+    afterPage = { 0: () => { liked = [Y, ...base]; }, 49: () => { liked = base; } };
     vi.setSystemTime(T0);
     await sync();
     const first = await storedIds();
-    // The first read skipped s20 (stored as read); the fix does not change what is stored.
-    expect(first.includes("s20")).toBe(false);
+    // The fill (lane 71812, 71740 A5) steps back when rows moved up, so the first read stores s20
+    // too: the shifted page no longer skips it (lane 71758; before, s20 waited for the re-page).
+    expect(first.includes("s20")).toBe(true);
+    expect(first).toEqual(base.map((l) => l.id));
 
     vi.setSystemTime(T0 + 60_000);
     likedPages = 0;
@@ -101,8 +105,8 @@ describe("lane 71546 (finding 71058-2): a duplicate id across Liked pages forces
       thirdPages: third.likedPages, sig: await store.getLikedSignals(),
     })}`);
     expect(second.ids).toEqual(truth);
-    // production's scan reads page 1 itself (savedTracksPage), then re-pages all 3: main probed with limit=1 (lane 71710)
-    expect(second.likedPages).toBe(4);
+    // Nothing was missed, so the next sync's probe matches and reads no page (lane 71758).
+    expect(second.likedPages).toBe(0);
     expect(third.likedPages).toBe(0);
     expect(third.ids).toEqual(truth);
     expect(await store.getLikedSignals()).toEqual({ total: 120, topAddedAt: base[0].addedAt });

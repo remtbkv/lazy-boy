@@ -32,7 +32,10 @@ describe("71336-1 library.ts: the progress reports", () => {
       getMeId: async () => null,
       getPlaylistSnapshots: async () => new Map(playlists.map((p) => [p.id, null])),
       readSavedRows: async () => [],
-      storeSavedDiff: async () => 0,
+      // Lane 71812 (71740 A5), merged by lane 71758: the Liked read that spans rescans.
+    getLikedFill: async () => null,
+    storeLikedFillPage: async (ups: unknown[]) => ups.length,
+    storeSavedDiff: async () => 0,
       getPlaylistSnapshot: async () => null,
       storePlaylistTracks: async () => false,
       getLikedSignals: async () => ({ total: 0, topAddedAt: null }),

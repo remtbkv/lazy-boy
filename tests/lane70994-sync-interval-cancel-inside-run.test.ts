@@ -80,7 +80,8 @@ describe("70965-1: trackChangeRefresh's cancel", () => {
 });
 
 describe("characterization for Rem (green at 2dfae6b2, not a finding): the normal-mode echo on a hidden tab", () => {
-  it("normal: a tab hidden within 4 s of a song change still runs the echo", () => {
+  // Lane 71758: the echo went with lane 71734 R6 (sync-interval.ts); one refresh, nothing after.
+  it("normal: a tab hidden within 4 s of a song change runs nothing more, since there is no echo (71734 R6)", () => {
     const t0 = Date.now();
     let visible = true;
     let lastAt = 0;
@@ -96,10 +97,7 @@ describe("characterization for Rem (green at 2dfae6b2, not a finding): the norma
     vi.advanceTimersByTime(1000);
     visible = false;
     vi.advanceTimersByTime(10_000);
-    expect(at).toEqual([
-      [0, true],
-      [4000, false],
-    ]);
+    expect(at).toEqual([[0, true]]);
   });
 
   it("economy: the same echo, come due on a hidden tab, is dropped", () => {

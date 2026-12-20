@@ -156,14 +156,14 @@ describe("cleanPhase1: which copies count, the unique answer, the order and the 
     await expect(cleanPhase1(f.sp, store, "tgt", false)).rejects.toThrow("Spotify 502 on add");
   });
 
-  it("on a cold store (never scanned) it builds the library first, so a liked song is removed", async () => {
+  // Lane 71758: it used to build the library first; since 71752 A7 (finding 71740 A7) a store whose
+  // first scan has not finished refuses, and the paced first scan builds it.
+  it("on a cold store (never scanned) it refuses until the first scan has finished (71740 A7)", async () => {
     const f = fakeSpotify({
       playlists: [{ id: "tgt", name: "Road", ownerId: ME, tracks: ["A", "B"].map(T) }],
       liked: [T("B")],
     });
-    const { result } = await cleanPhase1(f.sp, store, "tgt", false);
-    expect(result).toMatchObject({ kept: 1, removed: 1 });
-    expect(result.unique).toBeUndefined();
+    await expect(cleanPhase1(f.sp, store, "tgt", false)).rejects.toThrow("Your library is still loading");
   });
 
   it("a target whose tracks are not cached yet is read from Spotify, not cleaned as empty", async () => {

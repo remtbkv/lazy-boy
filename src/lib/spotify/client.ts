@@ -4,10 +4,9 @@
 import type { Paging } from "./types";
 import { countRpCall, extendCooldown } from "@/lib/app-db";
 import { quotaDay } from "@/lib/brake";
-import { getApiLogSummary, logSpotifyRequest } from "@/lib/db";
+import { getApiLogSummary, logSpotifyRequest, queueSpotifyLog } from "@/lib/db";
 import { reportIsolation } from "@/lib/isolation";
 import { afterResponse } from "@/lib/after-response";
-import { telemetryHeld } from "@/lib/budget/telemetry-queue";
 
 const BASE = "https://api.spotify.com/v1";
 const MAX_RETRIES = 3;
@@ -94,11 +93,9 @@ export function spotifyCooldownMs(): number {
  *  which nothing read before Phase 3 (01c S4). Null when the body names none. */
 /** One api_log row for a call. Inside a metered record (telemetry-queue.ts, lane 71734 R2) the row
  *  is queued now and rides the meter's flush; otherwise it is written after the response, since a
- *  `void` insert is not sent before the handler returns (after-response.ts). logSpotifyRequest
- *  queues before its first await, so the queued call does no I/O (lane 71758 merge). */
+ *  `void` insert is not sent before the handler returns (after-response.ts; lane 71758 merge). */
 function logCall(entry: Parameters<typeof logSpotifyRequest>[0]): void {
-  if (telemetryHeld()) void logSpotifyRequest(entry).catch(() => {});
-  else afterResponse(() => logSpotifyRequest(entry));
+  if (!queueSpotifyLog(entry)) afterResponse(() => logSpotifyRequest(entry));
 }
 
 function reasonOf(text: string): string | null {
