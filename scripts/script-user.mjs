@@ -22,7 +22,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { APP_DB, openByName, platform, realDeps } from "./turso-mac.mjs";
 
 const UID_RE = /^[a-z2-7]{12}$/;
 // The admin's database (db.ts PRIMARY_DB): TURSO_DATABASE_URL.
@@ -48,30 +47,37 @@ export function scriptAppDb(env = process.env) {
   return { kind: "file", url: `file:${path.join(dir, "app.db")}` };
 }
 
+// turso-mac.mjs imports src/lib/*.ts, which Node loads with a MODULE_TYPELESS_PACKAGE_JSON warning
+// on stderr; it is loaded only on the remote friend path, so the owner's runs and local files print
+// nothing else on stderr (lane 71758, the --since and main-guard tests read stderr whole).
+let macMemo;
+const mac = () => (macMemo ??= import("./turso-mac.mjs"));
 // One platform client per deps (one Keychain read), and the real deps built once.
 const plats = new WeakMap();
-function platOf(deps) {
+async function platOf(deps) {
   let p = plats.get(deps);
-  if (!p) plats.set(deps, (p = platform(deps)));
+  if (!p) plats.set(deps, (p = (await mac()).platform(deps)));
   return p;
 }
 let realDepsMemo;
-const depsFor = (env, deps) => deps ?? (realDepsMemo ??= realDeps(env));
+const depsFor = async (env, deps) => deps ?? (realDepsMemo ??= (await mac()).realDeps(env));
 
 async function readUserRow(uid, env, deps) {
   const where = scriptAppDb(env);
   let app;
+  let named = where.kind === "file" ? where.url : "";
   if (where.kind === "file") {
     if (!existsSync(where.url.slice("file:".length))) {
       throw new ScriptUserError(`no user ${uid}: there is no app database at ${where.url}`);
     }
     app = createClient({ url: where.url, intMode: "number" });
   } else {
-    const d = depsFor(env, deps);
-    app = await openByName(d, platOf(d), APP_DB, "read-only");
+    const d = await depsFor(env, deps);
+    const { APP_DB, openByName } = await mac();
+    named = APP_DB;
+    app = await openByName(d, await platOf(d), APP_DB, "read-only");
     if (!app) throw new ScriptUserError(`no user ${uid}: Turso has no ${APP_DB}`);
   }
-  const named = where.kind === "file" ? where.url : APP_DB;
   try {
     const r = await app.execute({ sql: "SELECT status, db_name FROM users WHERE uid = ?", args: [uid] });
     return { row: r.rows[0] ?? null, named };
@@ -123,8 +129,8 @@ export async function scriptStore(user, env = process.env, deps) {
     if (!existsSync(url.slice("file:".length))) throw new ScriptUserError(`no database for ${user.uid} at ${url}`);
     return { url, authToken: undefined };
   }
-  const d = depsFor(env, deps);
-  const plat = platOf(d);
+  const d = await depsFor(env, deps);
+  const plat = await platOf(d);
   const db = await plat.database(user.dbName);
   if (!db) throw new ScriptUserError(`Turso has no database ${user.dbName} for ${user.uid}`);
   return { url: `https://${db.Hostname}`, authToken: await plat.token(user.dbName) };

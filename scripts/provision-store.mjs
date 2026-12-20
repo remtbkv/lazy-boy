@@ -123,7 +123,7 @@ function hostOf(url) {
 }
 
 async function main() {
-  const user = scriptUserOrExit(process.argv.slice(2));
+  const user = await scriptUserOrExit(process.argv.slice(2));
   const args = withoutUser(process.argv.slice(2));
   const apply = args.includes("--apply");
   const dry = args.includes("--dry-run");

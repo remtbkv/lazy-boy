@@ -37,9 +37,10 @@ async function verdict(rows: Row[] | Error, url: string): Promise<string> {
 afterEach(() => vi.restoreAllMocks());
 
 describe("scriptUser: the uid shape", () => {
-  it("refuses a short uid even when OWNER_UID is that same short value (S1)", () => {
-    expect(() => scriptUser(["--user", "abc"], processEnv({ OWNER_UID: "abc" }))).toThrow(ScriptUserError);
-    expect(() => scriptUser(["--user", "abcdefghijk"], processEnv({ OWNER_UID: "abcdefghijk" }))).toThrow(ScriptUserError);
+  it("refuses a short uid even when OWNER_UID is that same short value (S1)", async () => {
+    // scriptUser is async since lane 71764 (a friend's row is read from the app database).
+    await expect(scriptUser(["--user", "abc"], processEnv({ OWNER_UID: "abc" }))).rejects.toThrow(ScriptUserError);
+    await expect(scriptUser(["--user", "abcdefghijk"], processEnv({ OWNER_UID: "abcdefghijk" }))).rejects.toThrow(ScriptUserError);
   });
 });
 
