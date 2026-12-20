@@ -175,7 +175,7 @@ describe("track-context-menu.tsx: which track and context each item sends to its
       "Playing Song",
       "Playing from Mix",
       "Added to queue",
-      "Saved to Liked Songs",
+      "Added to Liked Songs", // Spotify's wording (71779 C2, lane 71794)
       "Removed from playlist",
     ]);
     expect(state.errors).toEqual([]);

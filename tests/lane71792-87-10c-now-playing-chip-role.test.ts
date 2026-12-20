@@ -47,13 +47,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("71787-10: the now-playing chip", () => {
-  it("where the device can hover: a group, not a button, with no click", () => {
+  // Land 71758: with 71794's C2 the chip there is the song's link back to Spotify, whose Enter opens it.
+  it("where the device can hover: a link to the song, not a button, with no click", () => {
     H.canHover = true;
     const el = chip();
-    expect([el.type, el.props.role, el.props["aria-label"], el.props.onClick, el.props["aria-pressed"]]).toEqual([
-      "div",
-      "group",
-      "Now playing: Song by Artist",
+    expect([el.type, el.props.href, el.props["aria-label"], el.props.onClick, el.props["aria-pressed"]]).toEqual([
+      "a",
+      expect.stringMatching(/^https:\/\/open\.spotify\.com\/track\//),
+      "Now playing: Song by Artist. Listen on Spotify",
       undefined,
       undefined,
     ]);

@@ -88,10 +88,10 @@ describe("71787-12: a menu action says it is out until it answers", () => {
 
   it("a refused action replaces the loading toast with its error", async () => {
     (item("Save to Liked Songs").props.onClick as () => void)();
-    expect(T.log[1]).toBe("loading Saving to Liked Songs… #Saved to Liked Songs");
+    expect(T.log[1]).toBe("loading Saving to Liked Songs… #Added to Liked Songs");
     T.release!({ ok: false, error: "Spotify refused" });
     await settle();
-    expect(T.log.at(-1)).toBe("error Spotify refused #Saved to Liked Songs");
+    expect(T.log.at(-1)).toBe("error Spotify refused #Added to Liked Songs");
   });
 
   it.each([

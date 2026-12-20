@@ -775,7 +775,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### page /playlists/[id]
 
-- File: `src/app/(app)/playlists/[id]/page.tsx`. Gate today: `src/app/(app)/playlists/[id]/page.tsx:30`.
+- File: `src/app/(app)/playlists/[id]/page.tsx`. Gate today: `src/app/(app)/playlists/[id]/page.tsx:31`.
 - Does, when allowed: renders one playlist's cached tracks; a cold playlist is fetched with Rem's grant and cached.
 - Calls (from the source): store `forUser`; Spotify `playlist`, `playlistTracks`; via `requirePageUser`, `getSpotify`, `duplicatePositions`, `formatListenTime`, `spotifyPlaylistUrl`.
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read

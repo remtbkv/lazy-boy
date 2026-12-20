@@ -82,8 +82,9 @@ describe("now-playing.tsx: the chip while a toggle is pending, and on a pointer 
 
   it("E2: a click on a pointer device toggles nothing; a tap on touch toggles", async () => {
     state.canHover = true;
-    // Since lane 71792 (71787-10) the chip there is a plain group with no click handler at all.
-    expect(chip({}).props!.role).toBe("group");
+    // Since lanes 71792 (71787-10) and 71794 (71779 C2) the chip there is the song's link to Spotify, with no
+    // click handler at all.
+    expect(chip({}).props!.href).toMatch(/^https:\/\/open\.spotify\.com\/track\//);
     expect(chip({}).props!.onClick).toBeUndefined();
     expect(state.toggles).toEqual([]);
     state.canHover = false;
