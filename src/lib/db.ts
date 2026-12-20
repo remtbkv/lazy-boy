@@ -2383,9 +2383,10 @@ async function readDailyFrom(u: UserDb, offsetMin: number, windowFrom: string, d
   // newest real play, so the window is measured back from it instead, to the same local midnight readDailyStats
   // uses, and the strip is their last listening days rather than empty (finding 71783-F1, lane 71788). The second
   // read runs for such a user only.
-  if (rows.length && rows.every((r) => r.playedAt < cutoff)) {
+  // A played_at Date.parse cannot read (the rest of this module compares them as strings) keeps the first read.
+  const newest = rows.length ? Date.parse(rows[rows.length - 1].playedAt) : NaN;
+  if (Number.isFinite(newest) && rows.every((r) => r.playedAt < cutoff)) {
     const edgeOffMs = clampOffset(offsetMin) * 60_000;
-    const newest = Date.parse(rows[rows.length - 1].playedAt);
     const edgeDay = new Date(newest - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);
     cutoff = new Date(Date.parse(`${edgeDay}T00:00:00.000Z`) - edgeOffMs).toISOString();
     rows = await readWindow(cutoff);
