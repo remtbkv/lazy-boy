@@ -83,7 +83,7 @@ export function memoryQueue(users: { uid: Uid; isAdmin: boolean }[], start: numb
         activeUsers: rows.size,
         dailyAt: meta.has("daily_at") ? Number(meta.get("daily_at")) : null,
         cooldowns: {},
-        confirmUid: null,
+        rpProbation: false,
         okRecent: [...rows.values()].filter((r) => r.lastOkAt !== null).map((r) => ({ uid: r.uid, at: r.lastOkAt! })),
       } as Claim;
     },
@@ -120,8 +120,6 @@ export function memoryQueue(users: { uid: Uid; isAdmin: boolean }[], start: numb
     },
     recordAppEvent: async (code, uid) => void events.push({ code, uid }),
     grantFailuresSince: async () => ({ users: 0, admin: false }),
-    startGrantConfirm: async () => false,
-    finishGrantConfirm: async () => {},
     claimRescan: async (uid, now, retryAt) => {
       const r = rows.get(uid)!;
       if (r.nextRescanAt !== null && r.nextRescanAt > now) return false;
@@ -133,8 +131,12 @@ export function memoryQueue(users: { uid: Uid; isAdmin: boolean }[], start: numb
     releaseAppLock: async () => {},
     setAppMeta: async (k, v) => void meta.set(k, v),
     getAppMeta: async (k) => meta.get(k) ?? null,
-    readGrantCase: async () => ({ isAdmin: false, grantedAt: null, users24h: 0, admin24h: false, grantWide: 0 }),
-    markRevoked: async () => false,
+    // Converge's queue (land 71758): the join counts for the Zenbook's reply, the dead-grant pair (no grant dies in
+    // the dry run), and the open tab's stamp, which the worker never sends.
+    countOpenRequests: async () => ({ join: 0, robot: 0 }),
+    markGrantDead: async () => false,
+    decideDeadGrant: async () => "expired" as const,
+    stampTab: async () => {},
   };
   return { queue, meta, rows, events };
 }
@@ -150,7 +152,7 @@ export function memoryStore(): { store: StepStore; handed: string[]; probe: () =
       for (const p of plays) handed.push(p.track.id);
       return { added: plays.length };
     },
-    rescanLibrary: async () => {},
+    rescanLibrary: async () => "done" as const,
   };
   return { store, handed, probe: () => probe };
 }

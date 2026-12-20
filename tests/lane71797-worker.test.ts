@@ -128,7 +128,7 @@ describe("the bundle", () => {
     const build = spawnSync(process.execPath, [path.join(root, "ops/zenbook-tick/build.mjs"), out], { cwd: root, encoding: "utf8" });
     expect(build.status, build.stderr).toBe(0);
     expect(build.stdout).toMatch(/none Vercel-only/);
-    const run = spawnSync(process.execPath, [out, "--dry-run"], { cwd: path.dirname(out), encoding: "utf8", env: { PATH: process.env.PATH ?? "" } });
+    const run = spawnSync(process.execPath, [out, "--dry-run"], { cwd: path.dirname(out), encoding: "utf8", env: { PATH: process.env.PATH ?? "" } as unknown as NodeJS.ProcessEnv });
     expect(run.status, run.stdout + run.stderr).toBe(0);
     expect(JSON.parse(run.stdout).pass).toBe(true);
     // Hermetic: the dry run leaves nothing in its working directory. The Spotify client's log

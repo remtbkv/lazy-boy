@@ -43,6 +43,9 @@ const row = () => appMeter.rows().find((r) => r.route === ROUTE && r.uid === "-"
 beforeEach(() => {
   hooks.tasks.length = 0;
   appMeter.reset(Date.now());
+  // As if a trailing flush were already waiting, so drainAfter() does not wait out converge's minute
+  // (lane 7647; tests/budget-meter.test.ts does the same). Land 71758.
+  (globalThis as unknown as { __lbMeter: { trailing: boolean } }).__lbMeter.trailing = true;
   vi.stubEnv("TICK_SECRET", "t".repeat(40));
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
