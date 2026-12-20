@@ -16,7 +16,7 @@ const track = (id: string): Track => ({
   title: `song ${id}`,
   artist: "artist",
   uri: `spotify:track:${id}`,
-  album: null,
+  album: undefined,
   albumImage: null,
   durationMs: 200_000,
 });

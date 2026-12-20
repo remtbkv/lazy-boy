@@ -26,17 +26,17 @@ describe("CaptureHealthNotice", () => {
     // production's inputs: the app database's last_ok_at, a token row, the users status (lane 71710)
     const ok = captureHealth(NOW, { lastOkAt: NOW - 60_000, hasToken: true, status: "active" });
     expect(ok.ok).toBe(true);
-    expect(html(createElement(CaptureHealthNotice, { health: ok }))).toBe("");
+    expect(html(createElement(CaptureHealthNotice, { health: ok, admin: true }))).toBe("");
   });
 
   it("says nothing for the null the page passes during a cooldown or a failed health read", () => {
-    expect(html(createElement(CaptureHealthNotice, { health: null }))).toBe("");
+    expect(html(createElement(CaptureHealthNotice, { health: null, admin: true }))).toBe("");
   });
 
   it("shows a stopped capture with its age", () => {
     const stale = captureHealth(NOW, { lastOkAt: NOW - 5 * 3_600_000, hasToken: true, status: "active" });
     expect(stale.ok).toBe(false);
-    const out = html(createElement(CaptureHealthNotice, { health: stale }));
+    const out = html(createElement(CaptureHealthNotice, { health: stale, admin: true }));
     expect(out).toContain("History capture stopped 5 h ago");
     expect(out).toContain("text-amber-400/90");
   });

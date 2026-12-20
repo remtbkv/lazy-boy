@@ -33,7 +33,7 @@ describe("health: the daily chores' stamp", () => {
 });
 
 describe("capture health: the banner's age", () => {
-  const stale = (ms: number) => captureHealthMessage({ ok: false, staleForMs: ms, reason: "stale" });
+  const stale = (ms: number) => captureHealthMessage({ ok: false, staleForMs: ms, reason: "stale" }, true); // Rem: the pinger line (71740 A1 gives a friend another)
   it("counts whole hours down: 2 h 40 min is 2 h", () => {
     expect(stale(2 * H + 40 * MIN)).toBe("History capture stopped 2 h ago — check the Zenbook pinger.");
   });
@@ -50,7 +50,7 @@ describe("capture health: the banner's age", () => {
     // minutes under an hour (lane 71710; main said "0 h ago")
     const h = captureHealth(NOW, { lastOkAt: NOW + 5, hasToken: false, status: "active" });
     expect(h.staleForMs).toBe(0);
-    expect(captureHealthMessage(h)).toBe(
+    expect(captureHealthMessage(h, true)).toBe(
       "History capture stopped 0 min ago — Spotify is signed out. Sign in again.",
     );
   });
