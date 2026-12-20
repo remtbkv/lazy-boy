@@ -48,11 +48,12 @@ describe("71779 C5: who is responsible, and what a person can do about cookies",
 
   it("moves TERMS_VERSION, and both pages show the new date", async () => {
     const { TERMS_DATE, TERMS_VERSION } = await import("@/lib/terms");
-    expect(TERMS_VERSION).toBe("2026-12-19");
-    expect(TERMS_DATE).toBe("December 19, 2026");
+    // At least C5's day: a later change moves it on (lane 71758's 71727 row 10, Dec 20, 2026).
+    expect(TERMS_VERSION >= "2026-12-19").toBe(true);
+    expect(TERMS_DATE).toMatch(/^December \d{1,2}, 2026$/);
     const { default: Privacy } = await import("@/app/(legal)/privacy/page");
     const { default: Terms } = await import("@/app/(legal)/terms/page");
-    expect(text(renderToStaticMarkup(createElement(Privacy)))).toContain("Last updated December 19, 2026.");
-    expect(text(renderToStaticMarkup(createElement(Terms)))).toContain("Last updated December 19, 2026.");
+    expect(text(renderToStaticMarkup(createElement(Privacy)))).toContain(`Last updated ${TERMS_DATE}.`);
+    expect(text(renderToStaticMarkup(createElement(Terms)))).toContain(`Last updated ${TERMS_DATE}.`);
   });
 });
