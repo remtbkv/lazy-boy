@@ -175,11 +175,11 @@ describe("invite.mjs", () => {
     ]);
   });
 
-  it("refuses once five people hold places, and a request that is not open", async () => {
-    for (const x of ["bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee"]) await seedUser(db.raw(), { uid: x, status: "active" });
+  it("refuses once six people hold places (SEATS 6: Rem and five), and a request that is not open", async () => {
+    for (const x of ["bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd", "eeeeeeeeeeee", "ffffffffffff"]) await seedUser(db.raw(), { uid: x, status: "active" });
     await q("INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('rrrrrrrrrrrr', 'f@x.io', 'n', 'pending', 0, 0, 'v')");
-    await expect(invite(["--approve", "rrrrrrrrrrrr"], deps())).rejects.toThrow(/5 places/);
-    expect(await q("SELECT count(*) AS n FROM users")).toEqual([{ n: 5 }]);
+    await expect(invite(["--approve", "rrrrrrrrrrrr"], deps())).rejects.toThrow(/6 places/);
+    expect(await q("SELECT count(*) AS n FROM users")).toEqual([{ n: 6 }]);
     expect(Object.keys(dbs)).toEqual(["lazyboy-app"]);
     await expect(invite(["--approve", "mmmmmmmmmmmm"], deps())).rejects.toThrow(/no request/);
   });

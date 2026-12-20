@@ -29,7 +29,8 @@
 // holds both equal to src/lib/app-schema.ts and src/lib/user-schema.ts, so a schema step on a
 // branch fails that test until this file follows.
 //
-// --approve refuses once five people hold places (Spotify's User Management cap, Rem included);
+// --approve refuses once six people hold places (Spotify's User Management: five users besides the
+// owner, so Rem and five friends; src/lib/app-db.ts SEATS);
 // inserts the users row as `provisioning`, which reserves the uid; creates `lb-u-<uid>` in group
 // `default`, applies the user schema and writes the four meta keys (PLAN §4.5); then sets the row
 // `invited` and the request `approved` with the join link's token hash, dropping the form's
@@ -48,7 +49,7 @@ export const APP_DB = "lazyboy-app";
 export const GROUP = "default";
 export const ORG = "remtbkv";
 export const UID_RE = /^[a-z2-7]{12}$/;
-const SEATS = 5;
+const SEATS = 6;
 // Production (docs/quota-forensic/BRIDGE.md); LAZYBOY_ORIGIN overrides it (lane 28's rehearsal).
 const ORIGIN = "https://lazy-spotify.vercel.app";
 const B32 = "abcdefghijklmnopqrstuvwxyz234567";
@@ -437,7 +438,7 @@ async function approve(deps, rid) {
     if (uid && row && row.status !== "provisioning" && row.status !== "invited") throw new Error(`request ${rid}'s user ${uid} is ${row.status}`);
 
     if (!uid || !row) {
-      // Five places: Rem and four friends, every row not yet deleted holding one.
+      // Six places: Rem and five friends, every row not yet deleted holding one.
       const held = Number((await app.execute("SELECT count(*) AS n FROM users WHERE status <> 'deleted'")).rows[0].n);
       if (held >= SEATS) throw new Error(`refusing: ${held} people already hold Lazy Boy's ${SEATS} places`);
       if (deps.dryRun) {

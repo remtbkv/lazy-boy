@@ -324,7 +324,7 @@ export async function createJoinRequest(o: {
   return { ok: false, reason: "busy" };
 }
 
-/** /join's "N of 5 spots taken": the places held, counted as the form's insert counts them. A
+/** /join's "N of SEATS spots taken": the places held, counted as the form's insert counts them. A
  *  stranger's page waits on it, so it rides the tick's one 5-second attempt, not the store
  *  fetch's three 15-second ones. */
 export async function seatsHeld(): Promise<number> {

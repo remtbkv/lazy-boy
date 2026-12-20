@@ -2,8 +2,9 @@
 // production way. Each friend files the /join form; Rem approves with scripts/invite.mjs; each
 // signs in through Auth.js's real OAuth callback with the request cookie. Along the way: F2 signs
 // in before Rem approves, F3's Spotify answers the dev-mode 403 (not yet on the dashboard's list),
-// F4's claim races a second window (the join link opened on another device), and F5 meets the
-// five-place cap. Local files and a scripted Spotify and Turso only.
+// F4's claim races a second window (the join link opened on another device), F5 takes the sixth
+// place and a sixth friend meets the six-place cap (SEATS 6 since land 71758; F5 met a five-place
+// cap before). Local files and a scripted Spotify and Turso only.
 import "./lane71716-env";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -74,14 +75,18 @@ describe("scenario 1: five friends and the owner join, are approved and claim", 
     expect((await appQuery("SELECT status FROM requests WHERE id = ?", [rid.F2!]))[0].status).toBe("pending");
   });
 
-  it("Rem approves F1-F4 with invite.mjs; F5's approval is refused at five places (Rem + four)", async () => {
-    for (const p of ["F1", "F2", "F3", "F4"] as Person[]) expect(await invite(["--approve", rid[p]], inviteDeps())).toBe(0);
-    await expect(invite(["--approve", rid.F5], inviteDeps())).rejects.toThrow(/5 places/);
+  it("Rem approves F1-F5 with invite.mjs (six places, Rem and five); a sixth friend's approval is refused", async () => {
+    for (const p of FRIENDS) expect(await invite(["--approve", rid[p]], inviteDeps())).toBe(0);
+    await appQuery(
+      "INSERT INTO requests (id, email, name, status, created_at, status_at, terms_version) VALUES ('sixthfriend2', 'six@example.com', 'Six', 'pending', 0, 0, 'v')",
+    );
+    await expect(invite(["--approve", "sixthfriend2"], inviteDeps())).rejects.toThrow(/6 places/);
     expect(await appQuery("SELECT status, count(*) AS n FROM users GROUP BY status ORDER BY status")).toEqual([
       { status: "active", n: 1 },
-      { status: "invited", n: 4 },
+      { status: "invited", n: 5 },
     ]);
-    expect((await appQuery("SELECT status, uid FROM requests WHERE id = ?", [rid.F5!]))[0]).toEqual({ status: "pending", uid: null });
+    expect((await appQuery("SELECT status, uid FROM requests WHERE id = 'sixthfriend2'"))[0]).toEqual({ status: "pending", uid: null });
+    await appQuery("DELETE FROM requests WHERE id = 'sixthfriend2'");
   });
 
   it("F1 claims at sign-in: their own row, database and token row", async () => {
@@ -100,10 +105,10 @@ describe("scenario 1: five friends and the owner join, are approved and claim", 
     expect(await userOf("F2")).toMatchObject({ status: "active" });
   });
 
-  it("F3's Spotify answers the dev-mode 403: SpotifyNotRegistered, the invite left unclaimed; once on the list, F3 claims", async () => {
+  it("F3's Spotify answers the dev-mode 403: /join?error=spotify, the invite left unclaimed; once on the list, F3 claims", async () => {
     spotify.notRegistered.add("F3");
     const loc = await signIn(b.F3, "F3");
-    expect(loc).toMatch(/error=SpotifyNotRegistered/);
+    expect(loc).toMatch(/\/join\?error=spotify/); // 71732 L1: with the request cookie, the 403 lands on /join
     const before = (await appQuery("SELECT status, account_id FROM users WHERE spotify_id = ?", [`invite:${rid.F3}`]))[0];
     expect(before).toEqual({ status: "invited", account_id: null });
     spotify.notRegistered.delete("F3");
@@ -114,7 +119,7 @@ describe("scenario 1: five friends and the owner join, are approved and claim", 
   it("F4's claim races a second window (the join link on another device): one row, one claim, one token row", async () => {
     // The approve lines for F1-F4 were printed in order; F4's link is the fourth.
     const links = inviteLogs.filter((l) => l.includes("/api/join/link?t="));
-    expect(links.length).toBe(4);
+    expect(links.length).toBe(5); // F1-F5 approved (SEATS 6); F4's link is still the fourth
     const phone = new Browser("F4-phone");
     await openJoinLink(phone, links[3]);
     expect(phone.jar.get("lb-request")?.split(".")[1]).toBe(rid.F4);
@@ -133,14 +138,15 @@ describe("scenario 1: five friends and the owner join, are approved and claim", 
     expect([b.F4.jar.has(SESSION_COOKIE), phone.jar.has(SESSION_COOKIE)]).toEqual([true, true]);
   });
 
-  it("F5, refused a place, cannot sign in; the request stays pending", async () => {
-    expect(await signIn(b.F5, "F5")).toMatch(/error=/);
-    expect(await userOf("F5")).toBeUndefined();
+  it("F5 signs in with the request cookie and claims the sixth place", async () => {
+    expect(await signIn(b.F5, "F5")).not.toMatch(/error=/);
+    expect(await userOf("F5")).toMatchObject({ status: "active", db_name: expect.stringMatching(/^lb-u-/) });
+    expect((await appQuery("SELECT status FROM requests WHERE id = ?", [rid.F5!]))[0].status).toBe("claimed");
   });
 
   it("every row is bound to its own account and names its own database; no database names another owner", async () => {
     const rows = await appQuery("SELECT uid, account_id, spotify_id, db_name, status FROM users ORDER BY uid");
-    expect(rows.length).toBe(5);
+    expect(rows.length).toBe(6);
     for (const r of rows) {
       const p = String(r.account_id).replace(/-account$/, "").toUpperCase() as Person;
       expect(r.spotify_id).toBe(spotifyIdOf(p));

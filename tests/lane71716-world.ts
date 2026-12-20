@@ -505,7 +505,8 @@ export async function enrollAll(): Promise<World> {
   const rid: Partial<Record<Person, string>> = {};
   const loc = await signIn(browsers.REM, "REM");
   if (/error=/.test(loc)) throw new Error(`Rem's sign-in refused: ${loc}`);
-  // All five ask first: /join itself refuses a new request once five places are held.
+  // All five ask first. F5 goes through provisionPastCap as before SEATS 6 (land 71758), when
+  // invite.mjs refused a fifth friend; it provisions the same row and database invite.mjs would.
   for (const p of FRIENDS) rid[p] = await fileJoinRequest(browsers[p], p);
   for (const p of FRIENDS) {
     if (p === "F5") await provisionPastCap(rid[p]!);
