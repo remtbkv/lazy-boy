@@ -59,8 +59,9 @@ describe("/privacy and /terms", () => {
       // Lane 09's review: §5.4 steps 3-4 keep the data when the failure may be Spotify's (several
       // people at once) or a lapsed six-month grant, so the page must not promise the deletion.
       "it keeps your data until you sign in again or ask Rem to delete it",
-      // The deleted row keeps account_id for five days (deletion.ts markDeleted), so say so.
-      "keeps only your Spotify account ID with a note that the account was deleted",
+      // The deleted row keeps account_id for five days (deletion.ts markDeleted), so say so; with the
+      // uid and dates, and lifecycle_log the uid after (lane 71727 row 2, pending Rem).
+      "keeps your Spotify account ID and its own random ID for your account, with when you joined and when the account was deleted, for at most five days",
       "spotify.com/account/apps",
       // Phase 4a's turn: the backup job keeps only Rem's rows (ops/zenbook-backup, RULINGS Oct 15
       // 6:21 PM); /usage shows a friend's diagnostics only in totals by page; the host's Data
@@ -75,7 +76,8 @@ describe("/privacy and /terms", () => {
       // messages, and the handoff record's song IDs (handoffBeaconMeta: `id=`, `pred=`).
       "and error messages), with a random ID for the browser tab",
       "the Spotify IDs of that song and the one before it",
-      "Errors the server runs into are logged by page and message, with no account's ID.",
+      // Lane 71727 row 1 (pending Rem): deletion and token re-encrypt lines still name the uid.
+      "Errors the server runs into are logged by page and message. A few log lines about deleting an account or re-encrypting its sign-in tokens also name your account's random ID",
       // Lane 21: the daily chores expire a departed user's Data Cache entries by their uid's tag
       // for the five days the deleted row is kept (daily-4a.ts, user-cache.ts expireUserCache).
       "Lazy Boy tells Vercel to purge every copy labelled with your ID",
@@ -153,7 +155,8 @@ describe("/privacy says what the code stores and logs", () => {
     const t = await text();
     expect(t).toContain("your Spotify user ID and account ID"); // users.account_id (identity-read.ts resolveSignIn)
     expect(t).toContain("stored encrypted"); // user_tokens.blob (token-crypto.ts, AES-256-GCM)
-    expect(t).toContain("accounts database (who has an account, your request, and your encrypted sign-in tokens) is on Turso too"); // app-db.ts users, requests, user_tokens
+    // app-db.ts users, requests, user_tokens, sync_state, events (lane 71727 row 3, pending Rem)
+    expect(t).toContain("accounts database (who has an account, your request, your encrypted sign-in tokens, your place in the sync schedule");
     expect(t).not.toContain("timezone and sign-in tokens are in a database"); // the tokens left `lazyboy` for user_tokens
   });
 

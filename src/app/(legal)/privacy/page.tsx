@@ -61,7 +61,9 @@ export default function PrivacyPage() {
           ends while Home is open, the Spotify IDs of that song and the one before it, when it
           ended, how long it played, how far into it Home saw it get and how Home judged it; for a
           song played in a private session, only that it was private and how long it played.
-          Errors the server runs into are logged by page and message, with no account&apos;s ID.
+          Errors the server runs into are logged by page and message. A few log lines about
+          deleting an account or re-encrypting its sign-in tokens also name your account&apos;s
+          random ID; Vercel&apos;s log holds them.
           Per day, how many requests each page and address of the app served for you, the server
           time they took and how much data they sent are logged too, tagged with your
           account&apos;s random ID and kept for as long as you stay connected. Per day, how many
@@ -101,14 +103,17 @@ export default function PrivacyPage() {
           The app runs on Vercel, which sees each request (including your IP address) as any web
           host does. Vercel also keeps cached copies of some of what your pages show, labelled
           with your account&apos;s random ID, so pages open faster, and its logs hold the errors
-          and warnings the server prints. Within a day of your account&apos;s deletion, and every
-          day for five days after it, Lazy Boy tells Vercel to purge every copy labelled with your
-          ID.
+          and warnings the server prints. Within about a day of your account&apos;s deletion, and
+          at each daily run until the deletion record goes (about four days), Lazy Boy tells
+          Vercel to purge every copy labelled with your ID.
         </li>
         <li>
           Your history, library and timezone are kept in a database of your own on Turso, a hosted
           database in AWS&apos;s US East region. Lazy Boy&apos;s accounts database (who has an
-          account, your request, and your encrypted sign-in tokens) is on Turso too. Turso keeps
+          account, your request, your encrypted sign-in tokens, your place in the sync schedule,
+          and dated notes about your account, tagged with its random ID, such as when your Spotify
+          access stopped working or a safety check caught one person&apos;s data headed to another)
+          is on Turso too. Turso keeps
           one day of point-in-time history of each database, so for up to a day after any change,
           including a deletion, the earlier version still exists there, your encrypted tokens
           included.
@@ -116,6 +121,13 @@ export default function PrivacyPage() {
         <li>
           The diagnostic logs are on a computer Rem owns, at his home, reached over Tailscale&apos;s
           network.
+        </li>
+        <li>
+          When Rem&apos;s home computer runs Lazy Boy&apos;s background sync, your listening
+          history and library pass through its memory on their way from Spotify to your database,
+          together with your current Spotify access token, which lasts an hour, and a database key
+          that expires after two hours. It saves no copy of them, and it never holds your refresh
+          token or the key that encrypts your tokens.
         </li>
         <li>
           Your data is not backed up. Rem&apos;s own data is copied nightly to that computer and to his
@@ -157,8 +169,10 @@ export default function PrivacyPage() {
         Signed in, choose <strong>Disconnect</strong> (at <Link href="/disconnect">/disconnect</Link>):
         download your history first if you want a copy, then confirm. Your database, your encrypted
         tokens, your request and your diagnostic logs are deleted, most of it at once and all of it
-        within five days; Lazy Boy keeps only your Spotify account ID with a note that the account
-        was deleted, and when, for at most five days, so a later sign-in can be told.
+        within five days; Lazy Boy keeps your Spotify account ID and its own random ID for your
+        account, with when you joined and when the account was deleted, for at most five days, so
+        a later sign-in can be told. After that it keeps only the random ID, with no link to you,
+        on a record of the deletion, so a restored backup cannot bring the account back.
         Then remove Lazy Boy at{" "}
         <a href="https://www.spotify.com/account/apps/">spotify.com/account/apps</a> (Manage apps,
         then Remove access): the app cannot do that for you. If you can no longer sign in, email Rem
