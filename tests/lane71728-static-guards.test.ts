@@ -86,6 +86,8 @@ const EXEMPT_ROUTES: Record<string, string> = {
   "src/app/api/cron/store-bench/route.ts": "cron secret",
   "src/app/api/cron/sync/route.ts": "cron secret",
   "src/app/api/cron/usage-check/route.ts": "cron secret",
+  "src/app/api/admin/requests/route.ts": "the approver's list: approverRefusal (APPROVER_SECRET) first, request rows only (lane 71775)",
+  "src/app/api/admin/requests/[id]/route.ts": "the approver's move: approverRefusal (APPROVER_SECRET) first (lane 71775)",
 };
 
 /** Server actions gated another way, each with the gate it uses. */

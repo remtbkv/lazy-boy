@@ -47,6 +47,7 @@ async function home(plays: number, tracks: TrackStats[], dayPlays = plays) {
         allTime: { plays, durationMs: plays * 180_000, since: plays ? `${DAY}T15:00:00.000Z` : null },
         initialDay: DAY,
         initialTracks: tracks,
+        tz: 0, // converge's Home takes the zone offset (cookieTz)
       }),
     ),
   );
