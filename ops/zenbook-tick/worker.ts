@@ -80,7 +80,7 @@ export function storeAuthFor(lease: Pick<LeaseClient, "storeToken" | "telemetryT
 }
 
 export type OnceResult =
-  | { ran: false; reason: "lease" | "secret-refused" | "clock" | "spotify" }
+  | { ran: false; reason: "lease" | "secret-refused" | "signups" | "clock" | "spotify" }
   | { ran: true; status: number; skipped?: string; alarm?: string; codes: Record<string, number>; after: boolean };
 
 export class TickWorker {
@@ -88,7 +88,8 @@ export class TickWorker {
     private readonly o: {
       lease: LeaseClient;
       net: WorkerNet;
-      deps: (after: TickDeps["after"]) => TickDeps;
+      /** One tick's deps; `signups` is Vercel's, from the lease reply. */
+      deps: (after: TickDeps["after"], signups: "owner" | "invite") => TickDeps;
       /** Any HTTP answer from Spotify's API host: true. */
       probeSpotify: () => Promise<boolean>;
       log?: (line: string) => void;
@@ -109,6 +110,13 @@ export class TickWorker {
       this.log(`[worker] no tick: ${refused ? "the lease refused TICK_SECRET" : "the lease failed"} (${e instanceof Error ? e.message : "error"})`);
       return { ran: false, reason: refused ? "secret-refused" : "lease" };
     }
+    // The claim runs under Vercel's SIGNUPS, as the lease named it; the Zenbook's own environment
+    // could say otherwise and serve only Rem (lane 71798, finding 1). A lease that named none: no tick.
+    const signups = lease.signups;
+    if (!signups) {
+      this.log("[worker] no tick: the lease named no SIGNUPS");
+      return { ran: false, reason: "signups" };
+    }
     if (lease.skewMs === null || Math.abs(lease.skewMs) > MAX_SKEW_MS) {
       this.log(`[worker] no tick: clock off by ${lease.skewMs === null ? "an unknown amount" : `${Math.round(lease.skewMs)} ms`}`);
       return { ran: false, reason: "clock" };
@@ -119,7 +127,7 @@ export class TickWorker {
     }
 
     const later: Promise<unknown>[] = [];
-    const r = await runTick(this.o.deps((w) => void later.push(w)), null);
+    const r = await runTick(this.o.deps((w) => void later.push(w), signups), null);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const capped = await Promise.race([
       Promise.allSettled(later).then(() => false),
@@ -156,7 +164,7 @@ export async function probeSpotify(doFetch: typeof fetch = fetch): Promise<boole
  *  hook set. `makeDeps` is deps.ts's workerTickDeps over the lease and the watch. */
 export function liveWorker(
   env: Record<string, string | undefined>,
-  makeDeps: (o: { lease: LeaseClient; net: WorkerNet; after: TickDeps["after"] }) => TickDeps,
+  makeDeps: (o: { lease: LeaseClient; net: WorkerNet; after: TickDeps["after"]; signups: "owner" | "invite" }) => TickDeps,
 ): { worker: TickWorker; config: WorkerConfig } {
   const { config, secret } = readConfig(env);
   delete env.TICK_SECRET;
@@ -164,7 +172,7 @@ export function liveWorker(
   const net = new WorkerNet(() => lease.lastFailAt);
   globalThis.fetch = net.wrap(globalThis.fetch.bind(globalThis)) as typeof fetch;
   setStoreAuth(storeAuthFor(lease, config.telemetryUrl));
-  const worker = new TickWorker({ lease, net, deps: (after) => makeDeps({ lease, net, after }), probeSpotify: () => probeSpotify() });
+  const worker = new TickWorker({ lease, net, deps: (after, signups) => makeDeps({ lease, net, after, signups }), probeSpotify: () => probeSpotify() });
   return { worker, config };
 }
 

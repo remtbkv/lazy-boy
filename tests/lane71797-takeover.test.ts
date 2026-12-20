@@ -51,7 +51,7 @@ async function recordingStoreFor(s: ReturnType<typeof stores>): Promise<TickDeps
 async function workerTick(s: ReturnType<typeof stores>, net = new WorkerNet()) {
   by = "worker";
   const later: Promise<unknown>[] = [];
-  const deps = workerTickDeps({ tokenFor: tokenSource({}), net, after: (w) => void later.push(w), storeFor: await recordingStoreFor(s), budgetMode: async () => "normal", now: () => clock });
+  const deps = workerTickDeps({ tokenFor: tokenSource({}), net, signups: "invite", after: (w) => void later.push(w), storeFor: await recordingStoreFor(s), budgetMode: async () => "normal", now: () => clock });
   const r = await runTick({ ...deps, config: { ...deps.config, signups: "invite" } }, null);
   await Promise.allSettled(later);
   return r;
@@ -132,7 +132,7 @@ describe("the worker's queue", () => {
     const tokenFor = vi.fn(tokenSource({}));
     by = "worker";
     const later: Promise<unknown>[] = [];
-    const deps = workerTickDeps({ tokenFor, net: new WorkerNet(), after: (w) => void later.push(w), storeFor: await recordingStoreFor(s), budgetMode: async () => "normal", now: () => clock });
+    const deps = workerTickDeps({ tokenFor, net: new WorkerNet(), signups: "invite", after: (w) => void later.push(w), storeFor: await recordingStoreFor(s), budgetMode: async () => "normal", now: () => clock });
     const chores = vi.fn(async () => {});
     const r = await runTick({ ...deps, dailyChores: chores, config: { ...deps.config, signups: "invite" } }, null);
     await Promise.allSettled(later);

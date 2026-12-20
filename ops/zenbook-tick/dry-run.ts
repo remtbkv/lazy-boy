@@ -180,7 +180,9 @@ export function fakeSpotify(now: () => number) {
 }
 
 /** The /api/cron/lease protocol over made-up tokens: `at-<uid>` for an hour, a store token for 2. */
-export function fakeLease(now: () => number, o: { refuse?: boolean } = {}) {
+/** `signups`: what the reply names as Vercel's SIGNUPS ("invite" unless given; null names none). */
+export function fakeLease(now: () => number, o: { refuse?: boolean; signups?: "owner" | "invite" | null } = {}) {
+  const signups = o.signups === undefined ? "invite" : o.signups;
   const asked: { store: boolean; uids: string[] }[] = [];
   const f = async (_url: string, init?: RequestInit): Promise<Response> => {
     const date = new Date(now()).toUTCString();
@@ -191,6 +193,7 @@ export function fakeLease(now: () => number, o: { refuse?: boolean } = {}) {
       {
         ok: true,
         at: now(),
+        ...(signups ? { signups } : {}),
         tokens: (body.uids ?? []).map((uid) => ({ uid, accessToken: `at-${uid}`, expiresAt: Math.floor(now() / 1000) + 3600 })),
         refused: [],
         ...(body.store ? { store: { token: "store-made-up", expiresAt: now() + 7_200_000, telemetryToken: null } } : {}),
@@ -254,8 +257,8 @@ export async function runDryRun(): Promise<DryRunResult> {
     net,
     probeSpotify: async () => true,
     log: () => {},
-    deps: (after) => {
-      const d = workerTickDeps({ tokenFor: (uid) => lease.tokenFor(uid), net, after, queue: mq.queue, storeFor: (u) => stores[u.uid].store, budgetMode: async () => "normal", now });
+    deps: (after, signups) => {
+      const d = workerTickDeps({ tokenFor: (uid) => lease.tokenFor(uid), net, after, signups, queue: mq.queue, storeFor: (u) => stores[u.uid].store, budgetMode: async () => "normal", now });
       return {
         ...d,
         dailyChores: async () => {

@@ -48,7 +48,7 @@ describe("rule 1: the worker claims nobody unless its lease, clock and network a
       net,
       probeSpotify: probe,
       log: () => {},
-      deps: (after) => workerTickDeps({ tokenFor: (u) => lease.tokenFor(u), net, after, queue: mq.queue, storeFor: () => memoryStore().store, budgetMode: async () => "normal" }),
+      deps: (after, signups) => workerTickDeps({ tokenFor: (u) => lease.tokenFor(u), net, after, signups, queue: mq.queue, storeFor: () => memoryStore().store, budgetMode: async () => "normal" }),
     });
     return { worker, claim, net, probe, mq };
   }

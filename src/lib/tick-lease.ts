@@ -32,6 +32,9 @@ export type LeaseRefusal = { uid: string; code: LeaseRefusalCode };
 export type LeaseReply = {
   ok: true;
   at: number;
+  /** Vercel's SIGNUPS, the rule this lease applied: the worker's claim runs under it, never under the
+   *  Zenbook's own environment (lane 71798, finding 1). */
+  signups: "owner" | "invite";
   tokens: LeasedToken[];
   refused: LeaseRefusal[];
   store?: { token: string; expiresAt: number; telemetryToken: string | null };
@@ -78,10 +81,10 @@ export async function runLease(deps: LeaseDeps, authorization: string | null, re
   const asked = parse(await readBody().catch(() => null));
   if (!asked) return { status: 400, body: { ok: false, error: "bad-request" } };
   const now = deps.now();
-
+  const signups = deps.signups();
   let leasable: Uid[];
   try {
-    leasable = await deps.leasable(asked.uids, deps.signups());
+    leasable = await deps.leasable(asked.uids, signups);
   } catch {
     return { status: 503, body: { ok: false, error: "store" } };
   }
@@ -120,6 +123,6 @@ export async function runLease(deps: LeaseDeps, authorization: string | null, re
     return { status: 503, body: { ok: false, error: "log" } };
   }
   console.log(`[lease] tokens=${tokens.length} refused=${refused.length} store=${store ? 1 : 0}${storeError ? ` ${storeError}` : ""}`);
-  const reply: LeaseReply = { ok: true, at: now, tokens, refused, ...(store ? { store } : {}), ...(storeError ? { storeError } : {}) };
+  const reply: LeaseReply = { ok: true, at: now, signups, tokens, refused, ...(store ? { store } : {}), ...(storeError ? { storeError } : {}) };
   return { status: 200, body: reply };
 }

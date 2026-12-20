@@ -56,6 +56,9 @@ export class LeaseClient {
   lastFailAt = 0;
   /** The status of the last failure (null: no answer at all). 401 means the secret was refused. */
   lastFailStatus: number | null = null;
+  /** Vercel's SIGNUPS as the last lease that answered named it; null when it named none (an older
+   *  deployment). The worker's claim runs under it (lane 71798, finding 1). */
+  signups: "owner" | "invite" | null = null;
 
   constructor(o: LeaseClientOptions) {
     this.url = o.url;
@@ -190,6 +193,7 @@ export class LeaseClient {
       throw new LeaseError(200, "lease: bad body");
     }
     this.lastOkAt = this.now();
+    this.signups = json.signups === "owner" || json.signups === "invite" ? json.signups : null;
     return json;
   }
 
