@@ -15,7 +15,7 @@ const rawTrack = (id: string) => ({ id, name: `song ${id}`, uri: `spotify:track:
 const rawLocal = (n: string) => ({ id: null, name: `local ${n}`, uri: `spotify:local:x:y:${n}:100`, is_local: true, type: "track", artists: [{ name: "me" }], duration_ms: 100_000 });
 const rawEpisode = (id: string) => ({ id, name: `episode ${id}`, uri: `spotify:episode:${id}`, type: "episode", artists: [], duration_ms: 1_000_000 });
 
-const track = (id: string): Track => ({ id, title: `song ${id}`, artist: "a", uri: `spotify:track:${id}`, album: null, albumImage: null, durationMs: 200_000 });
+const track = (id: string): Track => ({ id, title: `song ${id}`, artist: "a", uri: `spotify:track:${id}`, album: undefined, albumImage: null, durationMs: 200_000 });
 
 describe("the toast's tail (lib/format.ts leftOutNote)", () => {
   it("is empty for none, singular for one, plural past one", () => {

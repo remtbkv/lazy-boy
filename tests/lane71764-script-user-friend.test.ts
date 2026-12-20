@@ -17,6 +17,7 @@ import { createClient } from "@libsql/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { appSchemaBatches } from "@/lib/app-schema";
 import * as su from "../scripts/script-user.mjs";
+import { processEnv } from "./child-env";
 
 const root = path.resolve(__dirname, "..");
 const scratch = mkdtempSync(path.join(tmpdir(), "lb71764-"));
@@ -35,7 +36,7 @@ const REM_URL = `file:${path.join(scratch, "rem.db")}`;
 const APP_URL = `file:${path.join(scratch, "app.db")}`; // beside rem.db: the local rule
 const TEMPLATE = `file:${path.join(scratch, "{db}.db")}`;
 const storeUrl = (uid: string) => TEMPLATE.replace("{db}", `lb-u-${uid}`);
-const ENV = { OWNER_UID: OWNER, TURSO_DATABASE_URL: REM_URL, STORE_URL_TEMPLATE: TEMPLATE };
+const ENV = processEnv({ OWNER_UID: OWNER, TURSO_DATABASE_URL: REM_URL, STORE_URL_TEMPLATE: TEMPLATE });
 
 // Each user's own plays: A has three, B two, Rem one, so a count says whose store a script read.
 const PLAYS: Record<string, string[]> = {
@@ -164,8 +165,8 @@ describe("71740 A8: scriptUser resolves a friend through the app database", () =
 
   it("the mode: local files whenever TURSO_DATABASE_URL or APP_DATABASE_URL is a file, else the platform", () => {
     expect(su.scriptAppDb(ENV)).toEqual({ kind: "file", url: APP_URL });
-    expect(su.scriptAppDb({ TURSO_DATABASE_URL: "https://lazyboy-x.example", APP_DATABASE_URL: APP_URL })).toEqual({ kind: "file", url: APP_URL });
-    expect(su.scriptAppDb({ TURSO_DATABASE_URL: "https://lazyboy-x.example" })).toEqual({ kind: "platform" });
+    expect(su.scriptAppDb(processEnv({ TURSO_DATABASE_URL: "https://lazyboy-x.example", APP_DATABASE_URL: APP_URL }))).toEqual({ kind: "file", url: APP_URL });
+    expect(su.scriptAppDb(processEnv({ TURSO_DATABASE_URL: "https://lazyboy-x.example" }))).toEqual({ kind: "platform" });
   });
 });
 
@@ -192,7 +193,7 @@ describe("71740 A8: on Rem's terminal, the app database and the friend's store c
       return createClient({ url: APP_URL, intMode: "number" });
     },
   };
-  const remote = { OWNER_UID: OWNER, TURSO_DATABASE_URL: "https://lazyboy-remtbkv.example", TURSO_AUTH_TOKEN: "rem-token" };
+  const remote = processEnv({ OWNER_UID: OWNER, TURSO_DATABASE_URL: "https://lazyboy-remtbkv.example", TURSO_AUTH_TOKEN: "rem-token" });
 
   it("a friend: lazyboy-app read on a read-only token, their database on a full-access one", async () => {
     const user = await su.scriptUser(["--user", A], remote, {}, deps);
