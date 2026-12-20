@@ -76,7 +76,7 @@ async function freezeUnrecorded() {
   day(T0, 0.1);
   expect(await runBudgetChore(T0)).toMatch(/^normal/);
   day(T0 + 2 * DAY, 0.9, { record: true });
-  expect(await runBudgetChore(T0 + 2 * DAY)).toMatch(/^freeze: .*turso_rows_written 90% freeze.*\(record not stored\)$/);
+  expect(await runBudgetChore(T0 + 2 * DAY)).toMatch(/^freeze: .*turso_rows_written 90% freeze.*\(record not stored\); turso by database/); // 71767's line follows
   expect(S.meta).toBe("freeze");
   expect([...S.store.keys()]).toEqual(["2026-11-26"]);
 }

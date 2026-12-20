@@ -35,6 +35,8 @@ vi.mock("@/lib/app-db", () => ({
     app: { events: {}, stuckDeletions: 0, reconnect: 0, backoff: 0, removed: 0 },
   }),
   recordHealthRed: async () => {},
+  // No token row under another key (71765 F5's count, measured with the stubbed TOKEN_KEYS).
+  countTokenBlobsByKey: async () => ({}),
 }));
 vi.mock("@/lib/db", () => ({
   getBudgetMode: () => (sim.modeThrows ? Promise.reject(new Error("core store down")) : Promise.resolve(sim.stored)),
@@ -69,6 +71,8 @@ afterAll(() => {
 beforeEach(() => {
   Object.assign(sim, { modeThrows: false, recordThrows: false, stored: "normal", recorded: ["normal"] });
   setSecrets("zen-secret-71554", "ext-secret-71554");
+  // A first key, so 71765's token-key count (71736 F5) is measured, as health-4a.test.ts does.
+  vi.stubEnv("TOKEN_KEYS", `v1:${Buffer.alloc(32).toString("base64")}`);
 });
 afterEach(() => setSecrets(env.zen, env.ext));
 

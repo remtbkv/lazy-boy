@@ -81,7 +81,8 @@ describe("runBudgetChore when one store call fails", () => {
   it("names a record that did not land, and only then", async () => {
     expect(await runBudgetChore(NOW)).not.toMatch(/record not stored/);
     fail.recordDay = true;
-    expect(await runBudgetChore(NOW)).toMatch(/\(record not stored\)$/);
+    // 71767 (71738 row 6) appends the per-database reading after it.
+    expect(await runBudgetChore(NOW)).toMatch(/\(record not stored\); turso by database/);
   });
 });
 

@@ -95,7 +95,7 @@ describe("/api/cron/daily, the promises no test held (lane 70630)", () => {
     const body = (await res.json()) as { ok: boolean; chores: Record<string, string> };
     expect(body.ok).toBe(true);
     // Eight since lane 71750 row 8 added recordPlayerDay.
-    expect(Object.keys(body.chores)).toHaveLength(8);
+    expect(Object.keys(body.chores)).toHaveLength(9); // 71765 F5 adds rekeyTokens
   });
 
   it("D05: a quota_pace write that fails is the usage check's failure, not ok", async () => {

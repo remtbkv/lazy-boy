@@ -63,13 +63,15 @@ describe("71349-1: the stored-mode read rejected, no record, a measured dimensio
 
   it("a stored economy, unread, is taken as normal: the chore writes normal", async () => {
     const { out, after } = await bandRun("economy", true);
-    expect(out).toBe("normal: turso_rows_read 55% normal, turso_rows_written 0% normal (record not stored)");
+    // 71767 (71738 row 6) appends the per-database reading after the record's note.
+    expect(out.split("; turso by database")[0]).toBe("normal: turso_rows_read 55% normal, turso_rows_written 0% normal (record not stored)");
     expect(after).toBe("normal");
   });
 
   it("a stored freeze, unread, is taken as normal too", async () => {
     const { out, after } = await bandRun("freeze", true);
-    expect(out).toBe("normal: turso_rows_read 55% normal, turso_rows_written 0% normal (record not stored)");
+    // 71767 (71738 row 6) appends the per-database reading after the record's note.
+    expect(out.split("; turso by database")[0]).toBe("normal: turso_rows_read 55% normal, turso_rows_written 0% normal (record not stored)");
     expect(after).toBe("normal");
   });
 });

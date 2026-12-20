@@ -75,6 +75,8 @@ describe("/api/cron/health, the promises no test held (lane 70630)", () => {
   beforeEach(async () => {
     process.env.CRON_SECRET = "zen-secret";
     process.env.CRON_SECRET_EXT = "ext-secret";
+    // A first key, so 71765's token-key count (71736 F5) is measured, as health-4a.test.ts does.
+    vi.stubEnv("TOKEN_KEYS", `v1:${Buffer.alloc(32).toString("base64")}`);
     Object.assign(f, { captureDown: false, meterDown: false });
     await resetStore();
     await healthy();

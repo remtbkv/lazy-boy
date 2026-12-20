@@ -55,6 +55,6 @@ describe("/api/cron/daily holds its reply until daily_at has landed (lane 70162,
     const res = await call();
     const body = await res.json();
     // Eight since lane 71750 row 8 added recordPlayerDay.
-    expect(Object.keys(body.chores)).toHaveLength(8);
+    expect(Object.keys(body.chores)).toHaveLength(9); // 71765 F5 adds rekeyTokens
   });
 });
