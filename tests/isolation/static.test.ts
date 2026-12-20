@@ -149,7 +149,6 @@ describe("S3: db.ts exports no per-user function", () => {
     "payloadTzOffset",
     "pruneApiLog",
     "pruneClientMetrics",
-    "queueSpotifyLog",
     "readApiLogWindow",
     "readBudgetDay",
     "readDbReadings",

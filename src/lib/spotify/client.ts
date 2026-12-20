@@ -4,7 +4,8 @@
 import type { Paging } from "./types";
 import { countRpCall, extendCooldown } from "@/lib/app-db";
 import { quotaDay } from "@/lib/brake";
-import { getApiLogSummary, logSpotifyRequest, queueSpotifyLog } from "@/lib/db";
+import { telemetryHeld } from "@/lib/budget/telemetry-queue";
+import { getApiLogSummary, logSpotifyRequest } from "@/lib/db";
 import { reportIsolation } from "@/lib/isolation";
 import { afterResponse } from "@/lib/after-response";
 
@@ -95,7 +96,9 @@ export function spotifyCooldownMs(): number {
  *  is queued now and rides the meter's flush; otherwise it is written after the response, since a
  *  `void` insert is not sent before the handler returns (after-response.ts; lane 71758 merge). */
 function logCall(entry: Parameters<typeof logSpotifyRequest>[0]): void {
-  if (!queueSpotifyLog(entry)) afterResponse(() => logSpotifyRequest(entry));
+  // Held, logSpotifyRequest queues before its first await: no I/O to wait on.
+  if (telemetryHeld()) logSpotifyRequest(entry).catch(() => {});
+  else afterResponse(() => logSpotifyRequest(entry));
 }
 
 function reasonOf(text: string): string | null {

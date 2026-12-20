@@ -51,7 +51,7 @@ import {
 } from "@/lib/history-segments";
 import { isMode, type Mode } from "@/lib/budget/modes";
 import type { MeterSample } from "@/lib/budget/meter";
-import { deferTelemetry, telemetryHeld } from "@/lib/budget/telemetry-queue";
+import { deferTelemetry } from "@/lib/budget/telemetry-queue";
 import type { DbReading } from "@/lib/budget/db-usage";
 import {
   CALIBRATION,
@@ -4459,17 +4459,6 @@ export async function logSpotifyRequest(entry: {
   const client = await getTelemetryClient();
   await client.execute(stmt);
   if (prune) await pruneApiLog();
-}
-
-/** The api_log row queued on the meter's flush when a metered record holds telemetry
- *  (telemetry-queue.ts, lane 71734 R2): true, and no I/O; false, nothing done, when none does.
- *  The Spotify client asks it at the call, since its afterResponse write runs after the record
- *  has closed (lane 71758). */
-export function queueSpotifyLog(entry: Parameters<typeof logSpotifyRequest>[0]): boolean {
-  if (!telemetryHeld()) return false;
-  // logSpotifyRequest queues before its first await when telemetry is held: no I/O to wait on.
-  logSpotifyRequest(entry).catch(() => {});
-  return true;
 }
 
 /** Per-source Spotify traffic over the trailing window — the interpretable rollup /usage
