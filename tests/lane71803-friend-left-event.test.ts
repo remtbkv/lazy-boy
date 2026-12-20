@@ -15,11 +15,15 @@ let clock = T0;
 const q = async (sql: string, args: Record<string, string | number | null> = {}) => (await db.raw().execute({ sql, args })).rows;
 const events = async () => (await q("SELECT uid, code, at FROM events ORDER BY id")).map((r) => ({ ...r }));
 
+let destroyed: string[] = [];
 function deps(): DeletionDeps {
   return {
     exec: execDeletionStatements,
-    ownerOf: async (name) => (name === `lb-u-${B}` ? B : null),
-    destroy: async () => {},
+    databases: async () => [`lb-u-${B}`].filter((n) => !destroyed.includes(n)),
+    ownerOf: async (name) => (name === `lb-u-${B}` && !destroyed.includes(name) ? B : null),
+    destroy: async (name) => {
+      destroyed.push(name);
+    },
     telemetry: { deleteUser: async () => {}, appendLifecycle: async () => {} },
     now: () => clock,
     by: "test",
@@ -31,6 +35,7 @@ beforeEach(async () => {
   await getAppMeta("schema_version");
   vi.spyOn(console, "error").mockImplementation(() => {});
   clock = T0;
+  destroyed = [];
   await seedUser(db.raw(), { uid: A, status: "active", admin: true });
   await seedUser(db.raw(), { uid: B, status: "active", statusAt: T0 - 1000 });
 });
@@ -54,7 +59,7 @@ it("a friend's deletion records one friend-left event, across its retries, and t
 });
 
 it("a refused deletion records no friend-left event", async () => {
-  expect(await runDeletion(B, deps(), { status: "revoked", statusAt: T0 - 1000 })).toEqual({ kind: "refused", reason: "status" });
+  expect(await runDeletion(B, deps(), "revoked")).toEqual({ kind: "refused", reason: "status" });
   expect(await runDeletion(A, deps())).toEqual({ kind: "refused", reason: "admin" });
   expect(await events()).toEqual([]);
 });

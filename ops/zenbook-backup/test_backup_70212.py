@@ -165,10 +165,10 @@ class Turso(Base):
         with mock.patch.object(backup, "turso_counts", side_effect=[before or counts, after or counts]), \
                 mock.patch.object(backup.urllib.request, "urlopen", fake_urlopen):
             try:
-                return backup.turso("lazyboy", "https://stub.invalid", "stub", d, "remote:x",
+                return backup.turso("lazyboy", "https://lazyboy-stub.invalid", "stub", d, "remote:x",
                                     tb.keep(backup.CORE_ROWS, own_db=True)), counts
             finally:
-                self.assertEqual(seen, ["https://stub.invalid/dump"])
+                self.assertEqual(seen, ["https://lazyboy-stub.invalid/dump"])
                 os.remove(src)
 
     def test_a_friends_database_dumped_from_turso_is_never_uploaded(self):

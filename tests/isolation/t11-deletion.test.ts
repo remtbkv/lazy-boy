@@ -404,7 +404,7 @@ describe("T11: the checks before step 1 could not run", () => {
   const down = async (): Promise<never> => {
     throw new Error("503");
   };
-  const events = async () => q("SELECT uid, code, alarmed FROM events");
+  const events = async () => q("SELECT uid, code, alarmed FROM events ORDER BY id");
 
   it("a failed list or owner read changes nothing but one deletion-stalled event, which the run that starts clears", async () => {
     expect(await runDeletion(B, deps({ databases: down }))).toEqual({ kind: "pending", step: "check" });
@@ -413,7 +413,8 @@ describe("T11: the checks before step 1 could not run", () => {
     expect((await q("SELECT status, session_epoch FROM users WHERE uid = :u", { u: B }))[0]).toEqual({ status: "active", session_epoch: 0 });
     expect(await events()).toEqual([{ uid: B, code: "deletion-stalled", alarmed: 0 }]);
     expect(await runDeletion(B, deps())).toEqual({ kind: "pending", step: "window" });
-    expect(await events()).toEqual([]);
+    // Step 1 records friend-left (lane 71803, finding 71802-1) as it clears the stalled event.
+    expect(await events()).toEqual([{ uid: B, code: "friend-left", alarmed: 0 }]);
   });
 
   it("an event a health check has reported stays; a row already deleting answers pending destroy and records none", async () => {
@@ -421,7 +422,10 @@ describe("T11: the checks before step 1 could not run", () => {
     await q("UPDATE events SET alarmed = 1");
     expect(await runDeletion(B, deps({ destroy: down }))).toEqual({ kind: "pending", step: "destroy" });
     expect(await runDeletion(B, deps({ databases: down }))).toEqual({ kind: "pending", step: "destroy" });
-    expect(await events()).toEqual([{ uid: B, code: "deletion-stalled", alarmed: 1 }]);
+    expect(await events()).toEqual([
+      { uid: B, code: "deletion-stalled", alarmed: 1 },
+      { uid: B, code: "friend-left", alarmed: 0 },
+    ]);
     clock = T0 + LEASE_WINDOW_MS;
     expect(await runDeletion(B, deps())).toEqual({ kind: "done" });
   });

@@ -21,11 +21,13 @@ class Base(unittest.TestCase):
 
     def rclone_stub(self, copy_rc=0):
         """Replace setUp's rclone with one that appends its arguments to rclone.args (one JSON list a
-        line) and, for copy, uploads as before or exits `copy_rc`."""
+        line) and, for copy, uploads as before or exits `copy_rc`. lsf names one copy inside the
+        retention, so prune's delete runs (lane 71803, finding 71802-2)."""
         self.args = os.path.join(self.tmp.name, "rclone.args")
         rclone = os.path.join(self.tmp.name, "bin", "rclone")
         with open(rclone, "w") as f:
             f.write('#!/bin/sh\n%s -c \'import json,sys; print(json.dumps(sys.argv[1:]))\' "$@" >> "%s"\n'
+                    '[ "$1" = lsf ] && { echo fresh.db.gz; exit 0; }\n'
                     '[ "$1" = copy ] || exit 2\n[ %d = 0 ] || { echo upload refused >&2; exit %d; }\n'
                     'cp "$2" "%s/"\n' % (os.path.realpath(sys.executable), self.args,
                                          copy_rc, copy_rc, self.remote))
@@ -78,7 +80,8 @@ class Retention(Base):
         self.rclone_stub()
         with mock.patch.object(backup, "HOME", self.tmp.name):
             backup.prune("x", self.raw("snapshots"), "remote:y", 45)
-        self.assertEqual(self.rclone_calls(), [["delete", "remote:y", "--min-age", "45d"]])
+        self.assertEqual(self.rclone_calls(), [["lsf", "--files-only", "--max-age", "45d", "remote:y"],
+                                               ["delete", "remote:y", "--min-age", "45d"]])
 
     def test_main_prunes_each_remote_at_its_listed_retention(self):
         # X28, X31: every job prunes its own remote; ADMIN_KEEP and APP_KEEP give the two Turso
