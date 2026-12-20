@@ -237,7 +237,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### GET /api/cron/sync
 
-- File: `src/app/api/cron/sync/route.ts`. Gate today: `src/lib/sync/tick.ts:445`.
+- File: `src/app/api/cron/sync/route.ts`. Gate today: `src/lib/sync/tick.ts:449`.
 - Does, when allowed: the tick, at most one per 45 s whoever calls (app_meta.tick_at): the claim of every due user, each one's /me/player probe and, when the policy says so, a recently-played harvest with that user's own grant into their own plays; one library rescan; the daily chores when daily_at is over 26 h old.
 - Calls (from the source): via `runDailyChores`, `adminStore`, `runTick`, `liveTickDeps`.
 - `anon`: D — cronCaller() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $CRON_SECRET` (the Zenbook) or `Bearer $CRON_SECRET_EXT` (cron-job.org), timing-safe, an unset secret matching nobody; a cookie is not a secret; no header → 401
@@ -472,7 +472,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action logout
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:78`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:79`.
 - Does, when allowed: bumps the gated user's session_epoch and deletes their token row (account.ts, awaited), then this browser's cookie; /signed-out.
 - Calls (from the source): via `logOutFrom`, `signOut`, `logOutGate`.
 - `anon`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `forged`: D — the session gate refuses → logOutFrom ends nothing; only this browser's cookie is cleared (→ /signed-out)
@@ -482,9 +482,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action disconnectAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:89`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:90`.
 - Does, when allowed: removes the gated user's account through the deletion job (account.ts disconnect): the typed word, a sign-in within 10 minutes, never the admin.
-- Calls (from the source): via `disconnect`, `disconnectError`, `signOut`, `deleteAccount`, `gateFromSession`.
+- Calls (from the source): via `disconnect`, `disconnectError`, `signOut`, `deleteAccount`, `expireUserCache`, `gateFromSession`.
 - `anon`: D — the session gate refuses → { ok: false } before anything is read
 - `rem`: D — decision 21 as ruled: nothing deletes Rem's data; disconnect() refuses the admin before the deletion job, with the word typed and a fresh sign-in
 - `friendA`, `friendB`: I — a friend's own account only (the job takes only the caller's uid's databases, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>`); the harness runs SIGNUPS=owner, so the identity read refuses the cookie
@@ -502,7 +502,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action mergeAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:160`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:168`.
 - Does, when allowed: creates a playlist from several on Rem's account; records it in playlists.
 - Calls (from the source): store `forUser`; Spotify `mergePlaylists`; via `requireActionUser`, `getSpotify`, `allowUserCall`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -515,7 +515,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action saveQueueAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:266`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:274`.
 - Does, when allowed: reads Rem's queue and saves it as a new playlist; records it.
 - Calls (from the source): store `forUser`; Spotify `saveQueue`; via `getValidAccessTokenFor`, `requireActionUser`, `getSpotify`, `spotifyClient`, `spotifyCooldownMs`, `getAppMeta`, `allowUserCall`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -528,7 +528,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action subtractPreviewAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:343`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:351`.
 - Does, when allowed: reads cached (or live) tracks of the named playlists; returns the set difference.
 - Calls (from the source): store `forUser`; Spotify `playlistTracks`; via `requireActionUser`, `getSpotify`, `intersect`, `keyOf`, `subtract`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -541,7 +541,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action saveCompareDiffAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:388`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:396`.
 - Does, when allowed: creates a playlist on Rem's account from the given uris; records it.
 - Calls (from the source): store `forUser`; Spotify `createFromUris`; via `requireActionUser`, `getSpotify`, `allowUserCall`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -554,7 +554,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action addToQueueAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:414`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:422`.
 - Does, when allowed: adds a track to Rem's playback queue.
 - Calls (from the source): Spotify `addToQueue`; via `requireActionUser`, `getSpotify`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -567,7 +567,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action playTrackAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:432`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:440`.
 - Does, when allowed: starts a track on Rem's active device.
 - Calls (from the source): Spotify `playTracks`; via `requireActionUser`, `getSpotify`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -580,7 +580,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action playFromPlaylistAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:454`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:462`.
 - Does, when allowed: starts a playlist at a track on Rem's device.
 - Calls (from the source): Spotify `playContext`; via `requireActionUser`, `getSpotify`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -593,7 +593,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action saveToLikedAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:506`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:514`.
 - Does, when allowed: saves a track to Rem's Liked Songs.
 - Calls (from the source): Spotify `saveTrack`; via `requireActionUser`, `getSpotify`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -606,7 +606,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action removeFromPlaylistAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:532`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:540`.
 - Does, when allowed: removes a track from one of Rem's playlists; rewrites the cached copy.
 - Calls (from the source): store `forUser`; Spotify `playlist`, `playlistTracks`, `removeFromPlaylist`; via `requireActionUser`, `getSpotify`, `reinsertPositions`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -619,7 +619,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action playerSetPlayingAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:647`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:655`.
 - Does, when allowed: pauses or resumes Rem's playback.
 - Calls (from the source): Spotify `resumePlayback`, `pausePlayback`; via `requireActionUser`, `getSpotify`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -632,7 +632,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action playPlaylistTrackAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:647`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:655`.
 - Does, when allowed: plays a track within a playlist on Rem's device.
 - Calls (from the source): Spotify `playContext`; via `requireActionUser`, `getSpotify`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -645,7 +645,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action resumePlaylistAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:702`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:710`.
 - Does, when allowed: reads the playlist's cached order and Rem's plays in it; starts playback after the last one.
 - Calls (from the source): store `forUser`; Spotify `playlistTracks`, `playContext`; via `requireActionUser`, `getSpotify`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -658,7 +658,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action startCleanAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:197`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:205`.
 - Does, when allowed: dedupes a playlist into a new one on Rem's account (and a backup); takes a clean:<id> lock; a background reconcile task.
 - Calls (from the source): store `forUser`; via `getValidAccessTokenFor`, `readSpotifyAccessToken`, `requireActionUser`, `spotifyClient`, `runTask`, `taskDone`, `cleanPhase1`, `reconcileClean`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read
@@ -671,7 +671,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action trackMenuAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:480`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:488`.
 - Does, when allowed: looks a track up by name and artist in Rem's library, with the playlists that hold it.
 - Calls (from the source): store `forUser`; via `requireActionUser`.
 - `anon`: D — requireActionUser: no session → { ok: false } before any read

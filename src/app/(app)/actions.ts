@@ -10,6 +10,7 @@ import { requireActionUser } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
 import { LEASE_WINDOW_MS } from "@/lib/deletion";
 import { deleteAccount } from "@/lib/deletion-runtime";
+import { expireUserCache } from "@/lib/user-cache";
 import { gateFromSession, logOutGate } from "@/lib/session-gate";
 import { spotifyClient, spotifyCooldownMs, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
 import { intersect, keyOf, reinsertPositions, subtract } from "@/lib/spotify/domain";
@@ -100,6 +101,13 @@ export async function disconnectAction(formData: FormData): Promise<{ ok: false;
   const error = disconnectError(r.outcome);
   if (error) return { ok: false, error };
   after(async () => {
+    // The first Data Cache purge now, not at the next daily run (lane 71727 row 5, /privacy's
+    // purge sentence); the daily chores repeat it while the `deleted` row is kept (purgeDeparted).
+    try {
+      expireUserCache(g.gate.uid);
+    } catch (e) {
+      console.error(`[disconnect] Data Cache purge: ${String(e).split(g.gate.uid).join("<uid>")}`);
+    }
     await new Promise((res) => setTimeout(res, LEASE_WINDOW_MS + 2_000));
     await deleteAccount(g.gate.uid).catch((e) => console.error(`[disconnect] retry: ${String(e)}`));
   });
