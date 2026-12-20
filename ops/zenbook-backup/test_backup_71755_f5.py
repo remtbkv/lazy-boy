@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lane 71755, finding 71737 F5, over test_backup.py's fixtures (a fake Turso, a fake rclone,
+"""Lane 71755, finding 71737 F5, over test_backup_run.py's fixtures (a fake Turso, a fake rclone,
 a throwaway HOME).
 
 F5: a run killed between a dump and the filter left the unfiltered raw copy (`<name>-<stamp>.db`,
@@ -9,12 +9,12 @@ every friend's rows) or a count file (`.check`) on the Zenbook, and no later run
 """
 import os, sqlite3, unittest
 
-import test_backup as tb
-from test_backup import ADMIN, FRIEND, rows
+import test_backup_run as tb
+from test_backup_run import ADMIN, FRIEND, rows
 
 
 class Harness(unittest.TestCase):
-    """test_backup.BackupTest's fixtures and helpers, without its tests (a subclass would run them again)."""
+    """test_backup_run.BackupTest's fixtures and helpers, without its tests (a subclass would run them again)."""
     setUp = tb.BackupTest.setUp
     tearDown = tb.BackupTest.tearDown
     backup_env = tb.BackupTest.backup_env
