@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   states: [] as unknown[], // per useState call, in order: progress, travel, focused
   refs: [] as unknown[], // per useRef call, in order: wrapRef, inputRef, blurTimer
   setters: [] as [number, unknown][],
+  sub: null as null | ((cb: () => void) => () => void), // lane 71650 (71359-3): the store's subscribe
 }));
 
 vi.mock("react", async (orig) => {
@@ -29,7 +30,10 @@ vi.mock("react", async (orig) => {
       const i = s++ % 3;
       return [h.states[i] ?? init, (v: unknown) => void h.setters.push([i, v])];
     },
-    useSyncExternalStore: () => h.phone,
+    useSyncExternalStore: (sub: (cb: () => void) => () => void) => {
+      h.sub = sub;
+      return h.phone;
+    },
   };
 });
 
@@ -87,6 +91,7 @@ beforeEach(() => {
   h.states = [];
   h.refs = [];
   h.setters = [];
+  h.sub = null;
   scroll = null;
   rafs = [];
 });
@@ -166,6 +171,26 @@ describe("70213: search-island docking", () => {
     const { tree, els } = island({ stayDocked: true });
     expect(rootClass(tree)).not.toContain("top-2");
     expect(button(els, "Leave search")).toBeUndefined();
+  });
+
+  // Lane 71650, finding 71359-3: `phone` follows the 639.98px query as it changes (rotation,
+  // window resize), through the store's subscribe: one "change" listener, removed by its cleanup.
+  it("the phone store listens for the width query's change and stops on cleanup", () => {
+    const win = stubWindow(0);
+    const added: [string, string, unknown][] = [];
+    const removed: [string, string, unknown][] = [];
+    win.matchMedia = ((q: string) => ({
+      matches: false,
+      addEventListener: (t: string, fn: unknown) => void added.push([q, t, fn]),
+      removeEventListener: (t: string, fn: unknown) => void removed.push([q, t, fn]),
+    })) as never;
+    island();
+    const cb = () => {};
+    const stop = h.sub!(cb);
+    expect(added).toEqual([["(max-width: 639.98px)", "change", cb]]);
+    expect(removed).toEqual([]);
+    stop();
+    expect(removed).toEqual([["(max-width: 639.98px)", "change", cb]]);
   });
 });
 
