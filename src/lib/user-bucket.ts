@@ -8,7 +8,9 @@
 import "server-only";
 import type { Uid } from "@/lib/identity";
 
-type Window = { start: number; count: number };
+// Each window keeps its own length, and the prune reads it: pruning by the caller's length let any
+// 60-s limit's call wipe Save Queue's five-minute windows after 60 s (lane 71751 B1).
+type Window = { start: number; count: number; windowMs: number };
 const windows = new Map<string, Window>();
 
 /** True when this call fits in `uid`'s window for `name`; false means refuse it. */
@@ -16,8 +18,8 @@ export function allowUserCall(name: string, uid: Uid, now: number, limit: number
   const key = `${name}:${uid}`;
   const w = windows.get(key);
   if (!w || now - w.start >= windowMs) {
-    for (const [k, x] of windows) if (now - x.start >= windowMs) windows.delete(k);
-    windows.set(key, { start: now, count: 1 });
+    for (const [k, x] of windows) if (now - x.start >= x.windowMs) windows.delete(k);
+    windows.set(key, { start: now, count: 1, windowMs });
     return true;
   }
   if (w.count >= limit) return false;
