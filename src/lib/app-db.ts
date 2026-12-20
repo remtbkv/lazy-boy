@@ -1326,6 +1326,16 @@ export async function decideDeadGrant(uid: Uid | string, now: number): Promise<G
   return verdict;
 }
 
+/** Log out's verdict for a session whose grant is already dead (Rem, Dec 19, 4:40 AM; lane 71791 For Rem 1 with
+ *  lane 71749 F10): decideDeadGrant while the token row still dates the grant, since Log out deletes that row and a
+ *  verdict read after it says expired and keeps the account. Only for a user still needs_reconnect, so a verdict the
+ *  failure already wrote is not written twice. Null when there was nothing to decide. */
+export async function decideDeadGrantAtLogOut(uid: Uid | string, now: number): Promise<GrantVerdict | null> {
+  const r = await one({ sql: "SELECT status FROM users WHERE uid = :uid", args: { uid } });
+  if (r.rows[0]?.status !== "needs_reconnect") return null;
+  return decideDeadGrant(uid, now);
+}
+
 /** The request path's and the tick token read's hook (token-core.ts onDeadGrant): stop the user,
  *  then the verdict, only when this failure is the one that stopped them. */
 export async function stopDeadGrant(uid: Uid | string, now: number): Promise<void> {

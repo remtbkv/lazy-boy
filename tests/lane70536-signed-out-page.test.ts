@@ -11,15 +11,13 @@
 // browser and the capture, so its page says "every browser" and this file now expects it.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   signOut: vi.fn(async (_opts?: { redirectTo?: string }) => {}),
-  auth: vi.fn(async () => {
-    throw new Error("the signed-out page called auth()");
-  }),
+  // Lane 71786 F8 (land 71758): the page reads the session to send a signed-in browser to /home; none here.
+  auth: vi.fn(async () => null),
   after: [] as Array<() => unknown>,
 }));
 
@@ -62,7 +60,7 @@ describe("70461-1: Log out lands on a page that says recording stopped", () => {
 
   it("renders with no session, says recording stopped, and links to /login", async () => {
     const { default: SignedOutPage } = await import("@/app/(auth)/signed-out/page");
-    const html = renderToStaticMarkup(createElement(SignedOutPage));
+    const html = renderToStaticMarkup(await SignedOutPage());
     const text = html.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
 
     expect(text).toContain("stopped recording your listening history");
@@ -70,6 +68,6 @@ describe("70461-1: Log out lands on a page that says recording stopped", () => {
     expect(text).toContain("Your history so far is kept");
     // True on production, whose Log out ends every browser (see the header); main left it out while 70461-3 was open.
     expect(text).toContain("every browser");
-    expect(h.auth).not.toHaveBeenCalled();
+    expect(h.auth).toHaveBeenCalled();
   });
 });

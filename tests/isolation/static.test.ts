@@ -281,6 +281,8 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     // invalid_grant (§5.4): the stop, steps 3-5 at the failure (decideDeadGrant, stopDeadGrant; lane 71808), the read, the revocation;
     // each takes one uid (t14-invalid-grant.test.ts).
     "decideDeadGrant (function)",
+    // Log out's verdict for a grant already dead (Rem, Dec 19, 4:40 AM; land 71758).
+    "decideDeadGrantAtLogOut (function)",
     "markGrantDead (function)",
     "markRevoked (function)",
     "readGrantCase (function)",

@@ -37,7 +37,7 @@ export function sessionFields(
 
 export type Gate = { uid: Uid; admin: boolean };
 export type GateResult =
-  | { kind: "allowed"; gate: Gate }
+  | { kind: "allowed"; gate: Gate; deadGrant?: true }
   | { kind: "refused"; deadGrant?: true }
   | { kind: "unavailable" };
 
@@ -62,7 +62,7 @@ export function gateFromSession(session: Session | null): GateResult {
 export function logOutGate(session: Session | null): GateResult {
   const g = gateFromSession(session);
   if (g.kind === "refused" && g.deadGrant && session && isUidShape(session.uid)) {
-    return { kind: "allowed", gate: { uid: mintUid(session.uid), admin: session.admin === true } };
+    return { kind: "allowed", gate: { uid: mintUid(session.uid), admin: session.admin === true }, deadGrant: true };
   }
   return g;
 }

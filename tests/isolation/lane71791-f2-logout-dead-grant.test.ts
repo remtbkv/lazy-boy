@@ -69,7 +69,9 @@ describe("Log out with a dead grant (lane 71786 F2)", () => {
   it("control: A's session is the dead-grant refusal, A's row needs_reconnect with its token row kept", async () => {
     const { requireUser } = await import("@/lib/require-user");
     expect(await requireUser()).toMatchObject({ kind: "refused", deadGrant: true });
-    expect(await rowOf(A)).toEqual({ status: "needs_reconnect", epoch: 0, tokenRows: 1 });
+    // Land 71758: the dead refresh this request met discarded A's token row (token-core deadGrant, after the
+    // failure's own verdict, lane 71808); the port line kept it for the tick's confirmation.
+    expect(await rowOf(A)).toEqual({ status: "needs_reconnect", epoch: 0, tokenRows: 0 });
   });
 
   it("ends A's sessions and drops A's token row, as /signed-out then says", async () => {
@@ -80,8 +82,10 @@ describe("Log out with a dead grant (lane 71786 F2)", () => {
     expect(out).toMatchObject({ kind: "redirect" });
     expect(after.epoch).toBe(before.epoch + 1);
     expect(after.tokenRows).toBe(0);
-    // Log out deletes nothing else: A's row stays, and Rem's session and token are untouched.
-    expect(after.status).toBe("needs_reconnect");
+    // Log out deletes nothing else: A's row stays, and Rem's session and token are untouched. Land 71758 (Rem, Dec 19,
+    // 4:40 AM): the dead grant's verdict is written at Log out, before the token row goes; A's grant is young, so
+    // revoked (deleted on day 4, tests/isolation/lane71758-logout-dead-grant-verdict.test.ts).
+    expect(after.status).toBe("revoked");
     expect(await rowOf(process.env.OWNER_UID as string)).toEqual({ status: "active", epoch: 0, tokenRows: 1 });
   });
 });

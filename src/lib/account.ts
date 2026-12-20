@@ -7,7 +7,7 @@
 //     word typed and a sign-in within the last 10 minutes; never the admin (decision 21 as ruled:
 //     nothing ever deletes Rem's data).
 import "server-only";
-import { endSessionsAndCapture } from "@/lib/app-db";
+import { decideDeadGrantAtLogOut, endSessionsAndCapture } from "@/lib/app-db";
 import { forUser } from "@/lib/db";
 import type { DeletionOutcome } from "@/lib/deletion";
 import { deleteAccount } from "@/lib/deletion-runtime";
@@ -31,7 +31,11 @@ export async function logOutEverywhere(gate: Gate): Promise<void> {
  *  kept, so it has both left to end. */
 export async function logOutFrom(g: GateResult): Promise<void> {
   if (g.kind === "unavailable") throw new Error("log out: the identity check could not run, so nothing was ended; try again");
-  if (g.kind === "allowed") await logOutEverywhere(g.gate);
+  if (g.kind !== "allowed") return;
+  // A grant already dead: its verdict first, while the token row Log out deletes still dates the grant, so a friend
+  // who removed the app at Spotify is deleted on day 4 as the failure's own verdict would (Rem, Dec 19, 4:40 AM).
+  if (g.deadGrant) await decideDeadGrantAtLogOut(g.gate.uid, Date.now());
+  await logOutEverywhere(g.gate);
 }
 
 export type DisconnectRefusal = "admin" | "word" | "stale";
