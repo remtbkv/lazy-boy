@@ -2,8 +2,8 @@
 // C1 and C2; Developer Policy II.4 and II.5; Design & Branding guidelines "Attribution", "Using our
 // logo" and "Linking to Spotify"; docs/design/directions/COMMON.md §3).
 //
-// The two files are Spotify's own, unmodified, white for the dark header. Neither is in the repo yet:
-// a lane may not fetch them, so Rem saves them from Spotify's downloads under these names:
+// The two files are Spotify's own, unmodified, white for the dark header. A lane may not fetch them:
+// Rem saved them from Spotify's downloads, and they are in public/ byte for byte (Dec 20, 2026):
 //   public/spotify-logo-white.svg  Full_Logo_White_RGB.svg from
 //     https://developer.spotify.com/images/guidelines/design/2024-spotify-full-logo.zip
 //   public/spotify-icon-white.svg  Primary_Logo_White_RGB.svg from
