@@ -55,7 +55,7 @@ export function gateFromSession(session: Session | null): GateResult {
 }
 
 /** Log out's gate: gateFromSession, except that a session whose Spotify grant is gone is its own
- *  user's to end. The identity check allowed it (needs_reconnect still signs in), its epoch has not
+ *  user's to end. The identity check allowed it (needs_reconnect and revoked still sign in), its epoch has not
  *  moved and its token row is kept for the tick's confirmation, so refusing it ended nothing while
  *  /signed-out said every browser was signed out and the history kept (lane 71786 F2). Every other
  *  entry point keeps refusing it. */

@@ -68,8 +68,11 @@ export type IdentityVerdict =
   | { kind: "refused"; reason: RefuseReason }
   | { kind: "unavailable" };
 
-// needs_reconnect still signs in: the page gates send a dead grant to /reconnect (§5.4).
-const SIGNED_IN_STATUSES = new Set(["active", "needs_reconnect"]);
+// needs_reconnect still signs in: the page gates send a dead grant to /reconnect (§5.4). So does
+// revoked: its token row is gone (token-core.ts deadGrant), so every gate refuses it as a dead
+// grant and the pages explain it at /reconnect, where a sign-in before day 4 keeps the friend's
+// data; refused here, it was sent to /login as signed out (finding 71762-1).
+const SIGNED_IN_STATUSES = new Set(["active", "needs_reconnect", "revoked"]);
 
 /** The check every request makes before it can read user data (§5.1). Refused signs the
  *  request out; unavailable (the lookup threw) keeps the cookie but yields no uid, so nothing

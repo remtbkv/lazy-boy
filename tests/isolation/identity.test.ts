@@ -89,13 +89,16 @@ describe("checkIdentity", () => {
     expect(await checkIdentity(future, lookup, opts)).toEqual({ kind: "refused", reason: "expired" });
   });
 
-  it("refuses every status but active and needs_reconnect", async () => {
-    for (const status of ["disabled", "deleting", "deleted", "removed", "revoked", "dormant", "invited", "provisioning"]) {
+  it("refuses every status but active, needs_reconnect and revoked", async () => {
+    for (const status of ["disabled", "deleting", "deleted", "removed", "dormant", "invited", "provisioning"]) {
       const l: IdentityLookup = async () => ({ status, sessionEpoch: 0, isAdmin: false });
       expect(await checkIdentity(fresh(B, 0), l, opts)).toEqual({ kind: "refused", reason: "status" });
     }
     const nr: IdentityLookup = async () => ({ status: "needs_reconnect", sessionEpoch: 0, isAdmin: false });
     expect((await checkIdentity(fresh(B, 0), nr, opts)).kind).toBe("allowed");
+    // A revoked friend signs in as needs_reconnect does, so the gates send them to /reconnect (71762-1).
+    const rv: IdentityLookup = async () => ({ status: "revoked", sessionEpoch: 0, isAdmin: false });
+    expect((await checkIdentity(fresh(B, 0), rv, opts)).kind).toBe("allowed");
   });
 
   it("SIGNUPS=owner refuses a non-admin's live cookie and keeps the admin's", async () => {
