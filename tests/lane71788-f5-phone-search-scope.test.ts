@@ -101,8 +101,15 @@ vi.mock("@/lib/search-cache", () => ({
   libraryOk: () => true,
   readStored: async () => null,
   writeStored: async () => {},
+  // Land 71758: converge's den-home reads each copy through PayloadCopy.
+  PayloadCopy: class {
+    read = async () => null;
+    fetch = () => Promise.resolve(H.libBody);
+  },
 }));
-vi.mock("@/lib/search-pair", () => ({
+// Land 71758: the real SearchPair runs the pair, as the port line's den-home ran it inline.
+vi.mock("@/lib/search-pair", async (orig) => ({
+  ...(await orig<typeof import("@/lib/search-pair")>()),
   SegmentHistory: class {
     constructor(d: { manifest: unknown }) {
       H.manifest = JSON.stringify(d.manifest);
