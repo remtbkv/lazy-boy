@@ -28,6 +28,15 @@ export function setTelemetryHold(hold: (() => boolean) | null): void {
 
 /** Queue `stmt` for the meter's next flush; false when no flush is coming, and the caller
  *  writes it now. Never throws. */
+/** Whether a row written now would be queued (a metered record of the running work is open). */
+export function telemetryHeld(): boolean {
+  try {
+    return !!q.hold?.();
+  } catch {
+    return false;
+  }
+}
+
 export function deferTelemetry(stmt: InStatement): boolean {
   try {
     if (!q.hold?.()) return false;

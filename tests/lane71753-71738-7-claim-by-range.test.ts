@@ -37,7 +37,9 @@ let db: ReturnType<typeof freshAppDb>;
 
 /** The query plan's detail lines for `sql`, its parameters bound to NULL. */
 async function plan(sql: string): Promise<string[]> {
-  const names = [...new Set(sql.match(/:[a-z]+/g) ?? [])];
+  // Named parameters outside quoted literals (converge/final's statements quote keys such as
+  // 'deletion_hold:', lane 71758).
+  const names = [...new Set(sql.replace(/'[^']*'/g, "''").match(/:[A-Za-z_][A-Za-z0-9_]*/g) ?? [])];
   const args = Object.fromEntries(names.map((n) => [n.slice(1), null]));
   return (await db.raw().execute({ sql: `EXPLAIN QUERY PLAN ${sql}`, args })).rows.map((r) => String(r.detail));
 }
@@ -68,7 +70,8 @@ describe("71738 row 7: the claim reads by range, events by its index", () => {
     hooks.sql.length = 0;
     const claim = await app.claimDueUsers({ tick: "t1", now: NOW, signups: "invite" });
     expect(claim.cooldowns).toEqual({ player: NOW + 60_000, "recently-played": NOW + 120_000 });
-    const read = hooks.sql.find((s) => /FROM app_meta WHERE key/.test(s) && /cooldown/.test(s))!;
+    // The range read itself: converge/final's claim view also reads one cooldown key by equality (lane 71758).
+    const read = hooks.sql.find((s) => /FROM app_meta WHERE key >= 'cooldown:'/.test(s))!;
     expect(read).toBeDefined();
     const p = await plan(read);
     expect(p.join(" | ")).toMatch(/SEARCH app_meta USING INDEX sqlite_autoindex_app_meta_1 \(key>\? AND key<\?\)/);

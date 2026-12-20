@@ -81,8 +81,10 @@ beforeEach(async () => {
   hooks.tasks.length = 0;
   await resetStore();
   await rawClient();
-  // As if a flush just ran: the meter's own rows stay pending, only the queue is written.
-  appMeter.reset(Date.now());
+  // As if a flush just ran: the meter's own rows stay pending, only the queue is written. An hour
+  // ahead, so converge/final's trailing flush (lane 7647 F5) finds nothing due within a
+  // function's limit and returns at once (lane 71758, as 53acdea9 did for the R0 test).
+  appMeter.reset(Date.now() + 3_600_000);
   vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
   resetSent();
 });

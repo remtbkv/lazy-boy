@@ -7,6 +7,7 @@ import { quotaDay } from "@/lib/brake";
 import { getApiLogSummary, logSpotifyRequest } from "@/lib/db";
 import { reportIsolation } from "@/lib/isolation";
 import { afterResponse } from "@/lib/after-response";
+import { telemetryHeld } from "@/lib/budget/telemetry-queue";
 
 const BASE = "https://api.spotify.com/v1";
 const MAX_RETRIES = 3;
@@ -91,6 +92,15 @@ export function spotifyCooldownMs(): number {
 
 /** The 429 body's `reason` (`{"error":{"status":429,"message":…,"reason":"QUOTA_EXCEEDED"}}`),
  *  which nothing read before Phase 3 (01c S4). Null when the body names none. */
+/** One api_log row for a call. Inside a metered record (telemetry-queue.ts, lane 71734 R2) the row
+ *  is queued now and rides the meter's flush; otherwise it is written after the response, since a
+ *  `void` insert is not sent before the handler returns (after-response.ts). logSpotifyRequest
+ *  queues before its first await, so the queued call does no I/O (lane 71758 merge). */
+function logCall(entry: Parameters<typeof logSpotifyRequest>[0]): void {
+  if (telemetryHeld()) void logSpotifyRequest(entry).catch(() => {});
+  else afterResponse(() => logSpotifyRequest(entry));
+}
+
 function reasonOf(text: string): string | null {
   try {
     const r = (JSON.parse(text) as { error?: { reason?: unknown } })?.error?.reason;
@@ -236,7 +246,7 @@ export class HttpClient {
         });
       } catch (e) {
         // Log the failed attempt too (network error / timeout), then retry or surface it.
-        afterResponse(() => logSpotifyRequest({ method, path, status: 0, retryAfter: null, source: this.source, uid: this.owner }));
+        logCall({ method, path, status: 0, retryAfter: null, source: this.source, uid: this.owner });
         // Never blind-retry a POST: a timeout doesn't mean Spotify didn't apply it, and
         // POSTs here aren't idempotent (add items again = duplicate tracks; create
         // playlist again = a second playlist; next/previous again = double skip).
@@ -269,9 +279,7 @@ export class HttpClient {
       // A 429's reason, read from a copy so the caller still gets the body (PLAN §4.3: api_log
       // + reason, which is how §7.9 finds out how the quota is counted).
       const reason = res.status === 429 ? reasonOf(await res.clone().text().catch(() => "")) : null;
-      afterResponse(() =>
-        logSpotifyRequest({ method, path, status: res.status, retryAfter: rawRetryAfter, source: this.source, uid: this.owner, reason }),
-      );
+      logCall({ method, path, status: res.status, retryAfter: rawRetryAfter, source: this.source, uid: this.owner, reason });
 
       // Rate limited: respect Retry-After (capped per-wait) and retry. Interactive
       // callers give up quickly (UI degrades); patient callers ride it out.
