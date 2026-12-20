@@ -26,7 +26,12 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ReadOnlyPaths=%h/lazyboy-tick
-InaccessiblePaths=-/mnt -/run/WSL
+# WSL: /mnt/c is 0777 to every account, so /mnt is an empty read-only tmpfs here. On the Zenbook
+# /etc/resolv.conf links to /mnt/wsl/resolv.conf, so that one file is bound back: with /mnt
+# inaccessible every lookup failed EAI_AGAIN and no lease ever answered (lane 71774).
+TemporaryFileSystem=/mnt:ro
+BindReadOnlyPaths=-/mnt/wsl/resolv.conf
+InaccessiblePaths=-/run/WSL
 
 [Install]
 WantedBy=default.target
