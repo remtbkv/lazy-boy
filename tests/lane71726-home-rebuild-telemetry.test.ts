@@ -36,6 +36,7 @@ vi.mock("@/lib/db", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   forUser: () => ({
     getHomePayload: async () => null,
+    getCurrentHomePayload: async () => null,
     getHistoryManifest: async () => null,
     getDailyStats: async () => [],
     getAllTimeStats: async () => ({ plays: 0, songs: 0 }),

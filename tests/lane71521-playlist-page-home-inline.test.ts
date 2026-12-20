@@ -73,6 +73,9 @@ vi.mock("@/lib/db", async (importOriginal) => {
     getHomePayload: async () => {
       throw new Error("store hiccup");
     },
+    getCurrentHomePayload: async () => {
+      throw new Error("store hiccup");
+    },
     getHistoryManifest: async () => null,
     getCaptureHealth: async () => null,
     getDailyStats: async (tz: number, days: number) => {

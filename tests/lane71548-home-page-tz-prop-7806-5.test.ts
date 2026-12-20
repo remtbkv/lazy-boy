@@ -36,6 +36,13 @@ vi.mock("@/lib/db", async (importOriginal) => {
       initialTracks: [],
       tzOffsetMinutes: state.payloadTz,
     }),
+    getCurrentHomePayload: async () => ({
+      daily: [{ day: "2026-12-18", plays: 1, uniqueTracks: 1, durationMs: 1 }],
+      allTime: { plays: 1, durationMs: 1, since: "2026-01-01" },
+      initialDay: "2026-12-18",
+      initialTracks: [],
+      tzOffsetMinutes: state.payloadTz,
+    }),
     getHistoryManifest: async () => null,
     getCaptureHealth: async () => null,
     getUserTzOffset: async () => {

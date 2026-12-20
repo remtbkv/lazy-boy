@@ -46,6 +46,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/db")>();
   const store = {
     getHomePayload: () => state.payload(),
+    getCurrentHomePayload: () => state.payload(),
     getHistoryManifest: () => state.manifest(),
     getDailyStats: async (tz: number, days: number) => {
       state.calls.push(`getDailyStats(${tz}, ${days})`);
