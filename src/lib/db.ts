@@ -450,7 +450,9 @@ async function settleOpen(uid: Uid, dbName: string, c: Client, keys: OpenKeys | 
   }
   if (verdict.kind === "refuse") {
     if (verdict.code === "owner-mismatch") await reportIsolation("owner-mismatch", uid);
-    console.error(`[store] refused ${dbName}: ${verdict.message}`);
+    // A friend's database is named after their uid (lb-u-<uid>), which /privacy keeps out of the
+    // server log (lane 71727 row 1): the name prints with the uid masked.
+    console.error(`[store] refused ${dbName.split(uid).join("<uid>")}: ${verdict.message}`);
     throw new StoreRefusedError(verdict.code, verdict.message);
   }
   const from = verdict.kind === "apply" ? verdict.from : Number(keys?.schema_version ?? "0") || 0;

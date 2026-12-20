@@ -342,7 +342,11 @@ async function serve(
         o = failed("store-error");
       }
       s.outcome = o;
-      if (o.code !== "not-registered") await settle(s, o).catch((e) => console.error(`[tick] release ${s.user.uid}: ${String(e)}`));
+      // A friend's uid stays out of the line and its error text (lane 71727 row 1, logStoreFailure's rule).
+      if (o.code !== "not-registered")
+        await settle(s, o).catch((e) =>
+          console.error(`[tick] release${s.user.isAdmin ? ` ${s.user.uid}` : ""}: ${s.user.isAdmin ? String(e) : String(e).split(s.user.uid).join("<uid>")}`),
+        );
     }),
   );
 

@@ -102,6 +102,18 @@ describe("lane 71551: no account's ID in a refused open's log line or its isolat
     expect(await isolationRows()).toEqual(["owner-mismatch/null"]);
   });
 
+  it("lane 71727 row 1: a refused open of a friend's real database name (lb-u-<uid>) prints no uid", async () => {
+    // The names above are the tests' own; production names a friend's database after their uid
+    // (deletion.ts userDb), so `[store] refused ${dbName}` printed it.
+    const name = `lb-u-${B}`;
+    copyFileSync(fileOf("src"), fileOf(name));
+    await expect(forUserAt(B, name).searchHistory("")).rejects.toMatchObject({ code: "owner-mismatch" });
+    await drainAfter();
+    console.log(`71727-1 refused console=${JSON.stringify(logged)}`);
+    expect(logged).toContain("[store] refused lb-u-<uid>: this database belongs to another user");
+    for (const line of logged) expect(line).not.toMatch(/[a-z2-7]{12}/);
+  });
+
   it("too-new (a refusal with no isolation event): the console line names no uid", async () => {
     copyFileSync(fileOf("src"), fileOf("tn"));
     const c = createClient({ url: `file:${fileOf("tn")}` });

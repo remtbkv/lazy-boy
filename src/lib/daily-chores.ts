@@ -90,7 +90,8 @@ const CHORES: Chore[] = [
 const PER_USER = new Set(["recomputeAllTimeStats", "rebuildHomePayload"]);
 
 /** The per-user chores for every leasable user but the admin, each user and chore isolated.
- *  The outcome counts users, and a failure's log line names the uid and the chore, never data. */
+ *  The outcome counts users, and a failure's log line names the chore and the error with the uid
+ *  masked, never data (/privacy: no account's ID in the server log, lane 71727 row 1). */
 async function friendsChores(admin: UserStore): Promise<string | null> {
   let users: UserStore[];
   try {
@@ -109,7 +110,7 @@ async function friendsChores(admin: UserStore): Promise<string | null> {
         await run(store);
       } catch (e) {
         ok = false;
-        console.error(`[cron/daily] ${name} failed for ${store.uid}`, e);
+        console.error(`[cron/daily] ${name} failed for a friend: ${String(e).split(store.uid).join("<uid>")}`);
       }
     }
     if (!ok) failed++;
