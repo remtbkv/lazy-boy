@@ -355,8 +355,8 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   stale secret, so re-enabling it only bought a daily "disabled automatically" e-mail.
 - **Two clients — a user's database and telemetry — and no replica. The user's database
   (`forUser(uid)`, multi-user Phase 1) is every read, every write and all of that user's
-  `meta`; `getTelemetryClient()` is `api_log`, `client_metrics`, `usage_ledger`, `cpu_meter` and
-  `budget_days` and nothing else** (the split: `docs/STORE_MIGRATION.md` §4-§6, which names the first three; `cpu_meter` and `budget_days` joined with the budget meter, `src/lib/budget/`). Never put a log-table statement on a user's database or
+  `meta`; `getTelemetryClient()` is `api_log`, `client_metrics`, `usage_ledger`, `cpu_meter`,
+  `budget_days` and `budget_db_days` and nothing else** (the split: `docs/STORE_MIGRATION.md` §4-§6, which names the first three; `cpu_meter` and `budget_days` joined with the budget meter, `src/lib/budget/`, and `budget_db_days` with its daily reading per database, lane 71738 row 6). Never put a log-table statement on a user's database or
   in its batch, and never await a telemetry call on a user path (static check S7): the telemetry store is the Zenbook behind the Funnel, which stalls, and its fetch gives
   up after one 4 s attempt so a stall costs a log row. `tests/telemetry-down.test.ts` holds
   the sync and the Home payload read to their normal time with that store hanging or refusing.

@@ -9,9 +9,10 @@
 // database. Each user database is opened by one factory and one URL rule, and its first open in
 // a process checks the database's `owner_uid` and schema version ("Clients" below). Rem's
 // database, `lazyboy`, is TURSO_DATABASE_URL. The telemetry client (TELEMETRY_DATABASE_URL)
-// carries the five telemetry tables — api_log, client_metrics, usage_ledger, cpu_meter,
-// budget_days — for everyone, the api_log, client_metrics and cpu_meter rows tagged with their
-// user (usage_ledger and budget_days rows carry none); a user path never awaits it. With TELEMETRY_DATABASE_URL unset, or
+// carries the six telemetry tables — api_log, client_metrics, usage_ledger, cpu_meter,
+// budget_days, budget_db_days — for everyone, the api_log, client_metrics, cpu_meter and
+// budget_db_days rows tagged with their user (usage_ledger and budget_days rows carry none, nor
+// budget_db_days's lazyboy-app row); a user path never awaits it. With TELEMETRY_DATABASE_URL unset, or
 // equal to Rem's URL, the log tables sit in Rem's database (docs/STORE_MIGRATION.md).
 import "server-only";
 import { afterResponse } from "@/lib/after-response";
@@ -197,7 +198,7 @@ const PRIMARY_DB = "lazyboy";
 const FILE_URL = `file:${path.join(process.cwd(), "data", "listens.db")}`;
 const url = process.env.TURSO_DATABASE_URL || FILE_URL;
 const authToken = process.env.TURSO_AUTH_TOKEN;
-// The telemetry store: api_log, client_metrics, usage_ledger, cpu_meter, budget_days
+// The telemetry store: api_log, client_metrics, usage_ledger, cpu_meter, budget_days, budget_db_days
 // (docs/STORE_MIGRATION.md §5).
 // Unset, or the same URL as Rem's database, means ONE store: the log tables sit beside Rem's
 // data, as they did before the split (tests, dev).
@@ -261,7 +262,8 @@ function rawUserClient(dbName: string): Client {
   return c;
 }
 
-/** The five telemetry tables (api_log, client_metrics, usage_ledger, cpu_meter, budget_days),
+/** The six telemetry tables (api_log, client_metrics, usage_ledger, cpu_meter, budget_days,
+ *  budget_db_days, lane 71738 row 6),
  *  and nothing else. A user path never awaits this client: its calls
  *  are fired with `void` (or after the response, /api/metrics), and its fetch gives up after
  *  one 4 s attempt, so a frozen telemetry host costs a log row, never a page. */

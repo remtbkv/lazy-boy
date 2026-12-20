@@ -31,8 +31,9 @@ function fnBody(src: string, header: string): string {
 }
 
 describe("lane 8592 controls: the code facts the reworded docs state", () => {
-  it("telemetry holds five tables, the all-time list and history version ride the slow marker, the daily route prunes and heals", () => {
-    expect(telemetryTables()).toEqual(["api_log", "usage_ledger", "client_metrics", "cpu_meter", "budget_days"]);
+  it("telemetry holds six tables, the all-time list and history version ride the slow marker, the daily route prunes and heals", () => {
+    // budget_db_days since lane 71767 (71738 row 6), landed by lane 71758.
+    expect(telemetryTables()).toEqual(["api_log", "usage_ledger", "client_metrics", "cpu_meter", "budget_days", "budget_db_days"]);
     expect(db).toMatch(/async function getAllTimePlays[\s\S]{0,400}const seq = await slowSeq\(u\);/);
     expect(db).toMatch(/async function getHistoryIndexVersion\(u: UserDb\): Promise<string \| null> \{\n {2}return slowSeq\(u\);/);
     expect(db).toMatch(/playsByDayFrozen\(u\.uid, epoch, u\.dbName, day, offsetMin, seq\)/);
