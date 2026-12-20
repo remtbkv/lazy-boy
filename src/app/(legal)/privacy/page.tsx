@@ -58,6 +58,8 @@ export default function PrivacyPage() {
           Errors the server runs into are logged by page and message, with no account&apos;s ID.
           Per day, how many requests each page and address of the app served for you, the server
           time they took and how much data they sent are logged too, tagged with your
+          account&apos;s random ID and kept for as long as you stay connected. Per day, how many
+          rows of your database the database service read and wrote, tagged with your
           account&apos;s random ID and kept for as long as you stay connected.
         </li>
       </ul>
