@@ -100,15 +100,23 @@ vi.mock("@/lib/tab-reset", () => ({ useTabReset: () => {} }));
 vi.mock("@/lib/toast", () => ({ toast: { error: () => {}, success: () => {} } }));
 vi.mock("@/lib/metrics-client", () => ({ recordAppEvent: () => {}, discardMetrics: () => {} }));
 vi.mock("@/lib/search-perf", () => ({ searchPerfEnabled: () => false, startSearchProbe: () => () => {} }));
-vi.mock("@/lib/search-cache", () => ({
-  idbKV: () => ({}),
-  slotFor: () => "slot",
+// Lane 71758: converge/final's Home loads both payloads through search-cache.ts PayloadCopy and
+// search-pair.ts SearchPair, which call home-recovery.ts settlePayloads. Both stay real here over
+// an empty in-memory store, so the fetches below are the ones Home makes.
+vi.mock("@/lib/search-cache", async (orig) => ({
+  ...(await orig<typeof import("@/lib/search-cache")>()),
+  idbKV: () => ({
+    keys: async () => [],
+    get: async () => undefined,
+    replace: async () => {},
+    del: async () => {},
+    clear: async () => {},
+  }),
   historyOk: () => true,
   libraryOk: () => true,
-  readStored: async () => null,
-  writeStored: async () => {},
 }));
-vi.mock("@/lib/search-pair", () => ({
+vi.mock("@/lib/search-pair", async (orig) => ({
+  ...(await orig<typeof import("@/lib/search-pair")>()),
   SegmentHistory: class {
     constructor(public d: unknown) {}
     setManifest(m: unknown) {
