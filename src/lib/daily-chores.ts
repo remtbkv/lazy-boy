@@ -127,8 +127,8 @@ export function failedChores(out: Record<string, string>, production: boolean): 
     .map(([name]) => name);
 }
 
-/** Every daily chore once, each isolated, the friends' per-user chores after the admin's and
- *  Phase 4a's after those; their outcomes by name. The failed chores' names go to
+/** Every daily chore once, each isolated, Phase 4a's after the admin's and the friends' per-user
+ *  chores after those (lane 71756 F2); their outcomes by name. The failed chores' names go to
  *  `app_meta.daily_failed` (empty when none) whichever caller ran them, which the hourly health
  *  check answers `chore` on (71806-F4): the reply goes nowhere. */
 export async function runDailyChores(store: UserStore): Promise<Record<string, string>> {
@@ -143,9 +143,13 @@ export async function runDailyChores(store: UserStore): Promise<Record<string, s
       chores[name] = `failed: ${e instanceof Error ? e.message : String(e)}`;
     }
   }
+  // Phase 4a's before the friends' (lane 71756 F2): its deletions chore can wait 52 s
+  // (LEASE_WINDOW_MS + 2 s) inside the tick's 60-s function, and each friend's heal and full
+  // rebuild ahead of it could push it past the function's end.
+  const phase4a = await runPhase4aChores();
   const friends = await friendsChores(store);
   if (friends !== null) chores.friends = friends;
-  const out = { ...chores, ...(await runPhase4aChores()) };
+  const out = { ...chores, ...phase4a };
   const failed = failedChores(out, process.env.VERCEL_ENV === "production");
   await setAppMeta("daily_failed", failed.join(",")).catch((e) => console.error(`[cron/daily] daily_failed not recorded: ${String(e)}`));
   return out;
