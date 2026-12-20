@@ -108,7 +108,9 @@ describe("71053 probe: first-page stamp over a multi-page Liked list", () => {
     const after = await storedIds();
     const r = { firstLen: afterFirst.length, nextPages, likedPages, sig: await store.getLikedSignals(), equal: after.join() === liked.map((l) => l.id).join() };
     console.log(`[71053] E ${JSON.stringify(r)}`);
-    expect(nextPages).toBe(1);
+    // Lane 71805 (audit 71804 F5): likedHead measures growth from the stamped count (60), so the
+    // one-row gap is seen at once: the head page and a full read of two pages, the truth stored now.
+    expect(nextPages).toBe(3);
     expect(after).toEqual(liked.map((l) => l.id));
   });
 });

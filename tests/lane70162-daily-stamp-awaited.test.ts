@@ -54,6 +54,7 @@ describe("/api/cron/daily holds its reply until daily_at has landed (lane 70162,
   it("control: the same run answers every chore's outcome", async () => {
     const res = await call();
     const body = await res.json();
-    expect(Object.keys(body.chores)).toHaveLength(7);
+    // Eight since lane 71750 row 8 added recordPlayerDay.
+    expect(Object.keys(body.chores)).toHaveLength(8);
   });
 });

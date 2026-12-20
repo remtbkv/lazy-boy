@@ -232,12 +232,16 @@ describe("2f. expiry and a returning deleted account", () => {
     expect((await q("SELECT status FROM users WHERE uid = :u", { u: X }))[0].status).toBe("invited");
   });
 
-  it("an account deleted within five days is refused as deleted, even with a fresh approved invite's cookie", async () => {
-    // Recorded as PLAN §12.3 step 5 says (the kept row tells a returning sign-in when the account was deleted).
+  it("an account deleted within five days and invited again claims the fresh approved invite (lane 71749, 71736 F7)", async () => {
+    // Was: refused as deleted even with the invite's cookie (PLAN §12.3 step 5's kept row). Since
+    // lane 71749's F7 a sign-in carrying an approved invite for the same account claims over the
+    // `deleted` row, which then keeps no account_id; without one it is still told when the account
+    // was deleted (tests/lane71749-f7-reinvite-after-deletion.test.ts).
     await seedUser(db.raw(), { uid: "dddddddddddd", status: "deleted", accountId: "acct-x", statusAt: NOW - DAY });
     const rid = await approved();
     const o = await resolveSignIn(profile("x"), NOW, rid);
-    expect(o).toMatchObject({ kind: "refused", code: "AccountDeleted" });
-    expect((await q("SELECT status FROM users WHERE uid = :u", { u: X }))[0].status).toBe("invited");
+    expect(o).toMatchObject({ kind: "allowed" });
+    expect((await q("SELECT status FROM users WHERE uid = :u", { u: X }))[0].status).toBe("active");
+    expect((await q("SELECT account_id FROM users WHERE uid = 'dddddddddddd'"))[0].account_id).toBeNull();
   });
 });

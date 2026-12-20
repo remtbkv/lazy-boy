@@ -13,6 +13,7 @@
 // Real actions -> getSpotify -> Service -> Resources -> HttpClient over a scripted Spotify behind a
 // stubbed fetch; the store is the throwaway SQLite file from tests/setup.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearUserBuckets } from "@/lib/user-bucket";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -136,7 +137,12 @@ async function settle<T>(p: Promise<T>): Promise<T> {
 const LISTS = { aaa: [uri("a1"), uri("a2")], bbb: [uri("b1")], ccc: [uri("c1")] };
 
 describe("7898-2: an action run twice at once", () => {
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // Each case starts with empty per-user windows: Save queue takes two walks per five minutes and
+    // the library writes ten a minute (lanes 71750 and 71805), and these cases share one user.
+    clearUserBuckets();
+  });
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();

@@ -17,6 +17,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 vi.mock("@/lib/spotify", () => ({ spotifyClient: () => ({}) }));
 vi.mock("@/lib/sync/library", () => ({
+  LIBRARY_SCAN_PACE_MS: 500, // lane 71750 row 7: both scans pace every call 500 ms apart
   syncLibrary: async () => {
     spy.librarySyncs++;
   },
@@ -27,6 +28,7 @@ import { startLibrarySync } from "@/lib/playlists-sync";
 import { taskDone } from "@/lib/tasks/registry";
 import { rawClient, resetStore } from "./adversarial/helpers";
 import { ownerUid } from "./owner-store";
+import { ownerKickReady } from "./kick-claim-owner";
 
 const MIN = 60_000;
 
@@ -47,6 +49,7 @@ async function kick() {
 describe("70145-1: the client's library-scan kick follows the budget's freeze", () => {
   beforeEach(async () => {
     await resetStore();
+    await ownerKickReady(ownerUid());
     spy.librarySyncs = 0;
   });
 

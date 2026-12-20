@@ -36,7 +36,10 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 vi.mock("@/lib/spotify", () => ({ spotifyClient: () => ({}) }));
+// Lane 71758: the kick's claim on the cron's rescan slot (lane 71750 row 7) is not this case's subject.
+vi.mock("@/lib/app-db", async (orig) => ({ ...(await orig<typeof import("@/lib/app-db")>()), claimKickRescan: async () => true }));
 vi.mock("@/lib/sync/library", () => ({
+  LIBRARY_SCAN_PACE_MS: 500, // lane 71750 row 7: both scans pace every call 500 ms apart
   syncLibrary: async () => {
     st.scans++;
     if (st.scans === 1) await new Promise<void>((r) => (st.release = r));

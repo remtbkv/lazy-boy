@@ -32,6 +32,7 @@ vi.mock("@/lib/spotify", () => ({
   },
 }));
 vi.mock("@/lib/sync/library", () => ({
+  LIBRARY_SCAN_PACE_MS: 500, // lane 71750 row 7: both scans pace every call 500 ms apart
   syncLibrary: async (_sp: unknown, _store: unknown, _onProgress: unknown, opts: unknown) => {
     spy.librarySyncs++;
     spy.opts.push(opts);
@@ -46,6 +47,7 @@ import { startLibrarySync } from "@/lib/playlists-sync";
 import { taskDone } from "@/lib/tasks/registry";
 import { rawClient, resetStore } from "./adversarial/helpers";
 import { ownerUid } from "./owner-store";
+import { ownerKickReady } from "./kick-claim-owner";
 
 const MIN = 60_000;
 
@@ -67,6 +69,7 @@ async function kick() {
 describe("70161-5: startLibrarySync's token, cooldown, freshness, join and pace", () => {
   beforeEach(async () => {
     await resetStore();
+    await ownerKickReady(ownerUid());
     await setBudgetMode("normal");
     Object.assign(spy, { librarySyncs: 0, token: "tok", valid: "tok", opts: [], getter: null, release: null, hold: false });
   });
@@ -109,9 +112,10 @@ describe("70161-5: startLibrarySync's token, cooldown, freshness, join and pace"
     await taskDone(a.taskId!);
   });
 
-  it("the background scan is paced at 150 ms per fetched playlist", async () => {
+  // Lane 71750 (71735 row 7): the kick and the cron rescan pace every call 500 ms apart (LIBRARY_SCAN_PACE_MS).
+  it("the background scan is paced at 500 ms per fetched playlist", async () => {
     await kick();
-    expect(spy.opts).toEqual([{ paceMs: 150 }]);
+    expect(spy.opts).toEqual([{ paceMs: 500 }]);
   });
 
   it("the scan's token getter throws the log-out message when no valid token is left", async () => {

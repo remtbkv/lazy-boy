@@ -78,7 +78,8 @@ describe("lane 70734: client.ts rules without a test (findings 70734-1 to 70734-
     // client.ts:148 "Log the failed attempt too (network error / timeout)"; /usage counts status 0
     // as an error (db.ts getSpotifyCallBreakdown). Mutant: the catch block's logSpotifyRequest dropped.
     script(boom(), boom(), boom(), boom());
-    const t = new HttpClient("tok", false, "srcN").get("/x").catch((e) => e);
+    // A patient client: since lane 71805 (audit 71804 F4) a fast one sends a failed GET twice only.
+    const t = new HttpClient("tok", true, "srcN").get("/x").catch((e) => e);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(await t).toBeInstanceOf(TypeError);
     expect(calls).toHaveLength(4);
