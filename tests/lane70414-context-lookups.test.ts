@@ -77,7 +77,8 @@ describe("findTrackWithPlaylists: the song by identity and every playlist any id
     await playlistRow("p1", "Only", 0, ["t1"]);
     const found = await ownerStore().findTrackWithPlaylists("Solo", "Sam");
     expect(found.track?.id).toBe("t1");
-    expect(found.playlists).toEqual([{ id: "p1", name: "Only" }]);
+    // Each playlist names the variant it holds, which a play from it starts (lane 71790).
+    expect(found.playlists).toEqual([{ id: "p1", name: "Only", uri: "spotify:track:t1" }]);
   });
 
   it("matches artist and name case-insensitively (ASCII, as SQLite's lower folds)", async () => {
@@ -101,9 +102,9 @@ describe("findTrackWithPlaylists: the song by identity and every playlist any id
     expect(found.track?.id).toBe("v1");
     expect(found.track?.title).toBe("same song");
     expect(found.playlists).toEqual([
-      { id: "pz", name: "Zulu" },
-      { id: "py", name: "Yankee" },
-      { id: "px", name: "Xray" },
+      { id: "pz", name: "Zulu", uri: "spotify:track:v3" },
+      { id: "py", name: "Yankee", uri: "spotify:track:v1" },
+      { id: "px", name: "Xray", uri: "spotify:track:v2" },
     ]);
   });
 
