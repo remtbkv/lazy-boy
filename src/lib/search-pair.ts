@@ -177,11 +177,14 @@ export class SearchPair<L extends Payload, H extends Payload> {
     // refreshes whose answers land while one request is in flight both wait on it, and the second
     // must build on the first's patch, or its plays are dropped for the visit (7742-1, lane 7950).
     let hist: H | null;
-    const wait = this.d.heldWaitMs ?? HELD_WAIT_MS;
+    // The wait is bounded only when the visit holds a last good payload to patch instead (71783-F6). With none,
+    // held() answered null after its wait, the refresh asked for no delta, and no patch follows; a patch that does
+    // wait here awaits the request itself, so it lands before the pair's settle, which builds on it (7742-1).
+    const wait = this.lastHist ? (this.d.heldWaitMs ?? HELD_WAIT_MS) : null;
     for (;;) {
       const p = this.hist;
       // An unanswered request past the wait reads as none: the last good payload takes the patch (71783-F6).
-      hist = p ? await answerWithin(p, wait) : null;
+      hist = p ? await (wait === null ? p : answerWithin(p, wait)) : null;
       if (this.hist === p) break;
     }
     if (!hist && this.lastHist) {
