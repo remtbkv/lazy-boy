@@ -138,6 +138,7 @@ describe("the identity read (PLAN.md §5.1)", () => {
       lastOkAt: null,
       lastHarvestAt: null,
       rpCooldown: null,
+      claimedAt: null, // 71756 F4 (lane 71758)
     });
     await q("INSERT INTO user_tokens VALUES (:u, 'v1.blob', 99, 7)", { u: A });
     await app.setAppMeta("cooldown:recently-played", "123");

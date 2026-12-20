@@ -154,12 +154,14 @@ export type AppIdentityRow = IdentityRow & {
   lastOkAt: number | null;
   lastHarvestAt: number | null;
   rpCooldown: string | null;
+  /** When a friend claimed their invite; Home's new-store note lasts 30 minutes from it (71756 F4). */
+  claimedAt: number | null;
 };
 const num = (v: unknown) => (v == null ? null : Number(v));
 
 export async function readIdentityRow(uid: string): Promise<AppIdentityRow | null> {
   const r = await one({
-    sql: `SELECT u.status, u.session_epoch, u.is_admin, u.db_name,
+    sql: `SELECT u.status, u.session_epoch, u.is_admin, u.db_name, u.claimed_at,
                  t.blob, t.expires_at, s.state, s.last_ok_at, s.last_harvest_at,
                  (SELECT value FROM app_meta WHERE key = 'cooldown:recently-played') AS rp_cooldown
           FROM users u
@@ -181,6 +183,7 @@ export async function readIdentityRow(uid: string): Promise<AppIdentityRow | nul
     lastOkAt: num(x.last_ok_at),
     lastHarvestAt: num(x.last_harvest_at),
     rpCooldown: x.rp_cooldown == null ? null : String(x.rp_cooldown),
+    claimedAt: num(x.claimed_at),
   };
 }
 
