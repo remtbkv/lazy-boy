@@ -39,15 +39,18 @@ const noonDaysAgo = (k: number) => {
 
 // The control case's 14 cards come from the 45 plays the first case stores, so the cases keep file order (70869-1).
 describe("70804: the refresh answers `days` cards on a history with a play every day", { shuffle: false }, () => {
-  it("30 cards asked, 30 answered; 20 asked, 20 answered (a play on each of the last 45 days)", async () => {
+  // Since lane 71754 (71738 row 3) the refresh reads its strip at REFRESH_STRIP_DAYS whatever width
+  // the client sends, and den-home keeps the held cards older than the answer (keepOlderCards), so a
+  // wide strip keeps its width without the refresh re-reading every play (lane 71758).
+  it("30 cards asked, 14 answered; 20 asked, 14 answered (a play on each of the last 45 days)", async () => {
     await setBudgetMode("freeze");
     const plays = Array.from({ length: 45 }, (_, j) => rec(j, noonDaysAgo(1 + j)));
     expect(await ownerStore().recordPlays(plays)).toBe(45);
     const r30 = await refreshHistoryAction(null, 30, null);
     expect(r30.ok).toBe(true);
-    expect(r30.daily.length).toBe(30);
+    expect(r30.daily.length).toBe(14);
     const r20 = await refreshHistoryAction(null, 20, null);
-    expect(r20.daily.length).toBe(20);
+    expect(r20.daily.length).toBe(14);
   });
 
   it("control: under the floor the answer is the 14-card strip", async () => {

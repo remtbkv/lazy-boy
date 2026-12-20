@@ -456,13 +456,18 @@ describe("70174: the day click (den-home.tsx select)", () => {
 });
 
 describe("70174: the day strip's extend (den-home.tsx extendDays, loadAllDaily)", () => {
-  it("D09: a press inside the minute reuses the mount's read", async () => {
+  // Since lane 71754 (71738 row 4) the mount no longer prefetches the whole daily set: the first
+  // press reads it, and a press inside the minute reuses that read (lane 71758).
+  it("D09: a press inside the minute reuses the first press's read", async () => {
     await mount();
-    expect(H.dailyCalls).toBe(1);
-    await vi.advanceTimersByTimeAsync(10 * S);
+    expect(H.dailyCalls).toBe(0);
     await cards().onExtend(28);
     await flush();
-    console.log(`D09: dailyStatsAction calls after a press 10 s in = ${H.dailyCalls} (want 1)`);
+    expect(H.dailyCalls).toBe(1);
+    await vi.advanceTimersByTimeAsync(10 * S);
+    await cards().onExtend(56);
+    await flush();
+    console.log(`D09: dailyStatsAction calls after a second press 10 s in = ${H.dailyCalls} (want 1)`);
     expect(H.dailyCalls).toBe(1);
   });
 

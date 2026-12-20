@@ -104,7 +104,10 @@ describe("lane 7657 F3b: a patch after the pair settled with the library half fa
     expect(p.lib).toBe(netLib);
   });
 
-  it("an EMPTY network library is the server's answer and is not replaced", async () => {
+  // Since lane 71754 (71740 A3) settlePayloads drops an empty library half under the 30 s retry
+  // window, as a failed one, so a first visit's library is fetched again once its scan lands; until
+  // then a patch answers the browser's stored copy, as it does after a failed half (lane 71758).
+  it("an EMPTY network library is dropped for its retry, and a patch answers the stored copy meanwhile", async () => {
     const h = harness();
     h.pair.load();
     const empty: L = { tracks: [] };
@@ -113,7 +116,7 @@ describe("lane 7657 F3b: a patch after the pair settled with the library half fa
     await flush();
     const p = await h.pair.patchHistory(addPlay);
     if (!p || p === "refetch") throw new Error("expected a patched payload");
-    expect(p.lib).toBe(empty);
+    expect(p.lib).toBe(storedLib);
   });
 
   it("no stored library copy: the patch still answers lib null", async () => {
