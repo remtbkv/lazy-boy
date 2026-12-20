@@ -29,6 +29,8 @@ type Row = {
   leaseUntil: number | null;
   quotaDay: string | null;
   rpCalls: number;
+  /** Whether the user has a `user_tokens` row: the claim's blob is null without one (Log out). */
+  hasToken: boolean;
 };
 
 /** The app database's tick statements over two rows in memory, with app-db.ts's semantics: the
@@ -39,7 +41,7 @@ export function memoryQueue(users: { uid: Uid; isAdmin: boolean }[], start: numb
   const rows = new Map<string, Row>(
     users.map((u) => [
       u.uid,
-      { ...u, status: "active", state: "idle", nextProbeAt: start, nextRescanAt: null, failures: 0, lastError: null, lastHarvestAt: null, lastOkAt: null, leaseOwner: null, leaseUntil: null, quotaDay: null, rpCalls: 0 },
+      { ...u, status: "active", state: "idle", nextProbeAt: start, nextRescanAt: null, failures: 0, lastError: null, lastHarvestAt: null, lastOkAt: null, leaseOwner: null, leaseUntil: null, quotaDay: null, rpCalls: 0, hasToken: true },
     ]),
   );
   const claimed = (r: Row): ClaimedUser =>
@@ -48,8 +50,9 @@ export function memoryQueue(users: { uid: Uid; isAdmin: boolean }[], start: numb
       dbName: `db-${r.uid}`,
       spotifyId: `sp-${r.uid}`,
       isAdmin: r.isAdmin,
-      blob: null,
-      expiresAt: null,
+      // A made-up blob while the row has a token (the worker never decrypts it; lane 71727 row 4).
+      blob: r.hasToken ? "v1.made-up" : null,
+      expiresAt: r.hasToken ? 0 : null,
       state: r.state,
       nextProbeAt: r.nextProbeAt,
       nextRescanAt: r.nextRescanAt,
@@ -258,7 +261,7 @@ export async function runDryRun(): Promise<DryRunResult> {
     probeSpotify: async () => true,
     log: () => {},
     deps: (after, signups) => {
-      const d = workerTickDeps({ tokenFor: (uid) => lease.tokenFor(uid), net, after, signups, queue: mq.queue, storeFor: (u) => stores[u.uid].store, budgetMode: async () => "normal", now });
+      const d = workerTickDeps({ tokenFor: (uid) => lease.tokenFor(uid), dropToken: (uid) => lease.drop(uid), net, after, signups, queue: mq.queue, storeFor: (u) => stores[u.uid].store, budgetMode: async () => "normal", now });
       return {
         ...d,
         dailyChores: async () => {

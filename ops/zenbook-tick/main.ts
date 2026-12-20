@@ -11,7 +11,7 @@ async function main(): Promise<number> {
     return r.pass ? 0 : 1;
   }
   const { worker, config } = liveWorker(process.env, ({ lease, net, after, signups }) =>
-    workerTickDeps({ tokenFor: (uid) => lease.tokenFor(uid), net, after, signups }),
+    workerTickDeps({ tokenFor: (uid) => lease.tokenFor(uid), dropToken: (uid) => lease.drop(uid), net, after, signups }),
   );
   let stopping = false;
   process.on("SIGTERM", () => (stopping = true));

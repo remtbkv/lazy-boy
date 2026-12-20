@@ -115,6 +115,12 @@ export class LeaseClient {
     });
   }
 
+  /** Drop one user's held access token: their token row is gone (Log out, Disconnect), so the
+   *  worker neither uses nor renews it (deps.ts, lane 71727 row 4). */
+  drop(uid: Uid): void {
+    this.tokens.delete(uid);
+  }
+
   /** Drop everything held (worker.ts calls it when the secret is refused). */
   forget(): void {
     this.store = null;
