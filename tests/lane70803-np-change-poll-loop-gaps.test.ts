@@ -82,7 +82,8 @@ describe("70803-3: a seeded start with no next poll schedules nothing (A12)", ()
     const paused = song("A", 50_000, false);
     const { loop, sent } = loopWith(true, paused);
     loop.start({ playing: paused, at: Date.now() - 2_000 });
-    await vi.advanceTimersByTimeAsync(20_000);
+    // Past PAUSED_MS, whatever it is (60 s since lane 71750 row 5, pending Rem; 15 s before).
+    await vi.advanceTimersByTimeAsync(PAUSED_MS + 5_000);
     expect(sent).toEqual([PAUSED_MS - 2_000]);
     loop.stop();
   });
