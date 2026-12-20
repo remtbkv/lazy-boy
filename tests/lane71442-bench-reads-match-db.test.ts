@@ -111,7 +111,8 @@ describe("bench-reads.mjs's copies against db.ts", () => {
     // db.ts's cutoff lines and fetch, sliced from readDailyStats and run at the same pinned now.
     const src = dbSrc();
     const clamp = src.match(/function clampOffset\(offsetMin: number\): number \{\s*(return [^;]+;)/);
-    const dbCut = slice(src, "  const edgeOffMs = clampOffset(offsetMin) * 60_000;", "  const res = await client.execute({", "db.ts readDailyStats cutoff");
+    // Ends at readDailyFrom since 71754 row 2 split the fetch out of readDailyStats (lane 71758).
+    const dbCut = slice(src, "  const edgeOffMs = clampOffset(offsetMin) * 60_000;", "  return readDailyFrom(", "db.ts readDailyStats cutoff");
     const dbSql = src.match(/sql: `(SELECT p\.played_at AS playedAt, p\.track_id AS trackId, t\.duration_ms AS durationMs,\s*p\.skipped AS skipped[\s\S]*?)`,/);
     const notBackfill = src.match(/const NOT_BACKFILL = `([^`]*)`;/);
     if (!clamp || !dbSql || !notBackfill) throw new Error("db.ts: readDailyStats pieces not found");
