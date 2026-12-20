@@ -80,8 +80,11 @@ CORE_ROWS = {t: None for t in ("contexts", "meta", "playlist_tracks", "playlists
 # The Zenbook's sqld file also holds the frozen pre-cutover core copy until lane 1909 drops it
 # (docs/STORE_MIGRATION.md), Rem's alone: its seven tables are named here as None. lifecycle_log is
 # the deletion job's record in the telemetry store (Phase 4a's src/lib/deletion.ts), by `uid`.
+# budget_db_days is the budget's daily reading per database (lane 71767, 71738 row 6), by `user_id`
+# (NULL for lazyboy-app's own row).
 TELEMETRY_ROWS = {"api_log": "user_id", "client_metrics": "user_id", "cpu_meter": "user_id",
                   "usage_ledger": None, "budget_days": None, "lifecycle_log": "uid",
+                  "budget_db_days": "user_id",
                   **{t: None for t in ("contexts", "meta", "playlist_tracks", "playlists", "plays",
                                        "saved_tracks", "tracks")}}
 # The recorder polls with one token chain, Rem's (quota-forensic/BRIDGE.md, "The recorder owns").
@@ -90,7 +93,7 @@ NO_USER = "-"
 # The admin's own database also holds the log tables while TELEMETRY_DATABASE_URL is unset (db.ts's
 # getTelemetryClient and telemetry-lifecycle.ts fall back to it), friends' rows included (lane 71737
 # F6): they are filtered as in the telemetry copy, and one without its user column ships whole.
-OWN_DB_LOG_TABLES = ("api_log", "client_metrics", "cpu_meter", "lifecycle_log")
+OWN_DB_LOG_TABLES = ("api_log", "budget_db_days", "client_metrics", "cpu_meter", "lifecycle_log")
 OWN_DB_ROWS = {**CORE_ROWS, "usage_ledger": None, "budget_days": None,
                **{t: TELEMETRY_ROWS[t] for t in OWN_DB_LOG_TABLES}}
 
