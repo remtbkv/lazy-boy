@@ -55,7 +55,8 @@ beforeEach(() => {
   vi.stubGlobal("PerformanceObserver", class { observe() {} });
   vi.stubGlobal("sessionStorage", storage());
   vi.stubGlobal("localStorage", storage());
-  vi.stubGlobal("location", { origin: "https://app.test", reload: () => fire("pagehide") });
+  // clearIfSignedOut then leaves for sign-in (lane 71786 F4, land 71758).
+  vi.stubGlobal("location", { origin: "https://app.test", reload: () => fire("pagehide"), assign: () => {} });
   vi.stubGlobal("navigator", {
     sendBeacon: (_u: string, b: Blob) => {
       void b.text().then((t) => state.beacons.push(t));

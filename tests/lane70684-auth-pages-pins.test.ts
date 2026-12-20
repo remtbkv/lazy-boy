@@ -4,15 +4,17 @@
 // is checked on the element tree: its action must be the login action itself, since a form without one
 // submits a GET back to /reconnect and signs nobody in. /signed-out's last-50 sentence (:13-14) is not
 // pinned here while its wording is open as 70646-2 (Rem's call).
-import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ login: async () => {} }));
+const h = vi.hoisted(() => ({ login: async () => {}, sessionRead: false }));
 vi.mock("@/app/(app)/actions", () => ({ login: h.login }));
+// /signed-out reads the session to send a signed-in browser to /home (lane 71786 F8, land 71758); none here.
 vi.mock("@/lib/auth", () => ({
   auth: async () => {
-    throw new Error("an auth page called auth()");
+    if (!h.sessionRead) throw new Error("an auth page called auth()");
+    return null;
   },
 }));
 
@@ -40,7 +42,8 @@ describe("70684: /reconnect's sign-in button posts to the login action", () => {
 describe("70684: /signed-out says what it promises", () => {
   it("heads the page 'You're logged out' and says how to delete the history (production: Disconnect)", async () => {
     const { default: SignedOut } = await import("@/app/(auth)/signed-out/page");
-    const html = renderToStaticMarkup(createElement(SignedOut));
+    h.sessionRead = true;
+    const html = renderToStaticMarkup(await SignedOut());
     expect(html).toMatch(/<h1[^>]*>You(&#x27;|&apos;|')re logged out<\/h1>/);
     // Production's page names its Disconnect flow where main linked the Privacy Policy (lane 71710 converge).
     expect(text(html)).toContain("To delete it, sign in and choose Disconnect.");
