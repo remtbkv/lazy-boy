@@ -313,7 +313,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### POST /api/cron/lease
 
-- File: `src/app/api/cron/lease/route.ts`. Gate today: `src/lib/tick-lease.ts:77`.
+- File: `src/app/api/cron/lease/route.ts`. Gate today: `src/lib/tick-lease.ts:80`.
 - Does, when allowed: the Zenbook tick worker's credential lease (lane 71797): a 2-hour store token and the asked users' current access tokens, never a refresh token; only users the claim's rule leases; every call logged.
 - Calls (from the source): via `runLease`, `mintGroupToken`.
 - `anon`: D — leaseAuthorized() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $TICK_SECRET`, timing-safe, unset or equal to a cron secret matching nobody; no header → 401
