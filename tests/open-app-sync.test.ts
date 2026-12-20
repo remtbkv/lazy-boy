@@ -166,7 +166,7 @@ describe("POST /api/sync, the open app (PLAN §7.6)", () => {
 
   it("the timer's reply asks for its next post 10 minutes out while ticks run, and the interval once it stands in (lane 71734 R6)", async () => {
     w.player = { id: "a", progress: 10_000, playing: true };
-    await appDb.setAppMeta("tick_at", String(base - 4 * MIN));
+    await appDb.setAppMeta("claim_at", String(base - 4 * MIN)); // the key the timer reads since 71773
     expect(await sync(false)).toMatchObject({ ran: false, reason: "cron", intervalMs: 2 * MIN, timerMs: 10 * MIN });
     expect(await sync(true)).toMatchObject({ ran: true, intervalMs: 2 * MIN, timerMs: 2 * MIN });
     at(11 * MIN);
