@@ -46,6 +46,7 @@ vi.mock("@/lib/toast", () => ({
   toast: {
     success: (m: unknown) => state.successes.push(m),
     error: (m: unknown) => state.errors.push(m),
+    loading: () => {}, // lane 71792 (71787-12): the pending toast
   },
 }));
 vi.mock("@/components/user-context", () => ({ useUid: () => "u70228" }));
@@ -153,7 +154,7 @@ describe("track-context-menu.tsx: which track and context each item sends to its
     // A song repeated at positions 4 and 5: the row at 4 must name 4, not its neighbor.
     const m = menu({ removeFrom: { playlistId: "p1", position: 4 } });
     await m.click("Remove from playlist");
-    expect(state.calls).toEqual([["removeFromPlaylist", "p1", "spotify:track:t1", 4]]);
+    expect(state.calls).toEqual([["removeFromPlaylist", "p1", "spotify:track:t1", 4, undefined]]); // copies: lane 71790, 71785-3
     expect(m.removed()).toBe(1);
   });
 

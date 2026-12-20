@@ -28,7 +28,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock("react", async (orig) => {
   const real = await orig<typeof import("react")>();
-  return { ...real, useEffect: (fn: () => void) => void fn() };
+  // useRef: PlaylistsSync holds onRefresh in a ref (lane 71792, 71787-2).
+  return { ...real, useEffect: (fn: () => void) => void fn(), useRef: <T>(v: T) => ({ current: v }) };
 });
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => void state.refreshAt.push(state.polls.length) }),

@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { homeLines, type HomeStatus } from "@/lib/home-status";
 
 const state = vi.hoisted(() => ({
   tz: 0,
@@ -77,6 +78,13 @@ function all(node: unknown, out: El[] = []): El[] {
 const named = (root: unknown, name: string) =>
   all(root).find((e) => typeof e.type === "function" && (e.type as { name: string }).name === name);
 
+// The page hands HomeNotices the status and its render time (lane 71792, 71787-3); homeLines is what
+// its first render shows.
+const lines = (root: unknown) => {
+  const n = named(root, "HomeNotices");
+  return homeLines(n?.props.status as HomeStatus, n?.props.renderedAt as number);
+};
+
 async function home() {
   const { default: HomePage } = await import("@/app/(app)/home/page");
   return HomePage();
@@ -116,18 +124,17 @@ describe("70173: Home's loader", () => {
   it("while Spotify's cooldown holds, the rate-limit notice gets its end and the capture notice is held back (H2, H3)", async () => {
     state.cooldownUntil = Date.now() + 10 * 60_000;
     const root = await home();
-    const rl = named(root, "RateLimitNotice");
-    const ch = named(root, "CaptureHealthNotice");
-    console.log(`[70173 home cooldown] until=${rl?.props.until} health=${JSON.stringify(ch?.props.health)}`);
-    expect(rl?.props.until).toBe(state.cooldownUntil);
-    expect(ch?.props.health).toBeNull();
+    const { until, health } = lines(root);
+    console.log(`[70173 home cooldown] until=${until} health=${JSON.stringify(health)}`);
+    expect(until).toBe(state.cooldownUntil);
+    expect(health).toBeNull();
   });
 
   it("control: with no cooldown, no rate-limit notice and the capture notice shows", async () => {
     state.cooldownUntil = Date.now() - 60_000;
-    const root = await home();
-    expect(named(root, "RateLimitNotice")?.props.until).toBe(0);
-    expect(named(root, "CaptureHealthNotice")?.props.health).toEqual({ ok: false, staleForMs: 3_600_000, reason: "stale" });
+    const { until, health } = lines(await home());
+    expect(until).toBe(0);
+    expect(health).toEqual({ ok: false, staleForMs: 3_600_000, reason: "stale" });
   });
 
   // Lane 70329: a control no H1-H7 mutant reaches (the "no cooldown" control above pairs with

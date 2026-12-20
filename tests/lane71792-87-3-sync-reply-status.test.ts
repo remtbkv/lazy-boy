@@ -62,7 +62,8 @@ beforeEach(async () => {
   await appTokenStore().set(OWNER, { accessToken: "at-rem", refreshToken: "rt-rem", expiresAt: Math.floor(base / 1000) + 7_200 });
   await appDb.setAppMeta(`token_copy:${OWNER}`, "copied");
   // The cron ticked a minute ago, so the timer runs no step and stamps nothing.
-  await appDb.setAppMeta("tick_at", String(base - MIN));
+  // Converge's timer reads claim_at (lane 71773).
+  await appDb.setAppMeta("claim_at", String(base - MIN));
 });
 
 const syncState = (lastOkAt: number | null) =>

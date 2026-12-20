@@ -13,6 +13,7 @@ vi.mock("react", async (orig) => {
   const real = await orig<typeof import("react")>();
   return {
     ...real,
+    useLayoutEffect: () => {}, // converge's sheet sets its motion's origin
     useState: (init: unknown) => {
       const k = H.i++;
       H.slots[k] ??= { v: typeof init === "function" ? (init as () => unknown)() : init };

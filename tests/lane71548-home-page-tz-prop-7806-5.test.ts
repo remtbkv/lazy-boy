@@ -85,14 +85,14 @@ describe("Home's page: the offset the server renders times on (7806-5)", () => {
     state.payloadTz = -240;
     const root = await home();
     expect(named(root, "DenHome")?.props.tz).toBe(-300);
-    expect(named(root, "RateLimitNotice")?.props.tz).toBe(-300);
+    expect(named(root, "HomeNotices")?.props.tz).toBe(-300); // RateLimitNotice's, since lane 71792
   });
 
   it("with no cookie, the payload's offset, and no store read for it", async () => {
     state.payloadTz = -240;
     const root = await home();
     expect(named(root, "DenHome")?.props.tz).toBe(-240);
-    expect(named(root, "RateLimitNotice")?.props.tz).toBe(-240);
+    expect(named(root, "HomeNotices")?.props.tz).toBe(-240);
     expect(state.reads).toEqual([]);
   });
 });

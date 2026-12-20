@@ -82,8 +82,9 @@ describe("now-playing.tsx: the chip while a toggle is pending, and on a pointer 
 
   it("E2: a click on a pointer device toggles nothing; a tap on touch toggles", async () => {
     state.canHover = true;
-    (chip({}).props!.onClick as () => void)();
-    await new Promise((r) => setTimeout(r, 10));
+    // Since lane 71792 (71787-10) the chip there is a plain group with no click handler at all.
+    expect(chip({}).props!.role).toBe("group");
+    expect(chip({}).props!.onClick).toBeUndefined();
     expect(state.toggles).toEqual([]);
     state.canHover = false;
     (chip({}).props!.onClick as () => void)();

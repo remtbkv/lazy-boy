@@ -49,6 +49,7 @@ describe("Home's notice", () => {
   });
   it("the page passes the gate's admin flag", () => {
     const src = readFileSync(path.join(__dirname, "../src/app/(app)/home/page.tsx"), "utf8");
-    expect(src).toMatch(/<CaptureHealthNotice health=\{[^}]*\} admin=\{user\.admin\} \/>/);
+    // HomeNotices renders the notice since lane 71792 (71787-3) and passes it admin.
+    expect(src).toMatch(/<HomeNotices[^>]*admin=\{user\.admin\}[^>]*\/>/);
   });
 });

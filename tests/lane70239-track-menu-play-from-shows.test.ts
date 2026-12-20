@@ -22,7 +22,7 @@ vi.mock("react", async (orig) => {
     useState: (v: unknown) => [typeof v === "function" ? (v as () => unknown)() : v, () => {}],
   };
 });
-vi.mock("@/lib/toast", () => ({ toast: { success: () => {}, error: () => {} } }));
+vi.mock("@/lib/toast", () => ({ toast: { success: () => {}, error: () => {}, loading: () => {} } }));
 vi.mock("@/components/user-context", () => ({ useUid: () => "u70239" }));
 vi.mock("@/components/now-playing-context", () => ({
   useNowPlaying: () => ({

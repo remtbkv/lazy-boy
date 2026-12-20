@@ -54,6 +54,7 @@ vi.mock("@/lib/toast", () => ({
   toast: {
     success: (m: string) => state.successes.push(m),
     error: (m: string) => state.errors.push(m),
+    loading: () => {}, // lane 71792 (71787-12): the pending toast
   },
 }));
 vi.mock("@/components/user-context", () => ({ useUid: () => "u7942" }));

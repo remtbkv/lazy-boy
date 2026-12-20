@@ -151,7 +151,7 @@ describe("track-list.tsx: which row a right-click, a Remove and a double-click a
     const opened = rightClick(rows(list(BY_ARTIST))[1]);
     const m = menuOf(list({ ...BY_ARTIST, 2: opened }))!;
     expect(m.props!.track).toBe(TRACKS[3]);
-    expect(m.props!.removeFrom).toEqual({ playlistId: "p1", position: 3 });
+    expect(m.props!.removeFrom).toEqual({ playlistId: "p1", position: 3, copies: 2 }); // copies: lane 71790, 71785-3
     (m.props!.onRemoved as () => void)();
     const add = setsOf(4)[0] as (s: Set<number>) => Set<number>;
     const hidden = add(new Set());
@@ -162,7 +162,7 @@ describe("track-list.tsx: which row a right-click, a Remove and a double-click a
 
   it("M31: Remove is offered only when the user can remove from the playlist", () => {
     const open = { x: 1, y: 1, track: TRACKS[3], pos: 3 };
-    expect(menuOf(list({ 2: open }))!.props!.removeFrom).toEqual({ playlistId: "p1", position: 3 });
+    expect(menuOf(list({ 2: open }))!.props!.removeFrom).toEqual({ playlistId: "p1", position: 3, copies: 2 }); // copies: lane 71790, 71785-3
     expect(menuOf(list({ 2: open }, { canRemove: false }))!.props!.removeFrom).toBeUndefined();
     expect(menuOf(list({ 2: open }, { canRemove: undefined }))!.props!.removeFrom).toBeUndefined();
     expect(menuOf(list({ 2: open }, { playlistId: undefined }))!.props!.removeFrom).toBeUndefined();

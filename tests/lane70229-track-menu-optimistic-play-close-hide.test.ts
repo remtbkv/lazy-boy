@@ -43,6 +43,7 @@ vi.mock("@/lib/toast", () => ({
   toast: {
     success: (m: unknown) => state.successes.push(m),
     error: (m: unknown) => state.errors.push(m),
+    loading: () => {}, // lane 71792 (71787-12): the pending toast
   },
 }));
 vi.mock("@/components/user-context", () => ({ useUid: () => "u70229" }));
@@ -158,7 +159,7 @@ describe("track-context-menu.tsx: the optimistic Play, the close after an action
   it("M17 M11: Remove from playlist names the row's playlist position and hides the row on success", async () => {
     const m = menu({ removeFrom: { playlistId: "p1", position: 4 } });
     await m.click("Remove from playlist");
-    expect(state.calls).toEqual([["removeFromPlaylist", "p1", "spotify:track:t1", 4]]);
+    expect(state.calls).toEqual([["removeFromPlaylist", "p1", "spotify:track:t1", 4, undefined]]); // copies: lane 71790, 71785-3
     expect(m.removed()).toBe(1);
     expect(state.successes).toEqual(["Removed from playlist"]);
   });

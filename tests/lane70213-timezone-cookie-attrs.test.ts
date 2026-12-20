@@ -18,6 +18,10 @@ function jar(initial: string) {
   const writes: string[] = [];
   return {
     writes,
+    // TimezoneCookie republishes on the tab's return (lane 71792, 71787-9).
+    visibilityState: "visible",
+    addEventListener: () => {},
+    removeEventListener: () => {},
     get cookie() {
       return initial;
     },
