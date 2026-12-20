@@ -45,6 +45,12 @@ async function hold(deps, app, tele, uid, on) {
   const row = (await app.execute({ sql: "SELECT status, is_admin FROM users WHERE uid = ?", args: [uid] })).rows[0];
   if (!row) throw new Error(`no user ${uid}`);
   if (Number(row.is_admin) === 1) throw new Error("refusing: never the admin");
+  // The daily run retries a `deleting` user without reading the hold, and a `deleted` one is gone:
+  // a hold then stops nothing, so it is refused with that reason rather than printed as held
+  // (lane 71751 G3). --unhold stays open, since it only lifts a key.
+  if (on && (row.status === "deleting" || row.status === "deleted")) {
+    throw new Error(`refusing: ${uid} is ${row.status}; a hold cannot stop a deletion already under way`);
+  }
   const now = deps.now();
   const key = `${DELETION_HOLD_PREFIX}${uid}`;
   await app.execute(

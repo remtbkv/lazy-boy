@@ -153,5 +153,18 @@ describe("71736 F2: Rem's hold", () => {
       await expect(user(["--hold", "zzzzzzzzzzzz"], deps())).rejects.toThrow(/no user/);
       expect(await holds()).toEqual([]);
     });
+
+    it("lane 71751 G3: a friend already deleting (or deleted) is refused with that reason, never 'held'", async () => {
+      // The daily run retries every `deleting` user without reading a hold, so a hold then stops nothing.
+      // Lane 71758, continued by 71830 (Rem, 5:55 AM).
+      for (const status of ["deleting", "deleted"]) {
+        await q("UPDATE users SET status = :s WHERE uid = :u", { s: status, u: B });
+        await expect(user(["--hold", B], deps())).rejects.toThrow(/cannot stop/);
+      }
+      expect(await holds()).toEqual([]);
+      expect(logs.filter((l) => l.includes("held")), "no line says held").toEqual([]);
+      // --unhold stays open: it only lifts a key.
+      expect(await user(["--unhold", B], deps())).toBe(0);
+    });
   });
 });
