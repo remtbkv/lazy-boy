@@ -16,8 +16,15 @@ function player() {
   const current = uri("cur");
   const p = { playing: current as string | null, queue: [uri("x")] as string[] };
   const svc = new Service(async () => "t");
+  let reads = 0;
   Object.assign(svc.resources, {
-    playbackState: async () => ({ isPlaying: true, progressMs: 1_000, trackId: "cur", trackUri: current, volumePercent: 50 }),
+    // Land 71758: the walk reads every step through playbackState (7909-1); the first read is the start state.
+    playbackState: async () => {
+      if (reads++ === 0) return { isPlaying: true, progressMs: 1_000, trackId: "cur", trackUri: current, volumePercent: 50 };
+      return p.playing
+        ? { isPlaying: true, progressMs: 0, trackId: p.playing.split(":")[2], trackUri: p.playing, volumePercent: 0 }
+        : null;
+    },
     resumePlayback: async () => {},
     setVolume: async () => {},
     addToQueue: async (u: string) => void p.queue.push(u),

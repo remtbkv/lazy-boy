@@ -9,6 +9,28 @@ import { cleanedName, backupName as makeBackupName } from "@/lib/clean/names";
 
 type Spotify = ReturnType<typeof spotifyClient>;
 
+/** Create one playlist and fill it. A fill that fails unfollows the new playlist and its error goes on, so a failed
+ *  clean leaves no playlist the store does not know (finding 71785-4, lane 71790). */
+async function createFilled(sp: Spotify, name: string, uris: string[]): Promise<string> {
+  const id = await sp.createPlaylist(name);
+  try {
+    await sp.addItems(id, uris);
+  } catch (e) {
+    await unfollow(sp, id);
+    throw e;
+  }
+  return id;
+}
+
+/** Best effort: the clean's own error is the answer. */
+async function unfollow(sp: Spotify, id: string): Promise<void> {
+  try {
+    await sp.unfollowPlaylist(id);
+  } catch {
+    /* the playlist stays; the error that brought us here is reported */
+  }
+}
+
 /** What Clean answers before the library's first full scan has finished (cleanPhase1). */
 export const LIBRARY_NOT_READY = "Your library is still loading. Try Clean again in a few minutes.";
 
@@ -106,14 +128,14 @@ export async function cleanPhase1(
 
   // A fill that fails unfollows what this clean created, so a failed clean leaves no playlist
   // the store does not know (finding 71785-4). The target is never written, so nothing is lost.
-  const cleanedId = (await sp.createFilled(name, kept.map((t) => t.uri))).id;
+  const cleanedId = await createFilled(sp, name, kept.map((t) => t.uri));
 
   let backupId: string | null = null;
   if (backup && removed.length > 0) {
     try {
-      backupId = (await sp.createFilled(backupName, removed.map((t) => t.uri))).id;
+      backupId = await createFilled(sp, backupName, removed.map((t) => t.uri));
     } catch (e) {
-      await sp.resources.unfollowPlaylist(cleanedId).catch(() => {});
+      await unfollow(sp, cleanedId);
       throw e;
     }
   }

@@ -27,14 +27,21 @@ function scriptedPlayer(current: string, queue: string[], fail: Fail) {
     addSends: [] as number[],
   };
   const svc = new Service(async () => "t");
-  Object.assign(svc.resources, {
-    playbackState: async () => ({
+  let reads = 0;
+  const fakes = {
+    // Land 71758: the walk reads every step through playbackState (7909-1); the first read is the start state.
+    playbackState: async () => {
+      if (reads++ === 0) return {
       isPlaying: true,
       progressMs: 42_000,
       trackId: current.split(":")[2],
       trackUri: current,
       volumePercent: 50,
-    }),
+    };
+      return p.playing
+        ? { isPlaying: true, progressMs: 0, trackId: p.playing.split(":")[2], trackUri: p.playing, volumePercent: 0 }
+        : null;
+    },
     resumePlayback: async () => {},
     setVolume: async () => {},
     addToQueue: async (u: string) => {
@@ -45,10 +52,10 @@ function scriptedPlayer(current: string, queue: string[], fail: Fail) {
     },
     currentlyPlaying: async () => (p.playing ? { track: track(p.playing), progressMs: 0 } : null),
     seek: async () => {},
-    createPlaylist: async () => {
+    createPlaylist: async (name: string) => {
       p.creates++;
       if (p.creates <= (fail.createFails ?? 0)) throw new SpotifyError(502, "Bad gateway.");
-      return "pl1";
+      return { id: "pl1", name };
     },
     // One call per POST: the service sends Resources.addItems one batch of at most 100 at a time.
     addItems: async (_id: string, uris: string[]) => {
@@ -61,7 +68,10 @@ function scriptedPlayer(current: string, queue: string[], fail: Fail) {
       p.saved.push(...uris);
     },
     playlist: async () => ({ trackCount: p.saved.length }),
-  });
+  };
+  // The playlist write and the volume restore run on the patient client (findings 7898-1, 7909-2).
+  Object.assign(svc.resources, fakes);
+  Object.assign(svc.patientResources, fakes);
   return { svc, p };
 }
 

@@ -118,6 +118,10 @@ export class Service {
   addItems(playlistId: string, uris: string[]) {
     return this.resources.addItems(playlistId, uris);
   }
+  /** A create-and-fill's cleanup when the fill fails (finding 71785-4); no action deletes a playlist. */
+  unfollowPlaylist(playlistId: string) {
+    return this.resources.unfollowPlaylist(playlistId);
+  }
   addItemsAt(playlistId: string, uris: string[], position: number) {
     return this.resources.addItemsAt(playlistId, uris, position);
   }

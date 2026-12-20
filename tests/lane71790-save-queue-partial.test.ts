@@ -23,6 +23,11 @@ const fakeSave = vi.hoisted(() => ({ result: null as unknown }));
 vi.mock("@/lib/session", () => ({
   getSpotify: async () => ({ saveQueue: async () => fakeSave.result }),
 }));
+// Land 71758: converge's saveQueueAction walks on its own refreshing client (finding 8024-2), after getSpotify's gate.
+vi.mock("@/lib/spotify", async (orig) => ({
+  ...(await orig<typeof import("@/lib/spotify")>()),
+  spotifyClient: () => ({ saveQueue: async () => fakeSave.result }),
+}));
 
 const uri = (id: string) => `spotify:track:${id}`;
 const track = (u: string) => ({ id: u.split(":")[2], uri: u, name: u });
@@ -38,14 +43,21 @@ function scriptedPlayer(current: string, queue: string[], context: string[], opt
     saved: [] as string[],
   };
   const svc = new Service(async () => "t");
-  Object.assign(svc.resources, {
-    playbackState: async () => ({
+  let reads = 0;
+  const fakes = {
+    // Land 71758: the walk reads every step through playbackState (7909-1); the first read is the start state.
+    playbackState: async () => {
+      if (reads++ === 0) return {
       isPlaying: true,
       progressMs: 42_000,
       trackId: current.split(":")[2],
       trackUri: current,
       volumePercent: 50,
-    }),
+    };
+      return p.playing
+        ? { isPlaying: true, progressMs: 0, trackId: p.playing.split(":")[2], trackUri: p.playing, volumePercent: 0 }
+        : null;
+    },
     resumePlayback: async () => {},
     setVolume: async () => {},
     addToQueue: async (u: string) => {
@@ -62,12 +74,15 @@ function scriptedPlayer(current: string, queue: string[], context: string[], opt
     seek: async () => {
       if (opts.failSeek) throw new SpotifyError(502, "Bad gateway.");
     },
-    createPlaylist: async () => "pl1",
+    createPlaylist: async (name: string) => ({ id: "pl1", name }),
     addItems: async (_id: string, uris: string[]) => {
       p.saved.push(...uris);
     },
     playlist: async () => ({ trackCount: p.saved.length }),
-  });
+  };
+  // The playlist write and the volume restore run on the patient client (findings 7898-1, 7909-2).
+  Object.assign(svc.resources, fakes);
+  Object.assign(svc.patientResources, fakes);
   return { svc, p };
 }
 
