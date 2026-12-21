@@ -51,7 +51,7 @@ export const ORG = "remtbkv";
 export const UID_RE = /^[a-z2-7]{12}$/;
 const SEATS = 6;
 // Production (docs/quota-forensic/BRIDGE.md); LAZYBOY_ORIGIN overrides it (lane 28's rehearsal).
-const ORIGIN = "https://lazy-spotify.vercel.app";
+const ORIGIN = "https://lazyboy-music.vercel.app";
 const B32 = "abcdefghijklmnopqrstuvwxyz234567";
 // A stranger typed the e-mail and name: print any control or format character escaped, so none
 // reaches the terminal as an escape sequence (the form refuses them; this covers older rows).
