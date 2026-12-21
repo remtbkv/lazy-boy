@@ -577,7 +577,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/join/route.ts",
     kind: "route",
     gate: null,
-    does: "the request form's POST: stores one request (e-mail, name, terms version) in the app database through createJoinRequest and sets the signed request cookie; 303 back to /join; a cross-site post gets 403 with nothing read or stored, and an address that already has an open request gets the same 303 with a decoy cookie that names no request (lane 71760)",
+    does: "the request form's POST: stores one request (e-mail, name, terms version) in the app database through createJoinRequest and sets the signed request cookie; 303 back to /join; a cross-site post gets 403 with nothing read or stored, and an address that already has an open request gets the same 303 with a decoy cookie that names no request (lane 71760), unless the browser's own signed cookie already names that address's request, which it keeps (lane 72094 review); every post carrying a valid cookie first reads that one request (requestState)",
     cells: publicCells("public: a friend's first visit, no session; createJoinRequest bounds it in SQL and SIGNUPS=owner shuts it; it creates no database and reads no user data"),
     invoke: async () =>
       (await route("@/app/api/join/route", "POST")())(

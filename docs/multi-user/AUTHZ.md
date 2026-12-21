@@ -339,8 +339,8 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 ### POST /api/join
 
 - File: `src/app/api/join/route.ts`. Gate today: none (public).
-- Does, when allowed: the request form's POST: stores one request (e-mail, name, terms version) in the app database through createJoinRequest and sets the signed request cookie; 303 back to /join; a cross-site post gets 403 with nothing read or stored, and an address that already has an open request gets the same 303 with a decoy cookie that names no request (lane 71760).
-- Calls (from the source): via `createJoinRequest`, `joinClientKey`, `decoyRequestCookieHeader`, `requestCookieHeader`.
+- Does, when allowed: the request form's POST: stores one request (e-mail, name, terms version) in the app database through createJoinRequest and sets the signed request cookie; 303 back to /join; a cross-site post gets 403 with nothing read or stored, and an address that already has an open request gets the same 303 with a decoy cookie that names no request (lane 71760), unless the browser's own signed cookie already names that address's request, which it keeps (lane 72094 review); every post carrying a valid cookie first reads that one request (requestState).
+- Calls (from the source): via `createJoinRequest`, `requestState`, `joinClientKey`, `readRequestCookie`, `decoyRequestCookieHeader`, `requestCookieHeader`.
 - `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: a friend's first visit, no session; createJoinRequest bounds it in SQL and SIGNUPS=owner shuts it; it creates no database and reads no user data
 
 ### GET /api/join/link
