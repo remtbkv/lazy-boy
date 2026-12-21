@@ -33,13 +33,15 @@ function crossSite(req: Request): boolean {
   }
 }
 
-async function holdsRequestFor(email: string): Promise<boolean> {
+// The address of the request this browser's own signed cookie names, or null. Read before the insert
+// on every post that carries such a cookie, so a duplicate and a new address cost the same reads.
+async function ownAddress(): Promise<string | null> {
   const { rid } = await readRequestCookie();
-  if (!rid) return false;
+  if (!rid) return null;
   try {
-    return (await requestState(rid))?.email === email.trim().toLowerCase();
+    return (await requestState(rid))?.email ?? null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -51,6 +53,7 @@ export async function POST(req: Request) {
   if (text.length > MAX_BODY) return back("?error=email");
   const form = new URLSearchParams(text);
   const now = Date.now();
+  const own = await ownAddress();
   let r: Awaited<ReturnType<typeof createJoinRequest>>;
   try {
     r = await createJoinRequest({
@@ -71,7 +74,7 @@ export async function POST(req: Request) {
   // friend resending it from "/"'s 403 screen, lane 72094 review): it keeps that cookie, and learns
   // nothing it did not hold, where a decoy would strand its approved request.
   if (!r.ok && r.reason === "duplicate") {
-    if (await holdsRequestFor(form.get("email") ?? "")) return back("");
+    if (own !== null && own === (form.get("email") ?? "").trim().toLowerCase()) return back("");
     return back("", decoyRequestCookieHeader(now, secure));
   }
   if (!r.ok) return back(`?error=${r.reason}`);

@@ -13,6 +13,12 @@ vi.mock("next/headers", async () => (await import("./authz-context")).nextHeader
 vi.mock("next/server", async (orig) => (await import("./authz-context")).nextServerMock(await orig()));
 // "/"'s waiting screen polls through the app router, which a static render does not mount.
 vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), useRouter: () => ({ refresh() {} }) }));
+// Counts the request reads, unchanged otherwise (review of 3fff16ee: a duplicate cost one more).
+const reads = vi.hoisted(() => ({ n: 0 }));
+vi.mock("@/lib/app-db", async (orig) => {
+  const m = await orig<typeof import("@/lib/app-db")>();
+  return { ...m, requestState: (id: string) => (reads.n++, m.requestState(id)) };
+});
 
 import { ctx, resetContext } from "./authz-context";
 import { useUserFiles } from "./user-dbs";
@@ -128,6 +134,19 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     expect(ctx.cookies.get(REQUEST_COOKIE)).not.toBe(mine);
     const { isDecoyRequestCookie } = await import("@/lib/request-cookie");
     expect(isDecoyRequestCookie(ctx.cookies.get(REQUEST_COOKIE)!)).toBe(true);
+
+    // Review of 3fff16ee: with a cookie, a duplicate address and a new one cost the same request
+    // reads, so the answer's timing does not tell a stranger which addresses have asked.
+    const count = async (email: string) => {
+      const n0 = reads.n;
+      await ask(email);
+      return reads.n - n0;
+    };
+    const decoy = ctx.cookies.get(REQUEST_COOKIE)!;
+    const dup = await count("typo@example.test");
+    ctx.cookies.set(REQUEST_COOKIE, decoy);
+    const fresh = await count("fresh@example.test");
+    expect(dup).toBe(fresh);
   });
 
   it("a request still waiting for the approver keeps the waiting line, not the mismatch", async () => {
