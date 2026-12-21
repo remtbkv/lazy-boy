@@ -331,7 +331,8 @@ export async function createJoinRequest(o: {
 
 /** /join's "N of SEATS spots taken": the places held, counted as the form's insert counts them. A
  *  stranger's page waits on it, so it rides the tick's one 5-second attempt, not the store
- *  fetch's three 15-second ones. */
+ *  fetch's three 15-second ones. [Lane 72094: /join is a redirect to "/" now and "/"'s form shows
+ *  no counter, so no page calls this; the tests use it to open the app database.] */
 export async function seatsHeld(): Promise<number> {
   const r = await onTickClient((c) => c.execute("SELECT count(*) AS n FROM users WHERE status <> 'deleted'"));
   return Number(r.rows[0].n);
@@ -342,7 +343,9 @@ export type RequestState = "pending" | "approved" | "claimed" | null;
 /** What /join shows the holder of a request cookie: where their request stands and the address it
  *  asked with, so a typo shows before Spotify refuses it (lane 71715 §1.3), nothing else. The id
  *  comes only from a verified request cookie (join/page.tsx), so the address goes back only to the
- *  browser that typed it or the one Rem's join link opened. */
+ *  browser that typed it or the one Rem's join link opened. [Lane 72094: "/" reads it instead
+ *  (pending-request.ts readPendingRequest), the id still only from the verified cookie, and shows
+ *  the state alone, no address.] */
 export async function requestState(id: string): Promise<{ state: Exclude<RequestState, null>; email: string } | null> {
   const r = await one({ sql: "SELECT status, email FROM requests WHERE id = :id", args: { id } });
   const raw = r.rows[0]?.status;

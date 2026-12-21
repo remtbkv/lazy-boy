@@ -23,12 +23,12 @@ describe("71779 C7: the limit as Spotify states it", () => {
     expect(invite).toMatch(/^const SEATS = 6;/m);
   });
 
-  it("/join says six people, Rem included, beside the counter and in the full notice", async () => {
-    const { JoinView } = await import("@/app/(auth)/join/join-view");
-    const open = text(renderToStaticMarkup(createElement(JoinView, { state: null, held: 2 })));
-    expect(open).toContain("Six people in all, Rem included: that is Spotify's limit for an app like this.");
-    expect(open).toContain("2 of 6 spots taken");
-    const full = text(renderToStaticMarkup(createElement(JoinView, { state: null, error: "full" })));
+  // Lane 72094: /join's form, with its counter and "Six people in all" line, gave way to "/"'s
+  // two-field form (Rem, Dec 21, 12:42 AM); its full notice is the one place left that states the limit.
+  it("/'s request form says six people, Rem included, in the full notice", async () => {
+    const { SignupScreen } = await import("@/app/signup-screens");
+    const open = text(renderToStaticMarkup(createElement(SignupScreen, { screen: { kind: "form", error: null } })));
+    const full = text(renderToStaticMarkup(createElement(SignupScreen, { screen: { kind: "form", error: "full" } })));
     expect(full).toContain("Lazy Boy is full: Spotify lets it have six people, Rem included.");
     for (const t of [open, full]) for (const re of OLD) expect(t).not.toMatch(re);
   });

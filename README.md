@@ -89,6 +89,10 @@ all until December 2026), with
 
 1. **They request**: send them to `/join`. They enter the e-mail on their Spotify account (a name
    is optional) and accept the privacy policy and terms.
+   [Lane 72094, Dec 21, 2026, not deployed: send them to the site. They press Connect Spotify; Spotify
+   refuses an account you have not added yet, and the home page asks for their name and the e-mail
+   on their Spotify account, then shows "Request sent for app access!" until you approve, when it
+   signs them in by itself. `/join` redirects to the home page.]
 2. **You see the request**: `node scripts/invite.mjs --list`, in your own terminal.
 3. **You add them on Spotify**: the developer dashboard → your app → User Management → their
    e-mail.

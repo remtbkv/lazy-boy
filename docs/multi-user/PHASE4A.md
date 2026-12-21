@@ -45,6 +45,9 @@ Numbered as the brief's items.
    as the rulings change it and the form; with a request cookie it shows only where that request stands; under
    `SIGNUPS=owner` it shows the closed notice and no form. `POST /api/join` stores and sets the request cookie;
    `GET /api/join/link?t=` is the join link. `src/lib/terms.ts` holds the terms version both legal pages show.
+   [Lane 72094, Dec 21, 2026, not deployed: `/join` redirects to `/`, which holds the form (a name and the
+   account's e-mail, no terms box) and the request's state after Spotify's 403 (`/?from=spotify`) or with a
+   request cookie; `src/lib/pending-request.ts`, SECURITY.md's note of the same date.]
 2. **`scripts/invite.mjs`** `--list` (refuses inside a Claude Code session, since it prints e-mails), `--approve
    <request>` (refuses at five places held; reserves the uid as `provisioning` in one transaction with the
    request's link; creates `lb-u-<uid>` in group `default`, applies `src/lib/user-schema.ts` and the four meta keys,

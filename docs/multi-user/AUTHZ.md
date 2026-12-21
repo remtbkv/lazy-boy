@@ -352,7 +352,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### GET /api/auth/session
 
-- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: `src/lib/auth.ts:324`.
+- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: `src/lib/auth.ts:326`.
 - Does, when allowed: answers the cookie's own session (name, email, expiry, error; never a token) and re-issues the cookie with a fresh 30 days.
 - Calls (from the source): via `Auth.js`.
 - `anon`: D — no cookie → null
@@ -365,7 +365,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### POST /api/auth/session
 
-- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: `src/lib/auth.ts:324`.
+- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: `src/lib/auth.ts:326`.
 - Does, when allowed: Auth.js's session update (CSRF-checked): the jwt callback takes no `trigger` and drops the posted data, so it answers and re-issues exactly as GET /api/auth/session does.
 - Calls (from the source): via `Auth.js`.
 - `anon`: D — no cookie → null
@@ -434,10 +434,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### GET /api/auth/callback/spotify
 
-- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: `src/lib/auth.ts:159`.
+- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: `src/lib/auth.ts:161`.
 - Does, when allowed: finishes OAuth: exchanges the code, reads /v1/me uncached-by-design, runs signIn (the app database by account_id, under SIGNUPS), writes the token row, sets the session cookie.
 - Calls (from the source): via `Auth.js`.
-- `anon`: D — a stranger off the dev-mode allowlist: /v1/me 403 → /login?error=SpotifyNotRegistered, nothing written
+- `anon`: D — a stranger off the dev-mode allowlist: /v1/me 403 → /?from=spotify (lane 72094; /login?error=SpotifyNotRegistered under SIGNUPS=owner), nothing written
 - `rem`: A — his account_id names the admin row → the token row is written and a cookie set
 - `friendA`, `friendB`: I — resolveSignIn: no row for this account_id and no request cookie → AccessDenied before the token write; with an approved request's cookie and SIGNUPS=invite, the claim gives them their own uid and row (claim-signin.test.ts)
 - `revoked`: D — resolveSignIn: no row for this account_id → AccessDenied; a disabled row is refused with 'ask Rem'
@@ -446,10 +446,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### POST /api/auth/callback/spotify
 
-- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: `src/lib/auth.ts:159`.
+- File: `src/app/api/auth/[...nextauth]/route.ts`. Gate today: `src/lib/auth.ts:161`.
 - Does, when allowed: the GET callback by POST: Auth.js runs the same callback on the URL's code and state (Spotify's provider is not form_post), with the same signIn, token write and cookie.
 - Calls (from the source): via `Auth.js`.
-- `anon`: D — a stranger off the dev-mode allowlist: /v1/me 403 → /login?error=SpotifyNotRegistered, nothing written
+- `anon`: D — a stranger off the dev-mode allowlist: /v1/me 403 → /?from=spotify (lane 72094; /login?error=SpotifyNotRegistered under SIGNUPS=owner), nothing written
 - `rem`: A — his account_id names the admin row → the token row is written and a cookie set
 - `friendA`, `friendB`: I — resolveSignIn: no row for this account_id and no request cookie → AccessDenied before the token write; with an approved request's cookie and SIGNUPS=invite, the claim gives them their own uid and row (claim-signin.test.ts)
 - `revoked`: D — resolveSignIn: no row for this account_id → AccessDenied; a disabled row is refused with 'ask Rem'
@@ -885,23 +885,24 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### page /
 
-- File: `src/app/page.tsx`. Gate today: none (public).
-- Does, when allowed: redirects to /home.
-- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: a redirect, no read
+- File: `src/app/page.tsx`. Gate today: `src/app/page.tsx:29`.
+- Does, when allowed: redirects to /home; for a browser waiting to be let in (a request cookie, or back from Spotify's 403 or a refused form), its sign-up screen after the gate: the form, the waiting lines, the approved sign-in or the declined line, reading only the request its own signed cookie names (lane 72094).
+- Calls (from the source): via `signupsMode`, `homeScreen`, `readPendingRequest`, `readRequestCookie`, `requireUser`, `isSignupError`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: no principal here holds a request cookie, so each gets the redirect to /home and nothing is read; a waiting browser's screen reads only its own request, after requireUser sends a live session to /home
 
 ### page /login
 
 - File: `src/app/(auth)/login/page.tsx`. Gate today: none (public).
 - Does, when allowed: the sign-in button; a live session is sent on to /home.
-- Calls (from the source): via `signupsMode`, `loginErrorCode`, `loginErrorMessage`.
+- Calls (from the source): via `loginErrorCode`, `loginErrorMessage`.
 - `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: the sign-in page
 
 ### page /join
 
 - File: `src/app/(auth)/join/page.tsx`. Gate today: none (public).
-- Does, when allowed: PLAN §12.6's text and the request form, or, with a request cookie, where that request stands; the closed notice under SIGNUPS=owner, to a request cookie's holder too, and a decoy cookie shown as a pending request (lane 71760).
-- Calls (from the source): via `requestState`, `seatsHeld`, `signupsMode`, `isDecoyRequestCookie`, `verifyRequestCookie`.
-- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: a friend's first visit; it reads only the request its own signed cookie names, and the count of places held (seatsHeld, no row)
+- Does, when allowed: redirects to / (with a form refusal's ?error= when / has a line for it); reads nothing (lane 72094).
+- Calls (from the source): via `isSignupError`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: a redirect, no read
 
 ### page /signed-out
 

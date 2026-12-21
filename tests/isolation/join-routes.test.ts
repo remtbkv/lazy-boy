@@ -3,7 +3,7 @@
 // same cookie while its invite is open; a failure sets nothing. The page shows a cookie's holder
 // where their request stands and nothing about anyone else's.
 import { randomBytes } from "node:crypto";
-import { createElement } from "react";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { joinTokenHash, REQUEST_COOKIE, verifyRequestCookie } from "@/lib/request-cookie";
@@ -13,6 +13,7 @@ import { expectShutJoinReadsNothing, freshAppDb, seedApprovedInvite, seedUser } 
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("next/headers", async () => (await import("./authz-context")).nextHeadersMock());
+vi.mock("next/server", async (orig) => (await import("./authz-context")).nextServerMock(await orig()));
 
 const NOW = Date.now();
 let db: ReturnType<typeof freshAppDb>;
@@ -99,68 +100,42 @@ describe("GET /api/join/link", () => {
   });
 });
 
-describe("/join", () => {
-  const view = async (state: "pending" | "approved" | "claimed" | null, error?: string) => {
-    const { JoinView } = await import("@/app/(auth)/join/join-view");
-    return renderToStaticMarkup(createElement(JoinView, { state, error })).replace(/<[^>]+>/g, " ");
-  };
-  it("without a request: what a friend gets, the form, and the policy and terms to accept", async () => {
-    const { JoinView } = await import("@/app/(auth)/join/join-view");
-    const html = renderToStaticMarkup(createElement(JoinView, { state: null }));
-    for (const s of ["Spotify Premium", "last 50 plays", "Disconnect deletes everything within five days", "not backed up", "Six people in all", "can technically read it"]) {
-      expect(html).toContain(s);
+// Lane 72094 (Rem, Dec 21): /join is a redirect to "/", which holds the request form and the request's
+// state (lane72094-one-button-signup.test.ts). Of this block's checks of the old /join view, these hold
+// on the new pages. Gone with that view, by Rem's choice of a two-field form: PLAN §12.6's "what a
+// friend gets" text, the terms checkbox (the /login consent line covers the request), the "N of 6
+// spots taken" counter and its store read, and /join's closed notice (under SIGNUPS=owner "/" sends
+// everyone on to /home, reading nothing).
+describe("/join and / (lane 72094)", () => {
+  const outcome = async (fn: () => Promise<unknown>): Promise<{ to: string } | { html: string }> => {
+    try {
+      return { html: renderToStaticMarkup((await fn()) as ReactElement) };
+    } catch (e) {
+      const digest = String((e as { digest?: unknown })?.digest);
+      if (!digest.startsWith("NEXT_REDIRECT")) throw e;
+      return { to: digest.split(";")[2] };
     }
+  };
+  const join = (search: Record<string, string> = {}) =>
+    outcome(async () => (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve(search) }));
+  const home = (search: Record<string, string> = {}) =>
+    outcome(async () => (await import("@/app/page")).default({ searchParams: Promise.resolve(search) }));
+
+  it("/join sends every visitor to /, a form refusal's code along", async () => {
+    expect(await join()).toEqual({ to: "/" });
+    expect(await join({ error: "waiting" })).toEqual({ to: "/?error=waiting" });
+  });
+  it("under SIGNUPS=owner neither page sends the app database anything", async () => {
+    await expectShutJoinReadsNothing(() => join());
+    await expectShutJoinReadsNothing(() => home({ from: "spotify" }));
+  });
+  it("the form posts to /api/join, its acceptance included, with the e-mail required", async () => {
+    const out = await home({ from: "spotify" });
+    const html = "html" in out ? out.html : "";
     const form = html.match(/<form[^>]*action="\/api\/join"[^>]*>/)?.[0] ?? "";
     expect(form).toMatch(/method="post"/i);
     expect(html).toMatch(/<input type="email" required=""[^>]*name="email"/);
-    expect(html).toMatch(/<input type="checkbox" required=""[^>]*name="agree"/);
-    expect(html).toContain('href="/privacy"');
-    expect(html).toContain('href="/terms"');
-  });
-  it("with a request: only where it stands", async () => {
-    expect(await view("pending")).toContain("on the list");
-    expect(await view("approved")).toContain("Connect Spotify");
-    expect(await view("approved")).not.toContain("Ask to join");
-    expect(await view("claimed")).toContain("Sign in");
-    expect(await view(null, "full")).toContain("six people");
-  });
-  it("beside the form, how many of the six places are taken; nothing when the count is unknown or there is no form", async () => {
-    const { JoinView } = await import("@/app/(auth)/join/join-view");
-    const html = (p: Record<string, unknown>) =>
-      renderToStaticMarkup(createElement(JoinView, { state: null, ...p } as never)).replace(/<[^>]+>/g, "");
-    expect(html({ held: 1 })).toContain("1 of 6 spots taken");
-    expect(html({ held: 4 })).toContain("4 of 6 spots taken");
-    expect(html({})).not.toContain("spots taken");
-    expect(html({ held: null })).not.toContain("spots taken");
-    expect(html({ held: 1, closed: true })).not.toContain("spots taken");
-    expect(html({ held: 1, state: "pending" })).not.toContain("spots taken");
-  });
-  it("the page counts the places only while the door is open", async () => {
-    const page = async () => renderToStaticMarkup(await (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) }));
-    await seedUser(db.raw(), { uid: "bbbbbbbbbbbb", status: "active" });
-    expect(await page()).toContain("2 of 6 spots taken");
-    vi.stubEnv("SIGNUPS", "owner");
-    expect(await page()).not.toContain("spots taken");
-  });
-  it("under SIGNUPS=owner the page sends the app database nothing", async () => {
-    await expectShutJoinReadsNothing(async () => (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) }));
-  });
-  it("a store that does not answer costs the page one request and leaves the counter out, the form still there", async () => {
-    let sent = 0;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        sent++;
-        return new Response("no", { status: 503 });
-      }),
-    );
-    vi.stubEnv("VERCEL_ENV", "production");
-    vi.stubEnv("APP_DATABASE_URL", "https://lazyboy-app-test.example.invalid");
-    const html = renderToStaticMarkup(await (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain('action="/api/join"');
-    expect(html).not.toContain("spots taken");
-    expect(sent).toBe(1);
-    vi.unstubAllGlobals();
+    expect(html).toContain('<input type="hidden" name="agree" value="on"/>');
   });
   it("a queue of waiting requests is never called full while places are free", async () => {
     for (let i = 0; i < JOIN_PENDING_CAP; i++) {
@@ -171,15 +146,10 @@ describe("/join", () => {
     }
     const r = await post("email=x%40example.com&agree=on");
     const error = new URLSearchParams(r.headers.get("location")!.split("?")[1]).get("error")!;
-    const html = renderToStaticMarkup(await (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({ error }) })).replace(/<[^>]+>/g, "");
-    expect(html).toContain("1 of 6 spots taken");
+    expect(await join({ error })).toEqual({ to: `/?error=${error}` });
+    const out = await home({ error });
+    const html = ("html" in out ? out.html : "").replace(/<[^>]+>/g, "");
     expect(html).not.toMatch(/full/i);
     expect(html).toContain("Try again in a few days");
-  });
-  it("under SIGNUPS=owner it offers no form, only the closed notice", async () => {
-    const { JoinView } = await import("@/app/(auth)/join/join-view");
-    const html = renderToStaticMarkup(createElement(JoinView, { state: null, closed: true }));
-    expect(html).toContain("isn&#x27;t taking requests");
-    expect(html).not.toContain('action="/api/join"');
   });
 });

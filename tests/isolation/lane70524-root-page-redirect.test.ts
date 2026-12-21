@@ -3,6 +3,8 @@
 // This pins the target: every visitor, signed in or not, gets NEXT_REDIRECT to /home, with no
 // store write and no Spotify call. A signed-out visitor is sent on to /login by /home's own gate
 // (requirePageUser), not by this page.
+// [Lane 72094: still so for every visitor here, none of whom holds a request cookie; a browser
+// waiting to be let in gets its sign-up screen (lane72094-one-button-signup.test.ts).]
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { become, dump, installSpotify, run, seedRem, spotifyCalls, type Principal } from "./authz-harness";
 
@@ -24,7 +26,7 @@ describe("page / (src/app/page.tsx)", () => {
       await become(p);
       const before = await dump();
       const calls = spotifyCalls.length;
-      const out = await run(async () => (await import("@/app/page")).default());
+      const out = await run(async () => (await import("@/app/page")).default({ searchParams: Promise.resolve({}) }));
       expect(out).toEqual({ kind: "redirect", to: "/home" });
       expect(await dump()).toBe(before);
       expect(spotifyCalls.slice(calls)).toEqual([]);

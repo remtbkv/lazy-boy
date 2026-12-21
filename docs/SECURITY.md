@@ -353,6 +353,23 @@ does but mints no join link, since the friend's own browser holds the request co
 list moves it `allowlist_blocked` for Rem. Spotify's 403 at the first sign-in of an approved request
 then means the account uses another address: /join says so and offers the form again.]
 
+[Lane 72094, Dec 21, 2026, branch `fix/72094-one-button`, not deployed (Rem, Dec 21, 12:32 AM): one
+Connect Spotify button on /login, no "Ask to join" link. Spotify's 403 lands on `/?from=spotify`
+under `SIGNUPS=invite` (`/login?error=SpotifyNotRegistered` under `owner`, as before), so `/` holds
+step 1 and the request's state instead of `/join`, which now redirects to `/` and reads nothing.
+`/` (`src/app/page.tsx`, `src/lib/pending-request.ts`) redirects to /home as before unless the
+browser holds a valid request cookie or carries `?from=spotify` or a form refusal's `?error=`; then,
+after `requireUser` (a live session goes to /home), it reads only the request its own signed cookie
+names and shows the form (a name and the account's e-mail, posted to the same `POST /api/join` with
+its limits; no terms box, since the person pressed Connect Spotify under /login's consent line, so
+the form posts `agree=on`), the waiting lines, the approved screen (the sign-in starts by itself),
+or the declined line. A decoy cookie shows as a waiting request; a failed read shows as waiting,
+never as declined; under `owner` no cookie counts and nothing is read. While a browser holds a
+valid request cookie (`invite` only), `requirePageUser` sends it to `/` instead of `/login`; no
+session or uid exists for it until the claim in step 5. An approved request whose sign-in Spotify
+refuses shows the e-mail line with Connect Spotify and the form, and does not start the sign-in
+again.]
+
 ## Deleting a friend's data (PLAN §12.3; decision 21 as ruled: never Rem's)
 
 - **Their choice**: `/disconnect` (the export first, the typed word, a sign-in within ten

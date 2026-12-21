@@ -71,9 +71,17 @@ async function approvedRequest(email = "x@example.com"): Promise<{ rid: string; 
   await q("UPDATE requests SET join_hash = :h WHERE id = :r", { h: joinTokenHash(token), r: r.id });
   return { rid: r.id, token };
 }
-async function page(): Promise<string> {
-  const mod = await import("@/app/(auth)/join/page");
-  return renderToStaticMarkup(await mod.default({ searchParams: Promise.resolve({}) }));
+// Lane 72094: "/" holds the request form and the request's state (/join only redirects there), so the
+// mode checks below read "/": its page, or where it redirects.
+async function home(search: Record<string, string> = {}): Promise<{ to: string } | { html: string }> {
+  const mod = await import("@/app/page");
+  try {
+    return { html: renderToStaticMarkup(await mod.default({ searchParams: Promise.resolve(search) })) };
+  } catch (e) {
+    const digest = String((e as { digest?: unknown })?.digest);
+    if (!digest.startsWith("NEXT_REDIRECT")) throw e;
+    return { to: digest.split(";")[2] };
+  }
 }
 
 describe("3. SIGNUPS: which mode each value reads as", () => {
@@ -104,25 +112,24 @@ describe("3. each entry point in each mode", () => {
     }
   });
 
-  it("/join without a cookie: the form under invite; the closed notice and no form under every other value", async () => {
+  it("/ back from Spotify's 403 without a cookie: the form under invite; on to /home and no form under every other value", async () => {
     for (const [v, mode] of VALUES) {
       setMode(v);
-      const html = await page();
-      expect(html.includes('action="/api/join"'), JSON.stringify(v)).toBe(mode === "invite");
-      expect(html.includes("taking requests right now"), JSON.stringify(v)).toBe(mode === "owner");
+      const out = await home({ from: "spotify" });
+      if (mode === "invite") expect("html" in out && out.html.includes('action="/api/join"'), JSON.stringify(v)).toBe(true);
+      else expect(out, JSON.stringify(v)).toEqual({ to: "/home" });
     }
   });
 
   // Was pinned red (it.fails) by lane 71721 until lane 71760's F4 landed (lane 71758).
-  it("/join with an approved request's cookie under owner: the closed notice and no Connect form (PHASE4A.md §2 item 1)", async () => {
+  it("/ with an approved request's cookie under owner: no Connect form, on to /home (PHASE4A.md §2 item 1)", async () => {
     const { rid } = await approvedRequest();
     ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(rid, NOW));
     setMode("invite");
-    expect(await page()).toContain("Connect the Spotify account that uses"); // 71733 L3's approved copy
+    const open = await home();
+    expect("html" in open && open.html.includes("Connect Spotify")).toBe(true); // the approved screen's sign-in
     setMode("owner");
-    const html = await page();
-    expect(html, "under SIGNUPS=owner /join still offers Connect Spotify").not.toContain("Connect Spotify");
-    expect(html).toContain("taking requests right now");
+    expect(await home(), "under SIGNUPS=owner / still offers Connect Spotify").toEqual({ to: "/home" });
   });
 
   it("GET /api/join/link: sets the request cookie in either mode (recorded: the claim, not the link, is where owner refuses)", async () => {
@@ -195,7 +202,7 @@ describe("3. the environment variable is the only way between the modes", () => 
     ctx.cookies.set("signups", "invite");
     expect(signupsMode()).toBe("owner");
     expect(await createJoinRequest({ email: "m@example.com", name: "", agreed: true, now: NOW })).toEqual({ ok: false, reason: "closed" });
-    expect(await page()).toContain("taking requests right now");
+    expect(await home({ from: "spotify" })).toEqual({ to: "/home" });
     expect((await resolveSignIn({ id: "sp-b", account_id: "acct-b" }, NOW)).kind).toBe("refused");
   });
 

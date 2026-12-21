@@ -1,10 +1,9 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { login } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { ClearUserStorage } from "@/components/clear-user-storage";
-import { signupsMode } from "@/lib/identity";
+import { ConsentLine } from "@/components/consent-line";
 import { loginErrorCode, loginErrorMessage } from "@/lib/login-error";
 
 export default async function LoginPage({
@@ -18,9 +17,8 @@ export default async function LoginPage({
   const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const failed = loginErrorMessage(first(error), first(on));
   const failedCode = loginErrorCode(first(error), first(on));
-  // The way in for a friend, only while the door is open (SIGNUPS=invite); shut, /join only
-  // says it isn't taking requests.
-  const open = signupsMode() === "invite";
+  // One button for everyone (Rem, Dec 21): an account Spotify does not know yet comes back to "/",
+  // which asks for the request (lane 72094).
 
   return (
     <main className="flex flex-1 items-center justify-center p-6">
@@ -52,17 +50,8 @@ export default async function LoginPage({
           <Button type="submit" size="lg" className="h-[44px] w-full bg-[#fafafa] font-medium text-[#0a0a0c] hover:bg-[#fafafa]/85">
             Connect Spotify
           </Button>
-          <p className="mt-3 text-xs text-muted-foreground [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4">
-            By connecting your Spotify account you agree to the <Link href="/terms">Terms</Link>{" "}
-            and the <Link href="/privacy">Privacy Policy</Link>. Lazy Boy is responsible for what
-            happens with your Spotify data. It will go nowhere.
-          </p>
+          <ConsentLine />
         </form>
-        {open && (
-          <p className="text-sm text-muted-foreground [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4">
-            New here? <Link href="/join">Ask to join</Link>.
-          </p>
-        )}
       </div>
     </main>
   );

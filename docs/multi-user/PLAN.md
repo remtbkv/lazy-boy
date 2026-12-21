@@ -1977,6 +1977,13 @@ the cost control.
   notices by e-mail at the address Rem already holds; "I agree" sets a short-lived signed cookie naming
   the terms version; then "Connect Spotify". The claim of §5.1 succeeds only with that cookie, so
   nothing is stored for a person who has not agreed (A §10.2).
+  [Dec 21, 2026, lane 72094, not deployed (Rem, Dec 21, 12:32 AM): one Connect Spotify button for
+  everyone, under /login's consent line. Spotify's 403 now lands on `/?from=spotify` under
+  `SIGNUPS=invite` (still `/login?error=SpotifyNotRegistered` under `owner`), and `/` asks once for a
+  name and the account's e-mail (the same `POST /api/join`, no terms box: pressing Connect Spotify
+  under the consent line is the agreement, Rem's ruling of Dec 21, 12:43 AM), then shows "Request sent
+  for app access!" until the approval, when it starts the sign-in by itself. `/join` redirects to `/`.
+  SECURITY.md's note of the same date has the detail.]
 - **`SIGNUPS=owner|invite`**: `owner` refuses everyone but the admin whatever the rows say, at sign-in
   and, from Phase 2, at the identity read and the cron's claim, so one variable and a redeploy freeze
   every friend already signed in, with a test (completeness M3). Phases 1-3 run with it, and it is

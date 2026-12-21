@@ -25,6 +25,9 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
+// Lane 72094: a refused page reads the request cookie (a browser waiting to be let in goes to "/");
+// this browser holds none.
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 
 const { gateFromSession } = await import("@/lib/session-gate");
 const { requirePageUser, requireRouteUser, requireActionUser } = await import("@/lib/require-user");

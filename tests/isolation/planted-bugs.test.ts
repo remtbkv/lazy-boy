@@ -613,8 +613,16 @@ describe("planted: a /join that counts the places whatever SIGNUPS says", () => 
     const { seatsHeld } = await import("@/lib/app-db");
     await expect(expectShutJoinReadsNothing(() => seatsHeld().catch(() => null))).rejects.toThrow();
   });
-  it("and passes over the real page", async () => {
-    const page = (await import("@/app/(auth)/join/page")).default;
-    await expectShutJoinReadsNothing(() => page({ searchParams: Promise.resolve({}) }));
+  // Lane 72094: /join is a redirect to "/", which holds the request's screens; both are checked, "/"
+  // as a browser back from Spotify's 403 would reach it.
+  it("and passes over the real pages", async () => {
+    const redirected = (p: Promise<unknown>) =>
+      p.catch((e: unknown) => {
+        if (!String((e as { digest?: unknown })?.digest).startsWith("NEXT_REDIRECT")) throw e;
+      });
+    const join = (await import("@/app/(auth)/join/page")).default;
+    await expectShutJoinReadsNothing(() => redirected(join({ searchParams: Promise.resolve({}) })));
+    const root = (await import("@/app/page")).default;
+    await expectShutJoinReadsNothing(() => redirected(root({ searchParams: Promise.resolve({ from: "spotify" }) })));
   });
 });

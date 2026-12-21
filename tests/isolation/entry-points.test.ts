@@ -50,13 +50,15 @@ const REGISTRY: Record<string, Status> = {
   "src/app/(app)/disconnect/page.tsx": { gated: true },
 
   "src/app/layout.tsx": { exempt: "the root layout: no user data" },
-  "src/app/page.tsx": { exempt: "/: redirects to /home, reads nothing" },
+  // Lane 72094: "/" redirects to /home reading nothing, except for a browser waiting to be let in,
+  // whose sign-up screen reads its own request after requireUser (lane72094-one-button-signup.test.ts).
+  "src/app/page.tsx": { gated: true },
   "src/app/(auth)/login/page.tsx": { exempt: "/login" },
   "src/app/(legal)/layout.tsx": { exempt: "the legal pages' layout: static text" },
   "src/app/(legal)/privacy/page.tsx": { exempt: "/privacy: static text" },
   "src/app/(legal)/terms/page.tsx": { exempt: "/terms: static text" },
   "src/app/(app)/friends/page.tsx": { exempt: "prerendered placeholder with no user data; gate it when it gains any" },
-  "src/app/(auth)/join/page.tsx": { exempt: "/join: a friend's first visit, no session; shows only the cookie's own request and the count of places held (join-routes.test.ts)" },
+  "src/app/(auth)/join/page.tsx": { exempt: "/join: a redirect to / since lane 72094, reads nothing (lane72094-one-button-signup.test.ts)" },
   "src/app/api/join/route.ts": { exempt: "the request form's POST: public, bounded in SQL, shut under SIGNUPS=owner (join-request.test.ts)" },
   "src/app/api/join/link/route.ts": { exempt: "the join link: a token whose hash opens one approved invite; reads no user data (join-routes.test.ts)" },
   "src/app/(auth)/signed-out/page.tsx": { exempt: "the page after Log out: static text, no session or reads (logout-disconnect.test.ts)" },

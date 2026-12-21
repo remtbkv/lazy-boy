@@ -14,6 +14,7 @@ import { freshAppDb, seedApprovedInvite, seedUser } from "./isolation/harness";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("next/headers", async () => (await import("./isolation/authz-context")).nextHeadersMock());
+vi.mock("next/server", async (orig) => (await import("./isolation/authz-context")).nextServerMock(await orig()));
 
 const SECRET = "lane71724-auth-secret-0123456789abcdef";
 const HOUR = 3_600_000;
@@ -211,15 +212,24 @@ describe("1d. request-cookie forgery", () => {
     expect(verifyRequestCookie(good, now, "rotated-secret"), "after an AUTH_SECRET rotation").toBeNull();
   });
 
-  it("/join with a forged cookie for a real approved request shows nothing about it", async () => {
+  // Lane 72094: "/" shows what /join showed (/join only redirects there now).
+  it("/ with a forged cookie for a real approved request shows nothing about it", async () => {
     const rid = verifyRequestCookie(cookieOf(await post(form("x@example.com"))), Date.now())!;
     await seedApprovedInvite(db.raw(), { rid, uid: "xxxxxxxxxxxx", invitedAt: Date.now() - 1000 });
     const { ctx, resetContext } = await import("./isolation/authz-context");
     resetContext();
     ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(rid, Date.now(), "attacker-guess"));
     const { renderToStaticMarkup } = await import("react-dom/server");
-    const html = renderToStaticMarkup(await (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) }));
-    expect(html).not.toContain("Connect the Spotify account that uses"); // 71733 L3's approved copy
+    const root = (await import("@/app/page")).default;
+    // The forged cookie counts for nothing: on to /home as for any browser, nothing read.
+    const to = await root({ searchParams: Promise.resolve({}) }).then(
+      () => null,
+      (e: unknown) => String((e as { digest?: unknown }).digest).split(";")[2],
+    );
+    expect(to).toBe("/home");
+    // Back from Spotify's 403 with it: the form, never the approved screen's Connect Spotify.
+    const html = renderToStaticMarkup(await root({ searchParams: Promise.resolve({ from: "spotify" }) }));
+    expect(html).not.toContain("Connect Spotify");
     expect(html).toContain('action="/api/join"');
     resetContext();
   });

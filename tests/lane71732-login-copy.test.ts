@@ -49,23 +49,23 @@ describe("loginErrorMessage, section 2's /login rows", () => {
   });
 });
 
+// Lane 72094 (Rem, Dec 21): one Connect Spotify button and no "Ask to join" link in either mode; a
+// refused account comes back to "/", which asks for the request. Section 2's 403 line stays for
+// SIGNUPS=owner, the one mode whose 403 still lands here.
 describe("/login", () => {
-  it("links to /join while SIGNUPS=invite", async () => {
+  it("has no /join link, open (SIGNUPS=invite) or shut (owner or unset)", async () => {
     vi.stubEnv("SIGNUPS", "invite");
-    const html = await login();
-    expect(html).toMatch(/<a[^>]*href="\/join"[^>]*>Ask to join<\/a>/);
-  });
-  it("has no /join link while the door is shut (SIGNUPS=owner or unset)", async () => {
+    expect(await login()).not.toContain('href="/join"');
     vi.stubEnv("SIGNUPS", "owner");
     expect(await login()).not.toContain('href="/join"');
     vi.stubEnv("SIGNUPS", "");
     expect(await login({ error: "SpotifyNotRegistered" })).not.toContain('href="/join"');
   });
-  it("Spotify's 403 without a request: section 2's line, with the /join link while open", async () => {
-    vi.stubEnv("SIGNUPS", "invite");
+  it("Spotify's 403 without a request: section 2's line, and no /join link", async () => {
+    vi.stubEnv("SIGNUPS", "owner");
     const html = await login({ error: "SpotifyNotRegistered" });
     expect(html.replace(/<[^>]+>/g, "")).toContain(NOT_REGISTERED);
-    expect(html).toContain('href="/join"');
+    expect(html).not.toContain('href="/join"');
   });
   it("the generic line carries no code in the sentence; the code sits apart in small muted text", async () => {
     const html = await login({ error: "Configuration" });

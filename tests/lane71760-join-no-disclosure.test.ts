@@ -15,6 +15,9 @@ import { freshAppDb, seedApprovedInvite, seedUser } from "./isolation/harness";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("next/headers", async () => (await import("./isolation/authz-context")).nextHeadersMock());
+vi.mock("next/server", async (orig) => (await import("./isolation/authz-context")).nextServerMock(await orig()));
+// "/"'s waiting screen polls through the app router, which a static render does not mount.
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), useRouter: () => ({ refresh() {} }) }));
 
 const SECRET = "lane71760-auth-secret-0123456789abcdef";
 const HOUR = 3_600_000;
@@ -58,10 +61,11 @@ const cookieOf = (r: Response) => {
 };
 // The Set-Cookie with its value's id, expiry and mac blanked: what a stranger can compare.
 const shape = (r: Response) => (r.headers.get("set-cookie") ?? "").replace(/^lb-request=v1\.[a-z2-7]{12}\.[0-9]+\.[A-Za-z0-9_-]{43};/, "lb-request=v1.ID.EXP.MAC;");
-async function joinPage(cookie: string | null) {
+// Lane 72094: "/" shows the request's state, where /join did (/join only redirects there now).
+async function joinPage(cookie: string | null, search: Record<string, string> = {}) {
   resetContext();
   if (cookie) ctx.cookies.set(REQUEST_COOKIE, cookie);
-  return renderToStaticMarkup(await (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) }));
+  return renderToStaticMarkup(await (await import("@/app/page")).default({ searchParams: Promise.resolve(search) }));
 }
 
 describe("71724 F3: an address's open request is not disclosed", () => {
@@ -126,9 +130,9 @@ describe("71724 F3: an address's open request is not disclosed", () => {
       const id = Array.from(randomBytes(12), (b) => "abcdefghijklmnopqrstuvwxyz234567"[b & 31]).join("");
       expect(isDecoyRequestCookie(signRequestCookie(id, Date.now(), SECRET))).toBe(false);
     }
-    // After a rotation the decoy is no cookie at all: /join shows the form.
+    // After a rotation the decoy is no cookie at all: back from Spotify's 403, / shows the form.
     vi.stubEnv("AUTH_SECRET", "rotated-secret-0123456789abcdef");
-    expect(await joinPage(decoy)).toContain('action="/api/join"');
+    expect(await joinPage(decoy, { from: "spotify" })).toContain('action="/api/join"');
   });
 
   it("two answers in the same second differ for taken addresses as they do for new ones", async () => {

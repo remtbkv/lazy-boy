@@ -2,7 +2,8 @@
 // "about users' options for cookie management". Appendix A §5.1(ii): the linking request gives
 // notice "that Developer, not Spotify, is responsible for its processing of that data under
 // Developer's own privacy policy". Known answers: /privacy carries both sentences; both consent
-// lines (/login and /join's approved state, each beside its Connect Spotify button) carry the
+// lines (/login and /join's approved state, each beside its Connect Spotify button; since lane
+// 72094 /join's moved to "/"'s approved, declined and e-mail-mismatch screens) carry the
 // second; and TERMS_VERSION moved, so /privacy and /terms show the new date and the next person to
 // join accepts the new text (privacy/page.tsx's own rule).
 import { createElement } from "react";
@@ -38,12 +39,15 @@ describe("71779 C5: who is responsible, and what a person can do about cookies",
     expect(form).toContain(RESPONSIBLE);
   });
 
-  it("/join's consent line says it, inside the form with the Connect button", async () => {
-    const { JoinView } = await import("@/app/(auth)/join/join-view");
-    const html = renderToStaticMarkup(createElement(JoinView, { state: "approved" }));
-    const form = text(html.slice(html.indexOf("<form"), html.indexOf("</form>")));
-    expect(form).toContain("Connect Spotify");
-    expect(form).toContain(RESPONSIBLE);
+  // Lane 72094: /join is a redirect; "/"'s sign-up screens hold its Connect Spotify buttons now.
+  it("each Connect Spotify on /'s sign-up screens carries it, inside the form with the button", async () => {
+    const { SignupScreen } = await import("@/app/signup-screens");
+    for (const screen of [{ kind: "approved" }, { kind: "declined" }, { kind: "mismatch", error: null }] as const) {
+      const html = renderToStaticMarkup(createElement(SignupScreen, { screen }));
+      const form = text(html.slice(html.indexOf("<form"), html.indexOf("</form>")));
+      expect(form, screen.kind).toContain("Connect Spotify");
+      expect(form, screen.kind).toContain(RESPONSIBLE);
+    }
   });
 
   it("moves TERMS_VERSION, and both pages show the new date", async () => {

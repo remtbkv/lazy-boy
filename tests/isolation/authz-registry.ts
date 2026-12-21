@@ -270,8 +270,9 @@ const sessionBodyRefused = (o: Outcome) =>
   o.kind === "response" && (o.status >= 400 || o.text.trim() === "null" || o.text.trim() === "{}");
 const nowPlayingRefused = (o: Outcome) =>
   o.kind === "response" && o.status === 200 && (JSON.parse(o.text) as { playing?: unknown }).playing === null;
+// Lane 72094: Spotify's 403 under SIGNUPS=invite lands on "/?from=spotify", a refusal too.
 const callbackRefused = (o: Outcome) =>
-  o.kind === "response" && /\/login\?error=|error=/.test(o.headers.get("location") ?? "");
+  o.kind === "response" && /\/login\?error=|error=|\/\?from=spotify$/.test(o.headers.get("location") ?? "");
 /** Log out's answer to anyone: this browser signed out and sent to /signed-out. Whether it ended
  *  anything is read from Rem's session state (the entry's `watch`), not from the redirect. */
 const signedOutOnly = (o: Outcome) =>
@@ -293,7 +294,7 @@ const SESSION_CELLS: Record<Principal, Cell> = {
 
 // GET and POST /api/auth/callback/spotify run the same OAuth callback.
 const CALLBACK_CELLS: Record<Principal, Cell> = {
-  anon: { target: "deny", rule: "a stranger off the dev-mode allowlist: /v1/me 403 → /login?error=SpotifyNotRegistered, nothing written" },
+  anon: { target: "deny", rule: "a stranger off the dev-mode allowlist: /v1/me 403 → /?from=spotify (lane 72094; /login?error=SpotifyNotRegistered under SIGNUPS=owner), nothing written" },
   rem: { target: "allow", rule: "his account_id names the admin row → the token row is written and a cookie set" },
   friendA: {
     target: "isolated",
@@ -1031,10 +1032,10 @@ export const ENTRIES: Entry[] = [
     id: "page /",
     file: "src/app/page.tsx",
     kind: "page",
-    gate: null,
-    does: "redirects to /home",
-    cells: publicCells("public: a redirect, no read"),
-    invoke: async () => (await import("@/app/page")).default(),
+    gate: "const g = await requireUser();",
+    does: "redirects to /home; for a browser waiting to be let in (a request cookie, or back from Spotify's 403 or a refused form), its sign-up screen after the gate: the form, the waiting lines, the approved sign-in or the declined line, reading only the request its own signed cookie names (lane 72094)",
+    cells: publicCells("public: no principal here holds a request cookie, so each gets the redirect to /home and nothing is read; a waiting browser's screen reads only its own request, after requireUser sends a live session to /home"),
+    invoke: async () => (await import("@/app/page")).default({ searchParams: Promise.resolve({}) }),
   },
   {
     id: "page /login",
@@ -1050,8 +1051,8 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(auth)/join/page.tsx",
     kind: "page",
     gate: null,
-    does: "PLAN §12.6's text and the request form, or, with a request cookie, where that request stands; the closed notice under SIGNUPS=owner, to a request cookie's holder too, and a decoy cookie shown as a pending request (lane 71760)",
-    cells: publicCells("public: a friend's first visit; it reads only the request its own signed cookie names, and the count of places held (seatsHeld, no row)"),
+    does: "redirects to / (with a form refusal's ?error= when / has a line for it); reads nothing (lane 72094)",
+    cells: publicCells("public: a redirect, no read"),
     invoke: async () => (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) }),
   },
   {

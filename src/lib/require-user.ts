@@ -2,7 +2,8 @@
 // §6.2 layer 2). It wraps auth() and answers in the shape each kind of entry point needs:
 //   - allowed: the branded uid, whether the user is the admin, whether Spotify can be called;
 //   - refused (no session, or a session without a uid): a page redirects to /login (to
-//     /reconnect when the Spotify grant is what died, decision 20), a route
+//     /reconnect when the Spotify grant is what died, decision 20; to "/" for a browser that holds
+//     a request to join and waits on it, lane 72094, pending-request.ts), a route
 //     answers 401 with the signed-out marker (the browser clears its stores on it, §6.2 layer
 //     6), an action answers { ok: false };
 //   - unavailable (the identity check could not run): never a redirect and never a 401, so
@@ -12,6 +13,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { meterRelease, meterRequest, meterStart } from "@/lib/budget/request-meter";
+import { signedOutHome } from "@/lib/pending-request";
 import { gateFromSession, type Gate, type GateResult } from "@/lib/session-gate";
 import { RECONNECT_HEADER, SIGNED_OUT_HEADER } from "@/lib/user-storage";
 
@@ -43,7 +45,8 @@ export async function requirePageUser(): Promise<Gate> {
   if (r.kind === "allowed") return r.gate;
   if (r.kind === "unavailable") throw new RetryableAuthError();
   // A dead grant is explained before the sign-in (decision 20 as ruled), never a silent redirect.
-  redirect(r.deadGrant ? "/reconnect" : "/login");
+  // A browser waiting on its request to join goes back to "/", where that request stands (lane 72094).
+  redirect(r.deadGrant ? "/reconnect" : await signedOutHome());
 }
 
 export async function requireRouteUser(): Promise<Gate | Response> {

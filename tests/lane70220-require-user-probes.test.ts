@@ -16,6 +16,9 @@ vi.mock("next/navigation", () => ({
     throw new Error(`REDIRECT ${to}`);
   },
 }));
+// Lane 72094: a refused page reads the request cookie (a browser waiting to be let in goes to "/");
+// this browser holds none.
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 
 const { requirePageUser, requireRouteUser, requireActionUser, RetryableAuthError } = await import(
   "@/lib/require-user"

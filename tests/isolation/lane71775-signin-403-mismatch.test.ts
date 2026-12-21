@@ -4,12 +4,15 @@
 // match your Spotify account" and offers the request form again, and a second request with the
 // right address replaces the browser's request cookie. The 403 returns before the claim
 // (lane 71732's signInDecision), so the invite stays unclaimed.
+// [Lane 72094: the same screen is on "/" (?from=spotify) now; it no longer names the address.]
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("next/headers", async () => (await import("./authz-context")).nextHeadersMock());
 vi.mock("next/server", async (orig) => (await import("./authz-context")).nextServerMock(await orig()));
+// "/"'s waiting screen polls through the app router, which a static render does not mount.
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), useRouter: () => ({ refresh() {} }) }));
 
 import { ctx, resetContext } from "./authz-context";
 import { useUserFiles } from "./user-dbs";
@@ -65,13 +68,21 @@ async function approverMove(id: string, action: string): Promise<number> {
   return r.status;
 }
 
-async function joinPage(error?: string): Promise<string> {
-  const { default: JoinPage } = await import("@/app/(auth)/join/page");
-  const el = await JoinPage({ searchParams: Promise.resolve(error ? { error } : {}) });
-  return renderToStaticMarkup(el)
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&#x27;/g, "'")
-    .replace(/\s+/g, " ");
+// Lane 72094: "/" shows the request where /join did (/join only redirects there now). Its page as
+// text, or `→ <path>` where it redirects.
+async function joinPage(search: Record<string, string> = {}): Promise<string> {
+  const { default: Root } = await import("@/app/page");
+  try {
+    return renderToStaticMarkup(await Root({ searchParams: Promise.resolve(search) }))
+      .replace(/<script[\s\S]*?<\/script>/g, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&#x27;/g, "'")
+      .replace(/\s+/g, " ");
+  } catch (e) {
+    const digest = String((e as { digest?: unknown })?.digest);
+    if (!digest.startsWith("NEXT_REDIRECT")) throw e;
+    return `→ ${digest.split(";")[2]}`;
+  }
 }
 
 describe("lane 71775: the 403 after the approver's approval", () => {
@@ -81,26 +92,25 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     const [req] = await listRequests("pending");
     for (const a of ["rem_ok", "allowlisted", "approve"]) expect(await approverMove(req.id, a), a).toBe(200);
 
-    // Spotify refuses the account signing in: back to /join, nothing claimed.
+    // Spotify refuses the account signing in: back to "/", nothing claimed (lane 72094; /join before).
     const { signInDecision } = await import("@/lib/auth");
-    expect(await signInDecision({ id: SPOTIFY_NOT_REGISTERED })).toBe("/join?error=spotify");
-    const t = await joinPage("spotify");
+    expect(await signInDecision({ id: SPOTIFY_NOT_REGISTERED })).toBe("/?from=spotify");
+    const t = await joinPage({ from: "spotify" });
     expect(t).toContain(MISMATCH);
     expect(t.indexOf(MISMATCH)).toBeLessThan(t.indexOf("Connect Spotify"));
-    expect(t).toContain("typo@example.test");
-    expect(t).toContain("Ask again with the e-mail your Spotify account uses");
-    expect(t).toContain("Ask to join");
+    expect(t).toContain("or ask again below with the one your Spotify account uses");
+    expect(t).toContain("Send request");
     const { requestState } = await import("@/lib/app-db");
     expect(await requestState(req.id)).toEqual({ state: "approved", email: "typo@example.test" });
 
-    // Without the 403, the approved screen has no form.
-    expect(await joinPage()).not.toContain("Ask to join");
+    // Without the 403, the approved screen has no form: it starts the sign-in.
+    expect(await joinPage()).not.toContain("Send request");
 
     // The second request, with the right address, is the browser's request now.
     expect(await ask("right@example.test")).toBe("/join");
     const after = await joinPage();
-    expect(after).toContain("You're on the list.");
-    // Land's waiting screen names no address: a decoy (71724 F3) has none (join/page.tsx).
+    expect(after).toContain("Request sent for app access!");
+    // The waiting screen names no address: a decoy (71724 F3) has none.
     expect(after).not.toContain("right@example.test");
     expect(after).not.toContain("typo@example.test");
   });
@@ -110,9 +120,10 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     const { listRequests } = await import("@/lib/app-db");
     const [req] = await listRequests("pending");
     expect(await approverMove(req.id, "rem_ok")).toBe(200);
-    const t = await joinPage("spotify");
-    expect(t).toContain("Rem hasn't let you in yet.");
+    expect(await joinPage({ from: "spotify" })).toBe("→ /");
+    const t = await joinPage();
+    expect(t).toContain("Request sent for app access!");
     expect(t).not.toContain(MISMATCH);
-    expect(t).not.toContain("Ask to join");
+    expect(t).not.toContain("Send request");
   });
 });

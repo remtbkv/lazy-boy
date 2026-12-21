@@ -1,66 +1,28 @@
 // Lane 71733 (lane 71715's onboarding design, L3, §1.2-1.5): /join's form screen opens on the form
 // with a help line under each field, the detail text after it; the waiting and approved screens
 // show the address the cookie's own request asked with, and nobody else's.
+// [Lane 72094, Dec 21, 2026: /join is a redirect to "/", whose two-field form and screens Rem chose
+// (Dec 21, 12:42 AM), with no help lines, detail text or counter, and no address on any screen. The
+// form-screen and per-screen copy checks went with /join's view; the waiting screen's "no address,
+// never another request's" and the decoy check moved to lane72094-one-button-signup.test.ts. Kept
+// here: requestState's own answer, the cookie's 14 days, and the no-valid-cookie case, now on "/".]
 import { randomBytes } from "node:crypto";
-import { createElement } from "react";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJoinRequest, requestState } from "@/lib/app-db";
-import { decoyRequestCookieHeader, REQUEST_COOKIE, requestCookieHeader, signRequestCookie, verifyRequestCookie } from "@/lib/request-cookie";
+import { REQUEST_COOKIE, requestCookieHeader, signRequestCookie, verifyRequestCookie } from "@/lib/request-cookie";
 import { appTokenStore } from "@/lib/token-store-app";
 import { ctx, resetContext } from "./authz-context";
-import { freshAppDb, seedApprovedInvite, seedUser } from "./harness";
+import { freshAppDb, seedUser } from "./harness";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("next/headers", async () => (await import("./authz-context")).nextHeadersMock());
+vi.mock("next/server", async (orig) => (await import("./authz-context")).nextServerMock(await orig()));
 
-const html = async (p: Record<string, unknown>) => {
-  const { JoinView } = await import("@/app/(auth)/join/join-view");
-  return renderToStaticMarkup(createElement(JoinView, { state: null, ...p } as never));
-};
 const text = (h: string) => h.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'");
 
-describe("/join's form screen (§1.2)", () => {
-  it("the intro line, then the form, then the counter, then the detail text", async () => {
-    const h = text(await html({ held: 2 }));
-    const at = (s: string) => {
-      const i = h.indexOf(s);
-      expect(i, s).toBeGreaterThanOrEqual(0);
-      return i;
-    };
-    const intro = at("Lazy Boy keeps your Spotify listening history and tidies your playlists. It's Rem's app, with room for five friends.");
-    const email = at("Your Spotify e-mail");
-    const button = at("Ask to join");
-    const counter = at("2 of 6 spots taken");
-    const detail = at("What works:");
-    expect(intro).toBeLessThan(email);
-    expect(email).toBeLessThan(button);
-    expect(button).toBeLessThan(counter);
-    expect(counter).toBeLessThan(detail);
-    expect(at("What can be lost:")).toBeGreaterThan(button);
-  });
-
-  it("each field carries its help line, tied to the input", async () => {
-    const h = await html({});
-    expect(text(h)).toContain("The one you log in to Spotify with. Not sure? Check spotify.com/account.");
-    expect(text(h)).toContain("So Rem knows who's asking.");
-    const input = (name: string) => h.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0] ?? "";
-    expect(input("email")).toContain('aria-describedby="join-email-help"');
-    expect(input("name")).toContain('aria-describedby="join-name-help"');
-    expect(h).toMatch(/id="join-email-help"[^>]*>The one you log in to Spotify with/);
-    expect(h).toMatch(/id="join-name-help"[^>]*>So Rem knows who/);
-  });
-
-  it("no intro line or help line where there is no form", async () => {
-    for (const p of [{ closed: true }, { state: "pending" }, { state: "approved" }]) {
-      const h = text(await html(p));
-      expect(h).not.toContain("room for five friends");
-      expect(h).not.toContain("spotify.com/account");
-    }
-  });
-});
-
-describe("/join's waiting and approved screens (§1.3, §1.5)", () => {
+describe("the cookie's request, read for its holder (§1.3, §1.5)", () => {
   let db: ReturnType<typeof freshAppDb>;
   const SECRET = "test-auth-secret-0123456789";
   beforeEach(async () => {
@@ -85,8 +47,9 @@ describe("/join's waiting and approved screens (§1.3, §1.5)", () => {
     if (!r.ok) throw new Error(r.reason);
     return r.id;
   };
+  // "/" as a browser back from Spotify's 403 reaches it (lane 72094).
   const page = async () =>
-    text(renderToStaticMarkup(await (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) })));
+    text(renderToStaticMarkup((await (await import("@/app/page")).default({ searchParams: Promise.resolve({ from: "spotify" }) })) as ReactElement));
 
   it("requestState answers the state and the address of the request it is given, and only that one", async () => {
     const a = await ask("jo@example.com");
@@ -94,39 +57,6 @@ describe("/join's waiting and approved screens (§1.3, §1.5)", () => {
     expect(await requestState(a)).toEqual({ state: "pending", email: "jo@example.com" });
     expect(await requestState(b)).toEqual({ state: "pending", email: "sam@example.com" });
     expect(await requestState("zzzzzzzzzzzz")).toBeNull();
-  });
-
-  // Land (71758): the waiting screen names no address, since a decoy (71724 F3) has none and the
-  // line would tell a stranger that an address had asked before. The approved screen names it.
-  it("waiting: the cookie's holder sees the copy, no address, never another request's", async () => {
-    const a = await ask("jo@example.com");
-    await ask("sam@example.com");
-    ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(a, Date.now()));
-    const h = await page();
-    expect(h).toContain(
-      "You're on the list. Rem approves each person himself, so give it a day or two. Come back to this page on this device: it shows Connect Spotify once you're in. You can close it now.",
-    );
-    expect(h).not.toContain("jo@example.com");
-    expect(h).not.toContain("sam@example.com");
-    expect(h).not.toContain("Ask to join");
-  });
-
-  it("waiting: a decoy cookie (an address that already asked) and a real request's render the same page", async () => {
-    const a = await ask("jo@example.com");
-    ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(a, Date.now()));
-    const real = await page();
-    const decoy = decoyRequestCookieHeader(Date.now(), false).split(";")[0].slice(REQUEST_COOKIE.length + 1);
-    ctx.cookies.set(REQUEST_COOKIE, decoy);
-    expect(await page()).toBe(real);
-  });
-
-  it("approved: the copy names the address to connect with", async () => {
-    const a = await ask("jo@example.com");
-    await seedApprovedInvite(db.raw(), { rid: a, uid: "xxxxxxxxxxxx", invitedAt: Date.now() - 1000 });
-    ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(a, Date.now()));
-    const h = await page();
-    expect(h).toContain("You're in. Connect the Spotify account that uses jo@example.com.");
-    expect(h).toContain("Connect Spotify");
   });
 
   it("no cookie, an expired one, or one signed under another secret: the form, and no address at all", async () => {
@@ -140,7 +70,8 @@ describe("/join's waiting and approved screens (§1.3, §1.5)", () => {
       resetContext();
       if (c) ctx.cookies.set(REQUEST_COOKIE, c);
       const h = await page();
-      expect(h).toContain("Ask to join");
+      expect(h).toContain("Send request");
+      expect(h).not.toContain("Request sent for app access!");
       expect(h).not.toContain("jo@example.com");
     }
   });

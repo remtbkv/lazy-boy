@@ -136,6 +136,15 @@ src/lib/sync/            the cron tick (tick.ts: the stamp, the claim, per-user 
                          capture-read.ts + capture-health.ts: Home's capture line from sync_state
 src/app/(auth)/join/     the request form (Phase 4a): /join, POST /api/join, /api/join/link; the
                          signed request cookie is request-cookie.ts, the claim app-db claimInvite
+                         [lane 72094, Dec 21, 2026, not deployed: /join only redirects to "/" now;
+                         POST /api/join and /api/join/link are unchanged]
+src/app/page.tsx         "/" (lane 72094): on to /home, except for a browser waiting to be let in (a
+                         valid request cookie, or ?from=spotify after Spotify's 403, or a form
+                         refusal's ?error=): after requireUser, its sign-up screen
+                         (signup-screens.tsx; signup-client.tsx polls while waiting and starts
+                         the approved sign-in), every line in lib/signup-copy.ts, the choice in
+                         lib/pending-request.ts, which also sends such a browser's app pages to
+                         "/" (requirePageUser) instead of /login; SIGNUPS=owner keeps all of it off
 src/lib/deletion.ts      the deletion job (PLAN §12.3), statements as data so scripts/user.mjs runs
                          the same SQL; deletion-runtime.ts binds it in the runtime; account.ts is
                          Log out and Disconnect; daily-4a.ts the chores 4a adds

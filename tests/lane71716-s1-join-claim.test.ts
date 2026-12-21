@@ -105,10 +105,11 @@ describe("scenario 1: five friends and the owner join, are approved and claim", 
     expect(await userOf("F2")).toMatchObject({ status: "active" });
   });
 
-  it("F3's Spotify answers the dev-mode 403: /join?error=spotify, the invite left unclaimed; once on the list, F3 claims", async () => {
+  it("F3's Spotify answers the dev-mode 403: /?from=spotify, the invite left unclaimed; once on the list, F3 claims", async () => {
     spotify.notRegistered.add("F3");
     const loc = await signIn(b.F3, "F3");
-    expect(loc).toMatch(/\/join\?error=spotify/); // 71732 L1: with the request cookie, the 403 lands on /join
+    // 71732 L1 sent it to /join?error=spotify; lane 72094: "/", where the cookie's request stands.
+    expect(loc).toMatch(/\/\?from=spotify$/);
     const before = (await appQuery("SELECT status, account_id FROM users WHERE spotify_id = ?", [`invite:${rid.F3}`]))[0];
     expect(before).toEqual({ status: "invited", account_id: null });
     spotify.notRegistered.delete("F3");

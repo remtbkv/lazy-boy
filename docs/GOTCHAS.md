@@ -163,7 +163,9 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   body ("The user is not registered for this application..."). Auth.js JSON-parsed it and
   showed its generic "problem with the server configuration" page (production, 2026-10-14).
   `src/lib/spotify/userinfo.ts` now reads `/v1/me` for the provider and the signIn callback
-  sends that case to `/login?error=SpotifyNotRegistered`. Letting the person in takes both
+  sends that case to `/login?error=SpotifyNotRegistered` [lane 72094, Dec 21, 2026: to
+  `/?from=spotify` under `SIGNUPS=invite`, where the home page asks for the request, since the 403
+  tells the app no name or e-mail; /login's line stays for `owner`]. Letting the person in takes both
   the dashboard's User Management list and an invite in the app database: an allowlisted
   account with no `users` row is refused (AccessDenied) unless it carries the request cookie
   of an invite Rem approved, under `SIGNUPS=invite` (`identity-read.ts resolveSignIn`).
