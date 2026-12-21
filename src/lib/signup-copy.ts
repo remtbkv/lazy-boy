@@ -31,9 +31,9 @@ export const SIGNUP_COPY = {
     button: "Connect Spotify",
   },
   mismatch: {
-    // The approval comes only after the address is on Spotify's User Management list, so a refusal now
-    // means the account signing in uses another address (lane 71775).
-    note: "The e-mail you typed doesn't match your Spotify account. Connect the Spotify account that uses the address you gave, or ask again below with the one your Spotify account uses.",
+    // Two causes look the same to the app: Spotify's allowlist does not have the account yet (invite.mjs
+    // approves before Rem adds it there), or the person signed in with another Spotify account.
+    note: "You're approved, but Spotify hasn't let this account in yet. Try Connect Spotify again in a few minutes. If you typed a different e-mail than your Spotify account uses, send the right one below.",
     button: "Connect Spotify",
   },
   // The form's refusals (POST /api/join's ?error= codes, and the join link's).

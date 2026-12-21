@@ -25,10 +25,11 @@ const NOW = Date.now();
 let db: ReturnType<typeof freshAppDb>;
 const q = async (sql: string, args: Record<string, string | number> = {}) => (await db.raw().execute({ sql, args })).rows;
 
-// Lane 71775: an approved request is on Spotify's list by then, so its 403 names the address.
+// Lane 72094 review: the 403 after an approval names both causes (Spotify's list not updated yet, or
+// another address), since invite.mjs approves before Rem adds the account there.
 const APPROVED_403 =
-  "The e-mail you typed doesn't match your Spotify account. Connect the Spotify account that uses the address you " +
-  "gave, or ask again below with the one your Spotify account uses.";
+  "You're approved, but Spotify hasn't let this account in yet. Try Connect Spotify again in a few minutes. " +
+  "If you typed a different e-mail than your Spotify account uses, send the right one below.";
 // Lane 72094: Rem's waiting heading (Dec 21, 12:32 AM).
 const WAITING = "Request sent for app access!";
 
@@ -143,7 +144,7 @@ describe("/?from=spotify, by where the cookie's request stands", () => {
     }
   };
 
-  it("approved: the e-mail doesn't match, above Connect Spotify", async () => {
+  it("approved: the not-let-in-yet line, above Connect Spotify", async () => {
     const rid = await requestFromForm();
     await seedApprovedInvite(db.raw(), { rid, uid: "xxxxxxxxxxxx", invitedAt: NOW - 1000 });
     const t = await text({ from: "spotify" });

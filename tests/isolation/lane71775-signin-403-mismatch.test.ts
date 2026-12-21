@@ -22,7 +22,7 @@ import { SPOTIFY_NOT_REGISTERED } from "@/lib/spotify/userinfo";
 vi.setConfig({ testTimeout: 120_000 });
 
 const SECRET = "approver-test-secret-0123456789abcdef";
-const MISMATCH = "The e-mail you typed doesn't match your Spotify account.";
+const MISMATCH = "Spotify hasn't let this account in yet.";
 
 beforeEach(async () => {
   resetContext();
@@ -86,7 +86,7 @@ async function joinPage(search: Record<string, string> = {}): Promise<string> {
 }
 
 describe("lane 71775: the 403 after the approver's approval", () => {
-  it("says the typed e-mail doesn't match, keeps Connect, and offers the form; a second request replaces the cookie", async () => {
+  it("says Spotify has not let the account in yet, keeps Connect, and offers the form; a second request replaces the cookie", async () => {
     expect(await ask("typo@example.test")).toBe("/join");
     const { listRequests } = await import("@/lib/app-db");
     const [req] = await listRequests("pending");
@@ -98,13 +98,20 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     const t = await joinPage({ from: "spotify" });
     expect(t).toContain(MISMATCH);
     expect(t.indexOf(MISMATCH)).toBeLessThan(t.indexOf("Connect Spotify"));
-    expect(t).toContain("or ask again below with the one your Spotify account uses");
+    expect(t).toContain("If you typed a different e-mail than your Spotify account uses, send the right one below.");
     expect(t).toContain("Send request");
     const { requestState } = await import("@/lib/app-db");
     expect(await requestState(req.id)).toEqual({ state: "approved", email: "typo@example.test" });
 
     // Without the 403, the approved screen has no form: it starts the sign-in.
     expect(await joinPage()).not.toContain("Send request");
+
+    // Review of 4937c2da: resending the SAME address from that form keeps this browser's approved
+    // request. A decoy cookie there stranded it on "Request sent" with its claim refused.
+    const before = ctx.cookies.get(REQUEST_COOKIE);
+    expect(await ask("typo@example.test")).toBe("/join");
+    expect(ctx.cookies.get(REQUEST_COOKIE)).toBe(before);
+    expect(await joinPage()).not.toContain("Request sent for app access!");
 
     // The second request, with the right address, is the browser's request now.
     expect(await ask("right@example.test")).toBe("/join");
@@ -113,6 +120,14 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     // The waiting screen names no address: a decoy (71724 F3) has none.
     expect(after).not.toContain("right@example.test");
     expect(after).not.toContain("typo@example.test");
+
+    // A browser whose cookie names another address still gets the decoy for an address with an open
+    // request: the cookie is kept only for the browser's own address (71724 F3 holds).
+    const mine = ctx.cookies.get(REQUEST_COOKIE);
+    expect(await ask("typo@example.test")).toBe("/join");
+    expect(ctx.cookies.get(REQUEST_COOKIE)).not.toBe(mine);
+    const { isDecoyRequestCookie } = await import("@/lib/request-cookie");
+    expect(isDecoyRequestCookie(ctx.cookies.get(REQUEST_COOKIE)!)).toBe(true);
   });
 
   it("a request still waiting for the approver keeps the waiting line, not the mismatch", async () => {

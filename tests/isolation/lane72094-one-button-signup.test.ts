@@ -292,12 +292,15 @@ describe("5. once Rem approves, / starts the sign-in; declined or expired says s
     expect(await home()).toEqual({ kind: "redirect", to: "/login" });
   });
 
-  it("approved but Spotify refused the sign-in: the e-mail line, Connect Spotify and the form, and no second automatic sign-in", async () => {
+  // Review of 4937c2da: an approval can reach the database before Spotify's allowlist has the account,
+  // so this refusal must not claim the e-mail is wrong.
+  it("approved but Spotify refused the sign-in: a line naming both causes, Connect Spotify, the form, and no second automatic sign-in", async () => {
     const { id } = await sendRequest();
     await seedApprovedInvite(db.raw(), { rid: id, uid: "xxxxxxxxxxxx", invitedAt: Date.now() - 1000 });
     expect(await (await import("@/lib/auth")).signInDecision({ id: SPOTIFY_NOT_REGISTERED })).toBe("/?from=spotify");
     const t = text(html(await home({ from: "spotify" })));
-    expect(t).toContain("The e-mail you typed doesn't match your Spotify account.");
+    expect(t).not.toContain("doesn't match");
+    expect(t).toContain("Spotify hasn't let this account in yet.");
     expect(t).toContain("Connect Spotify");
     expect(t).toContain("Send request");
     expect(t).not.toContain("Taking you to Spotify");

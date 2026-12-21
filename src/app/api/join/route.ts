@@ -4,8 +4,9 @@
 // the friend's sign-in claims. It creates no database and calls nothing outside the app database.
 // A plain form post (no script needed), answered 303 back to /join either way, except a cross-site
 // post (403, nothing read or stored).
-import { createJoinRequest } from "@/lib/app-db";
+import { createJoinRequest, requestState } from "@/lib/app-db";
 import { joinClientKey } from "@/lib/join-client";
+import { readRequestCookie } from "@/lib/pending-request";
 import { decoyRequestCookieHeader, requestCookieHeader } from "@/lib/request-cookie";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,16 @@ function crossSite(req: Request): boolean {
     return new URL(origin).host !== host;
   } catch {
     return true; // `Origin: null` and anything else unparseable
+  }
+}
+
+async function holdsRequestFor(email: string): Promise<boolean> {
+  const { rid } = await readRequestCookie();
+  if (!rid) return false;
+  try {
+    return (await requestState(rid))?.email === email.trim().toLowerCase();
+  } catch {
+    return false;
   }
 }
 
@@ -56,7 +67,13 @@ export async function POST(req: Request) {
   const secure = new URL(req.url).protocol === "https:";
   // An address that already has an open request is answered as a stored one, with a decoy cookie
   // that names no request, so the form tells no stranger who has asked to join (71724 F3).
-  if (!r.ok && r.reason === "duplicate") return back("", decoyRequestCookieHeader(now, secure));
+  // Except when this browser's own signed cookie already names that address's request (an approved
+  // friend resending it from "/"'s 403 screen, lane 72094 review): it keeps that cookie, and learns
+  // nothing it did not hold, where a decoy would strand its approved request.
+  if (!r.ok && r.reason === "duplicate") {
+    if (await holdsRequestFor(form.get("email") ?? "")) return back("");
+    return back("", decoyRequestCookieHeader(now, secure));
+  }
   if (!r.ok) return back(`?error=${r.reason}`);
   return back("", requestCookieHeader(r.id, now, secure));
 }
