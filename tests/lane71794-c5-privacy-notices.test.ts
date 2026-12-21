@@ -18,7 +18,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
-const RESPONSIBLE = "Rem, not Spotify, is responsible for what Lazy Boy does with your Spotify data, under that policy.";
+const RESPONSIBLE = "Spotify is not responsible for what Lazy Boy does with your data.";
 
 describe("71779 C5: who is responsible, and what a person can do about cookies", () => {
   it("/privacy says Rem, not Spotify, is responsible, and how to manage cookies", async () => {

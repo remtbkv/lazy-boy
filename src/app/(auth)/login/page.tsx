@@ -54,8 +54,8 @@ export default async function LoginPage({
           </Button>
           <p className="mt-3 text-xs text-muted-foreground [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4">
             By connecting your Spotify account you agree to the <Link href="/terms">Terms</Link>{" "}
-            and the <Link href="/privacy">Privacy Policy</Link>. Rem, not Spotify, is responsible
-            for what Lazy Boy does with your Spotify data, under that policy.
+            and the <Link href="/privacy">Privacy Policy</Link>. Spotify is not responsible for what
+            Lazy Boy does with your data.
           </p>
         </form>
         {open && (
