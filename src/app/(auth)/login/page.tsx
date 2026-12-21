@@ -54,8 +54,8 @@ export default async function LoginPage({
           </Button>
           <p className="mt-3 text-xs text-muted-foreground [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4">
             By connecting your Spotify account you agree to the <Link href="/terms">Terms</Link>{" "}
-            and the <Link href="/privacy">Privacy Policy</Link>. Spotify is not responsible for what
-            Lazy Boy does with your data.
+            and the <Link href="/privacy">Privacy Policy</Link>. Lazy Boy is responsible for what
+            happens with your Spotify data. It will go nowhere.
           </p>
         </form>
         {open && (
