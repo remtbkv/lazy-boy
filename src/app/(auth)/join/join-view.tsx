@@ -167,7 +167,7 @@ export function JoinView({
                 "Connect the Spotify account with the e-mail you gave."
               )}
             </p>
-            <Button type="submit" size="lg" className="w-full font-medium">
+            <Button type="submit" size="lg" className="w-full bg-[#fafafa] font-medium text-[#0a0a0c] hover:bg-[#fafafa]/85">
               Connect Spotify
             </Button>
             <Consent />

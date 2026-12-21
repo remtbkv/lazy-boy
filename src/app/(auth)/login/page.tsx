@@ -39,8 +39,7 @@ export default async function LoginPage({
             Lazy Boy
           </h1>
           <p className="text-sm text-muted-foreground">
-            Merge, clean, and compare your playlists. Connect your Spotify account to
-            get started.
+            Do Spotify things... if you know you know.
           </p>
         </div>
         {failed && (
@@ -50,7 +49,7 @@ export default async function LoginPage({
           </p>
         )}
         <form action={login}>
-          <Button type="submit" size="lg" className="h-[44px] w-full font-medium">
+          <Button type="submit" size="lg" className="h-[44px] w-full bg-[#fafafa] font-medium text-[#0a0a0c] hover:bg-[#fafafa]/85">
             Connect Spotify
           </Button>
           <p className="mt-3 text-xs text-muted-foreground [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4">
