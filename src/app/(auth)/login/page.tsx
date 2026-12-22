@@ -37,7 +37,7 @@ export default async function LoginPage({
             Lazy Boy
           </h1>
           <p className="text-sm text-muted-foreground">
-            Do Spotify things... if you know you know.
+            Do more things with Spotify
           </p>
         </div>
         {failed && (
