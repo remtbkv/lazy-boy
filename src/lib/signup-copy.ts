@@ -17,11 +17,11 @@ export const SIGNUP_COPY = {
     button: "Send request", // T9
   },
   pending: {
-    title: "Request sent for app access!", // T10, Rem's words (Dec 21, 12:32 AM)
+    title: "Sent!", // T10, Rem's words (Dec 22, 1:24 AM)
     note: "I have to manually whitelist you, per spotify api rules. Will do at my earliest convenience.", // T11, Rem's words
   },
   declined: {
-    title: "Rem couldn't add you this time.", // T12
+    title: "Rem couldn't add you.", // T12
     note: "Your request was declined or ran out. You can send a new one.", // T13
     button: "Connect Spotify", // T14
   },

@@ -31,7 +31,7 @@ const APPROVED_403 =
   "You're approved, but Spotify hasn't let this account in yet. Try Connect Spotify again in a few minutes. " +
   "If you typed a different e-mail than your Spotify account uses, send the right one below.";
 // Lane 72094: Rem's waiting heading (Dec 21, 12:32 AM).
-const WAITING = "Request sent for app access!";
+const WAITING = "Sent!";
 
 beforeEach(async () => {
   resetContext();

@@ -117,12 +117,12 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     const before = ctx.cookies.get(REQUEST_COOKIE);
     expect(await ask("typo@example.test")).toBe("/join");
     expect(ctx.cookies.get(REQUEST_COOKIE)).toBe(before);
-    expect(await joinPage()).not.toContain("Request sent for app access!");
+    expect(await joinPage()).not.toContain("Sent!");
 
     // The second request, with the right address, is the browser's request now.
     expect(await ask("right@example.test")).toBe("/join");
     const after = await joinPage();
-    expect(after).toContain("Request sent for app access!");
+    expect(after).toContain("Sent!");
     // The waiting screen names no address: a decoy (71724 F3) has none.
     expect(after).not.toContain("right@example.test");
     expect(after).not.toContain("typo@example.test");
@@ -156,7 +156,7 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     expect(await approverMove(req.id, "rem_ok")).toBe(200);
     expect(await joinPage({ from: "spotify" })).toBe("→ /");
     const t = await joinPage();
-    expect(t).toContain("Request sent for app access!");
+    expect(t).toContain("Sent!");
     expect(t).not.toContain(MISMATCH);
     expect(t).not.toContain("Send request");
   });

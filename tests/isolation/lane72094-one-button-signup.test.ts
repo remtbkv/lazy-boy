@@ -1,6 +1,6 @@
 // Lane 72094 (Rem, Dec 21, 12:32 AM): one Connect Spotify button for everyone. An account Spotify's
 // allowlist refuses (/v1/me's 403) lands on "/", which asks once for a name and the account's e-mail
-// (screen 3), then shows "Request sent for app access!" (screen 4); while the request waits, every app
+// (screen 3), then shows "Sent!" (screen 4); while the request waits, every app
 // page sends that browser back to "/"; once Rem approves, "/" starts the sign-in by itself; a declined
 // or expired request says so and offers Connect Spotify again (screen 5). /join is a redirect to "/".
 // The strings are the known answers from Rem's message and his review page
@@ -22,7 +22,7 @@ import { decoyRequestCookieHeader, REQUEST_COOKIE, signRequestCookie } from "@/l
 import { SPOTIFY_NOT_REGISTERED } from "@/lib/spotify/userinfo";
 import { appTokenStore } from "@/lib/token-store-app";
 
-const PENDING_TITLE = "Request sent for app access!";
+const PENDING_TITLE = "Sent!";
 const PENDING_NOTE = "I have to manually whitelist you, per spotify api rules. Will do at my earliest convenience.";
 const CONSENT =
   "By connecting your Spotify account you agree to the Terms and the Privacy Policy. Lazy Boy is responsible for what happens with your Spotify data. It goes nowhere. But rest assured your data stays with you.";
@@ -316,7 +316,7 @@ describe("5. once Rem approves, / starts the sign-in; declined or expired says s
       await sendRequest();
       await q(end);
       const h = html(await home());
-      expect(text(h)).toMatch(/^Rem couldn't add you this time\. Your request was declined or ran out\. You can send a new one\. Connect Spotify By connecting/);
+      expect(text(h)).toMatch(/^Rem couldn't add you\. Your request was declined or ran out\. You can send a new one\. Connect Spotify By connecting/);
       // The Connect button carries /login's consent line inside its form (71779 C5).
       const form = h.slice(h.indexOf("<form"), h.indexOf("</form>"));
       expect(form).toContain(">Connect Spotify</button>");

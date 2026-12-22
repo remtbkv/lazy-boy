@@ -71,7 +71,7 @@ describe("the cookie's request, read for its holder (§1.3, §1.5)", () => {
       if (c) ctx.cookies.set(REQUEST_COOKIE, c);
       const h = await page();
       expect(h).toContain("Send request");
-      expect(h).not.toContain("Request sent for app access!");
+      expect(h).not.toContain("Sent!");
       expect(h).not.toContain("jo@example.com");
     }
   });
