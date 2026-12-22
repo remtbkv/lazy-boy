@@ -135,6 +135,16 @@
   [role="slider"] {
     cursor: pointer;
   }
+  /* No word left alone on a text block's last line (Rem, Dec 22). Running text wraps "pretty",
+     which moves a word down so the last line is never one word; headings and centered text wrap
+     "balanced", lines of near-equal length, so a short centered block reads as an even box. */
+  p, li, dd, dt, blockquote, figcaption, label, td, th {
+    text-wrap: pretty;
+  }
+  h1, h2, h3, h4, h5, h6,
+  .text-center, .text-center p, .text-center li, .text-center label {
+    text-wrap: balance;
+  }
 }
 
 /* iOS Safari zooms the whole page when you focus an input whose font-size is < 16px — and
