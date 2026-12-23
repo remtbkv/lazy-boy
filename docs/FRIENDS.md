@@ -172,7 +172,7 @@ HMAC-SHA256 of (reader uid, friend uid, playlist id) under a key HKDF derives fr
 `lazyboy:friend-playlist:v1`), 22 base64url characters; `comparePlaylists` and the save map it back by
 recomputing it over the friend's owned public playlists, so a raw id, or the handle of a playlist made
 private since, is refused. Lists are capped at 2,000 rows
-each in the answer, with the true counts beside them. Every read of the friend (the library, the
+each in the answer, with the true counts beside them. Every read of the friend (their public playlists' songs, the
 playlist list, a playlist) stamps `lo_read_at`/`hi_read_at` on the link, so the friend sees "last
 compared with your public playlists: <date>".
 
@@ -307,7 +307,7 @@ Developer Policy "Effective as of 7 January, 2027")
 
 - Terms V.4: "For all other Spotify Personal Data obtained through use of the Spotify Platform, you must
   obtain explicit consent from the user who provided the data to us before using it for any purpose
-  other than displaying it back to the user on your SDA." Showing A's library to B is such a purpose, so
+  other than displaying it back to the user on your SDA." Showing A's public playlists to B is such a purpose, so
   the explicit consent is §2's code, number and accept, with the disclosure on the screen, given by A
   before anything of A's is read for B.
 - Terms Appendix A §5.2: "Developer shall let data subjects withdraw their consent or direction at any
@@ -348,7 +348,7 @@ says a linked friend may add songs to your queue. TERMS_VERSION moves to 2026-12
 
 The consent line on /login (components/consent-line.tsx, another chat's) is not changed here: its "It
 goes nowhere ... your data stays with you" stays true for anyone who never links, and is not literally
-true for someone who links (their library is shown to the friend they accepted).
+true for someone who links (their public playlists are shown to the friend they accepted).
 
 ## 10. Rollout
 

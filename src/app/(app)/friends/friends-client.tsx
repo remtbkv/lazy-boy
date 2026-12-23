@@ -127,7 +127,7 @@ export function FriendsClient({ view, on }: { view: FriendsView; on: boolean }) 
   return (
     <div>
       <p className={`mt-4 max-w-2xl ${MUTED}`}>
-        Link with a friend who also uses Lazy Boy to compare your libraries and playlists, and to queue songs for each other.
+        Link with a friend who also uses Lazy Boy to compare your library with their public playlists, and to queue songs for each other.
       </p>
       {error ? (
         <p role="alert" className="mt-4 max-w-2xl text-sm text-destructive">
@@ -299,7 +299,8 @@ function LinkForms({ code, busy, act }: { code: FriendsView["code"]; busy: boole
   );
 }
 
-const SIDE_LABEL = (name: string) => ({ onlyMine: "Only you", onlyTheirs: `Only ${name}`, shared: "Both of you" });
+// My side is my whole library, theirs only their public playlists (FRIENDS.md §4): the labels say so.
+const SIDE_LABEL = (name: string) => ({ onlyMine: "Only in your library", onlyTheirs: `Only in ${name}'s playlists`, shared: "In both" });
 type Side = "onlyMine" | "onlyTheirs" | "shared";
 
 function FriendRow({ link, busy, onUnlink }: { link: FriendLinkView; busy: boolean; onUnlink: () => void }) {
@@ -330,7 +331,7 @@ function FriendRow({ link, busy, onUnlink }: { link: FriendLinkView; busy: boole
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" disabled={off} onClick={() => run(() => compareLibrariesAction(link.other), (r) => setDiff({ ...(r as FriendDiff), spec: { kind: "library" } }))}>
-          Compare libraries
+          Compare with your library
         </Button>
         <Button
           variant="outline"

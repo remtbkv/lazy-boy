@@ -436,5 +436,8 @@ describe("the disclosure (Rem, Dec 23: every playlist you own that is public)", 
     expect(DISCLOSURE).toContain("never see your Liked Songs, your private playlists, playlists you only follow or collaborate on");
     expect(DISCLOSURE).not.toContain("private ones included");
     expect(DISCLOSURE).not.toMatch(/sees your Liked Songs/);
+    // My whole library against their public playlists: no label calls their side a library.
+    expect(src).toContain('onlyMine: "Only in your library", onlyTheirs: `Only in ${name}\'s playlists`, shared: "In both"');
+    expect(src).not.toMatch(/compare your libraries|Compare libraries|with your library on|with your library yet/);
   });
 });

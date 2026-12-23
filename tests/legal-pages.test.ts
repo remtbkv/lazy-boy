@@ -183,6 +183,9 @@ describe("/privacy says what the code stores and logs", () => {
     expect(t).toContain("sees the songs in every playlist you own that is public on Spotify");
     expect(t).toContain("never your Liked Songs, your private playlists, or playlists you only follow or collaborate on");
     expect(t).not.toContain("private ones included");
+    // The friend's side is their public playlists, never "your library" (review of cb4cf135, item 6).
+    expect(t).not.toContain("compared with the other's library");
+    expect(t).not.toContain("compared with your library");
     expect(t).not.toMatch(/friend sees your Liked Songs/);
     expect(t).toContain("as a playlist on their own Spotify account"); // saveFriendDiffAction
     expect(t).toContain("unless you turn on Do not disturb"); // friend_prefs.dnd
