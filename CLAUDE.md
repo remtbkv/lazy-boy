@@ -10,9 +10,12 @@ the app only at `http://127.0.0.1:3000`.
 
 ## What this is
 
-A Next.js web app to manage a user's Spotify library: merge/clean/compare playlists,
-save the live queue, mirror liked songs, and (roadmap) friends. No AI features (Rem, Dec 13, 2026). It is a
-clean rewrite of a half-finished Flask/Django prototype (`~/projects/old/og spot manager/`, outside the repo). The
+A Next.js web app to manage a user's Spotify library: merge, clean and subtract playlists, mark a
+playlist's duplicate songs, save the live queue, resume a playlist, keep and search the user's listen
+history (Home's day strip and song table), and friends (compare your library or a playlist with a
+linked friend's, queue a song for each other). No AI features (Rem, Dec 13, 2026). It is a
+clean rewrite of a half-finished Python prototype on spotipy, not a web app
+(`~/projects/old/og spot manager/`, outside the repo). The
 original Python core logic in its `PlaylistManager.py` is the reference for
 the dedupe/clean/queue-save algorithms — they are re-specified in `docs/FEATURES.md`.
 
