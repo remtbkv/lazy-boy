@@ -185,19 +185,25 @@ export function SearchIsland({
           : "bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-30 sm:bottom-5",
       )}
     >
-      {/* h-10 to match the quick-action buttons exactly. Fixed (not padding-derived) so the
-          pill is the same height on both pages — Home's trailing switch would otherwise make
-          it taller than the Playlists one. Phones: full width (minus the page gutter), since
+      {/* A fixed height (not padding-derived) so the pill is the same on both pages — Home's
+          trailing switch would otherwise make it taller than the Playlists one. Desktop sizes
+          ride den.css's --pill-u: 44px tall with an 18-unit field on a 13" laptop, growing with
+          the screen up to a 15" laptop and only a little after (Rem, Dec 22: "very small, very
+          unnoticeable" on the 13"). Phones: full width (minus the page gutter), since
           a fixed-width input would overflow a 390px screen once the trailing switch is in —
           and h-12 there: at the phone's 85% scale h-10 landed a too-thin ~34px bar.
           min-w-0 is load-bearing: without it the pill's content minimum overflowed the
           gutter and ran the pill into the screen edges (Rem's screenshot, 2026-08-13) —
           with it the pill's edges sit exactly on the page gutters, aligned with the boxes
-          below. */}
-      <div className="pointer-events-auto flex h-[48px] w-full min-w-0 items-center gap-2 rounded-full border border-border bg-popover/95 pl-4 pr-2 shadow-2xl shadow-black/50 ring-1 ring-white/5 backdrop-blur sm:h-10 sm:w-auto sm:pr-1.5">
+          below.
+          Liquid glass, so it reads over any background (Rem: on a computer the background
+          "could be anything", bright playlist art included): a translucent fill over a blurred,
+          saturated and slightly dimmed backdrop, a light hairline border, a top highlight inside
+          and a soft drop shadow under it. */}
+      <div className="pointer-events-auto flex h-[48px] w-full min-w-0 items-center gap-2 rounded-full border border-white/[0.16] bg-[rgb(40_40_50/0.55)] pl-4 pr-2 shadow-[inset_0_1px_0_rgb(255_255_255/0.16),inset_0_-1px_0_rgb(255_255_255/0.04),0_12px_36px_-8px_rgb(0_0_0/0.7),0_2px_10px_rgb(0_0_0/0.35)] backdrop-blur-xl backdrop-brightness-75 backdrop-saturate-[1.8] sm:h-[calc(2.75*var(--pill-u))] sm:w-auto sm:gap-[calc(0.625*var(--pill-u))] sm:pr-[calc(0.375*var(--pill-u))] sm:pl-[calc(1.125*var(--pill-u))]">
         {/* Full-strength ink: the one thing in the pill that should read at a glance as
             "this is the search". Everything else stays muted. */}
-        <SearchIcon className="size-4 shrink-0 text-foreground" />
+        <SearchIcon className="size-4 shrink-0 text-foreground sm:size-[calc(1.125*var(--pill-u))]" />
         <input
           ref={inputRef}
           value={query}
@@ -220,7 +226,7 @@ export function SearchIsland({
           // a raw px size, not a rem class.
           // h-full so WebKit centres the text in the pill's height — as a bare line box
           // the placeholder sat visibly low in the h-12 pill (Rem, 2026-08-13).
-          className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-muted-foreground/70 sm:w-[15.25rem] sm:flex-none sm:text-sm"
+          className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-foreground/60 sm:w-[calc(18*var(--pill-u))] sm:flex-none sm:text-[length:calc(0.9375*var(--pill-u))]"
         />
         {query ? (
           <button

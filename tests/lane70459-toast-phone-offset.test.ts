@@ -57,7 +57,9 @@ describe("70459-4 the toast clears the search pill on a phone too", () => {
   it("premise: the phone pill's top edge is 0.75rem + 48px above the bottom, before the safe area", () => {
     const island = readFileSync(path.join(ROOT, "src/app/(app)/search-island.tsx"), "utf8");
     expect(island).toContain("bottom-[calc(env(safe-area-inset-bottom)+0.75rem)]");
-    expect(island).toMatch(/\bh-\[48px\][^"]*\bsm:h-10\b/);
+    // The desktop height moved from sm:h-10 to the pill unit (Rem, Dec 22: a bigger pill); the
+    // phone's h-[48px], the one this premise is about, is unchanged.
+    expect(island).toMatch(/\bh-\[48px\][^"]*\bsm:h-\[calc\(2\.75\*var\(--pill-u\)\)\]/);
   });
 
   it("premise: den.css runs the (app) pages at an 85% root under 640px", () => {

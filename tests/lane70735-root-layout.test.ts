@@ -59,13 +59,16 @@ describe("70735 the phone toast sits just above the pill, not higher than the de
   it("its gap over the phone pill is no larger than the desktop gap (mutant T10)", () => {
     // layout.tsx: "sitting just above the bottom search pill ... with a small gap, so it lands in
     // the same spot on every page". Desktop: offset 6rem (96px) over the pill's sm:bottom-5 +
-    // sm:h-10 (20 + 40 = 60px), a 36px gap. Phone: the px over the inset, over 0.75rem at den.css's
-    // 85% root (10.2px) + 48px = 58.2px.
+    // desktop height, 2.75 pill units (den.css --pill-u, 16px on a 13" laptop: 20 + 44 = 64px; it
+    // was sm:h-10, 40px, until Rem asked for a bigger pill on Dec 22), a 32px gap. The pill unit
+    // grows slower than the root on big screens, and the 6rem offset grows with the root, so the
+    // gap only widens there. Phone: the px over the inset, over 0.75rem at den.css's 85% root
+    // (10.2px) + 48px = 58.2px.
     const island = readFileSync(path.join(ROOT, "src/app/(app)/search-island.tsx"), "utf8");
     expect(island).toContain("sm:bottom-5");
-    expect(island).toMatch(/\bh-\[48px\][^"]*\bsm:h-10\b/);
+    expect(island).toMatch(/\bh-\[48px\][^"]*\bsm:h-\[calc\(2\.75\*var\(--pill-u\)\)\]/);
     const props = of(Toaster)?.props as { offset: string; mobileOffset: { bottom: string } };
-    const desktopGap = parseFloat(props.offset) * 16 - (20 + 40);
+    const desktopGap = parseFloat(props.offset) * 16 - (20 + 2.75 * 16);
     const m = props.mobileOffset.bottom.match(/^calc\(env\(safe-area-inset-bottom\) \+ ([\d.]+)px\)$/);
     expect(m, props.mobileOffset.bottom).not.toBeNull();
     const phoneGap = Number(m![1]) - (0.75 * 16 * 0.85 + 48);
