@@ -143,7 +143,7 @@ export function FriendsClient({ view, on, linking }: { view: FriendsView; on: bo
           </h2>
           <ul className="mt-3 divide-y divide-border/60 border-t border-border/60">
             {linked.map((l) => (
-              <FriendRow key={l.other} link={l} busy={pending} onUnlink={() => act(() => removeFriendAction(l.other))} />
+              <FriendRow key={l.other} link={l} busy={pending} linking={on && linking} onUnlink={() => act(() => removeFriendAction(l.other))} />
             ))}
           </ul>
         </section>
@@ -300,12 +300,18 @@ function LinkForms({ code, busy, act }: { code: FriendsView["code"]; busy: boole
   );
 }
 
-// My side is my whole library, theirs only their public playlists (FRIENDS.md §4): the labels say so.
-const SIDE_LABEL = (name: string) => ({ onlyMine: "Only in your library", onlyTheirs: `Only in ${name}'s playlists`, shared: "In both" });
+// The tabs name what was compared (FRIENDS.md §4): my whole library against their public playlists,
+// or one playlist of mine against one of theirs.
+export const sideLabels = (name: string, kind: "library" | "playlists") =>
+  kind === "library"
+    ? { onlyMine: "Only in your library", onlyTheirs: `Only in ${name}'s playlists`, shared: "In both" }
+    : { onlyMine: "Only in your playlist", onlyTheirs: `Only in ${name}'s playlist`, shared: "In both" };
 type Side = "onlyMine" | "onlyTheirs" | "shared";
 
-function FriendRow({ link, busy, onUnlink }: { link: FriendLinkView; busy: boolean; onUnlink: () => void }) {
-  const [diff, setDiff] = useState<(FriendDiff & { spec: unknown }) | null>(null);
+type Spec = { kind: "library" } | { kind: "playlists"; mine: string; theirs: string };
+
+function FriendRow({ link, busy, linking, onUnlink }: { link: FriendLinkView; busy: boolean; linking: boolean; onUnlink: () => void }) {
+  const [diff, setDiff] = useState<(FriendDiff & { spec: Spec }) | null>(null);
   const [lists, setLists] = useState<FriendPlaylists | null>(null);
   const [mine, setMine] = useState("");
   const [theirs, setTheirs] = useState("");
@@ -319,12 +325,15 @@ function FriendRow({ link, busy, onUnlink }: { link: FriendLinkView; busy: boole
       else setError(r.error ?? "Something went wrong.");
     });
   };
-  const off = busy || working || !link.otherActive;
+  // FRIENDS_LINKING off: the server refuses every read of a friend, so nothing here is enabled.
+  const off = busy || working || !link.otherActive || !linking;
   return (
     <li className="py-4">
       <p className="text-[15px]">{link.otherName}</p>
       <p className={MUTED}>
-        {!link.otherActive
+        {!linking
+          ? "Linking with friends opens soon, so nothing is shared right now."
+          : !link.otherActive
           ? `${link.otherName}'s account is paused, so nothing is shared right now.`
           : link.theyReadAt
             ? `${link.otherName} last compared with your public playlists on ${day(link.theyReadAt)}.`
@@ -396,12 +405,12 @@ function FriendRow({ link, busy, onUnlink }: { link: FriendLinkView; busy: boole
   );
 }
 
-function DiffView({ friend, name, diff }: { friend: string; name: string; diff: FriendDiff & { spec: unknown } }) {
+function DiffView({ friend, name, diff }: { friend: string; name: string; diff: FriendDiff & { spec: Spec } }) {
   const [side, setSide] = useState<Side>("onlyTheirs");
   const [title, setTitle] = useState("");
   const [note, setNote] = useState<string | null>(null);
   const [saving, start] = useTransition();
-  const labels = SIDE_LABEL(name);
+  const labels = sideLabels(name, diff.spec.kind);
   const list: FriendList = diff[side];
   const defaultName = { onlyMine: `Mine, not ${name}'s`, onlyTheirs: `${name}'s, not mine`, shared: `Both me and ${name}` }[side];
   const save = () => {

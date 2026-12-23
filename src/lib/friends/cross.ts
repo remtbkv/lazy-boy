@@ -18,7 +18,7 @@ import { diffTracks } from "@/lib/spotify/domain";
 export const LIST_CAP = 2000;
 
 export const NOT_LINKED = "You're not linked with this person.";
-export const READ_FAILED = "Couldn't read your friend's library. Try again in a moment.";
+export const READ_FAILED = "Couldn't read your friend's playlists. Try again in a moment.";
 /** How old a friend's last complete library scan may be before nothing of theirs is served
  *  (library_synced_at, which library.ts stamps only when a scan reaches the end; a scan cut short or
  *  stopped by an error has stored the playlist list but leaves it): a playlist they made private
@@ -34,6 +34,17 @@ const scanFresh = async (store: UserStore) => {
   const v = await store.getLibrarySyncedAt();
   const at = v === null ? NaN : Date.parse(v);
   return Number.isFinite(at) && Date.now() - at <= FRIEND_SCAN_MAX_AGE_MS;
+};
+/** The linked friend's store once its last complete scan is recent, or the refusal. It runs before
+ *  takeFriendRead, so a refusal spends none of the friend's daily reads; a spent cap then costs
+ *  one meta read of their store. */
+const freshFriendStore = async (f: { uid: Uid; dbName: string; name: string }): Promise<UserStore | string> => {
+  try {
+    const store = forUserAt(f.uid, f.dbName);
+    return (await scanFresh(store)) ? store : notAvailable(f.name);
+  } catch {
+    return READ_FAILED;
+  }
 };
 
 export const READS_SPENT = "Too many comparisons with this friend today. Try again tomorrow.";
@@ -96,6 +107,8 @@ export type DiffSpec = { kind: "library" } | { kind: "playlists"; mine: string; 
 async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer<{ name: string; mine: Track[]; theirs: Track[] }>> {
   const f = await linkedFriend(me, other);
   if (!f) return { ok: false, error: NOT_LINKED };
+  const store = await freshFriendStore(f);
+  if (typeof store === "string") return { ok: false, error: store };
   if (!(await takeFriendRead(f.uid, Date.now()))) return { ok: false, error: READS_SPENT };
   const mineStore = forUser(me);
   let mine: Track[];
@@ -111,8 +124,6 @@ async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer
   }
   let theirs: Track[];
   try {
-    const store = forUserAt(f.uid, f.dbName);
-    if (!(await scanFresh(store))) return { ok: false, error: notAvailable(f.name) };
     if (spec.kind === "library") {
       theirs = await publicLibrary(store);
     } else {
@@ -161,6 +172,8 @@ export async function friendPlaylists(
 ): Promise<Answer<FriendPlaylists>> {
   const f = await linkedFriend(me, other);
   if (!f) return { ok: false, error: NOT_LINKED };
+  const store = await freshFriendStore(f);
+  if (typeof store === "string") return { ok: false, error: store };
   if (!(await takeFriendRead(f.uid, Date.now()))) return { ok: false, error: READS_SPENT };
   let mine;
   try {
@@ -170,8 +183,6 @@ export async function friendPlaylists(
   }
   const theirs: PickPlaylist[] = [];
   try {
-    const store = forUserAt(f.uid, f.dbName);
-    if (!(await scanFresh(store))) return { ok: false, error: notAvailable(f.name) };
     for (const p of await ownedPlaylists(store, true)) {
       const id = playlistHandle(me, f.uid, p.id);
       if (!id) return { ok: false, error: READ_FAILED };

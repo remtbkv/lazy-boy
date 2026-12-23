@@ -273,6 +273,15 @@ describe("a linked pair (the positive control)", () => {
     expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toEqual({ ok: false, error: NOT_LINKED });
   });
 
+  it("a failed read of the friend's side names their playlists, not their library", async () => {
+    spies.afterRead = async () => {
+      throw new Error("store down");
+    };
+    const failed = { ok: false, error: "Couldn't read your friend's playlists. Try again in a moment." };
+    expect(await friendPlaylists(A, B)).toEqual(failed);
+    expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(failed);
+  });
+
   it(`at most ${FRIEND_READS_PER_DAY} reads of one friend a day, from all their friends together`, async () => {
     await link(B, C);
     await sql("INSERT INTO friend_reads (uid, day, n) VALUES (:u, :d, :n)", { u: B, d: new Date().toISOString().slice(0, 10), n: FRIEND_READS_PER_DAY - 2 });
@@ -281,7 +290,8 @@ describe("a linked pair (the positive control)", () => {
     spies.opened.length = 0;
     expect(await compareWithFriend(A, B, { kind: "library" })).toEqual({ ok: false, error: READS_SPENT });
     expect(await friendPlaylists(C, B)).toEqual({ ok: false, error: READS_SPENT });
-    expect(spies.opened).toEqual([]);
+    // Only the freshness stamp was read (the check comes first, so a stale refusal spends no read).
+    expect(spies.opened).toEqual([B, B]);
     // Another friend's allowance is separate, and yesterday's count does not carry over.
     expect(await compareWithFriend(B, A, { kind: "library" })).toMatchObject({ ok: true });
     await sql("UPDATE friend_reads SET day = '2000-01-01' WHERE uid = :u", { u: B });
@@ -310,6 +320,8 @@ describe("a linked pair (the positive control)", () => {
       expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(stale);
       expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: p.theirs[0].id })).toEqual(stale);
       expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toEqual(stale);
+      // The refusals spent none of B's daily reads: only the first answer counted.
+      expect(await sql("SELECT sum(n) AS n FROM friend_reads WHERE uid = :u", { u: B })).toEqual([expect.objectContaining({ n: 1 })]);
       // A scan of B's library that reaches the end, at that time, serves again.
       await forUserAt(B, DB(B)).setLibrarySyncedAt();
       expect(await friendPlaylists(A, B)).toMatchObject({ ok: true });
@@ -480,8 +492,7 @@ describe("the disclosure (Rem, Dec 23: every playlist you own that is public)", 
     expect(DISCLOSURE).toContain("never see your Liked Songs, your private playlists, playlists you only follow or collaborate on");
     expect(DISCLOSURE).not.toContain("private ones included");
     expect(DISCLOSURE).not.toMatch(/sees your Liked Songs/);
-    // My whole library against their public playlists: no label calls their side a library.
-    expect(src).toContain('onlyMine: "Only in your library", onlyTheirs: `Only in ${name}\'s playlists`, shared: "In both"');
+    // The tab labels: tests/friends-client-render.test.ts.
     expect(src).not.toMatch(/compare your libraries|Compare libraries|with your library on|with your library yet/);
   });
 });
