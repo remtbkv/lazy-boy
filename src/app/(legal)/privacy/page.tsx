@@ -121,8 +121,8 @@ export default function PrivacyPage() {
           Your history, library and timezone are kept in a database of your own on Turso, a hosted
           database in AWS&apos;s US East region. Lazy Boy&apos;s accounts database (who has an
           account, your request, your encrypted sign-in tokens, your place in the sync schedule,
-          dated notes about your account, tagged with its random ID, such as when your Spotify
-          access stopped working or a safety check caught one person&apos;s data headed to another,
+          and dated notes about your account, tagged with its random ID, such as when your Spotify
+          access stopped working or a safety check caught one person&apos;s data headed to another;
           and your friend links, codes, Do not disturb choice and the songs queued between friends)
           is on Turso too. Turso keeps
           one day of point-in-time history of each database, so for up to a day after any change,

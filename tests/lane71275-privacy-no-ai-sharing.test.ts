@@ -20,9 +20,12 @@ const text = async () => {
 };
 
 describe("71275: /privacy promises no AI feature the app no longer has", () => {
-  it("shares with no one, with no exception (mutant P1)", async () => {
+  // feat/friends (docs/FRIENDS.md §9): the one exception is a friend the person linked with, which
+  // the page spells out; no AI feature or other recipient is.
+  it("shares with no one but a linked friend, and no AI feature (mutant P1)", async () => {
     const t = await text();
-    expect(t).toContain("Who it is shared with No one. Lazy Boy shows no ads");
+    expect(t).toContain("Who it is shared with No one, unless you link with a friend on the Friends page.");
+    expect(t).toContain("Lazy Boy shows no ads");
     expect(t).not.toMatch(/except the one case/i);
     expect(t).not.toMatch(/Describe a playlist/i);
   });

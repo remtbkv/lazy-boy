@@ -67,7 +67,8 @@ describe("the client rides the store fetch (PLAN.md §4.2)", () => {
 describe("the schema, versioned (PLAN.md §4.5)", () => {
   it("the first open creates every table at the code's version", async () => {
     const tables = (await q("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")).map((r) => r.name);
-    expect(tables).toEqual(["app_meta", "events", "requests", "sync_state", "user_tokens", "users"]);
+    // friend_*: schema step 6 (docs/FRIENDS.md §3).
+    expect(tables).toEqual(["app_meta", "events", "friend_codes", "friend_links", "friend_prefs", "friend_queue", "requests", "sync_state", "user_tokens", "users"]);
     const meta = Object.fromEntries(
       (await q("SELECT key, value FROM app_meta")).map((r) => [String(r.key), String(r.value)]),
     );

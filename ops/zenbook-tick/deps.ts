@@ -23,6 +23,9 @@ export type WorkerDepsOptions = {
   storeFor?: TickDeps["storeFor"];
   budgetMode?: TickDeps["budgetMode"];
   now?: () => number;
+  /** Friends' held songs (friends/deliver.ts). Production: the app database's; a caller that hands
+   *  in its own queue gets none unless it passes one (the dry run touches no app database). */
+  deliverHeld?: TickDeps["deliverHeld"];
 };
 
 export function workerTickDeps(o: WorkerDepsOptions): TickDeps {
@@ -63,7 +66,7 @@ export function workerTickDeps(o: WorkerDepsOptions): TickDeps {
       throw new Error("the daily chores run on Vercel");
     },
     budgetMode: o.budgetMode ?? currentMode,
-    deliverHeld,
+    deliverHeld: o.deliverHeld ?? (o.queue ? undefined : deliverHeld),
     config: { ...PHASE3_TICK, signups: o.signups },
   };
 }
