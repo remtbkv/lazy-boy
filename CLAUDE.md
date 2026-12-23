@@ -163,7 +163,12 @@ src/lib/identity.ts      the uid, the branded Uid, the identity check, phase1Own
                          for forUser, and adminStore() reads the admin's row for the paths
                          with no session (the cron routes); session-gate.ts and
                          require-user.ts turn it into each entry point's answer. EVERY entry
-                         point gates with require*User() before its first read
+                         point a session opens gates with require*User() before its first read;
+                         the session-less ones check a secret first instead: the cron routes
+                         through lib/cron-auth.ts (the tick's inside runTick; the lease's is
+                         TICK_SECRET), then read the admin's rows through adminStore(); the
+                         approver API through lib/approver-auth.ts. /api/join and /api/join/link
+                         run before there is an account, on the signed request cookie or link
 src/lib/user-cache.ts    the only caller of unstable_cache (uid + owner stamp); isolation.ts
                          records an event when a check catches a cross-user value
 src/lib/session.ts       getSpotify(uid): server-only Spotify client for the gated user
@@ -294,9 +299,11 @@ art → `album-thumb`; sort dropdown → `sort-menu`; bottom search pill → `se
 4. **Long-running work uses the task registry** (`src/lib/tasks/`), polled by the client.
    The interface is swappable for a DB/queue later (ROADMAP: persist tasks across refresh).
 5. **Mutations are server actions or route handlers.** The Spotify access token stays
-   server-side and is never sent to the browser: server code gets it from
-   `spotifyAccessTokenFor(uid)` (`src/lib/auth.ts`), called **after** the gate in the same
-   request.
+   server-side and is never sent to the browser: server code gets it from `src/lib/auth.ts`,
+   called **after** the gate in the same request: `readSpotifyAccessToken(uid)` where a failed
+   store read must not pass for a missing token (getSpotify in `src/lib/session.ts`, the server
+   actions; 8024-5), or `spotifyAccessTokenFor(uid)`, the same read with a failure answered as
+   undefined (the now-playing and playlist-tracks routes).
    It is deliberately not a field on the session — anything on the `Session` interface is
    serialized to the browser at `GET /api/auth/session`. See `docs/SECURITY.md`.
 6. **Agents stay off friends' rows.** No agent session reads another user's rows from
