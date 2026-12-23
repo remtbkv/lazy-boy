@@ -64,7 +64,7 @@ src/app/api/search/       the two payloads Home filters in the browser (gated; p
                          it has landed, the All time list (home/memory-rows.ts). The last
                          good body of each sits in IndexedDB (lib/search-cache.ts) with the ETag it was served with, so a repeat
                          visit searches before the network answers, and the next load sends that ETag as If-None-Match: a 304 answers from the copy, a 200 replaces it
-                         [Dec 18, 2026, P3, local main only, not deployed: Home now fetches the
+                         [Dec 18, 2026, P3, live since Dec 20: Home fetches the
                          history as segments from h/ below, at mount; history/ is the fallback when
                          the manifest read fails, and an open tab of an older build keeps using it]
 src/app/api/search/h/[segment]/  one history segment (P3, multi-user PLAN §9.1): a UTC month
@@ -140,7 +140,7 @@ src/lib/sync/            the cron tick (tick.ts: the stamp, the claim, per-user 
                          capture-read.ts + capture-health.ts: Home's capture line from sync_state
 src/app/(auth)/join/     the request form (Phase 4a): /join, POST /api/join, /api/join/link; the
                          signed request cookie is request-cookie.ts, the claim app-db claimInvite
-                         [lane 72094, Dec 21, 2026, not deployed: /join only redirects to "/" now;
+                         [lane 72094, Dec 21, 2026: /join only redirects to "/";
                          POST /api/join and /api/join/link are unchanged]
 src/app/page.tsx         "/" (lane 72094): on to /home, except for a browser waiting to be let in (a
                          valid request cookie, or ?from=spotify after Spotify's 403, or a form
@@ -190,7 +190,7 @@ src/lib/db.ts            libSQL store (listen history + library); async; file: f
                          (sqld on the Zenbook over the Funnel), never awaited on a user path.
                          Unset TELEMETRY_DATABASE_URL = the log tables in Rem's database.
                          docs/multi-user/PHASE1.md, STORE_MIGRATION.md, GOTCHAS.md
-                         P2 (local main only): plays.listened_ms, user schema step 2, NULL =
+                         P2: plays.listened_ms, user schema step 2, NULL =
                          pending and set NULL wherever skipped is; meta alltime_stats carries
                          throughId and advances in SQL, alltime_dirty marks it for a recompute,
                          the daily heal writes alltime_drift. P3: meta seg_seq:<YYYY-MM|catalog>
@@ -339,9 +339,10 @@ art → `album-thumb`; sort dropdown → `sort-menu`; bottom search pill → `se
 
 ```bash
 npm run dev      # local dev (http://127.0.0.1:3000)
-npm run build    # production build — MUST pass before declaring done
+npm run build    # production build: once before every push to main and at every merge of two lines
 npm run lint
-npm test         # MUST pass before declaring done — first typechecks the tests
+npm test         # once before every push to main and at every merge of two lines (while working:
+                 # `npx tsc --noEmit` and the tests the change touches) — first typechecks the tests
                  # (`tsc --noEmit -p tsconfig.tests.json`: tsconfig.json excludes *.test.ts, and
                  # vitest does not typecheck), then the simulated environment (tests/):
                  # real lib code against a throwaway local SQLite file + a scripted fetch
@@ -356,6 +357,16 @@ npm test         # MUST pass before declaring done — first typechecks the test
                  # and `python3 -m unittest discover -s ops/zenbook-meter` (meter-report.py's and
                  # readmeter.sh's).
 ```
+
+Before review rounds or the whole suite, give Rem an address that shows the change: `npm run dev` on a
+fixed port against the local file store with sample rows (`TURSO_DATABASE_URL` unset; never `.env.local`, which
+points at the live production store, docs/GOTCHAS.md), kept running for the session. Say the address and the
+route. Screenshots are for your own checks.
+
+After a push: read `/api/build` for the new commit, then the production row or log the change should move. After a
+change to a host name, env value, scheduled job or service unit: call the old and the new address, watch two full
+cycles of every scheduled caller (cron-job.org's jobs, the Zenbook pinger and worker), and list each dashboard that
+held the old value before the old one is retired. Report "live" and "probe pending" separately.
 
 Spotify redirect URI registered in the dashboard. Local default:
 `http://127.0.0.1:3000/api/auth/callback/spotify`. Env in `.env.local` (see `.env.example`).
