@@ -32,6 +32,14 @@ describe("the scan's public flag", () => {
     expect(storedPlaylistOf(pl("n", null)).isPublic).toBeNull();
   });
 
+  it("maps and stores Spotify's collaborative flag", async () => {
+    expect(storedPlaylistOf(pl("c", true, true)).collaborative).toBe(true);
+    expect(storedPlaylistOf(pl("o", true, false)).collaborative).toBe(false);
+    const s = forUserAt(A, DB);
+    await s.storePlaylists([pl("c", true, true), pl("o", true, false)].map(storedPlaylistOf), "me-a");
+    expect(Object.fromEntries((await s.getStoredPlaylists()).map((p) => [p.id, p.collaborative]))).toEqual({ c: true, o: false });
+  });
+
   it("the store keeps what the scan mapped, and a flip is stored on the next scan", async () => {
     const s = forUserAt(A, DB);
     await s.storePlaylists([pl("t", true), pl("f", false), pl("n", null)].map(storedPlaylistOf), "me-a");

@@ -783,14 +783,16 @@ async function migrateCatalogIndex(client: Client): Promise<void> {
   );
 }
 
-// Schema 4 (friends, docs/FRIENDS.md §4): whether Spotify says a playlist is public. 1 public, 0 not,
-// NULL unknown (stored before this step, or Spotify sent no value); only 1 counts as public.
+// Schema 4 (friends, docs/FRIENDS.md §4): whether Spotify says a playlist is public, and whether it is
+// collaborative. 1 yes, 0 no, NULL unknown (stored before this step, or Spotify sent no value); a
+// friend sees a playlist only when is_public is 1 and is_collab is 0.
 async function migratePlaylistPublic(client: Client): Promise<void> {
   const cols = await client.execute("PRAGMA table_info(playlists)");
-  if (!cols.rows.some((r) => String(r.name) === "is_public")) {
+  for (const col of ["is_public", "is_collab"]) {
+    if (cols.rows.some((r) => String(r.name) === col)) continue;
     // Two cold instances can both read no column; the second ALTER finds it there (as step 2).
     try {
-      await client.execute("ALTER TABLE playlists ADD COLUMN is_public INTEGER");
+      await client.execute(`ALTER TABLE playlists ADD COLUMN ${col} INTEGER`);
     } catch (e) {
       if (!/duplicate column name/i.test(String(e))) throw e;
     }
@@ -3330,6 +3332,9 @@ export type StoredPlaylist = {
   /** Spotify's `public` flag (schema 4): true public, false not, null unknown. Only true counts as
    *  public: a linked friend sees only playlists the user owns that are public (docs/FRIENDS.md §4). */
   isPublic?: boolean | null;
+  /** Spotify's `collaborative` flag (schema 4), same encoding; a friend never sees a collaborative
+   *  playlist, even one marked public. */
+  collaborative?: boolean | null;
 };
 const publicCol = (v: boolean | null | undefined): number | null => (v === true ? 1 : v === false ? 0 : null);
 const publicOf = (v: unknown): boolean | null => (v === null || v === undefined ? null : Number(v) === 1);
@@ -3356,7 +3361,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
   const cached = plainRows(
     (
       await client.execute(
-        "SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount, is_public AS isPublic FROM playlists ORDER BY position",
+        "SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount, is_public AS isPublic, is_collab AS collaborative FROM playlists ORDER BY position",
       )
     ).rows,
   ) as unknown as PlaylistListRow[];
@@ -3433,8 +3438,8 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
   const stmts: InStatement[] = [{ sql: "DELETE FROM playlists", args: [] }];
   rows.forEach((r, i) =>
     stmts.push({
-      sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position, is_public)
-            VALUES (:id, :name, :ownerId, :image, :trackCount, :position, :isPublic)`,
+      sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position, is_public, is_collab)
+            VALUES (:id, :name, :ownerId, :image, :trackCount, :position, :isPublic, :collab)`,
       args: {
         id: r.id,
         name: r.name,
@@ -3443,6 +3448,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
         trackCount: r.trackCount,
         position: i,
         isPublic: publicCol(r.isPublic),
+        collab: publicCol(r.collaborative),
       },
     }),
   );
@@ -3520,10 +3526,14 @@ async function getStoredPlaylists(u: UserDb): Promise<StoredPlaylist[]> {
 async function readStoredPlaylists(u: UserDb): Promise<StoredPlaylist[]> {
   const client = await u.client();
   const res = await client.execute(
-    `SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount, is_public AS isPublic
+    `SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount, is_public AS isPublic, is_collab AS collaborative
      FROM playlists ORDER BY position`,
   );
-  return (plainRows(res.rows) as unknown as StoredPlaylist[]).map((p) => ({ ...p, isPublic: publicOf(p.isPublic) }));
+  return (plainRows(res.rows) as unknown as StoredPlaylist[]).map((p) => ({
+    ...p,
+    isPublic: publicOf(p.isPublic),
+    collaborative: publicOf(p.collaborative),
+  }));
 }
 
 /** Count of DISTINCT songs (by case-insensitive artist+title) across all cached playlist
@@ -3649,11 +3659,11 @@ async function upsertStoredPlaylist(u: UserDb, p: StoredPlaylist): Promise<void>
   await client.batch(
     [
       {
-        sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position, is_public)
-              VALUES (:id, :name, :ownerId, :image, :trackCount, -1, :isPublic)
+        sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position, is_public, is_collab)
+              VALUES (:id, :name, :ownerId, :image, :trackCount, -1, :isPublic, :collab)
               ON CONFLICT(id) DO UPDATE SET name = excluded.name,
                 track_count = excluded.track_count`,
-        args: { id: p.id, name: p.name, ownerId: p.ownerId, image: p.image, trackCount: p.trackCount, isPublic: publicCol(p.isPublic) },
+        args: { id: p.id, name: p.name, ownerId: p.ownerId, image: p.image, trackCount: p.trackCount, isPublic: publicCol(p.isPublic), collab: publicCol(p.collaborative) },
       },
       writeSeqStmt(),
       librarySeqStmt(),

@@ -32,10 +32,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  *  syncLibrary's `paceMs`. */
 export const LIBRARY_SCAN_PACE_MS = 500;
 
-/** One /me/playlists entry as the store keeps it. Only Spotify's explicit true is public; a missing
- *  value stays unknown, which friends treat as not public (docs/FRIENDS.md §4). */
+/** One /me/playlists entry as the store keeps it. Only Spotify's explicit true is public and only
+ *  an explicit false is not collaborative; a missing value stays unknown, which friends treat as
+ *  not shareable (docs/FRIENDS.md §4). */
 export function storedPlaylistOf(p: Playlist): StoredPlaylist {
   const pub = (p as { public: boolean | null }).public;
+  const collab = (p as { collaborative: boolean | null }).collaborative;
   return {
     id: p.id,
     name: p.name,
@@ -43,6 +45,7 @@ export function storedPlaylistOf(p: Playlist): StoredPlaylist {
     image: p.image,
     trackCount: p.trackCount,
     isPublic: pub === true ? true : pub === false ? false : null,
+    collaborative: collab === true ? true : collab === false ? false : null,
   };
 }
 

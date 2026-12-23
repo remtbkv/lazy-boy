@@ -48,7 +48,8 @@ export const USER_SCHEMA_STATEMENTS: readonly string[] = [
     image TEXT,
     track_count INTEGER,
     position INTEGER,
-    is_public INTEGER
+    is_public INTEGER,
+    is_collab INTEGER
   )`,
   `CREATE TABLE IF NOT EXISTS playlist_tracks (
     playlist_id TEXT NOT NULL,

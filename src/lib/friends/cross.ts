@@ -37,13 +37,13 @@ const list = (ts: Track[]): FriendList => ({ songs: ts.slice(0, LIST_CAP).map(so
 
 /** A store's owned playlists (their id is the playlist owner), never the ones they follow. With
  *  `publicOnly`, only those Spotify marks public (`isPublic === true`; unknown counts as not
- *  public): everything a friend sees of another person comes from these (FRIENDS.md §4). Spotify
- *  does not let a collaborative playlist be public, so none is among them. */
+ *  public) and not collaborative (only an explicit false): everything a friend sees of another
+ *  person comes from these (FRIENDS.md §4). */
 async function ownedPlaylists(store: UserStore, publicOnly: boolean): Promise<{ id: string; name: string; trackCount: number }[]> {
   const [meId, all] = await Promise.all([store.getMeId(), store.getStoredPlaylists()]);
   if (!meId) return [];
   return all
-    .filter((p) => p.ownerId === meId && (!publicOnly || p.isPublic === true))
+    .filter((p) => p.ownerId === meId && (!publicOnly || (p.isPublic === true && p.collaborative === false)))
     .map((p) => ({ id: p.id, name: p.name, trackCount: Number(p.trackCount ?? 0) }));
 }
 

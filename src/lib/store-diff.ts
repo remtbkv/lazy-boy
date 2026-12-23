@@ -135,9 +135,11 @@ export type PlaylistListRow = {
   trackCount: number;
   /** Spotify's public flag; a flip to or from public is structural (only `true` counts). */
   isPublic?: boolean | number | null;
+  /** Spotify's collaborative flag, structural the same way. */
+  collaborative?: boolean | number | null;
 };
 
-export type PlaylistField = "id" | "name" | "ownerId" | "image" | "trackCount" | "isPublic" | "count";
+export type PlaylistField = "id" | "name" | "ownerId" | "image" | "trackCount" | "isPublic" | "collaborative" | "count";
 
 /** The FIRST field that differs, for the one diagnostic line storePlaylists logs. Values are
  *  truncated: this exists to name the volatile field, not to dump the list. */
@@ -227,6 +229,7 @@ export function diffPlaylistList(
       ["image", c.image ?? null, r.image ?? null],
       ["trackCount", String(Number(c.trackCount)), String(r.trackCount)],
       ["isPublic", String(c.isPublic === true || c.isPublic === 1), String(r.isPublic === true || r.isPublic === 1)],
+      ["collaborative", String(c.collaborative === false || c.collaborative === 0), String(r.collaborative === false || r.collaborative === 0)],
     ];
     for (const [field, a, b] of fields) {
       if (a === b) continue;

@@ -70,7 +70,9 @@ async function seed(uid: Uid, tag: string): Promise<void> {
   const me = `me-${tag}`;
   await s.storePlaylists(
     [
-      { id: `${tag}-own`, name: `${tag} own mix`, ownerId: me, image: null, trackCount: 2, isPublic: true },
+      { id: `${tag}-own`, name: `${tag} own mix`, ownerId: me, image: null, trackCount: 2, isPublic: true, collaborative: false },
+      // Public and collaborative: Spotify says it cannot be, but a friend never sees one anyway.
+      { id: `${tag}-collab`, name: `${tag} COLLAB-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: true, collaborative: true },
       { id: `${tag}-private`, name: `${tag} PRIVATE-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: false },
       { id: `${tag}-unknown`, name: `${tag} UNKNOWN-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: null },
       { id: `${tag}-followed`, name: `${tag} followed`, ownerId: "someone-else", image: null, trackCount: 1, isPublic: true },
@@ -78,13 +80,14 @@ async function seed(uid: Uid, tag: string): Promise<void> {
     me,
   );
   await s.storePlaylistTracks(`${tag}-own`, [SHARED, tr(`${tag}1`, `${tag} only one`, tag)]);
+  await s.storePlaylistTracks(`${tag}-collab`, [tr(`${tag}c`, `${tag} COLLAB-SECRET`, tag)]);
   await s.storePlaylistTracks(`${tag}-private`, [tr(`${tag}p`, `${tag} PRIVATE-SECRET`, tag)]);
   await s.storePlaylistTracks(`${tag}-unknown`, [tr(`${tag}u`, `${tag} UNKNOWN-SECRET`, tag)]);
   await s.storePlaylistTracks(`${tag}-followed`, [tr(`${tag}f`, `${tag} FOLLOWED-SECRET`, tag)]);
   await s.storeSavedTracks([tr(`${tag}2`, `${tag} LIKED-SECRET`, tag)]);
 }
 /** Nothing of B's but its public owned playlist: no private, unknown or followed playlist, no Liked. */
-const NOT_SHARED = ["PRIVATE-SECRET", "PRIVATE-NAME", "UNKNOWN-SECRET", "UNKNOWN-NAME", "FOLLOWED-SECRET", "LIKED-SECRET", "B-private", "B-unknown", "spotify:track:B2", "spotify:track:Bp"];
+const NOT_SHARED = ["COLLAB-SECRET", "COLLAB-NAME", "B-collab", "PRIVATE-SECRET", "PRIVATE-NAME", "UNKNOWN-SECRET", "UNKNOWN-NAME", "FOLLOWED-SECRET", "LIKED-SECRET", "B-private", "B-unknown", "spotify:track:B2", "spotify:track:Bp"];
 const expectOnlyPublic = (answer: unknown) => {
   const j = JSON.stringify(answer);
   for (const x of NOT_SHARED) expect(j, x).not.toContain(x.startsWith("spotify") || x.startsWith("B-") ? x : `B ${x}`);
@@ -210,7 +213,7 @@ describe("a linked pair (the positive control)", () => {
     expect(r.onlyTheirs.count).toBe(1);
     expectOnlyPublic(r);
     // My side is my own data in full: my Liked Songs and my private and unknown playlists.
-    expect(r.onlyMine.songs.map((s) => s.title).sort()).toEqual(["A LIKED-SECRET", "A PRIVATE-SECRET", "A UNKNOWN-SECRET", "A only one"]);
+    expect(r.onlyMine.songs.map((s) => s.title).sort()).toEqual(["A COLLAB-SECRET", "A LIKED-SECRET", "A PRIVATE-SECRET", "A UNKNOWN-SECRET", "A only one"]);
     expect(spies.opened).toEqual([B]);
     // The friend sees that A compared.
     const seen = await readFriendsView(B, NOW);
@@ -221,7 +224,7 @@ describe("a linked pair (the positive control)", () => {
     expect((await readFriendsView(B, NOW)).links[0].theyReadAt).toBeNull();
     const p = await friendPlaylists(A, B);
     if (!p.ok) throw new Error(p.error);
-    expect(p).toMatchObject({ theirs: [{ name: "B own mix", trackCount: 2 }], mine: [{ id: "A-own" }, { id: "A-private" }, { id: "A-unknown" }] });
+    expect(p).toMatchObject({ theirs: [{ name: "B own mix", trackCount: 2 }], mine: [{ id: "A-own" }, { id: "A-collab" }, { id: "A-private" }, { id: "A-unknown" }] });
     expect(p.theirs).toHaveLength(1);
     expectOnlyPublic(p);
     expect(JSON.stringify(p.theirs)).not.toContain("B-own");
@@ -236,7 +239,7 @@ describe("a linked pair (the positive control)", () => {
     expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: "B-own" })).toEqual(gone);
     expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: "B-followed" })).toEqual(gone);
     // A private or unknown playlist's handle, made the way friendPlaylists would, is refused too.
-    for (const id of ["B-private", "B-unknown", "B-followed"]) {
+    for (const id of ["B-private", "B-unknown", "B-followed", "B-collab"]) {
       expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: playlistHandle(A, B, id)! })).toEqual(gone);
     }
     // My own private playlist is mine to compare.

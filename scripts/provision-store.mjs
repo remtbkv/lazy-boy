@@ -113,8 +113,8 @@ async function migrateCatalogIndex(client) {
 // NULL unknown (stored before this step, or Spotify sent no value); only 1 counts as public.
 async function migratePlaylistPublic(client) {
   const cols = await client.execute("PRAGMA table_info(playlists)");
-  if (!cols.rows.some((r) => String(r.name) === "is_public")) {
-    await client.execute("ALTER TABLE playlists ADD COLUMN is_public INTEGER");
+  for (const col of ["is_public", "is_collab"]) {
+    if (!cols.rows.some((r) => String(r.name) === col)) await client.execute(`ALTER TABLE playlists ADD COLUMN ${col} INTEGER`);
   }
 }
 

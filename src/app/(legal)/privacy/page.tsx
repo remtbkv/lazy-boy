@@ -44,7 +44,7 @@ export default function PrivacyPage() {
         </li>
         <li>
           a copy of your playlists (names, covers, their owners&apos; Spotify IDs, whether each is
-          public on Spotify, songs, their order and when each was added) and your Liked Songs (and
+          public or collaborative on Spotify, songs, their order and when each was added) and your Liked Songs (and
           when each was added);
         </li>
         <li>song details: title, artist, album, cover-art link and length;</li>

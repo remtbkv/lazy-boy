@@ -102,7 +102,8 @@ export const USER_SCHEMA_STATEMENTS = [
     image TEXT,
     track_count INTEGER,
     position INTEGER,
-    is_public INTEGER
+    is_public INTEGER,
+    is_collab INTEGER
   )`,
   `CREATE TABLE IF NOT EXISTS playlist_tracks (
     playlist_id TEXT NOT NULL,
@@ -500,7 +501,9 @@ async function approve(deps, rid) {
       if (plays.length && !plays.includes("listened_ms")) await user.execute("ALTER TABLE plays ADD COLUMN listened_ms INTEGER");
       // And schema 4's playlists.is_public (db.ts migratePlaylistPublic).
       const pls = (await user.execute("PRAGMA table_info(playlists)")).rows.map((r) => String(r.name));
-      if (pls.length && !pls.includes("is_public")) await user.execute("ALTER TABLE playlists ADD COLUMN is_public INTEGER");
+      for (const col of ["is_public", "is_collab"]) {
+        if (pls.length && !pls.includes(col)) await user.execute(`ALTER TABLE playlists ADD COLUMN ${col} INTEGER`);
+      }
       for (const s of USER_SCHEMA_STATEMENTS) await user.execute(s);
       await user.execute(userMetaStatement(uid, deps.randomBytes(16).toString("hex")));
       const owner = (await user.execute("SELECT value FROM meta WHERE key = 'owner_uid'")).rows[0]?.value;
