@@ -25,10 +25,11 @@ States of a pair (`friend_links`, one row per pair, the two uids ordered `lo_uid
 | from | event | actor | to |
 |---|---|---|---|
 | none | redeem B's code | A (not B) | pending (asker A) |
-| pending | accept | the one who did not ask (B) | linked |
+| pending | accept with the right number | the one who did not ask (B) | linked |
+| pending | a third wrong number | B | none (row deleted) |
 | pending | decline | B | none (row deleted) |
 | pending | cancel | A (the asker) | none |
-| linked | unlink | either | none (row and the pair's queued songs deleted) |
+| linked | unlink | either | none (row deleted; the pair's queued songs scrubbed, §6) |
 | any | either account deleted (deletion job step 1) | system | none |
 | pending | 14 days old | daily sweep | none |
 
@@ -43,13 +44,18 @@ from `crypto.getRandomValues`), shown once. Only its HMAC-SHA256 under a key der
 (HKDF, label `lazyboy:friend-code:v1`, as join-client.ts derives its key) is stored, so a leaked app
 database cannot be searched for the code within its life. Stored beside it: the name the maker typed and
 an expiry 24 hours out; one open code per person (a new one replaces it); a redeem deletes it (single
-use). They give the code to the friend outside the app.
+use). Expired codes (anyone's) are deleted on every make and redeem and by the daily sweep, so an
+unused code's row lasts at most 24 hours plus the time to the next of those, under 2 days (/privacy
+says "deleted within 2 days of being made"). They give the code to the friend outside the app.
 
 **The check number.** Redeeming makes a pending row with a random 4-digit number. The asker's page
-says "Tell <maker name> the number 4071"; the maker's page says "<asker name> wants to link. Accept
-only if they told you 4071." A typed name proves nothing, so the number is what ties the request to
-the person the maker gave the code to: someone holding a leaked code sees the number but cannot make
-the real friend say it over the channel the code went out on.
+says "Tell <maker name> the number 4071"; the maker's page says "<asker name> wants to link. Type the
+four-digit number they read out to you." and never receives the number (readFriendsView sends
+`checkNo` only on the asker's own pending row). `acceptFriend(me, other, number)` compares the number
+inside the accepting UPDATE; a wrong number counts a try (`accept_tries`), and the third wrong one
+deletes the request. A typed name proves nothing, so the number is what ties the request to the person
+the maker gave the code to: someone holding a leaked code sees the number but cannot make the real
+friend say it over the channel the code went out on, and the maker cannot accept without hearing it.
 
 **What each side agrees to, on the screen where they agree.** Making a code, entering one and accepting
 each show the same sentence: "A linked friend sees your Liked Songs and the songs in every playlist you
@@ -86,19 +92,25 @@ friend_links (lo_uid TEXT NOT NULL, hi_uid TEXT NOT NULL, state TEXT NOT NULL,  
               asker TEXT NOT NULL, lo_name TEXT NOT NULL, hi_name TEXT NOT NULL, check_no TEXT NOT NULL,
               created_at INTEGER NOT NULL, state_at INTEGER NOT NULL,
               lo_read_at INTEGER, hi_read_at INTEGER,   -- when lo last compared against hi, and back
+              accept_tries INTEGER NOT NULL DEFAULT 0,  -- wrong check numbers typed (3 deletes the row)
               PRIMARY KEY (lo_uid, hi_uid), CHECK (lo_uid < hi_uid))
               + index (hi_uid)
 friend_prefs (uid TEXT PRIMARY KEY, dnd INTEGER NOT NULL DEFAULT 0)
 friend_queue (id TEXT PRIMARY KEY, from_uid TEXT NOT NULL, to_uid TEXT NOT NULL,
               uri TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL,
               status TEXT NOT NULL,   -- held | sending | delivered | refused | dropped
-              reason TEXT,            -- premium | dnd | expired | failed
+              reason TEXT,            -- premium | dnd | expired | failed | unlinked
               attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, status_at INTEGER NOT NULL)
               + index (to_uid, status), index (from_uid, created_at)
+friend_reads (uid TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)
+              -- friends' reads of uid's database on one UTC day (§4's cap); only today's row is kept
 ```
 
 `friend_queue` holds a song's uri, title and artist only while it is needed: held at most 7 days, and
-every row deleted 7 days after it reached a final status, or at once when the pair unlinks
+every row deleted 7 days after it reached a final status. When the pair unlinks, the pair's rows lose
+their uri, title and artist at once and leave both pages (`reason = 'unlinked'`); the bare rows (two
+uids, two times) stay until the daily sweep after they are a day old, because the send limits count
+them, so unlinking and linking again does not reset a sender's 10 an hour and 30 a day
 (Developer Terms IV.3.1.1, §8).
 
 ## 4. The cross-user path
@@ -123,17 +135,38 @@ cross.ts:
 | function | reads of the friend | returns about the friend |
 |---|---|---|
 | `compareLibraries` | `getLibraryTracks()` (Liked Songs + owned playlists, backups excluded) | per song in "only them" and "both": title, artist, album, cover link, uri, id; three counts |
-| `friendPlaylists` | `getStoredPlaylists()` filtered to their owned ones, `getMeId()` | each owned playlist's id, name, song count |
-| `comparePlaylists` | `getPlaylistTracks(id)` for one playlist id that `friendPlaylists`' rule says they own | the same per-song fields for "only theirs" and "both" |
+| `friendPlaylists` | `getStoredPlaylists()` filtered to their owned ones, `getMeId()` | each owned playlist's handle (below), name, song count |
+| `comparePlaylists` | `getPlaylistTracks(id)` for the owned playlist whose handle the client sent | the same per-song fields for "only theirs" and "both" |
 | `saveFriendDiff` | as the compare it repeats | nothing: uris go into a playlist on *my* account |
 | `queueForFriend` | the friend's stored access token if it has a minute left, never refreshed; one `POST /me/player/queue` | "sent", or a refusal (§6) |
 
 Never returned: when they added a song, which playlist holds it, play counts, listening history, whether
-they are playing now, their other friends, their Spotify id. Lists are capped at 2,000 rows each in the
-answer, with the true counts beside them. The library and playlist reads stamp `lo_read_at`/`hi_read_at`
-on the link, so the friend sees "last compared with your library: <date>".
+they are playing now, their other friends, their Spotify id, their playlists' Spotify ids (a public
+playlist id leads to its owner's profile). In place of a playlist id the browser gets a handle:
+HMAC-SHA256 of (reader uid, friend uid, playlist id) under a key HKDF derives from AUTH_SECRET (label
+`lazyboy:friend-playlist:v1`), 22 base64url characters; `comparePlaylists` and the save map it back by
+recomputing it over the friend's owned playlists, so a raw id is refused. Lists are capped at 2,000 rows
+each in the answer, with the true counts beside them. Every read of the friend (the library, the
+playlist list, a playlist) stamps `lo_read_at`/`hi_read_at` on the link, so the friend sees "last
+compared with your library: <date>".
 
-No match score, percentage or other metric is computed or shown (Developer Policy III.13, §8).
+**The link is checked twice.** `linkedFriend` runs before the first read and again after the reads
+(which take seconds); an unlink or a disabled account in between drops the answer (NOT_LINKED), so a
+compare, a playlist list or a save never completes for a pair that stopped being linked during it. A
+queued song's POST is preceded by its claim, which re-checks the link, both users' status and DND in
+the same statement (§6 step 2).
+
+**A cap per friend.** Each read costs the friend's database a full read, billed to the app's Turso
+quota, so `takeFriendRead` counts them in `friend_reads` (in the database, not the per-instance
+windows): at most 40 a UTC day per friend, from all their friends together. Past it: "Too many
+comparisons with this friend today. Try again tomorrow." The sentence tells a reader that the friend
+was read a lot today, possibly by others; it names nobody, and the cap is the friend's protection.
+
+No match score, percentage or other metric is computed or shown (Developer Policy III.13, §8). The
+comparison's tabs show one count, on the selected tab only: the length of the list on screen, which the
+user needs to know whether the 2,000 cap cut it. The three counts are never shown side by side, and no
+ratio, percentage or overlap figure is computed; a reader can click through the tabs, so this is the
+plain size of each list they act on, not a measure of the two libraries' similarity.
 
 **Side effects of `forUserAt` in another user's request**, accepted: it records the friend's db_name in
 the process's name map (so `forUser(friendUid)` would resolve in that process afterwards; every
@@ -154,12 +187,12 @@ synthetic users in their own databases.
 |---|---|---|
 | `createFriendCodeAction(name)` | 5 a minute | replaces my code; returns the plain code once and its expiry |
 | `redeemFriendCodeAction(code, name)` | 5 a minute; code hash, unexpired, not mine; both active; caps | pending row with a check number, asker me; deletes the code |
-| `answerFriendAction(other, accept)` | the row is pending and I am not the asker | linked, or row deleted |
-| `removeFriendAction(other)` | the row includes me | row and the pair's queue rows deleted (cancel, decline-after, unlink) |
+| `answerFriendAction(other, number \| null)` | 10 a minute; the row is pending and I am not the asker | linked if the number matches; a wrong one counts, the third deletes the row; null declines |
+| `removeFriendAction(other)` | the row includes me | row deleted, the pair's queue rows scrubbed (cancel, decline-after, unlink) |
 | `setDoNotDisturbAction(on)` | none (own row) | `friend_prefs`; on drops held songs to me (`dnd`) |
-| `compareLibrariesAction(other)` | 10 a minute; `linkedFriend` | §4 |
-| `friendPlaylistsAction(other)` | 10 a minute; `linkedFriend` | §4 (plus my own owned playlists, from my store) |
-| `comparePlaylistsAction(other, mine, theirs)` | 10 a minute; `linkedFriend`; `theirs` owned by them, `mine` owned by me | §4 |
+| `compareLibrariesAction(other)` | 10 a minute; `linkedFriend`; the friend's 40 a day | §4 |
+| `friendPlaylistsAction(other)` | 10 a minute; `linkedFriend`; the friend's 40 a day | §4 (plus my own owned playlists, from my store) |
+| `comparePlaylistsAction(other, mine, theirs)` | 10 a minute; `linkedFriend`; the friend's 40 a day; `theirs` a handle of a playlist they own, `mine` owned by me | §4 |
 | `saveFriendDiffAction(other, spec)` | the library window (10 a minute); `linkedFriend` | recomputes the diff server-side, creates a playlist on my account (at most 2,000 songs; the reply says when it cut) |
 | `queueForFriendAction(other, track)` | the player window (30 a minute); SQL limits below; `linkedFriend` | §6 |
 | `linkedFriendsAction()` | none (own rows) | linked friends' uids and names, for the track menu |
@@ -181,9 +214,13 @@ Spotify within 7 days", "Not delivered" (any other failure). The receiver sees e
 who sent it, when, and what happened.
 
 1. One insert, `status = 'held'`, guarded in its own WHERE clause: the pair linked and both active, the
-   receiver's DND off, the sender under 10 songs an hour and 30 a day (all receivers), the receiver under
-   20 held. Zero rows inserted → one read names the reason, sent back as a sentence (DND: "<name> isn't
-   taking songs right now"; limits: "You've sent a lot of songs. Try again later.").
+   receiver's DND off, the sender under 10 songs an hour and 30 a day (all receivers), and under 20 of
+   the sender's own songs held for this receiver. Zero rows inserted → one read names the reason, sent
+   back as a sentence (DND: "<name> isn't taking songs right now"; the limits and the held cap alike:
+   "You've sent a lot of songs. Try again later."). The held cap counts per pair, so a sender learns
+   nothing about the receiver's other senders; what remains is that 20 of the sender's own songs
+   waiting means the receiver has not played anything for a while, which the sender could infer from
+   their own sends anyway.
 2. Then, in the same request, one try with the receiver's stored token, only if it has more than a
    minute left (`freshStoredAccessToken`, never a refresh, so the sender's request never moves the
    friend's token row or grant state). The try first claims the row (`UPDATE ... SET status = 'sending'
@@ -220,7 +257,8 @@ held songs to them are dropped (`dnd`), which the sender sees as not delivered. 
 
 The deletion job's step 1 batch (deletion.ts, shared with `user.mjs --remove`) deletes, while the row is
 `deleting`: every `friend_links` row naming the uid, their `friend_codes` and `friend_prefs` rows, and
-every `friend_queue` row from or to them; step 5 deletes them again before the row becomes `deleted`.
+every `friend_queue` row from or to them, and their `friend_reads` row; step 5 deletes them again
+before the row becomes `deleted`.
 Their friends' pages lose the link and the songs between them at once.
 A disabled, removed, revoked or needs_reconnect user keeps their rows, and `linkedFriend`, the queue
 insert and the delivery claim refuse them (status must be `active`), so nothing crosses until they are
@@ -231,11 +269,12 @@ active again. The daily sweep also deletes any friend row naming a uid with no `
 friend's own Spotify account; it stays there after an unlink or a deletion. /privacy says so.
 
 **Restore of `lazyboy-app`** (SECURITY.md "Restores"): the copy would revive links, codes and DND choices
-undone since it was taken, so the runbook deletes every row of the four friend tables before the pingers
+undone since it was taken, so the runbook deletes every row of the five friend tables before the pingers
 resume. Everyone is unlinked; they link again.
 
-**Backups** (ops/zenbook-backup/backup.py): the app copy deletes every row of the four friend tables
-(they name two people, or a friend's choice), with a test that seeds rows and checks them gone.
+**Backups** (ops/zenbook-backup/backup.py): the app copy deletes every row of the five friend tables
+(they name two people, or a friend's choice or activity), with a test that seeds rows and checks them
+gone.
 
 ## 8. Spotify's terms (fetched Dec 22, 2026: Developer Terms "Last Updated: December 8, 2026";
 Developer Policy "Effective as of 7 January, 2027")
@@ -256,7 +295,8 @@ Developer Policy "Effective as of 7 January, 2027")
   without limitation, creating new or derived listenership metrics, benchmarking, functionality, usage
   statistics, user metrics, or building profiles of users". Read broadly this covers any set operation,
   including the app's existing own-playlist Subtract and Clean. We keep to lists the user acts on (save
-  as a playlist), and compute no match score, percentage, ranking or profile. Risk noted for Rem.
+  as a playlist), and compute no match score, percentage, ranking or profile. The tab count: one, on
+  the selected tab, the size of the list shown (§4). Risk noted for Rem.
 - Policy III.11: "Do not build products or services that mimic, or replicate or attempt to replace a core
   user experience of Spotify". Spotify's Blend and Jam are social; ours is a set difference saved as a
   playlist and a queue add, neither a shared mixed playlist nor a live shared session. Risk noted.
@@ -286,14 +326,23 @@ true for someone who links (their library is shown to the friend they accepted).
 
 ## 10. Rollout
 
-1. Deploy: the production build applies schema step 6 (additive; older code ignores the tables).
-2. The Zenbook backup script is reinstalled before the first friend row exists, or its unknown-table
-   check fails the nightly copy (it refuses tables it does not name).
-3. The Zenbook tick worker (ops/zenbook-tick) is rebuilt and restarted so its steps deliver held songs;
-   until then held songs go out only on ticks Vercel's route serves and on immediate sends.
-4. `SIGNUPS=invite` must be set (it is, since Phase 4a) or every friend path refuses.
-5. Premium: a receiver on a free account can be linked and compared, but cannot receive songs.
-6. Development mode: friends are already among the app's allowlisted users; nothing new on Spotify's
+1. The Zenbook backup script (ops/zenbook-backup/backup.py) is reinstalled before the deploy or with
+   it. The deploy's first production open runs ensureAppSchema, which creates the five friend tables at
+   once, empty; the old backup.py reads table names from sqlite_master and refuses any it does not name,
+   so the next nightly copy after the tables exist fails until the new script is in place.
+2. Deploy: the production build applies schema step 6 (additive; older code ignores the tables).
+3. At the deploy, switch scripts: scripts/invite.mjs checks the app database's exact schema version
+   (`schemaGuard`), so this branch's copy (APP_SCHEMA_VERSION 6) refuses the database until step 2 has
+   applied step 6, and the old copy (5) refuses it after. scripts/user.mjs runs deletion.ts's SQL, which
+   names the friend tables, so this branch's `--remove` fails before step 2 (no such table); an old
+   `--remove` after it leaves friend rows that the daily sweep's orphan deletes remove.
+4. Only after the deploy: the Zenbook tick worker (ops/zenbook-tick) is rebuilt from this branch and
+   restarted. Its bundle includes the delivery step, which reads `friend_queue`, so a worker built from
+   this branch must not run before step 6 exists; the old worker keeps running meanwhile and delivers
+   nothing (held songs then go out only on ticks Vercel's route serves and on immediate sends).
+5. `SIGNUPS=invite` must be set (it is, since Phase 4a) or every friend path refuses.
+6. Premium: a receiver on a free account can be linked and compared, but cannot receive songs.
+7. Development mode: friends are already among the app's allowlisted users; nothing new on Spotify's
    dashboard.
 
 ## 11. Review of the first draft (fresh context, Dec 22)
@@ -309,5 +358,18 @@ told a stranger the maker's state and store errors could leak a host (F11); the 
 caught other 403s and the immediate path could refresh the friend's grant (F12); delivery's trigger,
 deadline and attempt count (F13); rows outliving an unlink, pending rows and codes never expiring, an
 unkeyed code hash (F14); static checks that could not exist as written (F15).
+
+Second review (adversarial, Dec 22, at a5a01209), fixed: friends' playlist ids reached the browser
+(handles, §4); the check number was display-only and shown to the accepter (typed, compared in the
+UPDATE, 3 tries); the held cap counted all senders and named the receiver's backlog (per pair, the
+generic sentence); §10's backup order was wrong (corrected); the playlist list did not stamp the
+read; under SIGNUPS=owner the page still read and shipped the friend view, and pending rows showed the
+other side's account state (empty view; `otherActive` only on linked rows); compare and save checked
+the link once before seconds of reads (checked again after); unlink deleted the rows the send limits
+count, and nothing capped reads of one friend across instances (scrubbed rows kept a day;
+`friend_reads`); expired codes could sit up to about 2 days while /privacy said 24 hours (deleted on
+each make and redeem, and /privacy states the true bound); the rollout order for scripts and the tick
+worker (§10); the tab counts (one count, on the selected tab, §4).
+
 Left as decisions for Rem: per-playlist sharing instead of "every playlist you own"; whether to
 re-ask existing users to accept the new /privacy.
