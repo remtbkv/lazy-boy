@@ -37,7 +37,7 @@ export function sessionFields(
 
 export type Gate = { uid: Uid; admin: boolean };
 export type GateResult =
-  | { kind: "allowed"; gate: Gate }
+  | { kind: "allowed"; gate: Gate; deadGrant?: true }
   | { kind: "refused"; deadGrant?: true }
   | { kind: "unavailable" };
 
@@ -52,4 +52,17 @@ export function gateFromSession(session: Session | null): GateResult {
   if (!isUidShape(session.uid)) return { kind: "refused" };
   if (session.error) return { kind: "refused", deadGrant: true };
   return { kind: "allowed", gate: { uid: mintUid(session.uid), admin: session.admin === true } };
+}
+
+/** Log out's gate: gateFromSession, except that a session whose Spotify grant is gone is its own
+ *  user's to end. The identity check allowed it (needs_reconnect and revoked still sign in), its epoch has not
+ *  moved and its token row is kept for the tick's confirmation, so refusing it ended nothing while
+ *  /signed-out said every browser was signed out and the history kept (lane 71786 F2). Every other
+ *  entry point keeps refusing it. */
+export function logOutGate(session: Session | null): GateResult {
+  const g = gateFromSession(session);
+  if (g.kind === "refused" && g.deadGrant && session && isUidShape(session.uid)) {
+    return { kind: "allowed", gate: { uid: mintUid(session.uid), admin: session.admin === true }, deadGrant: true };
+  }
+  return g;
 }

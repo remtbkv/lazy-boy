@@ -3,10 +3,11 @@
 // after it says so; Disconnect needs the typed word and a sign-in within ten minutes, never runs for
 // the admin, and its page sends the person to spotify.com/account/apps.
 import { randomBytes } from "node:crypto";
-import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { disconnect, disconnectRefusal, logOutEverywhere, logOutFrom } from "@/lib/account";
+// The two pages after Log out and Disconnect check for a live session (lane 71786 F8); here there is none.
+vi.mock("@/lib/auth", () => ({ auth: async () => null }));
+import { disconnect, disconnectError, disconnectRefusal, logOutEverywhere, logOutFrom } from "@/lib/account";
 import { forUser } from "@/lib/db";
 import { mintUid } from "@/lib/identity";
 import { readIdentity } from "@/lib/identity-read";
@@ -19,7 +20,7 @@ const A = process.env.OWNER_UID as string; // Rem: forUser maps his uid to the s
 const B = "bbbbbbbbbbbb";
 const NOW = Date.now();
 const NOW_S = Math.floor(NOW / 1000);
-const gate = (uid: string, admin = false): Gate => ({ uid: mintUid(uid), admin, canCallSpotify: true });
+const gate = (uid: string, admin = false): Gate => ({ uid: mintUid(uid), admin });
 let db: ReturnType<typeof freshAppDb>;
 const q = async (sql: string, args: Record<string, string | number> = {}) => (await db.raw().execute({ sql, args })).rows;
 
@@ -90,7 +91,8 @@ describe("Log out", () => {
 
   it("the page after it says recording stopped and how to resume", async () => {
     const { default: Page } = await import("@/app/(auth)/signed-out/page");
-    const text = renderToStaticMarkup(createElement(Page)).replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'");
+    // The page checks for a live session first (lane 71786 F8); with none (auth mocked null) it renders.
+    const text = renderToStaticMarkup(await Page()).replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'");
     expect(text).toContain("logged out of Lazy Boy on every browser");
     expect(text).toContain("stopped recording your listening history");
     expect(text).toContain("sign in");
@@ -118,9 +120,16 @@ describe("Disconnect", () => {
     expect(run).toHaveBeenCalledWith(B);
   });
 
+  it("a job that could not start or refused leaves the person signed in with an error; one that started does not", () => {
+    expect(disconnectError({ kind: "refused", reason: "owner-mismatch" })).toBe("Couldn't disconnect this account. Ask Rem.");
+    expect(disconnectError({ kind: "pending", step: "check" })).toBe("Couldn't disconnect just now, and nothing was changed. Try again in a few minutes.");
+    for (const step of ["destroy", "telemetry", "window"] as const) expect(disconnectError({ kind: "pending", step }), step).toBeNull();
+    expect(disconnectError({ kind: "done" })).toBeNull();
+  });
+
   it("the page after it tells the person to remove the app at Spotify", async () => {
     const { default: Page } = await import("@/app/(auth)/disconnected/page");
-    const html = renderToStaticMarkup(createElement(Page));
+    const html = renderToStaticMarkup(await Page());
     expect(html).toContain('href="https://www.spotify.com/account/apps/"');
     expect(html).toContain("within five");
   });

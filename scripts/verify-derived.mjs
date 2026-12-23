@@ -19,17 +19,19 @@
 // its own: the bar is BOTH sides — fail on every injected corruption AND pass on clean data.
 // A verifier that always passes, or always fails, meets neither half.
 import { createClient } from "@libsql/client";
-import { checkScriptDb, scriptUserOrExit } from "./script-user.mjs";
+import { checkScriptDb, scriptStoreOrExit, scriptUserOrExit } from "./script-user.mjs";
 
-const USER = scriptUserOrExit(process.argv.slice(2));
+const USER = await scriptUserOrExit(process.argv.slice(2));
+const STORE = await scriptStoreOrExit(USER);
 
-const URL_PRIMARY = process.env.TURSO_DATABASE_URL;
-const AUTH = process.env.TURSO_AUTH_TOKEN;
+const URL_PRIMARY = STORE.url;
+const AUTH = STORE.authToken;
 if (!URL_PRIMARY) throw new Error("TURSO_DATABASE_URL missing (run with --env-file=.env.local)");
 
 const DEMO = process.argv.includes("--demo");
 // How long a mid-flight sync gets to finish before a mismatch is called a real failure.
-const RACE_RECHECK_MS = 2000;
+// The tests set VERIFY_RECHECK_MS=0 (tests/lane811{1,2}-helpers.ts); production runs leave it unset.
+const RACE_RECHECK_MS = Number(process.env.VERIFY_RECHECK_MS ?? 2000);
 
 // ── logic shared with / copied from src/lib/db.ts ──────────────────────────────────────
 // These must match the store, or the comparison is meaningless. The skip verdict and the
@@ -48,11 +50,14 @@ const PLAYS_ORDERED_SQL = `
   WHERE (p.context_type IS NULL OR p.context_type <> 'backfill')
   ORDER BY p.played_at ASC, p.track_id ASC`;
 
-// db.ts recomputeUniqueSongCount() — the DISTINCT (artist, title) scan.
+// db.ts recomputeUniqueSongCount() — the GROUP BY (artist, title) scan with its per-song count,
+// whose sum is `members` (7842e30c). checkUniqueSongCount compares `n` only.
+// tests/lane70948-verify-derived-unique-copy.test.ts pins this text to db.ts's.
 const UNIQUE_SONG_SQL = `
-  SELECT COUNT(*) AS n FROM (
-    SELECT DISTINCT lower(t.artist) AS a, lower(t.name) AS m
+  SELECT COUNT(*) AS n, coalesce(sum(k), 0) AS members FROM (
+    SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(*) AS k
     FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+    GROUP BY a, m
   )`;
 
 // MUST MATCH src/lib/db.ts ORPHAN_PREDICATE — a mismatch here is exactly what this script
@@ -125,7 +130,9 @@ async function checkUniqueSongCount() {
   // Stored as {n, seq} since 2026-08-19 (seq-aware staleness); plain numbers predate that.
   let storedN;
   try {
-    storedN = Number(JSON.parse(stored).n) || 0;
+    // JSON.parse("3") is 3, not a throw, so a plain number is read here (finding 71254-4, lane 71284).
+    const p = JSON.parse(stored);
+    storedN = typeof p === "number" ? p : Number(p.n) || 0;
   } catch {
     storedN = Number(stored) || 0;
   }
@@ -405,15 +412,18 @@ async function demo() {
   // (d) meta.unique_song_count — + 1.
   const usOriginal = await getMeta("unique_song_count");
   if (usOriginal === null) throw new DemoStop("[demo d] meta.unique_song_count is absent — nothing to corrupt");
+  // The value is {n, seq} JSON (see checkUniqueSongCount): bump n inside it, as (b) does.
+  const usN = JSON.parse(usOriginal).n;
+  const usBumped = JSON.stringify({ ...JSON.parse(usOriginal), n: usN + 1 });
   await corruptionCase({
     step: "d",
     name: "unique_song_count",
-    describe: `meta.unique_song_count ${usOriginal} -> ${Number(usOriginal) + 1}`,
+    describe: `meta.unique_song_count n ${usN} -> ${usN + 1}`,
     original: usOriginal,
-    corrupt: () => setMeta("unique_song_count", String(Number(usOriginal) + 1)),
+    corrupt: () => setMeta("unique_song_count", usBumped),
     restore: () => setMeta("unique_song_count", usOriginal), // the EXACT original string
     reread: () => getMeta("unique_song_count"),
-    expect: (r) => /recomputed=\d+ stored=\d+/.test(r.detail),
+    expect: (r) => new RegExp(`recomputed=\\d+ stored=${usN + 1} `).test(r.detail),
   });
 
   // (e) one plays.skipped — flip the newest ruled real play's verdict.

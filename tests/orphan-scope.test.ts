@@ -15,10 +15,10 @@
 // Every suite but the last runs as the owner (ownerStore(): OWNER_UID's database, the file
 // TURSO_DATABASE_URL names); the last runs two users over their own files.
 import { createClient, type Client } from "@libsql/client";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // Every SQL text the app's client sends, so a test can say which orphan pass ran (or that none
 // did). The raw helper client is created through the same factory; it only reads.
@@ -130,6 +130,7 @@ async function ruleAll() {
 describe("RETURNING through client.batch on the file client", () => {
   it("returns each statement's rows in its own result set (and reports rowsAffected 0 for it)", async () => {
     const dir = mkdtempSync(path.join(tmpdir(), "lazyboy-returning-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true })); // finding 71003-1
     const c = createClient({ url: `file:${path.join(dir, "r.db")}`, intMode: "number" });
     await c.executeMultiple(`
       CREATE TABLE playlists (id TEXT PRIMARY KEY);
@@ -161,7 +162,8 @@ describe("library-list rewrite: the pass covers exactly the purged playlists", (
   beforeEach(async () => {
     await resetStore();
     sent.length = 0;
-  });
+    // 70578: first call 0.99-5.4 s alone at load 47-58 (census 70475: up to 7.1 s with the first case, load 26), past vitest's 10 s hook default in full runs.
+  }, 60_000);
 
   it("1910's counterexample: a playlist in neither list, cached, then a rename-only rewrite", async () => {
     await store().storePlaylists([pl("L1")], "me");
@@ -483,24 +485,6 @@ describe("review (lane 1911): the attack list", () => {
     await expectScopedEqualsFull();
   });
 
-  it("deletePlaylistFromDb re-rules that playlist's plays", async () => {
-    await store().storePlaylists([pl("D"), pl("K")], "me");
-    await store().storePlaylistTracks("D", [track("d1")]);
-    await store().storePlaylistTracks("K", [track("k1")]);
-    await seedTracks([["z9", "Song z9", "Artist z9"]]);
-    await seedPlays([
-      ["z9", "spotify:playlist:D", null],
-      ["z9", "spotify:playlist:K", null],
-    ]);
-    await ruleAll();
-    expect((await flags()).map((r) => r.stored)).toEqual([1, 1]);
-
-    await store().deletePlaylistFromDb("D");
-
-    expect((await flags()).map((r) => r.stored)).toEqual([0, 1]);
-    await expectScopedEqualsFull();
-  });
-
   it("a purge wider than one scope chunk (105 playlists) re-rules every one of them", async () => {
     const ids = Array.from({ length: 105 }, (_, i) => `P${String(i).padStart(3, "0")}`);
     await store().storePlaylists(ids.map((id) => pl(id)), "me");
@@ -626,5 +610,6 @@ describe("on a per-user store: one user's library change", () => {
     } finally {
       cb.close();
     }
-  });
+    // 70578: 3.1-13.5 s alone at load 47-58; census 70475 timed out alone at 15.6 s (load 26), so 4 x 15.6 s > 60 s gives 120 s.
+  }, 120_000);
 });

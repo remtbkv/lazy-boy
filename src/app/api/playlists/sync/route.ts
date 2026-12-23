@@ -3,9 +3,9 @@ import { startLibrarySync } from "@/lib/playlists-sync";
 import { requireRouteUser } from "@/lib/require-user";
 import { taskDone } from "@/lib/tasks/registry";
 
-// Triggered by the client when the stored library is empty or stale. Kicks the full
-// library scan as a background task and returns its id immediately — the scan runs off the
-// request, paced and committing per playlist, while the client polls progress.
+// Triggered by the client when the stored library is empty or stale. Kicks the full library scan as a background task
+// and returns its id immediately, or the reason it skipped (rate-limited, fresh, frozen) — the scan runs off the request,
+// paced and committing per playlist; the client watches progress only on a cold start (components/playlists-sync.tsx).
 export async function POST() {
   const user = await requireRouteUser();
   if (user instanceof Response) return user;
@@ -16,7 +16,10 @@ export async function POST() {
     }
     // Keep the invocation alive until the detached scan finishes — without this, Vercel may
     // freeze the function the moment the response returns, mid-scan (audit 2026-08-19, T2.10).
-    after(taskDone(r.taskId));
+    // A callback, not the promise, so the scan's own after() writes (api_log, the ledger) join
+    // the queue it holds open and land too (lane 71726).
+    const id = r.taskId;
+    after(() => taskDone(id));
     return Response.json({ ok: true, taskId: r.taskId });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

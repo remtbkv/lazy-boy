@@ -13,6 +13,14 @@ the first lane ran, §20 what the revision ran.
 
 Status: complete, Oct 15, 2026, 1:05 AM. Every section is revised; §19 accounts for every finding.
 
+Rem's rulings in RULINGS.md (Oct 15) override this plan where they differ. Among them: decision 16 (no canary
+account), 17 and 18 (no paid Turso or Vercel plan), 19 (Log out stops capture on every browser and says so;
+Disconnect removes the account), 20 (a dead grant gets a short, helpful error, never a silent redirect), 22 (a
+friend's history is kept while they stay connected: no dormant pause and no twelve-month deletion, so the retention text
+in §0's table, §4.2's `users` table, §6.4's T5 row, §7.11, §12.2, §12.3, §12.6, §18's decision 22 and §19.4's M5
+and L3 rows is out of date, as is the `dormant` status in §4.2, §5.1, §5.2, §6.4's T6 row and §12.4) and 28 (two-minute updates for everyone; the brake only as the app-wide
+safety valve).
+
 ## 0. For Rem: the plan on one screen
 
 **What it takes.** Each person gets their own Turso database (yours is the `lazyboy` database the store
@@ -29,7 +37,7 @@ stays fast. No friend gets in until a canary account has run beside you for a we
 | Phase 0 | rotate `AUTH_SECRET`, set `SPOTIFY_OWNER_ID`, gate log-out; three dashboard reads; copy `backstop.db` off the Zenbook | today | S: ~30 minutes of yours, one lane | $0 |
 | STORE_MIGRATION | lanes 1901-1911 with eight edits (§10.2); P1, the "From" predicate, inside 1910-1911 | Oct 15, 8 PM; ~1 week | as planned | $0 |
 | after lane 1904 | an interim second pinger with a 90-second guard; replay the 122 plays only the recorder holds | late October | S | $0 |
-| P2, P3 | stored listened time and the all-time accumulator; monthly history segments, lazy days | after lane 1911; P3 before mid-December | M, L | $0 |
+| P2, P3 | stored listened time and the all-time accumulator; monthly history segments, lazy days [Dec 18, 2026, lane 71491: built on local `main` on Dec 18 (Rem, 7:12 AM: build P3), 0a4fbdb1 through b89eb3c8; not deployed, and production's line (`mu/deploy-p4a`) has none of it. The 122-play replay has not run. §13.1's P2 and P3 rows say what is left] | after lane 1911; P3 before mid-December | M, L | $0 |
 | Phases 1-3 | the user id everywhere and the e-mailed health alarm; the app database and encrypted tokens; the per-user sync queue and the Liked fix; all on you alone | after P3; 3-5 weeks with soaks | L, M, L | $0 |
 | Phase 4a | a canary account for a week; sign-up, deletion, per-user backups, the quota brake | after Phase 3 and §13.2's gates | M-L | Turso Developer $4.99 (recommended); Vercel Pro $20 only if Active CPU says so |
 | Phase 4b | the first friend | a week after 4a; mid to late December at the earliest | S | the same |
@@ -39,7 +47,7 @@ stays fast. No friend gets in until a canary account has run beside you for a we
 
 | target | met? |
 |---|---|
-| five accounts, you included (U) | yes. The 25 asked for is out of reach: Spotify allows five per app in development mode |
+| five accounts, you included (U) | yes. The 25 asked for is out of reach: Spotify allows five per app in development mode [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.] |
 | no path shows or caches another user's data (I) | by design: per class of mistake a layer that prevents it and a test or runtime check that detects it, a canary week, an e-mailed alarm |
 | search ready ≤ 300 ms on a repeat visit, ≤ 2 s on a first at 10 Mbit/s, a keystroke ≤ 50 ms, on a phone (S1-S3) | yes for you (~80 ms, ~1.1-1.4 s, ~25-35 ms) and a typical friend; no for a heavy three-year history (~2.2-2.6 s), a five-year import (~3 s) and slow 4G |
 | screens current; closed-app plays stored p50 ~1 min, p95 ~5 min; none lost while a pinger runs (F1-F3) | yes; on a heavy shared day a user past their share waits up to 15 minutes, everyone up to 30 once the day's budget is spent |
@@ -49,7 +57,7 @@ stays fast. No friend gets in until a canary account has run beside you for a we
 
 **Risks that remain.** Spotify sets the ceiling: five accounts, your Premium as everyone's dependency,
 and a recently-played budget whose size is inferred from August's bans and whose pooling is unknown
-(the brake plans to 60% of it). Turso, Vercel and cron-job.org are shared fate; a Hobby Active CPU
+(the brake plans to 60% of it). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; 01f §1.2 has the source.] Turso, Vercel and cron-job.org are shared fate; a Hobby Active CPU
 overrun stops every project on the team for up to 30 days, so it is read before the first friend.
 Restores, rollbacks and deletions are runbooks a person follows, rehearsed once each. The Zenbook keeps
 telemetry, backups and your recorder. Storing friends' history under Spotify's terms is an engineer's
@@ -114,7 +122,7 @@ What changed from the brief, and why:
   "only accepts applications from organizations (not individuals)" with "at least 250k MAUs"; several
   Client IDs break the one-Security-Code rule and share one quota anyway (all quoted in 01f §1.2-1.3,
   fetched Oct 14). The 25 on today's pages is Client IDs per developer. All three designs and four
-  overviews reached the same number. §14.7 shows what would bind first at 25 and 250 if the cap moved.
+  overviews reached the same number. §14.7 shows what would bind first at 25 and 250 if the cap moved. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.]
 - **Freshness split into F1-F3**, as B §1 did. Under the documented reading of Spotify's quota (one
   pool per developer account, 01c §4), 2-minute closed-app freshness for five heavy listeners costs
   more recently-played calls a day than the budget August's bans measured (01c §5.1). Nobody sees
@@ -143,6 +151,8 @@ skeleton, so none of these needed a choice:
   database without being copied or rebuilt. Telemetry stays on the Zenbook and gains a nullable user
   column (A §2.1, B §4.1, C §2.2; 01a §8.1 recommended it first).
 - **Five accounts**, Rem included; past five, people run their own copies (A §0.1, B T1, C T1).
+  Dec 19, 2026 (lane 71794, Spotify-terms change 71779 C7): Spotify's Personal tier now allows the
+  owner plus five others, so `SEATS = 6`; CAPACITY.md's bound was worked out for five.
 - **A user id and a session epoch on the session cookie**, checked on every request in the one
   app-database query that also reads the token; a cookie without an id is refused, which ends the
   pre-guard sessions for good (01e §5.1).
@@ -303,7 +313,7 @@ The order of work, detailed in §13:
 | now, today if Rem approves | **Phase 0**: rotate `AUTH_SECRET`, set `SPOTIFY_OWNER_ID`, gate `logout`; the dashboard reads; copy `backstop.db` off the Zenbook; a dev sign-in that shows whether Spotify returns `account_id`; the refresh-token probe | today's exposures |
 | Oct 15, 8 PM on | **STORE_MIGRATION lanes 1901-1911**, with §10.2's edits; 1910-1911 also ship the identity-first orphan predicate (P1) | Rem |
 | after lane 1904 | the **interim second pinger** with a 90-second guard; the **122-play replay** | Rem |
-| after lane 1911 | **P2**: `listened_ms` and the all-time accumulator. **P3**: monthly history segments, lazy days, fetch at mount; **must ship before mid-December** | Rem, single-user |
+| after lane 1911 | **P2**: `listened_ms` and the all-time accumulator. **P3**: monthly history segments, lazy days, fetch at mount; **must ship before mid-December** [Dec 18, 2026, lane 71491: both on local `main`, 0a4fbdb1 through b89eb3c8, built after Phase 1 against its uid-keyed interfaces (§13.3's last paragraph); not shipped: production's line (`mu/deploy-p4a`) has none of it] | Rem, single-user |
 | after P3 | **Phase 1**: identity and isolation structure, the health check. **Phase 2**: the app database and encrypted tokens. **Phase 3**: the sync queue, the Liked fix, the full second pinger | Rem, single-user |
 | after Phase 3 | **Phase 4a**: a canary account Rem controls, for a week; **Phase 4b**: the first friend | Rem + canary, then Rem + 1 |
 | a week apart each | **P4** (Home payload patch, the open-tab fix, strip from segments) before the second friend; then **Phase 5**: friends two to four | up to 5 |
@@ -397,6 +407,7 @@ CREATE TABLE events (            -- what the server detected and a person must s
 CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT);
 -- keys: schema_version, min_reader; cooldown:<bucket>; played_at_convention;
 --       lock:spotify_refresh:<uid>; tick_at (the tick's compare-and-set stamp, §7.2);
+--       claim_at (the last tick whose claim answered, the open tab's fallback, §7.6);
 --       daily_at and lock:daily (the daily chores, §7.11)
 ```
 
@@ -435,7 +446,7 @@ usage read follow `is_admin` and `db_name` on the row.
 | today | where it goes | how it is tied to one user |
 |---|---|---|
 | `tracks`, `plays`, `contexts`, `playlists`, `playlist_tracks`, `saved_tracks` | the user's database | by being in it. Per-user `contexts` also ends the shared negative cache: one user's 403 no longer hides a name from another for 30 days (01a D25) |
-| `meta`: `last_sync`, `write_seq`, `library_seq`, `slow_seq_pub`, `home_payload`, `alltime_stats`, `alltime_at`, `unique_song_count`, `contexts_full_check_at`, `playlists_synced_at`, `library_synced_at`, `library_scan_attempt_at`, `saved_synced_at`, `liked_total`, `liked_top_added_at`, `plsnap:*`, `player_last_active`, `rp_last_harvest`, `clean_backup_pref`, `lock:clean:*` | the user's database, unchanged | by being in it. The version markers become per user without a line of code, which stops one user's plays from invalidating every other user's caches (01a D21) |
+| `meta`: `last_sync`, `write_seq`, `library_seq`, `slow_seq_pub`, `home_payload`, `alltime_stats`, `alltime_at`, `unique_song_count`, `contexts_full_check_at`, `playlists_synced_at`, `library_synced_at`, `library_scan_attempt_at`, `saved_synced_at`, `liked_total`, `liked_top_added_at`, `liked_fill`, `plsnap:*`, `player_last_active`, `rp_last_harvest`, `clean_backup_pref`, `lock:clean:*` | the user's database, unchanged | by being in it. The version markers become per user without a line of code, which stops one user's plays from invalidating every other user's caches (01a D21) |
 | `meta.me_id` | the user's database | written only by that user's own library sync with that user's own token; used by the owned-playlist filter (`db.ts:2297, 2310`) and the page's `isMine`; never read for sign-in again |
 | `meta.user_tz_offset`, `HOME_TZ` (`db.ts:1270`) | `user_tz` (an IANA zone) in the user's database | written by `/api/sync` only when it changes; the Home payload buckets days in the user's zone, with the DST check against that zone (C §3.3) |
 | `meta.spotify_tokens` | `user_tokens`, encrypted | the uid key and the associated data (§5.3); Phase 2's runtime copies it on its first tick, so the key never leaves Vercel; the plaintext row stays in `lazyboy` for a week, then goes (§11.4) |
@@ -586,6 +597,7 @@ request reads one global token row, and the owner guard runs only at sign-in (`s
   canCallSpotify }`, or refuses: a redirect for a page, a 401 for a route, `{ ok: false }` for an
   action (01b S2), or the retryable answer above. It is the only source of a uid for an entry point,
   and it merges the three gate strengths 01b §2.4 found into one rule.
+  [Dec 17, 2026: `canCallSpotify` left the gate's answer in 32f9e7dc, when requireUser began refusing a session whose Spotify grant is gone on every entry point (AUTHZ F2), so an allowed answer is the branded uid with `{ admin }` and implies a live grant (src/lib/session-gate.ts, `Gate`).]
 - **The uid goes on the session** (security R15). `auth()` returns what the session callback returns
   (`next-auth` beta.31 `lib/index.js:22-31`), and handing the uid over through a `cache()` box may be a
   pass-through in route handlers (01b §3.3, unverified), which would refuse every route. The uid is not
@@ -693,10 +705,19 @@ token. Vercel KMS only signs; AWS KMS brings the AWS dependency Rem ruled out (0
 - **`invalid_grant`** for a friend (security R4, completeness H2; decision 21). Spotify answers it for
   refresh tokens that are "expired, revoked, or otherwise invalid" (01e §5.7), and what else
   invalidates a grant is undocumented (01e §8), so the app treats it as a question, not a verdict:
-  1. Stop at once: no Spotify call for that user, status `needs_reconnect`, data and blob kept.
-  2. Confirm: one more refresh at least 10 minutes later. The claim never leases a `needs_reconnect`
-     user (T6), so the tick makes this call itself after its steps: one token-endpoint call for at most
-     one such user whose confirmation is due, and no data calls. If it succeeds, back to `active`.
+  1. Stop at once: no Spotify call for that user, status `needs_reconnect`, data kept. [Dec 19,
+     2026, lane 71808: the blob is no longer kept. Steps 3-5 are decided at the failure, then the
+     stored tokens are discarded through the compare-before-clear guard (`clearTokensIfStale`), so a
+     grant a rotation or a sign-in stored meanwhile survives and is used.]
+  2. [Removed Dec 19, 2026, lane 71808, Rem, 2:58 AM: "sure, you can drop it". Spotify's
+     authorization guide says "Do not retry the refresh request" after `invalid_grant`, and this
+     step resent the same refresh token. It read: "Confirm: one more refresh at least 10 minutes
+     later. The claim never leases a `needs_reconnect` user (T6), so the tick makes this call itself
+     after its steps: one token-endpoint call for at most one such user whose confirmation is due,
+     and no data calls. If it succeeds, back to `active`." Lane 71749's refresh right before the
+     day-4 deletion went with it. What still guards a friend against a Spotify-side failure with no
+     retry: step 3 at the failure, the daily run's unscheduling of a revocation with another user's
+     failure within 24 hours either side, and signing in again during the four days.]
   3. If two or more users, or the admin, got `invalid_grant` within 24 hours, it is an app-wide
      event: everyone stays `needs_reconnect` with their data, nothing is scheduled for deletion, and
      the health check reports it (§7.10).
@@ -715,10 +736,11 @@ token. Vercel KMS only signs; AWS KMS brings the AWS dependency Rem ruled out (0
 - A 401 on a token the store believes fresh zeroes that user's `expires_at`, so the next call
   refreshes and finds a revocation within seconds rather than within the hour (01e §5.7).
 - **A dead grant and the pages**: a `needs_reconnect` session keeps today's behaviour, the page gates
-  send it to `/login` (`auth.ts:406-409`), and the six history actions and two search routes that
+  send it to `/login`, and the six history actions and two search routes that
   check only for a session today move onto `requireUser()`, which applies the same rule (C §15
   decision 20). 01b §2.4 recommends a read-only mode instead; one sign-in restores both reading and
   capture, so the plan keeps the redirect. Rem's call (§18).
+  [Dec 12, 2026: Decision 20 was revised (RULINGS.md, Oct 15, 2026, 1:17 PM): a dead grant gets a short, helpful error saying what happened and what to do, then the sign-in page, never a silent redirect. The page gates now send it to `/reconnect`, not `/login`: `gateFromSession()` in `src/lib/session-gate.ts` refuses a session with `error` and marks it `deadGrant`, and `requirePageUser()` in `src/lib/require-user.ts` redirects that to `/reconnect` (commit 0fc236c1). Routes and actions refuse it as before. The pointer `auth.ts:406-409` is dropped: it named the Oct 14 JWT callback's `t.error` line, and `src/lib/auth.ts` has since shrunk to 350 lines, so those lines no longer exist; the gate is `gateFromSession()` above.]
 
 ### 5.5 Secrets, by environment
 
@@ -945,7 +967,8 @@ page reads user data or calls Spotify (completeness M1).
   check turns red on any new row (§7.10), so the first sign of a bug the tests missed reaches Rem the
   same hour, and each one is a candidate for Spotify's 24-hour breach notice (01f §1.5) under the
   runbook of §13.6. In Phase 1, before the app database exists and with one user, events go to
-  telemetry and the log alone, and the health check reads them there.
+  telemetry and the log alone, and the health check reads them there; there they carry the code
+  without the uid, since /privacy says server errors are logged "with no account's ID" (lane 71551).
 - **An adversarial review** of each multi-user phase's diff in a fresh context, told to find a
   cross-user path, before it deploys (the pattern of lanes 1902 and 1906).
 - **A canary week (Phase 4a)**: a second Spotify account Rem controls, the only invitee for a week
@@ -1110,6 +1133,17 @@ tags its trigger in `api_log.source` (`harvest:change`, `:tail`, `:tail-retry`, 
 `:backstop`, `:open-app`), which is what that soak reads (completeness L4). The decision is a pure
 function next to `shouldHarvest`, with known answers in `tests/harvest-gate.test.ts`.
 
+[Lane 71805, Dec 19, 2026, branch fix/71805-port, pending Rem (it changes decision 28's two minutes):
+the track-change row fires at once only while the user's own tab pinged /api/sync in the last 5
+minutes (`sync_state.tab_at`, app schema step 3; `WATCHED_MS`). Otherwise a change waits 20 minutes
+after the last harvest (`UNWATCHED_BATCH_MS`), or the brake's batch when that is longer. The tail, its
+retry, completeness, the backstop and opening the app are unchanged. Reason (audit 71804 F1, Rem's
+`api_log`, 29 quota days): 147.1 recently-played calls a day, 0.751 of them `harvest:change`, with the
+tab's poller making 120 calls in 30 days, so nobody was looking; five such users reach 735.5 a day,
+inside the 725-800 ban line. The audit's replay puts six at 323.2 a day with the batch. 20 minutes plus
+one late probe of 30-second plays is 44, under the 50 a harvest returns (known answers and a 480-play
+simulation in `tests/lane71805-unwatched-batch.test.ts`).]
+
 ### 7.5 The fair-share brake
 
 Under the shared reading, one person's heavy day can get every user's capture banned until ~10:50 AM
@@ -1125,6 +1159,11 @@ C's counting and scale 1's per-user cap):
 3. A user whose count reaches their share, 426 ÷ N (N = the users the claim can lease), moves to one
    harvest per 15 minutes of playback for the rest of the quota day. Light listeners never reach it,
    and a heavy listener cannot spend anyone else's share.
+   [Lane 71731, Dec 19, 2026, branch brake/71731, not landed: item 3 now applies only while the app's
+   total for the quota day is at or past 85% of 426 (362.1 calls, `SHARE_POOL_BAR` in `brake.ts`);
+   under it nobody slows. Past it, a user's cap starts at 426 ÷ N and falls linearly to 0 at 426, so
+   the heaviest slow first and the lightest last. Reason: with the cap alone, Rem's ~170-call day
+   passes 426 ÷ 3 = 142 with two friends, so he went to 15 minutes on ordinary days (decision 28).]
 4. When the app's total reaches 426, every user moves to one per 30 minutes of playback.
 5. In every mode, completeness (25 changes), the session tail and its retry, and the 2-hour backstop
    still fire, so no play leaves the 50-play window unseen (F3), and opening the app still harvests
@@ -1147,9 +1186,11 @@ his ~150 calls a day out of everyone else's share, so the brake trips earlier fo
   runs the same per-user step under the same claim, so an open tab and the cron never harvest one
   user twice in a minute. On a load or a return to the tab it also harvests once if the probe saw a
   track change since the last harvest, at least 60 s apart (B's H4), which is the catch-up for
-  listening the probe could not see. When no tick has stamped `app_meta.tick_at` in 5 minutes (both
-  pingers down, or every tick failing at its claim), the tab's own 2-minute timer makes the user due,
-  so an open app keeps capturing on its own (C §6.3). Today the route harvests whenever the last
+  listening the probe could not see. When no tick's claim has answered in 5 minutes (both pingers
+  down, or every tick failing at its claim), the tab's own 2-minute timer makes the user due,
+  so an open app keeps capturing on its own (C §6.3). The tab reads `app_meta.claim_at`, which a
+  tick writes after its claim answers; `tick_at` is stamped before the claim, and ticks failing at
+  their claim kept it fresh (lane 71739 finding 6, fixed by lane 71773). Today the route harvests whenever the last
   harvest is over a minute old, playing or not (`src/app/api/sync/route.ts:28-31`); a friend with Home
   visible through an 8-hour workday would spend ~240 scarce calls a day that way (C §6.3). The
   browser's zone is written only when it changes (today on every call, `:24-27`).
@@ -1207,6 +1248,15 @@ his ~150 calls a day out of everyone else's share, so the brake trips earlier fo
 - A new user's first scan (~150 calls for a Rem-sized library, 1-2 minutes at 150 ms pacing, 01c §5.6)
   starts from their first Home visit or the cron, whichever comes first; the client kick also stamps
   `library_scan_attempt_at`, so the two never scan one user at once (C §6.6).
+  As built (lane 71812, Dec 19, 2026): the key is a lease, `<epoch ms>:<holder>`, that the kick and the
+  cron's rescan each take before a scan and renew at each write; one that has not renewed in 5 minutes has
+  lost it. A rescan the lease refuses keeps the claim's 10-minute retry. The kick's client check and
+  its server gate both read `library_synced_at`.
+- A Liked list longer than one rescan's deadline allows (about 1,350 likes, 71740 A5) is read across
+  rescans (lane 71812): each page is written with the read's progress in `meta.liked_fill`, the next
+  rescan starts one row before where it stopped (stepping back a page when rows moved up), stored
+  likes the read has passed without meeting are deleted, and `library_synced_at` waits for the end. A
+  cut rescan books the next 2 minutes on in the normal mode (economy's 2-hour floor still holds).
 
 ### 7.8 Failure isolation
 
@@ -1217,7 +1267,7 @@ his ~150 calls a day out of everyone else's share, so the brake trips earlier fo
 | 403 "not registered" (removed from the dashboard's list) | `removed`, no further calls; after 7 days the health check asks Rem to run the deletion, since the person can no longer sign in to ask (completeness M5). Never applied to the admin, and never when every user failed the same way in one tick, which is what the owner's Premium lapsing looks like (01c §5.4 item 4): then the whole tick backs off | that user |
 | Spotify 5xx or a timeout | `backoff` | that user |
 | 429, rate limit | the app-wide cooldown, seconds long (`client.ts:150-183`) | everyone, correctly: the limit is per app |
-| 429, `QUOTA_EXCEEDED` (the body's `reason`, which nothing reads today, 01c S4) | `cooldown:<bucket>` until `Retry-After` or the observed reset; probes and rescans in other buckets continue. While only one user has been refused this quota day, one other user's next harvest goes through first: refused too, the cooldown goes app-wide; accepted, the quota is per user, the cooldown stays that user's, and §7.9 has its answer (security R15) | everyone's harvests, or that user's |
+| 429, `QUOTA_EXCEEDED` (the body's `reason`, which nothing reads today, 01c S4) | `cooldown:<bucket>` until `Retry-After` or the observed reset; probes and rescans in other buckets continue. The client caps the cooldown at 30 minutes, so it can lapse with the ban still on: for 30 minutes after a lapse, a tick's steps take turns at the bucket, the first sending alone and the rest leaving it alone for that tick if it drew a 429, so a lapse costs one refusal, not one per claimed user (lane 71739 finding 7, fixed by lane 71773; `tick.ts` reprobeTurns). While only one user has been refused this quota day, one other user's next harvest goes through first: refused too, the cooldown goes app-wide; accepted, the quota is per user, the cooldown stays that user's, and §7.9 has its answer (security R15) | everyone's harvests, or that user's |
 | a player-endpoint refusal | no track change can be seen, so every user active in the last 3 hours is harvested every ~30 minutes, now-playing polls at 30-60 s, and the health check reports it (scale 6) | everyone's freshness, not their completeness |
 | a token that will not decrypt | §5.3: that user's step skipped, no state written; two or more in one tick, or the admin's, answers the Zenbook caller 503 | nobody's state |
 | the app database unreachable | the tick ends at the claim; requests answer the retryable error (§5.1) | everyone; plays within each user's last 50 come back at the next tick |
@@ -1565,7 +1615,10 @@ runtime logs that age out within the hour). The step-by-step phone budget is §1
 - **The library**, one body per user as today, `/api/search/l?v=<epoch>.<library_seq>&s=<shape>`, also
   `private, no-store`; split per playlist when a library passes ~12,000 songs (01d O7, §8.5).
 - **A delta at visit start** (01d O4): the plays newer than the newest minute the browser holds, ~50
-  rows, today's `refreshHistoryAction` read made a scoped GET.
+  rows, today's `refreshHistoryAction` read made a scoped GET. [Dec 18, 2026, lane 71491: deferred by P3's lanes,
+  since §13.1's P3 row does not list it; Home still refreshes through `refreshHistoryAction`,
+  which now returns the manifest on a catch-up so moved segments are refetched (lane 71486). Its effect on S1-S2 is
+  unmeasured until a browser run.]
 - **Phase E's IndexedDB copy** stores bodies under `(uid, epoch, kind, segment, version, shape)`, so a
   repeat visit paints search from disk before the network (STORE_MIGRATION §10, 01d O5), and a restored
   database, whose versions start over, can never match a body stored before the restore (migration 1).
@@ -1608,7 +1661,9 @@ since an older build in between wrote plays without moving any month's version (
   needs only the history.
 - **A shorter result list**: the first ~50 rows painted and the rest on scroll; rendering up to 400
   complete rows is most of a keystroke's time today (01d §2.3, O6). A query that extends the previous
-  one filters the previous matches (B §9.3).
+  one filters the previous matches (B §9.3). [Dec 18, 2026, lane 71491: the 50-row window is on local `main`
+  (lane 71487, f659991c); the prefix filter is deferred, since §13.1's P3 row does not list it, and S3 with the window is
+  unmeasured until a browser run.]
 - **The whole-history strip from the segments** (P4, §8.4).
 - A Web Worker only past ~30,000 entries (01d O6).
 
@@ -1637,7 +1692,10 @@ month (+24.8% raw, +29.8% gzipped over Rem's five months, 01d O3). At ~4.2 MB ra
 [estimate]. Segments fix the 2 MiB cliff for an import, not S2. So an import waits for **newest-first
 loading** (the library and the newest months first, the box usable in ~1.2 s while older months
 follow, B §17) and **yearly segments for closed years**, one request per year instead of twelve
-(decision 30).
+(decision 30). [Dec 18, 2026, lane 71491: P3 is on local `main` and not deployed (§13.1's P3 row), so production
+still serves the single body. Neither newest-first loading nor yearly segments is built, so friends' imports stay
+gated. Lane 71488's seeded five-year import measured a cold visit at 61 segments, 9,331,231 B raw and 4,090,782 B
+gzip.]
 
 ## 10. The store, and STORE_MIGRATION (lanes 1901-1911)
 
@@ -1811,8 +1869,17 @@ The steps:
 5. Verify: `SUM(listened_ms)` over counted plays equals `alltime_stats.durationMs` on one snapshot,
    and `verify-derived.mjs` is green with its new check.
 
+[Dec 18, 2026, lane 71491: step 3's script is on local `main` (lane 71481, 0a4fbdb1):
+`node --env-file=.env.local scripts/fill-listened-ms.mjs --user <OWNER_UID> --dry-run`, then without `--dry-run`. It
+also does step 2 (adds the column and `idx_plays_listened_null` when missing), prints `filled <n>, unchanged <m>`,
+and sets `alltime_dirty` in every batch it writes. With P2's code checked out, `backfill-from-backstop.mjs` and
+`import-extended-history.mjs` refuse a database without the column (lane 71480), so the replay runs from a checkout
+without P2, or after this script has added the column. P2's first deploy also walks the chain once, since the
+running build's totals carry no `throughId` (lane 71490, 160c4ffa). None of these steps has run on Rem's database.]
+
 Rollback: §13.5's recipe; the older build ignores the column, its plays stay NULL, and the first pass
-after rolling forward fills them. Cost on Turso, once: ~45,000 rows read and ~14,500 written
+after rolling forward fills them. [Dec 18, 2026, lane 71491: not for the rows the older build re-rules; §13.1's P2
+row says what repairs them.] Cost on Turso, once: ~45,000 rows read and ~14,500 written
 [estimate, B §8.1], 0.01% and 0.15% of a free month.
 
 ### 11.4 Phase 1 and Phase 2: the owner tag and the tokens
@@ -1896,7 +1963,7 @@ the cost control.
   with the platform token from the Keychain, applies the user schema and writes the four keys of §4.5;
   sets the row to `invited`; prints the join link, the reminder to add the person on the dashboard, and
   §12.6's text to send them. A crash leaves a `provisioning` row the script resumes or removes.
-  `invite.mjs --revoke <uid>` withdraws an unclaimed invite and destroys its empty database, and the
+  `invite.mjs --revoke <uid>` withdraws an unclaimed invite and destroys its databases (a restore's too), and the
   daily chores do the same for an invite unclaimed after 14 days (completeness M5). Provisioning stays a
   script because it happens four times, ever, at five users, and it keeps database creation out of the
   sign-in path (A §10.1, B §14).
@@ -1910,6 +1977,13 @@ the cost control.
   notices by e-mail at the address Rem already holds; "I agree" sets a short-lived signed cookie naming
   the terms version; then "Connect Spotify". The claim of §5.1 succeeds only with that cookie, so
   nothing is stored for a person who has not agreed (A §10.2).
+  [Dec 21, 2026, lane 72094, not deployed (Rem, Dec 21, 12:32 AM): one Connect Spotify button for
+  everyone, under /login's consent line. Spotify's 403 now lands on `/?from=spotify` under
+  `SIGNUPS=invite` (still `/login?error=SpotifyNotRegistered` under `owner`), and `/` asks once for a
+  name and the account's e-mail (the same `POST /api/join`, no terms box: pressing Connect Spotify
+  under the consent line is the agreement, Rem's ruling of Dec 21, 12:43 AM), then shows "Request sent
+  for app access!" until the approval, when it starts the sign-in by itself. `/join` redirects to `/`.
+  SECURITY.md's note of the same date has the detail.]
 - **`SIGNUPS=owner|invite`**: `owner` refuses everyone but the admin whatever the rows say, at sign-in
   and, from Phase 2, at the identity read and the cron's claim, so one variable and a redeploy freeze
   every friend already signed in, with a test (completeness M3). Phases 1-3 run with it, and it is
@@ -1920,6 +1994,9 @@ the cost control.
   returns no email, nothing reads `product`, and no request uses `market=from_token` (C §10.2). It
   waits until a dev sign-in shows `/v1/me` still returns `account_id` with the smaller set, since no
   fetched page says which scope the field needs, and takes effect at each user's next consent.
+  Dec 19, 2026 (lane 71794, Spotify-terms change 71779 C9): `user-read-playback-position` is no longer
+  requested; Spotify's scopes page lists no endpoint that needs it and its one field, `resume_point` on
+  episodes, is read nowhere. The two profile scopes still wait on the probe above.
 - `src/lib/owner.ts` goes in Phase 4a, when the canary needs to get past it, after everything it guards
   against is gone (01c S18). Rem's Premium subscription becomes a dependency of every user: "If the
   owner's Premium subscription lapses, the app will stop working" (migration guide, quoted in 01f §1.2).
@@ -1987,10 +2064,25 @@ minutes (§5.4); Rem's `user.mjs --remove`, after a friend asks or after the hea
 friend `removed` from the allowlist for seven days; day 4 of `revoked`, unless the person signs in
 first (§5.4); and twelve months without a sign-in. The friend's own request and Rem's removal run at
 once; the rest run from the daily chores, which also retry. No trigger fires automatically while an
-app-wide `invalid_grant` event stands (§5.4). Before it touches anything, the job refuses the admin
-(`is_admin`), any database the `users` row does not name, and any database that is not `lb-u-<uid>`
-for the departing uid with a matching `owner_uid`; test T11 pins the refusals. The job is one module,
-run in the runtime for a disconnect and the daily triggers and from `user.mjs` for a removal.
+app-wide `invalid_grant` event stands (§5.4). A user's databases are the ones whose name holds their
+uid: `lb-u-<uid>`, and `lb-u-<uid>-r<N>` for each restore (§12.5). Before it touches anything, the job
+refuses the admin (`is_admin`), a `users` row that does not name one of the departing uid's databases,
+the named database unless its `owner_uid` is that uid, and any other of the uid's databases whose
+`owner_uid` names someone else (a restore deletes the original's, so an empty one passes there); test
+T11 pins the refusals. Both runners look a database up and read its owner alike: only Turso's 404 is
+no database, which the job passes over, and any other answer that does not carry the database throws
+(`turso-mac.mjs` `database()`, `turso-platform.ts` `userDatabaseOwner`); then (`deletion.ts`
+`readOwner`) no `owner_uid` row, a NULL one, or no `meta` table at all (a copy whose import failed) is
+empty, and any other failed read throws. Both read Turso's list alike too: any answer but a 200 with a
+`databases` array whose every entry carries its `Name` throws (`turso-platform.ts` `listDatabaseNames`,
+`turso-mac.mjs` `names()`), and a list that leaves out the row's own database or the original
+`lb-u-<uid>` while its look up finds it counts as failed (step 2). The list and the owner reads come before step 1, so when one
+fails on a row step 1 has not moved, nothing changes: the job answers `pending: check` and records a
+`deletion-stalled` event, which the hourly health check reports (§7.10), since the daily runs retry
+only a `deleting` row and a `revoked` one from its day 4; Disconnect tells the person nothing was
+changed and to try again, and `user.mjs` says the same.
+Step 1 clears the event if no check has reported it yet. The job is one module, run in the runtime for
+a disconnect and the daily triggers and from `user.mjs` for a removal.
 
 0. Offer the export: "Disconnect and delete" first offers a download of the user's own history, built
    in the browser from the segments it already holds (§9.1). Before an automatic deletion, the notice
@@ -1998,10 +2090,35 @@ run in the runtime for a disconnect and the daily triggers and from `user.mjs` f
 1. `status = 'deleting'` and `session_epoch + 1`, so every session dies; delete the `sync_state` row,
    so the cron stops; delete the token row, so every Spotify call stops. Token writes are conditional
    on a live owner (§5.2), so a refresh in flight lands nothing after this step.
-2. Destroy `lb-u-<uid>` through Turso's Platform API.
+2. Destroy every database of the uid's through Turso's Platform API: `lb-u-<uid>` and each
+   `lb-u-<uid>-r<N>`, the original a restore left behind included, any other copy first, then the
+   row's own, the original last. The destroy
+   takes no other name (`^lb-u-[a-z2-7]{12}(-r[0-9]{1,3})?$`). The row's own database and the
+   original `lb-u-<uid>` are looked up by name whatever the list says, and any other
+   `lb-u-<uid>-r<N>` is found only in Turso's list of the organization's databases, so a list whose
+   entries carry no `Name`, or one that leaves out the row's own database or the original while
+   Turso has it (empty, or cut short), makes the job wait as a failed list does; a database Turso
+   answers 404 for is passed over, listed or not. That holds in the stopped state too: a run that
+   destroyed a restored row's own `lb-u-<uid>-r<N>` and failed on the original leaves the row
+   naming a database Turso no longer has, and the next run still finds the original by name, so it
+   waits on such a list instead of finishing with the original left (lane 0524). Since the other
+   copies go before those two, a run stopped on any DELETE leaves at least one of them, so its next
+   run waits the same way whichever DELETE failed: a friend restored twice whose first restore's
+   copy would not go, or a §12.5 restore in flight (its copy made, `db_name` not yet moved) whose
+   copy would not go, keeps the row's own database and the original (lane 0528). A list that names
+   those two (or whichever of them Turso has) and leaves out another of the uid's is believed, and
+   that one is left (Turso documents the list as one answer, with no paging). For a friend restored
+   twice, that other is the first restore's copy, and for a restore in flight, its copy. A run that
+   believed such a list has destroyed the row's own database and the original and left the copy; a
+   deletion's next run (after the lease window: Disconnect's retry, the daily one, `user.mjs`'s
+   next attempt) lists again and destroys the copy when the list names it, and a list that fails
+   still makes it wait, but a 200 list without the copy, an empty one included, is believed then
+   too, since neither database looked up by name is left to check it against, and the copy is left.
+   A withdrawal believes the first such list and is done.
 3. Delete the user's `api_log` and `client_metrics` rows on the telemetry store, and append a one-line
    record of the deletion there (§12.5 reads it after an app-database restore); if the Zenbook is
-   down, every tick retries until it succeeds (§7.11).
+   down, the daily chores retry it each run until it succeeds (§7.11), and Disconnect's `after()` once (lane 71803:
+   the code has no per-tick retry; daily-4a.ts, actions.ts).
 4. Backups: the nightly job stopped copying this user when they entered `revoked` or `deleting` and
    keeps a friend's copies four days (§12.4), so the last one ages out by day four. The job reads the
    backup log's oldest file for this database on day five, and the health check reports a copy still
@@ -2009,8 +2126,10 @@ run in the runtime for a disconnect and the daily triggers and from `user.mjs` f
 5. After the lease window (50 s), delete the uid's `user_tokens`, `sync_state` and lock rows again and
    assert none remain (security R3); then set the `users` row to `deleted`, keeping only the uid,
    `account_id`, `status` and `status_at`, so a returning sign-in in the next five days is told the
-   account was deleted and when (§5.1) and Rem can restore from Turso's undelete or a backup if the
-   person asks. The daily chores delete the row after those five days.
+   account was deleted and when (§5.1). Nothing can restore the account's data: no backup holds a
+   friend's rows (§12.4) and Turso Free has no undelete, as /disconnect's "this cannot be undone" says
+   (lane 71803 replaced "Rem can restore from Turso's undelete or a backup if the person asks"). The
+   daily chores delete the row after those five days.
 6. The page tells the person to remove Lazy Boy at spotify.com/account/apps, since the app cannot
    revoke a grant, and the browser clears its stores (§6.2 layer 6).
 
@@ -2096,19 +2215,45 @@ restored database gets a new `store_epoch`, so no cached version can be served u
 restore re-issues (§4.5). The runbook, per kind of database (migration 1):
 
 - **A user's database** (Rem's or a friend's): create it from point-in-time or a dump; check its
-  `owner_uid`; write a new `store_epoch`; set the user's `sync_state` to `paused`; move `users.db_name`;
-  delete the old database's `owner_uid`, so any process still holding it refuses it at the next open;
-  resume. Warm instances pick up the new name at their next identity read or claim. Rem's restored from
-  a nightly backup holds no plaintext token, so he signs in once (§12.4).
+  `owner_uid`, and destroy a copy that fails the check then and there (`turso db destroy`), since the
+  deletion job refuses all of a uid's databases while one names someone else; write a new
+  `store_epoch` (`scripts/phase1-meta-keys.mjs --apply --new-epoch --db <url>`); set the user's `sync_state` to `paused`; move `users.db_name`; delete the old
+  database's `owner_uid`, so any process still holding it refuses it at the next open; resume. For Rem's, also point the Zenbook's
+  `~/lazyboy-backup/env` (`LAZYBOY_TURSO_URL`, `LAZYBOY_TURSO_RO_TOKEN`) and the deployment's
+  `TURSO_DATABASE_NAME` at the new database: the nightly copy refuses a URL that is not the database
+  `users` names (lane 71803). Warm
+  instances pick up the new name at their next identity read or claim. Rem's restored from a nightly
+  backup holds no plaintext token, so he signs in once (§12.4). A friend's new name is
+  `lb-u-<uid>-r<N>`, N from 1 to 999 and not yet in `turso db list`: the deletion job destroys
+  `lb-u-<uid>` and every `lb-u-<uid>-r` with one to three digits (`-r0` and `-r007` too) and no others
+  (§12.3), so it takes the restored database and the original, which stays until then, when Turso's
+  list names the original: the job looks both up by name and finds any other `lb-u-<uid>-r<N>` only in
+  that list, and waits on a list whose entries carry no `Name` or that leaves out the row's own
+  database or the original while Turso has it, the next run of a deletion stopped between the two
+  included (§12.3 step 2). It destroys any other copy before those two, so a deletion stopped on a
+  copy's DELETE (a friend restored twice, a restore in flight) waits the same way; a list that names
+  those two and leaves out another copy is believed, and that copy is left (§12.3 step 2).
 - **`lazyboy-app`**: restored state revives what changed since the copy, so before the pingers resume:
-  delete every `users` row whose `lb-u-<uid>` no longer appears in `turso db list`, re-run their
-  telemetry deletion, and re-apply every deletion and disable recorded since the copy in the telemetry
-  store's lifecycle log (§12.3 step 3), which an app-database restore does not touch; bump every
-  `session_epoch`, so sessions ended since the copy stay ended; then resume. Without this, a deleted
-  friend's row and token would come back `active`, and the tick would refresh their grant before
-  anything noticed their database was gone.
-- **Rehearsed** before the canary (§13.2): restore the throwaway invite's database under a new name,
-  see the app serve from it, then destroy it.
+  delete every `users` row none of whose databases (`lb-u-<uid>`, `lb-u-<uid>-r<N>`) still appears in
+  `turso db list`, re-run their telemetry deletion, and re-apply every deletion and disable recorded
+  since the copy in the telemetry store's lifecycle log (§12.3 step 3), which an app-database restore
+  does not touch; point each remaining friend's `db_name` at the one of their databases whose
+  `owner_uid` is their uid (after a restore since the copy, the newest `lb-u-<uid>-r<N>`: the copy's
+  row names the original that restore stripped, which the open and the deletion job both refuse, so
+  the friend could be neither served nor deleted); a friend none of whose databases carries their uid
+  was being deleted (the job destroyed their `lb-u-<uid>-r<N>`, with any copy before it, and stopped
+  before the original, which it destroys last, and its lifecycle line, written at step 3, is not
+  there to re-apply): set their row `disabled` with
+  `db_name` a `lb-u-<uid>-r<N>` that `turso db list` does not show (the copy the job destroyed), which
+  the job passes over, and run `user.mjs --remove`, which takes the rest; bump every `session_epoch`,
+  so sessions ended since the copy stay ended; then resume. Without this, a deleted friend's row and
+  token would come back `active`, and the tick would refresh their grant before anything noticed
+  their database was gone.
+- **Rehearsed** before the canary (§13.2): restore the throwaway invite's database under
+  `lb-u-<uid>-r1`, see the app serve from it, then run the deletion job and see both databases go; a
+  row left on the stripped original, pointed back as above, served and deleted the same way; and a
+  deletion stopped after it destroyed the restored copy, its row set right as above and finished;
+  and a deletion with a restore in flight, stopped on the copy's DELETE, finished by its next run.
 
 ### 12.6 What a friend gets
 
@@ -2132,7 +2277,7 @@ Written once, sent with each invite, and kept on `/join` (completeness M4):
   deleted on request within five days, or twelve months after the last sign-in; how to ask Rem
   directly; that Rem can technically read their data.
 - **The cap**: five people in all, Rem included; removing someone from Spotify's list may be permanent
-  if the dashboard's list is grandfathered above five (01f §1.2, decision 5).
+  if the dashboard's list is grandfathered above five (01f §1.2, decision 5). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; 01f §1.2 has the source.]
 
 ## 13. Rollout in reversible phases
 
@@ -2148,8 +2293,8 @@ contract that callers follow; **L** a design change or a mechanical edit across 
 | **0**, now | Rem: rotate `AUTH_SECRET` in Production and give Preview its own value, and a day later delete the production deployments built before the rotation; set `SPOTIFY_OWNER_ID` in Production and `.env.local`; read the dashboard's User Management list, Vercel's Active CPU (team → Usage, 30 days) and Deployment Protection; copy `backstop.db` off the Zenbook; approve §10.2's edits. One lane: gate `logout` (01b E3); a dev sign-in at `127.0.0.1:3000`, with `TURSO_DATABASE_URL` unset so nothing reaches production, that logs the key names `/v1/me` returns, with and without the two scopes §12.1 drops; after the Oct 15 backup (08:40 UTC), the hash prefix of Rem's stored refresh token on a local copy against the pre-incident `d30e33fe` (01e §2.1, §8), which shows whether a sign-in mints a new refresh token (completeness H2). Rem: `/home?perf=1` on his phone, reading `paint=` | – | an old cookie refused after the redeploy; Rem signed in; `SPOTIFY_OWNER_ID` listed by `vercel env ls production`; whether `account_id` arrives; whether the refresh token changed | re-set the variables; revert the one-line guard; never Instant Rollback to the pre-rotation build | S |
 | STORE_MIGRATION | lanes 1901-1911 with §10.2's edits; **P1** (the orphan predicate) inside 1910-1911 | Oct 15, 8 PM; Phase 0 before lane 1903's flip | its own R1-R6; P1's known-answer test | its own (STORE_MIGRATION §8) | – |
 | interim | the second pinger with its 90-second guard (§7.9); the 122-play replay (§11.3) | lane 1904; Rem's go-ahead on each | ticks from both pingers with Spotify seeing one every 2 minutes; the Zenbook timer stopped for ten minutes and capture continuing; the replay's count equal to the recorder diff, `verify-derived` green | disable the cron-job.org job; the replay restored from its snapshot | S |
-| **P2** | `plays.listened_ms` with NULL as pending, the accumulator advanced in SQL, the daily heal, `alltime_dirty` in `importTailStmts` (§8.3, §11.3) | lane 1911 and the replay | `SUM(listened_ms)` = `alltime_stats.durationMs`; T16; Turso's per-database reads for the all-time term near zero; a week of capture matching the recorder and no `drift` event | §13.5; the column is ignored, and the first pass after rolling forward fills what the older build left NULL | M |
-| **P3** | segments (`no-store`, no uid in the path, the store epoch in every version) with their manifest and version bumps, lazy days, fetch at mount, `history-ready` on the history half, ≤ 50 painted rows, phase E's store keyed per segment | P2 and lane 1906; **before mid-December** (the catalog split, 01d O2, is the stopgap if it slips) | every month's segment equals that month's slice of `readHistoryIndex()` on one snapshot; 01d's throttled harness meets S1-S3 at 4×; `history-ready` on `/usage` | §13.5; rolling forward again moves the shape token, since the older build moved no month's version | L |
+| **P2** | `plays.listened_ms` with NULL as pending, the accumulator advanced in SQL, the daily heal, `alltime_dirty` in `importTailStmts` (§8.3, §11.3) | lane 1911 and the replay | `SUM(listened_ms)` = `alltime_stats.durationMs`; T16; Turso's per-database reads for the all-time term near zero; a week of capture matching the recorder and no `drift` event | §13.5; the column is ignored, and the first pass after rolling forward fills what the older build left NULL [Dec 18, 2026, lane 71491: landed on local `main` by lanes 71480 (56293ae2, b41a3975), 71481 (0a4fbdb1), 71482 (a0d3fc1f, 29c5bdbc, e4fc3048, fa624028), 71492 (9100ce2d, 8105aaf7, 163d0dcd, 79073b24), 71490 (160c4ffa) and 71491 (b89eb3c8); not deployed, and production's line (`mu/deploy-p4a`) has none of it. The accumulator advances over the rowid range (`throughId`), the named fallback, since no lane could check `changes()` on Turso. T16's known answers run in `npm test`; the other exit checks need the deploy: the SUM check on one snapshot, Turso's reads, the week of recorder agreement with no `alltime_drift`. The rollback cell held for the rows an older build inserts, not for the rows it re-rules: that build re-opens and re-rules `skipped` alone and leaves a stale non-NULL `listened_ms` (lane 71489's finding 71489-1). Rolling forward now re-measures them when that build's totals carry no `throughId` (160c4ffa), and this build clears the `alltime_at` stamp that build gates its recompute on, so it writes such totals on its first landed play (b89eb3c8). A build cut off between its skip pass and that recompute still leaves the row, which verify-derived names and `scripts/fill-listened-ms.mjs` repairs (tests/lane71491-codex3-older-build-gate.test.ts)] | M |
+| **P3** | segments (`no-store`, no uid in the path, the store epoch in every version) with their manifest and version bumps, lazy days, fetch at mount, `history-ready` on the history half, ≤ 50 painted rows, phase E's store keyed per segment | P2 and lane 1906; **before mid-December** (the catalog split, 01d O2, is the stopgap if it slips) | every month's segment equals that month's slice of `readHistoryIndex()` on one snapshot; 01d's throttled harness meets S1-S3 at 4×; `history-ready` on `/usage` | §13.5; rolling forward again moves the shape token, since the older build moved no month's version [Dec 18, 2026, lane 71491: landed on local `main` by lanes 71483 (585cafc3, d246e97e, 4b96d494, ade00858), 71484 (50781a8d, b00c66b3), 71485 (6cefd745, 6b12cb76, 822df273, 20a46136, 1077e16c, b9124f1e), 71486 (0ba44ac5, 73c6a565, dd02c023, b08dc7b7), 71487 (f659991c) and 71488's size fixture (6bebc9f6, 7f83b4f4); not deployed, and production's line (`mu/deploy-p4a`) has none of it, so the history entry there stays one Data Cache item. The first exit check holds locally: lane 71485's test on fixture F1 and lane 71489's differential over 2,000 seeded histories found the merged segments equal to the single body, apart from one documented exact-stamp tie between a catalog row and a real play. The other two stay open until a browser runs the deployed build: 01d's throttled harness at 4× for S1-S3, and `history-ready` on `/usage`. The shape move on rolling forward is still needed: a probe in lane 71491 had an older build rename a song in a month with no new row, and that month's version did not move. `/api/search/history` and `readHistoryIndex` stay: Home falls back to the single body when the manifest read fails, and a tab from the build before stays on it until the build-skew reload] | L |
 | **1**, owner only | `identity.ts` and the branded `Uid`; `requireUser()` on every entry point; `OWNER_UID`, epoch 0 and `auth_time` on the cookie, cookies without a uid refused (Rem signs in once); `AUTH_SECRET` rotated again; `forUser` over `lazyboy` with the versioned open (`min_reader`, schema steps from production only); `userCache` with owner stamps and the store epoch; keyed `cache()` boxes and module state; `playlistsCache` deleted; task owners; uid in ETags, bodies and storage keys; sign-out clearing storage; the token core in its own module with keyed maps and owner-carrying tokens, still reading the plaintext row; the health check (§7.10); §6.4's harness with its planted-bug self-test, T1-T3, T7, T8, T10, S1-S8, each shown failing first | P3 | `npm test` and `npm run build` green; an adversarial review of the diff; the rollback rehearsed; STORE_MIGRATION step 14's fault injection; then a week with zero isolation events, capture matching the recorder, Rem signed in, and one deliberate health-check failure that reached Rem's inbox | §13.5, never Instant Rollback (the secret rotated): the previous build ignores the cookie's extra claims and the four `meta` keys | L |
 | **2**, owner only | `lazyboy-app`, `app-db.ts`, the users row, encrypted tokens with every key operation in the runtime, the identity read with its three outcomes and `SIGNUPS=owner` enforced in it, the decrypt rules and sentinels, the `events` table, conditional token writes, T5, T6, T9, T12; §11.4's steps | Phase 1's week, lane 1904, §11.2's re-check | §11.4 step 5, then three days | §11.4's rollback | M |
 | **3**, owner only | `sync_state` and the claim joined to `users`; the per-user step, the 20-second reply and `after()`; the `/me/player` probe, written on change; track-change harvests with the tail retry, completeness at 25 and the backstop, still hourly; the owner alarm by caller and bare replies to cron-job.org; per-bucket cooldowns and the 429 `reason`; the uid and the harvest trigger on telemetry, the `handoff` beacon without song names; the open-app rules; the per-user time zone (`user_tz`); `refreshHistoryAction` off Spotify (decision 15); the rescan changes, Liked included (§7.7); paced background pages; the brake's counter, counting but inert; the daily chores run by a tick when overdue; T4, T13; then the second pinger at 45 s and the recorder hourly | Phase 2's soak | a week in which Rem's harvests come to ~150 against 280 on Oct 14 (01c §5.3), read from the trigger tags; every tick answers within 20 s; the open app harvests only catch-ups; no play first stored by a backstop while Rem was listening (the check on `/me/player` alone); the recorder diff empty; the second pinger proven by stopping the Zenbook timer for ten minutes; the fault injection re-run | the 45-second window back to 90, then §13.5 | L |
@@ -2176,8 +2321,18 @@ rows and is undone from its snapshot. The Oct 14 version's deletion of foreign p
   create or add going forward", 01f §1.2), the canary included.
 - **The Turso plan** decided, before the canary's first sync (§15, §18).
 - **Deletion and restore proven** on a throwaway invite: create the row and its database, restore the
-  database under a new name by §12.5's runbook and see the app serve from it, then run the deletion
-  job and see the database gone from `turso db list` and the rows gone.
+  database under `lb-u-<uid>-r1` by §12.5's runbook and see the app serve from it, then run the
+  deletion job and see both databases, the restored one and the original the restore left, gone from
+  `turso db list` and the rows gone. Then the two rows §12.5 and SECURITY.md's Restores can leave on
+  the stripped original, each set right by its runbook and deleted the same way: a row an app-database
+  restore took back to the original, and the stub for a friend an app-database copy did not hold. Then
+  a deletion stopped after it destroyed the restored copy, which leaves no database carrying the uid:
+  the row set right by the runbook (named for the gone copy) and the deletion finished. The stopped
+  deletion's next run finds the original by name (§12.3 step 2), so it destroys the original, and it
+  waits instead while Turso's list leaves the original out. Then a deletion of a throwaway with a
+  restore in flight (`lb-u-<uid>-r1` made from the original, the row left on the original), stopped on
+  the copy's DELETE: the copy goes before the original, so the next run waits while Turso's list
+  leaves the original out, then destroys both.
 - **Preview without store variables, dev on its own app database, no platform token in `.env.local`**,
   all confirmed.
 - **Old builds out of reach**: every production deployment built before Phase 1 deleted; Deployment
@@ -2514,7 +2669,7 @@ without limit (01f §5.2 option E). The brief asked how things scale, so here is
 if the cap moved, for app-heavy Rem-like users with the levers through P4 applied [estimate; scale §2
 has the full table at 5, 25 and 250]:
 
-1. **Spotify's allowlist at six**, a policy limit no design changes.
+1. **Spotify's allowlist at six**, a policy limit no design changes. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.]
 2. **Money, in small steps**: Hobby's Active CPU somewhere between 2 and 25 users (unmeasured, read in
    Phase 0); Turso reads at R4's 250M bar around 18 users and at Free's 500M block around 36 (250M ÷
    (0.46M × 30)); Hobby's provisioned memory near 25; Turso Free's 100 databases past 98. Pro is $20
@@ -2749,7 +2904,7 @@ this section says which build work waits on which decision.
     Spotify's cap for an app in development mode, and extended quota mode takes only organizations with
     at least 250k monthly users, so no money changes it (01f §1.2-1.3). An own copy costs its owner
     their own Premium, developer app, Turso database and pinger and about an hour of setup (01f option
-    E), and works only once `npm run setup` provisions an empty install (§12.1, completeness M7).
+    E), and works only once `npm run setup` provisions an empty install (§12.1, completeness M7). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.]
 11. **A database per person.** *Recommend yes.* A forgotten filter becomes impossible instead of
     unlikely, Rem's data does not move, and deleting a person is destroying one database (§4.1, §12.3).
     Revisit only if friend features that join across users become the priority.

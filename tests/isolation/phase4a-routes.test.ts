@@ -33,7 +33,13 @@ function standInPlatform(): void {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.startsWith("https://api.turso.tech/")) {
       platform.push({ method: (init?.method ?? "GET").toUpperCase(), url });
+      // The organization's list: Rem's database and the app's; every friend's is gone already.
+      if (url.endsWith("/databases")) return Response.json({ databases: [{ Name: "lazyboy" }, { Name: "lazyboy-app" }] });
       return Response.json({ error: "not found" }, { status: 404 });
+    }
+    // Spotify refuses a revoked friend's grant again at the refresh before day 4 (71736 F2).
+    if (url.startsWith("https://accounts.spotify.com/api/token") && init?.body instanceof URLSearchParams && init.body.get("refresh_token")?.startsWith("rt-dead-")) {
+      return Response.json({ error: "invalid_grant", error_description: "Refresh token revoked" }, { status: 400 });
     }
     return harness(input, init);
   });
@@ -84,6 +90,11 @@ describe("T11 through /api/cron/daily", () => {
       await c.execute({ sql: "INSERT INTO user_tokens (uid, blob, expires_at, granted_at) VALUES (?, 'x', 0, 0)", args: [u] });
       await c.execute({ sql: "INSERT INTO sync_state (uid, state, next_probe_at) VALUES (?, 'active', 0)", args: [u] });
     }
+    // G's kept grant, which the refresh before day 4 sends to Spotify and Spotify refuses (71736 F2).
+    const { encryptTokens } = await import("@/lib/token-crypto");
+    const { tokenKeysReady } = await import("@/lib/token-keys");
+    const deadBlob = encryptTokens(await tokenKeysReady(), G, { accessToken: "at-dead-G", refreshToken: "rt-dead-G" });
+    await c.execute({ sql: "UPDATE user_tokens SET blob = ? WHERE uid = ?", args: [deadBlob, G] });
     await recordClientMetrics([{ session: "s-f", page: "/home", event: "ttfb", value: 1, meta: null }], F);
     const remBefore = (await c.execute({ sql: "SELECT status, session_epoch FROM users WHERE uid = ?", args: [OWNER_UID as string] })).rows;
 
@@ -102,9 +113,9 @@ describe("T11 through /api/cron/daily", () => {
       expect((await c.execute({ sql: "SELECT count(*) AS n FROM sync_state WHERE uid = ?", args: [u] })).rows[0].n).toBe(0);
     }
     expect((await c.execute({ sql: "SELECT count(*) AS n FROM user_tokens WHERE uid = ?", args: [H] })).rows[0].n).toBe(1);
-    // Turso was asked only about the two friends' own databases (gone already, so nothing to
-    // destroy), never about Rem's or the friend still inside day 4.
-    const asked = new Set(platform.map((p) => decodeURIComponent(p.url.split("/").pop()!)));
+    // Besides the list, Turso was asked only about the two friends' own databases (gone already, so
+    // nothing to destroy), never about Rem's or the friend still inside day 4.
+    const asked = new Set(platform.filter((p) => !p.url.endsWith("/databases")).map((p) => decodeURIComponent(p.url.split("/").pop()!)));
     expect([...asked].sort()).toEqual([`lb-u-${F}`, `lb-u-${G}`]);
     // Rem: untouched.
     expect((await c.execute({ sql: "SELECT status, session_epoch FROM users WHERE uid = ?", args: [OWNER_UID as string] })).rows).toEqual(remBefore);
@@ -126,7 +137,7 @@ describe("T11 through /api/cron/daily", () => {
 });
 
 describe("T14 through the real jwt callback", () => {
-  it("Rem's invalid_grant: capture stops, his row and token stay, one event, never revoked, and /home explains it", async () => {
+  it("Rem's invalid_grant: capture stops, his users row stays and his token row is discarded (lane 71808), one event, never revoked, and /home explains it", async () => {
     await seedRem({ tokenExpiresAt: 1_000 });
     await become("rem");
     const harness = globalThis.fetch;
@@ -142,7 +153,7 @@ describe("T14 through the real jwt callback", () => {
     const c = app();
     const u = (await c.execute({ sql: "SELECT status FROM users WHERE uid = ?", args: [OWNER_UID as string] })).rows[0];
     expect(u.status).toBe("needs_reconnect");
-    expect((await c.execute({ sql: "SELECT count(*) AS n FROM user_tokens WHERE uid = ?", args: [OWNER_UID as string] })).rows[0].n).toBe(1);
+    expect((await c.execute({ sql: "SELECT count(*) AS n FROM user_tokens WHERE uid = ?", args: [OWNER_UID as string] })).rows[0].n).toBe(0);
     expect((await c.execute({ sql: "SELECT code FROM events WHERE uid = ?", args: [OWNER_UID as string] })).rows.map((r) => r.code)).toEqual(["invalid-grant"]);
     c.close();
   });

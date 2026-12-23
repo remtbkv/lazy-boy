@@ -3,11 +3,12 @@
 // replay runs for the admin alone. The scripts run as real child processes against throwaway
 // files; a refusal must leave no file behind (it never opened one).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
+import { processEnv } from "./child-env";
 import { scriptUser, ScriptUserError, withoutUser } from "../scripts/script-user.mjs";
 
 const root = path.resolve(__dirname, "..");
@@ -32,8 +33,16 @@ function run(script: string, args: string[], dbUrl: string) {
   });
 }
 
+// Remove this file's temp dirs after its tests (finding 71003-1).
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) rmSync(d, { recursive: true, force: true });
+});
+
 function freshPath(): string {
-  return path.join(mkdtempSync(path.join(tmpdir(), "lazyboy-t10-")), "never.db");
+  const dir = mkdtempSync(path.join(tmpdir(), "lazyboy-t10-"));
+  made.push(dir);
+  return path.join(dir, "never.db");
 }
 
 describe("T10: the scripts' --user", () => {
@@ -53,7 +62,10 @@ describe("T10: the scripts' --user", () => {
       const file = freshPath();
       const r = run(script, [...args, "--user", OTHER, ...dbArgs(file)], `file:${file}`);
       expect(r.status, r.stderr).toBe(2);
-      expect(r.stderr).toMatch(new RegExp(`no user ${OTHER}`));
+      // The admin-only replay refuses anyone else before it reads the app database (lane 71764).
+      expect(r.stderr).toMatch(
+        new RegExp(script === "backfill-from-backstop.mjs" ? `${OTHER} is not the admin` : `no user ${OTHER}`),
+      );
       expect(existsSync(file)).toBe(false);
     });
   }
@@ -72,19 +84,21 @@ describe("T10: the scripts' --user", () => {
 });
 
 describe("scriptUser", () => {
-  const env = { OWNER_UID: OWNER };
+  // A store file in a fresh directory, so the app database the lookup reads (app.db beside it,
+  // lane 71764) does not exist.
+  const env = processEnv({ OWNER_UID: OWNER, TURSO_DATABASE_URL: `file:${freshPath()}` });
 
-  it("returns the owner, the admin, at Rem's database", () => {
-    expect(scriptUser(["x", "--user", OWNER], env)).toEqual({ uid: OWNER, admin: true, dbName: "lazyboy" });
-    expect(scriptUser(["--user", OWNER], env, { adminOnly: true }).admin).toBe(true);
+  it("returns the owner, the admin, at Rem's database", async () => {
+    expect(await scriptUser(["x", "--user", OWNER], env)).toEqual({ uid: OWNER, admin: true, dbName: "lazyboy" });
+    expect((await scriptUser(["--user", OWNER], env, { adminOnly: true })).admin).toBe(true);
   });
 
-  it("refuses a missing, malformed or unknown --user, and any user when OWNER_UID is unset", () => {
-    expect(() => scriptUser(["x"], env)).toThrow(ScriptUserError);
-    expect(() => scriptUser(["--user"], env)).toThrow(/required/);
-    expect(() => scriptUser(["--user", "Rem"], env)).toThrow(/required/);
-    expect(() => scriptUser(["--user", OTHER], env)).toThrow(/no user/);
-    expect(() => scriptUser(["--user", OWNER], {})).toThrow(/OWNER_UID/);
+  it("refuses a missing, malformed or unknown --user, and any user when OWNER_UID is unset", async () => {
+    await expect(scriptUser(["x"], env)).rejects.toThrow(ScriptUserError);
+    await expect(scriptUser(["--user"], env)).rejects.toThrow(/required/);
+    await expect(scriptUser(["--user", "Rem"], env)).rejects.toThrow(/required/);
+    await expect(scriptUser(["--user", OTHER], env)).rejects.toThrow(/no user/);
+    await expect(scriptUser(["--user", OWNER], processEnv({}))).rejects.toThrow(/OWNER_UID/);
   });
 
   it("withoutUser drops the flag and its value, leaving the rest in order", () => {

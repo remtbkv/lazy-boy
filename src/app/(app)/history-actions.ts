@@ -1,12 +1,14 @@
 "use server";
 
 import { unstable_rethrow } from "next/navigation";
-import { requireActionUser } from "@/lib/require-user";
+import { afterResponse } from "@/lib/after-response";
+import { requireActionUser, RetryableAuthError } from "@/lib/require-user";
 import { forUser, ledgerAdd, type DayStats, type StoredPlaylist, type TrackStats, type UserStore } from "@/lib/db";
 import { DAILY_STATS_DAYS } from "@/lib/history-days";
+import { DELTA_ROWS } from "@/lib/history-patch";
 import type { HistoryManifest } from "@/lib/history-segments";
-import { HISTORY_REFRESH_EXTRA_ROWS } from "@/lib/read-costs";
 import { tzOffsetMinutes } from "@/lib/tz";
+import { ALL_TIME_LIMIT } from "@/app/(app)/home/memory-rows";
 import { allowUserCall, SEARCH_PLAYS_LIMIT } from "@/lib/user-bucket";
 
 // Listen-history data actions for Home — DB reads only; from Phase 3 that includes
@@ -20,11 +22,24 @@ async function gated(): Promise<UserStore | null> {
   return "uid" in user ? forUser(user.uid) : null;
 }
 
+// The reads' gate. A signed-out caller still gets nothing, but an UNAVAILABLE gate (the identity
+// check could not run: a store blip) throws: an empty answer there read as an empty day (cached,
+// and persisted for older days), "No songs match" and a dock stuck on "Loading your playlists…",
+// while every caller already treats a rejection as the failure it is (restore + toast, the
+// search's failure text, the dock's Retry). Finding 7806-1.
+async function gatedRead(): Promise<UserStore | null> {
+  const user = await requireActionUser();
+  if ("uid" in user) return forUser(user.uid);
+  if (user.retry) throw new RetryableAuthError();
+  return null;
+}
+
 export type DockData = {
   /** `mine` lets Subtract offer in-place removal only on playlists you own. */
   playlists: (StoredPlaylist & { mine: boolean })[];
   backupPref: boolean;
-  syncedAt: string | null;
+  /** `null` = never synced; `undefined` = not known yet (dock-loader's placeholder only). */
+  syncedAt: string | null | undefined;
 };
 
 /** Everything the action dock's panels need. Deliberately NOT part of the page's server
@@ -32,13 +47,13 @@ export type DockData = {
  *  open one), so blocking the first byte on it was pure waste. Fetched in the background
  *  right after mount instead. */
 export async function dockDataAction(): Promise<DockData> {
-  const store = await gated();
+  const store = await gatedRead();
   if (!store) return { playlists: [], backupPref: false, syncedAt: null };
   const [playlists, meId, backupPref, syncedAt] = await Promise.all([
     store.getStoredPlaylists(),
     store.getMeId(),
     store.getCleanBackupPref(),
-    store.getPlaylistsSyncedAt(),
+    store.getLibrarySyncedAt(),
   ]);
   return {
     playlists: playlists.map((p) => ({ ...p, mine: !!meId && p.ownerId === meId })),
@@ -49,7 +64,7 @@ export async function dockDataAction(): Promise<DockData> {
 
 /** Tracks for one local day — the client caches per day, so each day costs one call. */
 export async function dayTracksAction(day: string): Promise<TrackStats[]> {
-  const store = await gated();
+  const store = await gatedRead();
   if (!store) return [];
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return [];
   const tz = await tzOffsetMinutes(store);
@@ -59,7 +74,7 @@ export async function dayTracksAction(day: string): Promise<TrackStats[]> {
 /** Older day stats — the strip starts with the recent window and extends on demand. Only the
  *  width Home sends (PLAN §6.6): any other is refused before a read. */
 export async function dailyStatsAction(days: number): Promise<DayStats[]> {
-  const store = await gated();
+  const store = await gatedRead();
   if (!store || days !== DAILY_STATS_DAYS) return [];
   const tz = await tzOffsetMinutes(store);
   return store.getDailyStats(tz, DAILY_STATS_DAYS);
@@ -67,9 +82,9 @@ export async function dailyStatsAction(days: number): Promise<DayStats[]> {
 
 /** Most-played all-time — fetched on demand when the All time view is opened. */
 export async function allTimePlaysAction(): Promise<TrackStats[]> {
-  const store = await gated();
+  const store = await gatedRead();
   if (!store) return [];
-  return store.getAllTimePlays(300);
+  return store.getAllTimePlays(ALL_TIME_LIMIT);
 }
 
 export type HistoryRefresh = {
@@ -85,12 +100,22 @@ export type HistoryRefresh = {
    *  client can patch its in-memory search index instantly — the server payload only rebuilds
    *  every 10 min (db.ts, the slow marker). An indexed read bounded by the delta. */
   newPlays: TrackStats[] | null;
+  /** More plays are newer than the client's held minute than one refresh carries
+   *  (HISTORY_DELTA_MAX): `newPlays` is null and the client refetches the history payload. */
+  historyBehind?: boolean;
   /** Home's segment manifest, read after the delta (so every play the delta carries is inside the versions it
-   *  names), when the client asks for it (a tab catching up): Home replaces the segments whose version or count
-   *  moved, which the minute patch cannot reconcile (a late insert below the held head, a play ruled skipped, a
-   *  renamed track; lane 71486, Codex review item 12). */
+   *  names), when the client asks for it (a tab catching up) and whenever `historyBehind`: Home replaces the
+   *  segments whose version or count moved, which the minute patch cannot reconcile (a late insert below the held
+   *  head, a play ruled skipped, a renamed track; lane 71486, Codex review item 12). */
   manifest?: HistoryManifest;
 };
+
+// The most plays one refresh hands back as a delta. The minute it counts from comes from the
+// browser, so the read stays bounded; a gap past it is answered by refetching the payload.
+const HISTORY_DELTA_MAX = 1000;
+const minuteOf = (r: TrackStats) => Math.floor(Date.parse(r.lastPlayed) / 60000);
+/** The refresh's strip: the first paint's 14 days (db.ts HOME_DAILY_DAYS). */
+const REFRESH_STRIP_DAYS = 14;
 
 const NO_REFRESH: HistoryRefresh = {
   ok: false,
@@ -117,10 +142,14 @@ const NO_REFRESH: HistoryRefresh = {
  *    "all"     — the all-time list
  *    null      — a pinned past day (frozen history — the rows cannot change, so don't refetch
  *                them) or an active search
- *  `days` keeps the strip at whatever width it's been expanded to. */
+ *  `days` is the strip's width on the client, and is no longer read: the strip comes back at
+ *  REFRESH_STRIP_DAYS, and den-home keeps the held cards older than its oldest (keepOlderCards,
+ *  lib/day-strip.ts, finding 7919-1). Read at the client's width, a strip left at "See all" re-read every play on
+ *  each refresh, 22,130 rows on a 7,376-play store by sqld's count against 6,008 at 14 (lane
+ *  71738 row 3, finding 4). */
 export async function refreshHistoryAction(
   want: "latest" | "all" | null,
-  days: number,
+  _days: number,
   // The newest play minute the client's in-memory search index already holds. The delta
   // returned in `newPlays` is computed against THIS: a play the cron tick stored seconds
   // earlier is missing from the client's index until then.
@@ -135,36 +164,62 @@ export async function refreshHistoryAction(
     // This fires every 120 s from an open tab, twice per track change and on visibility, so
     // it is the term an open tab contributes. Only this action's own bounded head/delta check
     // is charged here — the strip, the day and the all-time list below are ledgered under
-    // their own readers, and counting them twice would hide a real residual.
-    void ledgerAdd("history_refresh", HISTORY_REFRESH_EXTRA_ROWS).catch(() => {});
+    // their own readers, and counting them twice would hide a real residual. It is charged
+    // the rows its reads returned (finding 70146-7: a flat 5 under-charged the steady-state
+    // 50-row read), so the charge waits for those reads to settle, and is made whether they
+    // succeed or fail, as it was before them.
+    let deltaRows = 0;
+    const readNewest = async (limit: number) => {
+      const rows = await store.searchHistory("", limit);
+      deltaRows += rows.length;
+      return rows;
+    };
+    const charge = () => afterResponse(() => ledgerAdd("history_refresh", deltaRows));
+    let historyBehind = false;
     // The plays the client's index is missing, for its instant search patch.
     // searchHistory with an empty query is "newest N plays, one row each" via
-    // idx_plays_played_at, so the steady-state cost is a 1-row head check and a delta
-    // fetch only runs when there is one — bounded by the delta, never a scan.
+    // idx_plays_played_at, bounded by the delta, never a scan. The steady-state cost is the
+    // 1-row head check plus a re-read of up to 50 rows: the boundary minute is inclusive
+    // (below), so the 50-row read runs whenever the client holds the newest minute, not only
+    // when there is a delta.
     const newPlaysRead = (async (): Promise<TrackStats[] | null> => {
       if (sinceMinute == null) return null;
-      const head = await store.searchHistory("", 1);
+      const head = await readNewest(1);
       const newest = head[0] ? Math.floor(Date.parse(head[0].lastPlayed) / 60000) : null;
       // `>=` on the boundary minute, not `>`: a second play landing in the SAME minute
       // the client already holds was strictly-greater-filtered out of every delta and
       // stayed missing until the next cold payload (audit 2026-08-19, T2.5). The client
-      // patch dedupes on (identity, minute), so re-delivering the boundary is free.
+      // patch dedupes on (identity, minute), so re-delivering the boundary is free; it
+      // counts per key, so a replay of the same song in that minute still lands (8026-3).
       if (newest == null || newest < sinceMinute) return null;
-      const rows = await store.searchHistory("", 50);
-      const fresh = rows.filter(
-        (r) => Math.floor(Date.parse(r.lastPlayed) / 60000) >= sinceMinute,
-      );
+      // DELTA_ROWS: Home reads a delta shorter than it as every play at minutes >= since (history-patch.ts,
+      // 71783-F7).
+      let rows = await readNewest(DELTA_ROWS);
+      // A full 50 whose oldest row is still at or after the held minute may have cut off
+      // older plays the client lacks: a Home tab hidden for hours catches up with ONE
+      // refresh, then holds the patched payload's newest minute, so plays below the 50 were
+      // never asked for again (finding 8026-4, lane 8057). Read on to the ceiling; past it,
+      // tell the client to refetch the payload instead.
+      if (rows.length === DELTA_ROWS && minuteOf(rows[DELTA_ROWS - 1]) >= sinceMinute) {
+        rows = await readNewest(HISTORY_DELTA_MAX);
+        if (rows.length === HISTORY_DELTA_MAX && minuteOf(rows[rows.length - 1]) >= sinceMinute) {
+          historyBehind = true;
+          return null;
+        }
+      }
+      const fresh = rows.filter((r) => minuteOf(r) >= sinceMinute);
       return fresh.length > 0 ? fresh : null;
     })();
+    void newPlaysRead.then(charge, charge);
     // After the delta's reads, so the versions cover every play it carries. A failed read answers no manifest:
     // Home keeps the one it has.
     const manifestRead = newPlaysRead
       .catch(() => null)
-      .then(() => (wantManifest ? store.getHistoryManifest() : undefined))
+      .then(() => (wantManifest || historyBehind ? store.getHistoryManifest() : undefined))
       .catch(() => undefined);
     const tz = await tzOffsetMinutes(store);
     const [daily, allTime, newPlays, manifest] = await Promise.all([
-      store.getDailyStats(tz, Math.max(14, Math.min(days, 100000))),
+      store.getDailyStats(tz, REFRESH_STRIP_DAYS),
       store.getAllTimeStats(),
       newPlaysRead,
       manifestRead,
@@ -177,11 +232,11 @@ export async function refreshHistoryAction(
           : null;
     const tracks =
       day === "all"
-        ? await store.getAllTimePlays(300)
+        ? await store.getAllTimePlays(ALL_TIME_LIMIT)
         : day
           ? await store.getPlaysByDay(day, tz)
           : null;
-    return { ok: true, added: 0, daily, allTime, day, tracks, newPlays, ...(manifest ? { manifest } : {}) };
+    return { ok: true, added: 0, daily, allTime, day, tracks, newPlays, historyBehind, ...(manifest ? { manifest } : {}) };
   } catch (e) {
     // A missing/expired session throws a redirect — let it through rather than reporting it
     // as a failed sync.
@@ -197,7 +252,7 @@ export async function refreshHistoryAction(
  *  /api/search/{library,history}. It still runs while those are in flight (or if both failed
  *  to load), so the box is never dead — narrower, though, since it only knows the history. */
 export async function searchPlaysAction(query: string): Promise<TrackStats[]> {
-  const store = await gated();
+  const store = await gatedRead();
   if (!store) return [];
   const q = query.trim();
   if (!q) return [];

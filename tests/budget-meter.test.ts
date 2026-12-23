@@ -65,9 +65,13 @@ beforeEach(async () => {
   // As if a flush just ran: the requests below stay in the aggregate, where the tests read them.
   appMeter.reset(Date.now());
   rebase();
-});
+  // As if a trailing flush were already waiting, so drainAfter() does not wait out its minute
+  // (tests/lane7647-meter-trailing-flush.test.ts holds the trailing flush on a fake clock).
+  (globalThis as unknown as { __lbMeter: { trailing: boolean } }).__lbMeter.trailing = true;
+  // 70475-5: the first case's run pays the file's first store open; 32-1,844 ms alone at load 64-136, past vitest's 10 s hook default in full runs (lane 70576).
+}, 60_000);
 
-describe("the request meter", () => {
+describe("the request meter", { shuffle: false }, () => {
   // First in the file on purpose: the cold-start row is recorded by the process's first metered
   // request.
   it("the first flush lands in the telemetry store, with the process's cold start as its own row", async () => {
@@ -85,6 +89,8 @@ describe("the request meter", () => {
     expect(appMeter.rows()).toEqual([]);
   });
   it("a second copy of the module (Next bundles routes and pages apart) shares the process's meter", async () => {
+    // The process's (boot) row is the first case's: as if it ran, so this case holds when it did not (70475-5, lane 70576).
+    (globalThis as unknown as { __lbMeter: { booted: boolean } }).__lbMeter.booted = true;
     vi.resetModules();
     const copy = await import("@/lib/budget/request-meter");
     expect(copy.meterRequest).not.toBe(meterRequest);
@@ -98,18 +104,29 @@ describe("the request meter", () => {
   });
 
   it("a 50 ms busy loop is metered within 20%", async () => {
+    let loopMs = 0;
+    const t0 = performance.now();
     await inRequest(scope("/api/busy"), async () => {
       meterRequest(meterStart(), "u1");
+      const a = performance.now();
       burnCpu(50);
+      loopMs = performance.now() - a;
     });
     // Counted when after() runs, as the request ends.
     expect(row("/api/busy", "u1")).toBeUndefined();
     await drainAfter();
+    const outerMs = performance.now() - t0;
     const r = row("/api/busy", "u1")!;
     expect(r.invocations).toBe(1);
     expect(r.cpuUs / 1000).toBeGreaterThan(40);
     expect(r.cpuUs / 1000).toBeLessThan(60);
-    expect(r.wallMs).toBeGreaterThanOrEqual(r.cpuUs / 1000 - 5);
+    // Wall time is not bounded below by CPU: process.cpuUsage() sums every thread (GC, libuv,
+    // workers), so the process can spend more CPU than wall time elapsed, and burnCpu stops
+    // sooner when they run. `wallMs >= cpuUs/1000 - 5` failed that way (45 vs 45.341). It is
+    // bounded by the clock instead: the meter opens before the loop and closes after it, inside
+    // the request and its after() (lane 7679).
+    expect(r.wallMs).toBeGreaterThanOrEqual(Math.floor(loopMs));
+    expect(r.wallMs).toBeLessThanOrEqual(Math.ceil(outerMs));
   });
 
   it("one invocation per request however many gates it passes; the later gate names the user", async () => {

@@ -58,6 +58,7 @@ const PV_TAG = "pv:"; // `meta` prefix that files a row under one page open (db.
 const SESSION_KEY = "lb:metrics-session";
 const FLUSH_AFTER_LOAD_MS = 10_000;
 const MAX_BATCH = 50; // the route rejects more than this in one body
+const MAX_BODY_BYTES = 16 * 1024; // ...and a body over this in UTF-8 (route.ts answers 413)
 const MAX_BUFFER = 200; // a runaway mark loop must not grow the buffer without bound
 const MAX_ERRORS = 5; // per VIEW (reset in setPage): the first few throws say what broke
 const MAX_ERROR_CHARS = 180; // the route truncates `meta` at 200 anyway
@@ -77,8 +78,8 @@ let visibleMs = 0; // visible time accumulated for this view
 let pendingNav: { path: string; at: number } | null = null;
 let errorsRecorded = 0;
 
-/** Stable per-tab id. sessionStorage so a reload starts a new one — a "session" here means
- *  one sitting in one tab, which is the unit a slow page is experienced in. */
+/** Stable per-tab id. sessionStorage so a new tab starts a new one and a reload keeps it — a
+ *  "session" here means one sitting in one tab, which is the unit a slow page is experienced in. */
 function sessionId(): string {
   if (sessionMemo) return sessionMemo;
   try {
@@ -94,9 +95,10 @@ function sessionId(): string {
 }
 
 /** Collapse the id-bearing routes (/playlists/<22-char id>) onto one key, or the summary
- *  gets one row per playlist ever opened and says nothing about the page. `/` is Home (the
- *  rewrite in next.config.ts), so its views count under /home, where /usage reads them. */
-function normalizePage(path: string): string {
+ *  gets one row per playlist ever opened and says nothing about the page. Also the (app)
+ *  error boundary's js-error beacon (error.tsx), so its rows share this key (70155-10). `/` is
+ *  Home (the rewrite in next.config.ts), so its views count under /home, where /usage reads them. */
+export function normalizePage(path: string): string {
   return appPath(path).replace(/\/[A-Za-z0-9]{16,}(?=\/|$)/g, "/[id]");
 }
 
@@ -114,7 +116,10 @@ function record(
   forPage?: string,
   forPv?: string,
 ): void {
-  if (buffer.length >= MAX_BUFFER) return;
+  // Started with no view on screen = after discardMetrics, before the next setPage: drop it. That
+  // includes a vital resolving then, like the CLS web-vitals reports on the hide after the reload's
+  // pagehide, which would go out under the next user's cookie (finding 70952-5).
+  if (buffer.length >= MAX_BUFFER || (started && !page)) return;
   const view = forPv || pv;
   const tagged = view ? (meta ? `${PV_TAG}${view}|${meta}` : `${PV_TAG}${view}`) : meta;
   // `at` = observation time. Without it the store stamped a whole sitting's events with
@@ -129,9 +134,18 @@ function record(
 function flush(): void {
   try {
     while (buffer.length) {
-      const batch = buffer.slice(0, MAX_BATCH);
-      buffer = buffer.slice(MAX_BATCH);
-      const body = JSON.stringify({ session: sessionId(), events: batch });
+      // Halve the batch until its body fits the route's byte cap: 35 js-errors of 180
+      // non-ASCII code units each made a 50-event body of 23 KB, refused whole (70661-1).
+      let n = Math.min(MAX_BATCH, buffer.length);
+      let body = JSON.stringify({ session: sessionId(), events: buffer.slice(0, n) });
+      while (n > 1 && new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
+        n = Math.ceil(n / 2);
+        body = JSON.stringify({ session: sessionId(), events: buffer.slice(0, n) });
+      }
+      buffer = buffer.slice(n);
+      // One event alone over the cap (only an uncut page path or event name can get there)
+      // would be refused anyway: drop it rather than send it.
+      if (new TextEncoder().encode(body).length > MAX_BODY_BYTES) continue;
       const blob = new Blob([body], { type: "application/json" });
       if (!navigator.sendBeacon?.(ENDPOINT, blob)) {
         // sendBeacon refuses over its queue limit; keepalive fetch is the same guarantee.
@@ -206,6 +220,17 @@ export function recordAppEvent(event: string, meta?: string, value?: number): vo
   record(event, value, meta?.slice(0, MAX_ERROR_CHARS));
 }
 
+/** Drop what the collector holds and end the current view, for a tab that is leaving one user
+ *  for another (user-storage.ts leaveForAnotherUser) or signing its user out (clearThisBrowser:
+ *  Log out and the signed-out 401, finding 70644-1). The reload's or the next hide's flush would
+ *  otherwise send the previous user's breadcrumbs (handoff's `id=`/`pred=`) with the new user's
+ *  cookie, and /api/metrics files rows under the cookie's uid. With `page` cleared that pagehide records
+ *  no visit row either, so it sends nothing. */
+export function discardMetrics(): void {
+  buffer = [];
+  page = "";
+}
+
 /** Tell the collector which view is on screen. Called on mount and on every soft navigation;
  *  the first call fixes the page the vitals belong to. */
 export function setPage(path: string): void {
@@ -224,6 +249,12 @@ export function setPage(path: string): void {
     // Close out the view being left: its visible time is final now.
     stopVisible();
     record("visit-ms", visibleMs, undefined, from, fromPv);
+  }
+  if (loadPage) {
+    // A view after the first: a soft navigation, or the first view after discardMetrics, which
+    // clears `page` but not `loadPage`. Keyed on `from`, that view took over the loaded view's
+    // vitals, error budget, mark origin and visible time (findings 70952-1 to 70952-4).
+    stopVisible();
     visibleMs = 0;
     startVisible();
     // Marks from here on are measured against the arrival, not the document.

@@ -13,9 +13,11 @@
  *  not the 30-second window, is the reason; the end-of-track and focus polls keep their timing. */
 export const STEADY_MS = 15_000;
 /** Paused or idle: nothing changes on its own, so ask less often. A visibility return or any
- *  in-app player action polls at once regardless. */
-export const PAUSED_MS = 15_000;
-export const IDLE_MS = 15_000;
+ *  in-app player action polls at once regardless. 60 s (lane 71750, 71735 row 5): an idle visible
+ *  tab was 240 /me/player calls an hour at 15 s, now 60; a play started on another device shows
+ *  in an open idle tab up to 60 s later. */
+export const PAUSED_MS = 60_000;
+export const IDLE_MS = 60_000;
 /** How long after the predicted end the boundary poll fires. The anchor is when the previous
  *  reply ARRIVED, which is already later than when Spotify measured the progress. */
 export const END_MARGIN_MS = 300;
@@ -110,7 +112,9 @@ function planCadence(
         state: { failures: 0, boundaryOf: p.track.id, burstLeft: state.burstLeft - 1 },
       };
     }
-    return { delay: steady, state: calm };
+    // Burst spent: keep the boundary, so a song Spotify keeps pinned at its end is not
+    // re-armed as a new boundary on the next answer (finding 70120-1).
+    return { delay: steady, state: { failures: 0, boundaryOf: p.track.id, burstLeft: 0 } };
   }
   const toEnd = Math.min(remaining + END_MARGIN_MS, MAX_SCHEDULE_MS);
   if (steady === null || toEnd <= steady) {
@@ -169,6 +173,25 @@ export function screenAnswer(
   return { action: "apply", mem: changed ? { ...calm, lastChange: { fromId: shown.track.id, at: now } } : calm };
 }
 
+/** An in-app play or pause sets what the next answers should show; Spotify's player state can
+ *  lag the command past the 2 s window, and that stale answer used to be applied and kept for a
+ *  full steady period (the bar snapped back to the old song, or to "playing", for up to 15 s; lane
+ *  71787, finding 5). An answer that contradicts the action is asked again ACTION_RECHECK_MS
+ *  later, up to ACTION_CONFIRM_TRIES times, then applied whatever it says. An answer received
+ *  ACTION_CONFIRM_MS or more after the action is applied as it stands: Spotify's lag is seconds,
+ *  so a contradiction that late (after a backoff, or at a steady poll) is a change made elsewhere. */
+export const ACTION_CONFIRM_TRIES = 3;
+export const ACTION_RECHECK_MS = 1000;
+export const ACTION_CONFIRM_MS = 10_000;
+export type ActionWant = { id: string; isPlaying: boolean };
+
+/** Whether an answer contradicts an in-app action: another song after a play, or the other
+ *  playing state after a play or a pause. An empty answer is screenAnswer's. */
+export function contradictsAction(want: ActionWant, incoming: PolledPlaying): boolean {
+  if (!incoming) return false;
+  return incoming.track.id !== want.id || incoming.isPlaying !== want.isPlaying;
+}
+
 /** A state received `at` (a relayed broadcast, the localStorage cache) with a playing song's
  *  progress moved on to `now`, capped at the song. Home dates a song's start as receipt minus
  *  progress, so an unaged 30-second-old cache paint made the song look 30 s younger. */
@@ -185,7 +208,6 @@ export const HOLD_MAX_MS = 3 * 60_000;
 /** The provider's poll suppression: `until` = no poll applies before it; `hold` = the Save Queue
  *  hold it carries, if any (0 = none). */
 export type Suppression = { until: number; hold: number };
-export const NO_SUPPRESSION: Suppression = { until: 0, hold: 0 };
 export type SuppressionEvent =
   /** An in-app action's optimistic window (play, toggle). */
   | { kind: "action"; until: number }
@@ -232,14 +254,25 @@ export class PollLoop {
   constructor(
     private readonly poll: () => Promise<PollOutcome>,
     private readonly visible: () => boolean,
+    /** Told when a failed poll schedules the next one (its time): the provider relays it, so a
+     *  follower neither rescues the lead nor polls before it (lane 71787, finding 11). */
+    private readonly onBackoff?: (until: number) => void,
   ) {}
 
   /** `seed` = the last state this tab already holds (a new leader inheriting the old one's
-   *  broadcast): the schedule continues from it instead of re-asking at once. */
-  start(seed?: { playing: PolledPlaying; at: number }): void {
+   *  broadcast): the schedule continues from it instead of re-asking at once. `notBefore` = a
+   *  backoff the old leader relayed: with no seed, the first poll waits for it. */
+  start(seed?: { playing: PolledPlaying; at: number }, notBefore = 0): void {
     if (!this.stopped) return;
     this.stopped = false;
-    this.state = INITIAL_POLL_STATE;
+    this.state = { ...INITIAL_POLL_STATE, floorMs: this.state.floorMs };
+    if (!seed && notBefore > Date.now()) {
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        void this.run();
+      }, notBefore - Date.now());
+      return;
+    }
     if (!seed) {
       this.kick();
       return;
@@ -250,6 +283,11 @@ export class PollLoop {
     if (delay === null) return;
     this.timer = setTimeout(() => {
       this.timer = null;
+      // The request from before a stop can still be out: poll once more when it lands.
+      if (this.inFlight) {
+        this.again = true;
+        return;
+      }
       void this.run();
     }, delay);
   }
@@ -291,21 +329,45 @@ export class PollLoop {
       outcome = { kind: "error" };
     }
     this.inFlight = false;
-    if (this.stopped) return;
+    if (this.stopped) {
+      // A reply to the request out at a stop still sets the server's floor, which the next
+      // start keeps (finding 70885-1: dropping it let a seeded restart poll under the floor).
+      if (outcome.kind === "ok" && outcome.minPollMs !== undefined) {
+        this.state = { ...this.state, floorMs: outcome.minPollMs || undefined };
+      }
+      return;
+    }
     const next = planNextPoll(this.state, outcome, this.visible());
     this.state = next.state;
+    if (outcome.kind === "error" && next.delay !== null) this.onBackoff?.(Date.now() + next.delay);
     if (this.again) {
       this.again = false;
+      // A deferred kick: like kick(), its poll replaces a pending timer (start(seed)'s, set
+      // during a stop and seeded restart while this request was out).
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = null;
       void this.run();
       return;
     }
     if (next.delay === null) return;
+    // A stop and a seeded start while this request was out left start()'s timer pending.
+    if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
+      if (this.inFlight) {
+        this.again = true;
+        return;
+      }
       void this.run();
     }, next.delay);
   }
 }
+
+/** A leader shown again stands down within this long when the steal that took its lead was
+ *  still on its way (its rejection lands after the tab came back): the provider claims again,
+ *  or the hidden stealer would lead while this tab is visible (finding 70885-2). Any later
+ *  stand-down while visible is a real steal (the two-window rescue) and is left alone. */
+export const RECLAIM_MS = 1_000;
 
 /** The subset of the Web Locks API the election uses (a fake in tests). */
 export type LockManagerLike = {
@@ -316,7 +378,11 @@ export type LockManagerLike = {
   ): Promise<unknown>;
 };
 
-/** One leader per browser, and the leader is a VISIBLE tab whenever one exists: `claim()`
+/** One leader per browser, and the leader is a VISIBLE tab whenever one exists, except across
+ *  two windows: a tab already visible when the leading window is hidden gets no
+ *  visibilitychange, so it follows the hidden leader (its track-boundary polls) until it goes 4
+ *  poll periods (24 s; at the server's floor in economy and freeze) without a fresh state and the provider's staleness rescue, checked every
+ *  2 (12 s), claims (now-playing-context.tsx; finding 70885-3). `claim()`
  *  steals the lock (call it when the tab becomes visible). The tab it was stolen from hears
  *  `onChange(false)` and queues again, so it takes over when the stealer closes. Before this a
  *  hidden leader kept the lock and a visible follower saw changes only through its ~24 s

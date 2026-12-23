@@ -19,6 +19,7 @@ import { requireRouteUser } from "@/lib/require-user";
 // Funnel), and the beacon must not wait on that host (docs/STORE_MIGRATION.md §6.4).
 const MAX_EVENTS = 50;
 const MAX_BODY_BYTES = 16 * 1024;
+const CONTROL_CHAR = /\p{Cc}/u;
 
 export async function POST(req: Request) {
   const user = await requireRouteUser();
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
 
   try {
     const raw = await req.text();
-    if (raw.length > MAX_BODY_BYTES) return new Response(null, { status: 413 });
+    if (new TextEncoder().encode(raw).length > MAX_BODY_BYTES) return new Response(null, { status: 413 });
 
     const body = JSON.parse(raw) as {
       session?: unknown;
@@ -42,6 +43,9 @@ export async function POST(req: Request) {
       const { page, event, value, meta, at } = e as Record<string, unknown>;
       if (typeof page !== "string" || typeof event !== "string") continue;
       if (SERVER_ONLY_EVENTS.has(event)) continue;
+      // A reserved name with a control character after it is not an exact match, and the
+      // store's client reads `server-error` + NUL back as `server-error` (finding 8165-2).
+      if (CONTROL_CHAR.test(event)) continue;
       rows.push({
         session,
         page: page.slice(0, 200),

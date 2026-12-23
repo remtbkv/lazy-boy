@@ -3,7 +3,8 @@
 // health check red once (each event e-mails once), and the red verdict is recorded with its time and
 // reasons in app_meta, where lanes 28 and 29 read that the planted probe's alarm went out.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { getAppMeta } from "@/lib/app-db";
+import { execDeletionStatements, getAppMeta } from "@/lib/app-db";
+import { runDeletion } from "@/lib/deletion";
 import { healthVerdict } from "@/lib/health";
 import { freshAppDb, seedUser } from "./harness";
 
@@ -36,6 +37,8 @@ beforeEach(async () => {
   db = freshAppDb();
   await getAppMeta("schema_version");
   vi.stubEnv("CRON_SECRET", "zen-secret");
+  // A first key, so the token-key count (71736 F5) is measured: no token row, green.
+  vi.stubEnv("TOKEN_KEYS", `v1:${Buffer.alloc(32).toString("base64")}`);
   // The admin the health check reads is OWNER_UID's users row (adminStore, multi-user Phase 2).
   vi.stubEnv("OWNER_UID", "aaaaaaaaaaaa");
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -56,7 +59,12 @@ describe("T15's server half", () => {
     expect(await q("SELECT uid, code, alarmed FROM events")).toEqual([{ uid: "bbbbbbbbbbbb", code: "owner-mismatch", alarmed: 0 }]);
 
     const red = await call();
-    expect(red).toEqual({ status: 500, body: { ok: false, reasons: ["isolation"], unchecked: ["quota-pace"] } });
+    // No pace verdict, no convention check (lane 71789, 71784 F5) and no pinger's stamp (F6) on
+    // this store: unmeasurable.
+    expect(red).toEqual({
+      status: 500,
+      body: { ok: false, reasons: ["isolation"], unchecked: ["quota-pace", "convention", "pinger-zenbook", "pinger-ext"] },
+    });
     const recs = await q("SELECT key, value FROM app_meta WHERE key LIKE 'health_red:%'");
     expect(recs).toHaveLength(1);
     expect(recs[0].value).toBe("isolation");
@@ -97,6 +105,20 @@ describe("Phase 4a's conditions", () => {
     }
   });
 
+  it("a deletion whose checks could not run turns it red once, as an event, naming no uid", async () => {
+    await seedUser(db.raw(), { uid: "bbbbbbbbbbbb", status: "active" });
+    const down = async (): Promise<never> => {
+      throw new Error("503");
+    };
+    const deps = { exec: execDeletionStatements, databases: down, ownerOf: down, destroy: down, telemetry: { deleteUser: down, appendLifecycle: down }, now: Date.now, by: "test" };
+    expect(await runDeletion("bbbbbbbbbbbb", deps)).toEqual({ kind: "pending", step: "check" });
+    const red = await call();
+    expect(red.status).toBe(500);
+    expect(red.body.reasons).toEqual(["event"]);
+    expect(JSON.stringify(red.body)).not.toContain("bbbbbbbbbbbb");
+    expect((await call()).status).toBe(200);
+  });
+
   it("inside the windows, and for the admin, nothing is red", async () => {
     const now = Date.now();
     await seedUser(db.raw(), { uid: "bbbbbbbbbbbb", status: "revoked", statusAt: now - 23 * HOUR });
@@ -115,9 +137,11 @@ describe("Phase 4a's conditions", () => {
       budgetMode: "normal",
       meterAgeMs: 0,
     } as const;
-    const app = { events: {}, stuckDeletions: 0, reconnect: 0, backoff: 0, removed: 0 };
+    const app = { events: {}, stuckDeletions: 0, reconnect: 0, backoff: 0, friendCapture: 0, removed: 0 };
     expect(healthVerdict({ ...base, app })).toEqual({ ok: true, reasons: [], unchecked: [] });
     expect(healthVerdict({ ...base, app: { ...app, events: { drift: 1 } } }).reasons).toEqual(["event"]);
+    // A Disconnect whose owner read failed (deletion.ts, 71737 F1) reaches Rem as an unknown code.
+    expect(healthVerdict({ ...base, app: { ...app, events: { "deletion-stalled": 1 } } }).reasons).toEqual(["event"]);
     expect(healthVerdict({ ...base, app: { ...app, events: { "grant-wide": 1 } } }).reasons).toEqual(["grant"]);
     expect(healthVerdict({ ...base, isolationEvents: 1, app: { ...app, events: { "cache-stamp": 1 } } }).reasons).toEqual(["isolation"]);
   });

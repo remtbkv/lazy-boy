@@ -14,7 +14,7 @@ Status: complete, 2026-10-14.
   takes only organizations with "at least 250k MAUs"; spreading users over several Client IDs breaks
   "You may not use more than one Security Code for each SDA". 25 and 250 users cannot be served from
   one app. `docs/SECURITY.md` and this program's design brief both say 25, which is out of date (1.2,
-  1.3).
+  1.3). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; §1.2-1.3 have the sources.]
 - **Spotify's dev-mode quota is documented as one pool per developer account.** The one quota this
   app has hit, recently-played's daily budget, banned it at roughly 725-800 calls a day in August;
   Rem plus the recorder use ~325 a day now, so two Rem-like users fit at today's harvest rate.
@@ -75,6 +75,13 @@ HTTP 200 but rendered client-side, so the HTML carries no post text). Nothing be
 > Spotify user who installs your app will need to be added to your app's allowlist before they can
 > use it."
 
+> **Dec 8, 2026 update (lane 70296).** Spotify renamed development mode the Personal tier ("Apps
+> previously in Development Mode are now in the Personal Tier", https://developer.spotify.com/blog/2026-12-08-updates-to-spotify-for-developers).
+> Its access-tiers page says who can use a Personal app: "The app owner and up to five other Spotify
+> users you add in User Management" (https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers),
+> so the owner is not one of the five and the app holds Rem plus five others. "The app owner needs
+> Spotify Premium" still holds (same page). The quotes in this section are as fetched on Oct 14.
+
 The February 2026 post announced it ("Each Client ID will be limited to up to five authorized users")
 for new apps from Feb 11, and its Mar 9 update applied it to existing ones: "The Spotify Premium
 requirement, the authorized user cap and one Client ID per developer limit will take effect as
@@ -91,7 +98,7 @@ Three consequences for this repo:
   `~/.claude/broke/scratch/lazyboy_mu/make_mu.py`, `DESIGN`): **the design lanes should plan to 5.**
 - No fetched page says whether the owner counts toward the five. The wording ("Up to 5 authenticated
   Spotify users can use an app") counts users of the app, and Rem is one, so plan on Rem plus four.
-  Unverified; the dashboard's User Management tab is the authority.
+  Unverified; the dashboard's User Management tab is the authority. [Dec 8, 2026: settled, the owner is not one of the five; §1.2 has the source.]
 - Grandfathering keeps only accounts already on the list when the rules reached existing apps on
   Mar 9. Whether this app has more than five is visible only in the dashboard. One hint: the `/tracks`
   playlist endpoints 403 for this app (`docs/GOTCHAS.md`, "Spotify Web API — changed since model
@@ -114,7 +121,12 @@ Two more dev-mode rules that bind every user at once:
 What dev mode blocks, relevant to multi-user features (migration guide, "Other User Data (Removed)"):
 `GET /users/{id}` and `GET /users/{id}/playlists` are gone with "No replacement", and "Playlist
 contents (items) are only returned for playlists the user owns or collaborates on." Any friends
-feature (compare, subtract, shared stats) cannot read another person's data from Spotify. It can only
+feature (compare, subtract, shared stats) cannot read another person's data from Spotify. [Dec 8, 2026: Spotify's December 2026 changelog "Corrected the previously documented
+owner/collaborator-only read restriction" on `GET /playlists/{id}/items`: "Accessible user-owned
+playlists can be read without ownership or collaboration", "subject to playlist visibility and
+authorization" (https://developer.spotify.com/personal/documentation/web-api/references/changes/december-2026).
+Whether a friend's public playlist reads for this app has not been probed live. `GET /users/{id}/playlists`
+is still absent from the reference.] It can only
 work from data the app itself holds, with each friend signed in under their own token. Multi-user
 support is therefore the precondition for the friends roadmap, and it has to be built on the app's
 own store.
@@ -139,6 +151,14 @@ building or scaling a business on Spotify."
 
 lazyboy is one individual's personal project. 250,000 monthly active users is a thousand times the
 largest tier this program asks about. No version of this app reaches extended quota mode.
+
+**Dec 8, 2026 update (lane 70296).** Extended quota is now the Business tier ("Extended Quota Access is
+now Business Tier"). Spotify "removed the 250K monthly active user requirement for Business Tier", "any
+registered business can now apply", and every applicant needs "KYB verification" (https://developer.spotify.com/blog/2026-12-08-updates-to-spotify-for-developers).
+The access-tiers page lists "A registered business, business verification, and approval for your
+integration" (https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers).
+So the MAU bar above is gone; Business still needs a registered business, which Rem would have to set up
+first. That is his call.
 
 Splitting users across several Client IDs (25 apps × 5 users) is not a way around it. The Developer
 Terms, Section VI: "You must use a separate Security Code for each SDA. You may not use more than one
@@ -273,11 +293,11 @@ Developer Policy (15 May 2025).
 
 1. **One Spotify app serves at most five accounts, Rem included**, unless the dashboard shows a
    grandfathered list. Every design should target five. "25 users" and "250 users" do not exist on
-   this app under today's policy.
+   this app under today's policy. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; §1.2 has the source.]
 2. **Extended quota mode is unreachable** (organizations only, 250k MAU). Past five, the only
    policy-clean path is for each person to run their own copy with their own Spotify developer app,
    which needs their own Premium; the README's "Deploy with Vercel" button already supports that
-   shape. It gives up anything shared between users. Section 5 prices it.
+   shape. It gives up anything shared between users. Section 5 prices it. [Dec 8, 2026: extended quota is now the Business tier, with no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; §1.3 has the source.]
 3. **Spotify calls are likely the scarcest per-user resource at five users**, ahead of any database or
    Vercel limit, if the documented per-developer-account pooling holds. Today's harvest rate fits about
    two Rem-like users in recently-played's daily budget.
@@ -725,7 +745,7 @@ app.
 
 1. **How many people.** Plan for five accounts on the one Spotify app, Rem included. Recommended,
    because Spotify's policy allows no more (1.2, 1.3) and no amount of money changes that. If more
-   people want lazyboy, option E (each runs their own copy) serves them without any multi-user code.
+   people want lazyboy, option E (each runs their own copy) serves them without any multi-user code. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; §1.2-1.3 have the sources.]
 2. **Two one-minute dashboard reads before the designs settle.** Spotify Developer Dashboard → the
    app → User Management: how many accounts are listed, and whether more than five survived Mar 9.
    Vercel → the team → Usage → Active CPU over 30 days, per project. Recommended now: the first fixes
@@ -789,7 +809,7 @@ Not measured, and where each matters:
 - Whether Spotify's dev-mode quota pools across users or splits per user (1.4): decides whether five
   users fit the recently-played budget at all. Only a second user can show it.
 - Whether the owner counts toward five, how many accounts the allowlist holds, and whether any are
-  grandfathered (1.2): the dashboard shows all three.
+  grandfathered (1.2): the dashboard shows all three. [Dec 8, 2026: settled, the owner is not one of the five; §1.2 has the source.]
 - The Funnel's bandwidth limits ("non-configurable", unpublished) and how an offline node looks through
   its relay (3.2, 3.4).
 - Vercel-to-Turso latency: R1 is lane 1902's measurement.

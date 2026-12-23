@@ -3,8 +3,8 @@
 import { useRef, useState, type ReactNode } from "react";
 
 // One-line text that clips to its container, then slides to reveal the rest while
-// the pointer is over it (sliding back on leave). No-op when the text fits. Shared
-// by the history table and the now-playing chip so the motion is consistent.
+// the pointer is over it (sliding back on leave). No-op when the text fits. Used
+// by the now-playing chip (now-playing.tsx); Home's song table has its own marquee.
 export function HoverScroll({
   children,
   className = "",

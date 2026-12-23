@@ -3,15 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import type { DayStats, TrackStats } from "@/lib/db";
-import { exactTimeShort, formatDuration, timeAgo } from "@/lib/format";
+import { clockTime, exactTimeShort, formatDuration, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/search-perf";
-import { patchHistoryPayload } from "@/lib/history-patch";
+import { DELTA_ROWS, patchHistoryPayload } from "@/lib/history-patch";
 import { DAILY_STATS_DAYS, iso, type HistoryPayload } from "@/lib/history-days";
-import { lazyDays, rowsFromMemory } from "./memory-rows";
 import { manifestKey, readHomeMemo, writeHomeMemo } from "./home-memo";
-import { matchSongs, recencyOrder, tier } from "./song-match";
 import { entriesFromSet, setBody, setOk, type SetBody } from "./search-set";
+import { matchSongs, recencyOrder, tier } from "./song-match";
 import {
   foldHandoff,
   handoffBeaconMeta,
@@ -24,30 +23,22 @@ import { hanFold } from "@/lib/han-fold";
 import { useTabReset } from "@/lib/tab-reset";
 import {
   persistableDay,
-  settleDayFetch,
+  settleDayClick,
   settlePayloads,
-  settleWithStored,
   type DaySettle,
 } from "@/lib/home-recovery";
-import { toast } from "@/lib/toast";
-import { addPlay, reconcilePlays, type Provisional } from "@/lib/optimistic-play";
-import { recordAppEvent } from "@/lib/metrics-client";
-import {
-  historyOk,
-  idbKV,
-  libraryOk,
-  readStored,
-  slotFor,
-  writeStored,
-  type Kind,
-} from "@/lib/search-cache";
-import { SegmentHistory } from "@/lib/search-pair";
+import { SearchPair, SegmentHistory } from "@/lib/search-pair";
 import type { HistoryManifest } from "@/lib/history-segments";
+import { keepOlderCards } from "@/lib/day-strip";
+import { toast } from "@/lib/toast";
+import { addPlay, bumpToday, reconcilePlays, songPlays, type Provisional } from "@/lib/optimistic-play";
+import { recordAppEvent } from "@/lib/metrics-client";
+import { historyOk, idbKV, libraryOk, PayloadCopy, readStoredCopy, slotFor, writeStored } from "@/lib/search-cache";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { useUid } from "@/components/user-context";
-import { bodyIsFor, clearIfSignedOut, userStorageName } from "@/lib/user-storage";
-import { ambientGapMs, syncIntervalMs } from "@/lib/budget/sync-interval";
+import { userStorageName } from "@/lib/user-storage";
+import { ambientGapMs, onSyncReply, syncIntervalMs, trackChangeRefresh } from "@/lib/budget/sync-interval";
 import { usePhone, useSearchMode } from "../use-search-mode";
 import {
   allTimePlaysAction,
@@ -57,14 +48,9 @@ import {
   searchPlaysAction,
 } from "../history-actions";
 import { DayCards } from "./day-cards";
+import { buildAllTime, lazyDays, refreshWant, rowsFromMemory, shownRows } from "./memory-rows";
 
 import { SearchIsland } from "../search-island";
-
-// Time-of-day only — the rows already sit under a picked day, so repeating the date
-// on every line would be noise.
-function clockTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-}
 
 // Sorting for the day / all-time list. The sort keys ARE the table's columns, so the column
 // headers are the control — no separate dropdown restating them (see the header row below).
@@ -119,7 +105,9 @@ function compareTracks(a: TrackStats, b: TrackStats, sort: Sort): number {
 // and Han-folded (han-fold.ts) once at load, so a keystroke is one String.includes per song
 // (13,464 in playlists or Liked Songs, plus the 496 played ones that are in neither) over
 // strings already in the form the query is folded into.
-type Play = { minute: number; source: string | null };
+/** `catalog` marks a catalog (backfill) play, the history payload's fourth slot: not listening
+ *  (db.ts NOT_BACKFILL), so a day-scoped search drops it as Home's day lists do. */
+type Play = { minute: number; source: string | null; catalog?: true };
 type Entry = {
   key: string;
   name: string;
@@ -194,39 +182,9 @@ const NO_FALLBACK = { key: "", rows: [] as TrackStats[], failed: false };
 const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
 
 
-// A 200 does NOT mean a payload this build can read. A cache one layer up — the browser's, or
-// Vercel's Data Cache, which outlives a deployment — can hand back a body written by an older
-// shape of the route; that is what broke production on 2026-08-05. The shape tokens make that
-// a miss rather than a hit, and this is the last line: an unreadable payload counts as NO
-// payload (the other half, or the server, answers), never as an empty or half-built one.
-// `keep` gets the body's text once it has passed: the browser's copy (search-cache.ts) stores
-// that text, so only a body this build could read is ever stored.
-// A body that names another user (`u`) is no body either: it came from another session's
-// copy, and this page renders only its own user's data (multi-user PLAN §6.2 layer 6, T7).
-// The app's signed-out 401 clears this browser's stored user data (user-storage.ts).
-const fetchPayload = <T,>(
-  url: string,
-  uid: string,
-  ok: (d: unknown) => boolean,
-  keep: (text: string, d: T) => void,
-  // When given, the parse waits for it (Home's idle callback: a request started at mount must not parse
-  // during hydration, multi-user PLAN §9.2; lane 71486).
-  idle?: (cb: () => void) => void,
-): Promise<T | null> =>
-  fetch(url)
-    .then((r) => {
-      clearIfSignedOut(r, uid);
-      return r.ok ? r.text() : Promise.reject(new Error(String(r.status)));
-    })
-    .then(async (text) => {
-      if (idle) await new Promise<void>((done) => idle(done));
-      const d: unknown = JSON.parse(text);
-      if (!bodyIsFor(d, uid)) throw new Error(`${url}: a payload for another user`);
-      if (!ok(d)) throw new Error(`${url}: unrecognised payload shape`);
-      keep(text, d as T);
-      return d as T;
-    })
-    .catch(() => null);
+// The payload requests (fetchPayload: a 200 is not a payload this build can read, a body naming
+// another user is no body, the signed-out 401 clears) and their revalidation against the
+// browser's copy live in search-cache.ts (PayloadCopy).
 
 /** Run `cb` when the main thread is idle: where the payloads are parsed and merged once their bodies land, so the
  *  work never competes with hydration (multi-user PLAN §9.2). A zero timer where requestIdleCallback is missing
@@ -282,11 +240,27 @@ export function buildEntries(lib: LibraryPayload | null, hist: HistoryPayload | 
       add(name, artist, pick(hist.images, img), pick(hist.albums, alb)),
     );
     // Plays arrive newest-first and are pushed in order, so each song's list stays that way.
-    for (const [track, minute, source] of hist.plays) {
-      byIndex[track]?.plays.push({ minute, source: pick(hist.sources, source) });
+    for (const [track, minute, source, catalog] of hist.plays) {
+      const play: Play = { minute, source: pick(hist.sources, source) };
+      // A catalog (backfill) play: search lists it, the day scope drops it (scopeToDay).
+      if (catalog === 1) play.catalog = true;
+      byIndex[track]?.plays.push(play);
     }
   }
   return entries;
+}
+
+/** The search's day scope: an entry's plays narrowed to the LOCAL day `day` under the fixed
+ *  offset `offMin` (minutes east of UTC, buildDays' bucket); an entry with none left is null.
+ *  Catalog plays drop out here, as buildDays skips them, so a scoped count matches the day list;
+ *  an unscoped search keeps them. */
+export function scopeToDay(day: string, offMin: number): (e: Entry) => Entry | null {
+  const m0 = Date.parse(`${day}T00:00:00Z`) / 60000 - offMin;
+  const m1 = m0 + 1440;
+  return (e) => {
+    const plays = e.plays.filter((p) => !p.catalog && p.minute >= m0 && p.minute < m1);
+    return plays.length ? { ...e, plays } : null;
+  };
 }
 
 // ---- Days from memory --------------------------------------------------------------------
@@ -338,6 +312,7 @@ export function DenHome({
   initialDay,
   initialTracks,
   manifest = null,
+  tz,
 }: {
   daily: DayStats[];
   allTime: { plays: number; durationMs: number; since: string | null };
@@ -345,6 +320,8 @@ export function DenHome({
   initialTracks: TrackStats[];
   /** The history segments' manifest (page.tsx); null when its read failed: the single history body then loads. */
   manifest?: HistoryManifest | null;
+  /** The browser's UTC offset in minutes (the `tzoffset` cookie, page.tsx): the server's play times render on it. */
+  tz: number;
 }) {
   const uid = useUid();
   // What this tab built the last time Home was mounted for this user (home-memo.ts, lane 71793): a return to Home
@@ -366,6 +343,13 @@ export function DenHome({
   const [resMoreBelow, setResMoreBelow] = useState(false);
   const cache = useRef(new Map<string, TrackStats[]>([[initialDay, initialTracks]]));
   const dayReq = useRef(0);
+  // The day whose rows are on screen, where a failed day fetch puts the highlight back. It is
+  // not `selected` while a click is still loading (8040-1).
+  const shownDay = useRef(initialDay);
+  /** A refresh moved the strip without the newest day's rows (the effect after doRefresh, finding 71783-F2). */
+  const latestRowsBehind = useRef(false);
+  /** select() showed the newest day's rows from `cache` while they were behind: refresh once it has rendered. */
+  const refreshShown = useRef(false);
 
   // The history payload once it has landed, and the local days derived from it. One fetch
   // answers both halves of this page: the search box matches against it and the day list is
@@ -374,12 +358,12 @@ export function DenHome({
   // per day), not every day of the history on each payload or patch (multi-user PLAN §9.2).
   const [history, setHistory] = useState<HistoryPayload | null>(memoAtMount?.history ?? null);
   const memoryDays = useMemo(() => (history ? lazyDays(history) : null), [history]);
-  /** A day's rows out of memory, or null when the payload cannot answer for that day — it
-   *  hasn't loaded, it's the all-time view, or it's the payload's own newest day (which can be
-   *  short the last few minutes; that day is the one `cache` always holds anyway, because the
-   *  server rendered it and the refresh keeps it current). */
-  // memory-rows.ts rowsFromMemory with no All time in memory on this line (allTime null).
-  const fromMemory = (day: string): TrackStats[] | null => rowsFromMemory(memoryDays, null, day);
+  // All time out of the same payload, so its first click is no fetch either (70992-5).
+  const memoryAllTime = useMemo(() => (history ? buildAllTime(history) : null), [history]);
+  /** A day's rows (or All time's) out of memory, or null when the payload cannot answer for
+   *  that day (memory-rows.ts rowsFromMemory). */
+  const fromMemory = (day: string): TrackStats[] | null =>
+    rowsFromMemory(memoryDays, memoryAllTime, day);
 
   // Two performance marks, and nothing else: when this component is on screen with the server's
   // data, and when day slides + search stopped needing the server at all. They are read by a
@@ -446,8 +430,10 @@ export function DenHome({
 
   // Extend the day strip further back (2wk → 4wk → all). The whole daily set is one fast
   // query, so we fetch it ONCE and reveal more by slicing on the client — the chevron and
-  // "See all" are then instant instead of paying a server round-trip each press. Prefetched
-  // on mount so the full set is usually already in hand before the first click.
+  // "See all" are then instant after the first press. Fetched on that first press, not at
+  // mount: the read walks the whole history, and a mount prefetch paid it on every Home open
+  // whether or not the strip was ever extended (22,130 rows on a 7,376-play store by sqld's
+  // count; lane 71738 row 4).
   const allDailyPromise = useRef<{ p: ReturnType<typeof dailyStatsAction>; at: number } | null>(
     null,
   );
@@ -460,9 +446,6 @@ export function DenHome({
     }
     return allDailyPromise.current.p;
   };
-  useEffect(() => {
-    void loadAllDaily();
-  }, []);
   const extendDays = async (days: number): Promise<boolean> => {
     let all: DayStats[];
     try {
@@ -498,7 +481,6 @@ export function DenHome({
 
   const select = (day: string) => {
     if (day === selected) return;
-    const prev = selected;
     setSelected(day);
     // Grouped out of the payload in memory: no request, no pending state, this frame. It is
     // deliberately NOT written into `cache` — the payload is the source of truth for these
@@ -511,6 +493,7 @@ export function DenHome({
       dayReq.current++;
       setDayPending(false);
       setTracks(mem);
+      shownDay.current = day;
       return;
     }
     const hit = cache.current.get(day);
@@ -522,23 +505,30 @@ export function DenHome({
       dayReq.current++;
       setDayPending(false);
       setTracks(hit);
+      shownDay.current = day;
+      // The newest day's cached rows are as of the last refresh that ran on it; a refresh since has moved its
+      // card without them (finding 71783-F2). One refresh once this selection has rendered brings them up to date.
+      if (day === daily[0]?.day && latestRowsBehind.current) refreshShown.current = true;
       return;
     }
     const req = ++dayReq.current;
     setDayPending(true);
     // A failed fetch puts the highlight back on the day whose rows are still on screen —
     // it used to leave the new card lit over the old rows with no message (U1).
+    // Except All time in phone search mode: there the strip is the search's scope, and putting a day back would
+    // answer every query for that day alone, a day the user did not pick (finding 71783-F5). The scope stays global.
+    const keepScope = day === "all" && searchMode;
     const apply = (r: DaySettle<TrackStats[]>) => {
       if (r.kind === "show") setTracks(r.rows);
       if (r.kind === "restore") {
-        setSelected(r.selected);
+        if (!keepScope) setSelected(r.selected);
         toast.error("Couldn't load that day");
       }
     };
     fetchDay(day)
       .then(
-        (rows) => apply(settleDayFetch(req, dayReq.current, prev, { ok: true, rows })),
-        () => apply(settleDayFetch(req, dayReq.current, prev, { ok: false })),
+        (rows) => apply(settleDayClick(req, dayReq.current, day, shownDay, { ok: true, rows })),
+        () => apply(settleDayClick(req, dayReq.current, day, shownDay, { ok: false })),
       )
       .finally(() => {
         if (dayReq.current === req) setDayPending(false);
@@ -652,16 +642,22 @@ export function DenHome({
   }, [searchMode]);
 
   // The payloads are fetched off the render path and then held in memory for the rest of the
-  // visit. Persistence across visits is the browser's HTTP cache plus each route's ETag: the
-  // library half revalidates in one 304 with no body unless a playlist changed. On top of that,
-  // the last good body of each half sits in IndexedDB (search-cache.ts, STORE_MIGRATION §10):
-  // on mount the set is built from that copy before the network is asked, so a repeat visit can
-  // search at once, and the fresh pair replaces it when it lands.
+  // visit. Persistence across visits is the last good body of each half in IndexedDB
+  // (search-cache.ts, STORE_MIGRATION §10), never the browser's HTTP cache: both routes answer
+  // `private, no-store`, so that cache holds nothing. On mount the set is built from the stored
+  // copy before the network is asked, so a repeat visit can search at once. Each request then
+  // sends the copy's ETag as If-None-Match (PayloadCopy): a 304 answers from the copy with no
+  // body sent (the library half, unless a playlist changed or the UTC day turned; the history
+  // half, unless a play landed), and a 200 replaces the copy (lane 7659, audit F2).
   //
   // The stored copy feeds SEARCH only, never the day list (`history` stays network-only): it can
   // be hours old, and a day derived from it could replace a fresher day the page already holds
   // (today from the server, a day from the session cache). Search results may be minutes stale
   // until the fresh pair lands; the days are never stale.
+  // With the segments, a stored segment that matches the page's manifest is as fresh as the
+  // server's and counts toward the history half (SegmentHistory.fetch), so a visit whose every
+  // segment is stored still reaches history-ready with no request (Codex review item 11); a
+  // stored segment of an older version still feeds search only (SegmentHistory.read).
   const [entries, setEntries] = useState<Entry[] | null>(memoAtMount?.entries ?? null);
   /** What the browser's copy held at mount: answers a half the network then fails to deliver. */
   const stored = useRef<{ lib: LibraryPayload | null; hist: HistoryPayload | null }>({
@@ -674,20 +670,9 @@ export function DenHome({
   const markIdb = useRef(false);
   /** Set once the stored set record answered (search-set.ts): the stored halves then build no second set. */
   const fromSet = useRef(false);
-  const libReq = useRef<Promise<LibraryPayload | null> | null>(null);
-  // The memo's history, when it came back, is the history half as of the page's manifest: not requested again.
-  const histReq = useRef<Promise<HistoryPayload | null> | null>(
-    memoAtMount?.history ? Promise.resolve(memoAtMount.history) : null,
-  );
-  // With a manifest on the page the history half is the monthly segments (search-pair.ts SegmentHistory, P3, lane
-  // 71486): one browser record per segment, the missing or moved ones requested at mount, parsed and merged on idle.
-  // Without one (its read failed), the single history body, as before P3. A stored segment that matches the page's
-  // manifest is as fresh as the server's and counts toward the history half (SegmentHistory.fetch), so a visit whose
-  // every segment is stored still reaches history-ready with no request (Codex review item 11); a stored segment of
-  // an older version still feeds search only (SegmentHistory.read).
-  const segments = useRef<SegmentHistory | null>(null);
-  // The page's manifest, read by the mount effect below (a later render's prop is the same page's).
-  const mountManifest = useRef(manifest);
+  // The memo's history, when it came back, is the history half as of the page's manifest: the pair's first
+  // history load answers with it instead of a request (fetchHist below, lane 71793 C2).
+  const memoHist = useRef<HistoryPayload | null>(memoAtMount?.history ?? null);
   // The manifest `history` was loaded under, for the memo; "" once a refresh moved it (not tracked further).
   const memoManifest = useRef(manifestKey(manifest));
   // Whether `entries` can be trusted about PLAYS. False when the library half loaded and the
@@ -699,8 +684,7 @@ export function DenHome({
   // When a failed half may be retried. A failed half used to be permanent for the visit —
   // the refs are the idempotence guard, so a null result stuck (the library half until the
   // burn review 2026-10-03, U1). Bounded so a run of keystrokes can't turn one failure into a
-  // request loop.
-  const retryAt = useRef(0);
+  // request loop. The retry window lives in the pair (search-pair.ts).
   const RETRY_MS = 30_000;
   // Where a query would be answered from right now. Only the perf readout reads it.
   const indexStatus = useRef<IndexStatus>(memoAtMount ? "memory" : "fallback");
@@ -708,81 +692,53 @@ export function DenHome({
   // that must not re-run (see its note), and the uid does not change within a page.
   const uidRef = useRef(uid);
 
-  const loadIndex = () => {
-    // Idempotent, and it HAS to be: this is called from an effect that also reads `entries`, so
-    // a call that re-attached a handler to the already-resolved requests would rebuild the set,
-    // hand back a new array identity, re-run the effect and call this again — a render loop
-    // that pins the tab. One handler per pair of requests; a re-fetch only happens after a
-    // ref is cleared (new plays landed).
-    // A half that failed earlier is allowed one retry per window — otherwise a single 500
-    // leaves the whole visit without play data (the 2026-08-22 outage) or without every
-    // never-played library song.
-    if ((!libReq.current || !histReq.current) && Date.now() < retryAt.current) return;
-    if (libReq.current && histReq.current) return;
-    // A set built from the browser's copy is already answering; it stays "idb" until this lands.
-    if (!libReq.current && indexStatus.current !== "idb") indexStatus.current = "fetching";
-    // One settle of the payload pair into the page's state (home-recovery.ts settleWithStored owns the rules).
-    const applySettle = (
-      s: ReturnType<typeof settleWithStored<LibraryPayload, HistoryPayload>>,
-      h: HistoryPayload | null,
-      // The pair's own settle: its set is stored for the next visit's mount (search-set.ts).
-      keepSet = false,
-    ) => {
-      indexStatus.current = s.status;
-      if (s.clearLib) libReq.current = null;
-      if (s.clearHist) histReq.current = null;
-      if (s.armRetry) retryAt.current = Date.now() + RETRY_MS;
-      if (!s.build) return;
-      fresh.current = true;
-      markIdb.current = false;
-      setPlaysKnown(s.playsKnown);
-      const built = buildEntries(s.lib, s.hist);
-      setEntries(built);
-      if (keepSet && s.status === "memory") {
-        const u = uidRef.current;
-        const known = s.playsKnown;
-        onIdle(() => void writeStored(idbKV(u), slotFor(u, "set"), null, JSON.stringify(setBody(u, built, known))));
-      }
-      // The history half also feeds the day list (buildDays). Only set on success: a failed
-      // history fetch must leave an earlier payload — and the days derived from it — standing.
-      if (h) setHistory(h);
-    };
-    // The validators are search-cache.ts's, so a stored body is held to the same checks. Every
-    // route body carries its version as `v` (api/search/*/route.ts).
-    const keep = (kind: Kind) => (text: string, d: unknown) => {
-      const v = (d as { v?: string | null }).v ?? null;
-      void writeStored(idbKV(uidRef.current), slotFor(uidRef.current, kind), v, text);
-    };
-    const seg = segments.current;
-    libReq.current ??= fetchPayload<LibraryPayload>(
-      "/api/search/library",
-      uidRef.current,
-      libraryOk,
-      keep("library"),
-      seg ? onIdle : undefined,
-    );
-    const histStarting = !histReq.current;
-    histReq.current ??= seg
-      ? seg.fetch()
-      : fetchPayload<HistoryPayload>("/api/search/history", uidRef.current, historyOk, keep("history"));
-    const [lib, hist] = [libReq.current, histReq.current];
-    // The history half settles on its own when it lands first (multi-user PLAN §9.2, lane 71486): the day list
-    // needs only the history, so history-ready no longer waits for the library. The library half is still in
-    // flight, so it is answered by the browser's copy, neither dropped nor retried; the pair settles again on
-    // both below. A failed history half waits for that settle, which drops it and arms the retry.
-    let libLanded = false;
-    void lib.then(() => (libLanded = true));
-    if (histStarting) {
-      void hist.then((h) => {
-        if (libLanded || !h || libReq.current !== lib || histReq.current !== hist) return;
-        const s = settleWithStored(stored.current.lib, h, stored.current.lib, stored.current.hist);
-        applySettle({ ...s, clearLib: false, armRetry: false }, h);
+  // The pair of payload requests, the retry window and the settle step (search-pair.ts). Created
+  // once, by the first effect below (effects run in order, so before any effect that loads or
+  // refreshes, and never during render); its callbacks read only refs and state setters.
+  const pairRef = useRef<SearchPair<LibraryPayload, HistoryPayload> | null>(null);
+  // Each half's browser copy (search-cache.ts PayloadCopy): read on mount, the validator of every
+  // request for that half, replaced by each 200. Created with the pair, in the first effect below.
+  // With a manifest on the page the history half is the monthly segments (search-pair.ts SegmentHistory, P3, lane
+  // 71486): one browser record per segment, the missing or moved ones requested at mount, parsed and merged on idle.
+  // Without one (its read failed), the single history body, as before P3.
+  const copies = useRef<{
+    lib: PayloadCopy<LibraryPayload>;
+    hist: PayloadCopy<HistoryPayload> | SegmentHistory;
+  } | null>(null);
+  const segments = useRef<SegmentHistory | null>(null);
+  // The page's manifest, read by the mount effect below (a later render's prop is the same page's).
+  const mountManifest = useRef(manifest);
+  useEffect(() => {
+    // The validators are search-cache.ts's, so a stored body is held to the same checks.
+    const kv = idbKV(uidRef.current);
+    if (mountManifest.current && !copies.current) {
+      segments.current = new SegmentHistory({
+        uid: uidRef.current,
+        manifest: mountManifest.current,
+        kv,
+        fetch: (url) => fetch(url),
+        idle: onIdle,
       });
     }
-    void Promise.all([lib, hist]).then(([l, h]) => {
-      // A refresh that found new plays drops the history request to force a re-fetch; ignore a
-      // pair that was superseded while in flight.
-      if (libReq.current !== lib || histReq.current !== hist) return;
+    const c = (copies.current ??= {
+      lib: new PayloadCopy<LibraryPayload>(kv, slotFor(uidRef.current, "library"), libraryOk),
+      hist: segments.current ?? new PayloadCopy<HistoryPayload>(kv, slotFor(uidRef.current, "history"), historyOk),
+    });
+    const seg = segments.current;
+    pairRef.current ??= new SearchPair<LibraryPayload, HistoryPayload>({
+      fetchLib: () => c.lib.fetch("/api/search/library", uidRef.current, seg ? onIdle : undefined),
+      fetchHist: () => {
+        // The memo's history answers the first load once; a later one (moved segments, a retry) asks the network.
+        const m = memoHist.current;
+        memoHist.current = null;
+        if (m) return Promise.resolve(m);
+        return seg ? seg.fetch() : (c.hist as PayloadCopy<HistoryPayload>).fetch("/api/search/history", uidRef.current);
+      },
+      stored: () => stored.current,
+      // A set built from the browser's copy is already answering; it stays "idb" until this lands.
+      onStart: (libStarting) => {
+        if (libStarting && indexStatus.current !== "idb") indexStatus.current = "fetching";
+      },
       // home-recovery.ts settlePayloads owns the rules: a failed half drops its ref and arms a
       // retry; both failed or both EMPTY → server fallback (an empty set is truthy and used to
       // render "No songs match" for the visit, audit 2026-08-19 T2.6), keeping any earlier
@@ -790,14 +746,43 @@ export function DenHome({
       // says so rather than rendering its silence as "never".
       // settleWithStored adds the browser's copy: it answers a half the network failed to
       // deliver (the retry still runs for that half).
-      applySettle(settleWithStored(l, h, stored.current.lib, stored.current.hist), h, true);
+      onSettle: (s, h, pair) => {
+        indexStatus.current = s.status;
+        if (!s.build) return;
+        fresh.current = true;
+        markIdb.current = false;
+        setPlaysKnown(s.playsKnown);
+        const built = buildEntries(s.lib, s.hist);
+        setEntries(built);
+        // The pair's settle on both halves: its set is stored for the next visit's mount (search-set.ts).
+        if (pair && s.status === "memory") {
+          const u = uidRef.current;
+          const known = s.playsKnown;
+          onIdle(() => void writeStored(idbKV(u), slotFor(u, "set"), null, JSON.stringify(setBody(u, built, known))));
+        }
+        // The history half also feeds the day list (buildDays). Only set on success: a failed
+        // history fetch must leave an earlier payload — and the days derived from it — standing.
+        if (h) setHistory(h);
+      },
+      retryMs: RETRY_MS,
     });
-  };
+  }, []);
+
+  // Idempotent, and it HAS to be: this is called from an effect that also reads `entries`, so
+  // a call that re-attached a handler to the already-resolved requests would rebuild the set,
+  // hand back a new array identity, re-run the effect and call this again — a render loop
+  // that pins the tab. One handler per pair of requests; a re-fetch only happens after a
+  // ref is cleared (new plays landed).
+  // A half that failed earlier is allowed one retry per window — otherwise a single 500
+  // leaves the whole visit without play data (the 2026-08-22 outage) or without every
+  // never-played library song.
+  const loadIndex = () => pairRef.current?.load();
 
   // Opt-in timing readout (lib/search-perf.ts): one console line per query, off unless the
-  // `lb-perf` flag is set. Keyed on the query alone — the search effect below also re-runs when
+  // `lb-perf` flag is set. Keyed on the query and the mode, not on the data — the search effect below also re-runs when
   // its data lands, and restarting the probe there would mean it never finished. Each keystroke
-  // supersedes the previous probe, so what gets logged is the wait after the last one.
+  // cancels the previous probe: one still waiting logs nothing, one that finished first has
+  // logged its line.
   useEffect(() => {
     if (!searchPerfEnabled() || !query.trim()) return;
     return startSearchProbe(query.trim(), indexStatus.current);
@@ -807,25 +792,13 @@ export function DenHome({
   // Declared above that effect on purpose: effects run in order, so the read is issued first.
   useEffect(() => {
     // Keyed by the page's user, the uid the (app) layout renders: the database is theirs
-    // (userStorageName), and a body whose `u` is anyone else's is dropped (readStored).
-    const key = uidRef.current;
-    const kv = idbKV(key);
-    // With a manifest, the segment loader lists the browser's segment records here, at mount, and its read() is
-    // the stored copy for search; the single history body's record is deleted (search-cache.ts readStoredSegments).
-    if (mountManifest.current && !segments.current) {
-      segments.current = new SegmentHistory({
-        uid: key,
-        manifest: mountManifest.current,
-        kv,
-        fetch: (url) => fetch(url),
-        idle: onIdle,
-      });
-    }
-    const seg = segments.current;
-    // The set the last visit's network pair built, one record (search-set.ts): search answers from it as soon as
-    // it is read, with no parse of the halves, merge or build. The halves below are still read, for a half the
-    // network then fails to deliver, but build no second set over it.
-    void readStored<SetBody>(kv, slotFor(key, "set"), setOk).then((b) => {
+    // (userStorageName), and a body whose `u` is anyone else's is dropped (readStoredCopy).
+    const c = copies.current!;
+    // The set the last visit's network pair built, one record (search-set.ts, lane 71793 C4): search answers from
+    // it as soon as it is read, with no parse of the halves, merge or build. The halves below are still read, for a
+    // half the network then fails to deliver, but build no second set over it.
+    void readStoredCopy<SetBody>(idbKV(uidRef.current), slotFor(uidRef.current, "set"), setOk).then((copy) => {
+      const b = copy?.body;
       if (!b || fresh.current || indexStatus.current === "idb") return;
       indexStatus.current = "idb";
       markIdb.current = true;
@@ -833,10 +806,7 @@ export function DenHome({
       setPlaysKnown(b.k);
       setEntries(entriesFromSet(b));
     });
-    void Promise.all([
-      readStored<LibraryPayload>(kv, slotFor(key, "library"), libraryOk),
-      seg ? seg.read() : readStored<HistoryPayload>(kv, slotFor(key, "history"), historyOk),
-    ]).then(([l, h]) => {
+    void Promise.all([c.lib.read(), c.hist.read()]).then(([l, h]) => {
       stored.current = { lib: l, hist: h };
       // Same rules as the network pair: nothing or nothing but empties → no set from it.
       const s = settlePayloads(l, h);
@@ -883,7 +853,7 @@ export function DenHome({
   // With the segments (a manifest on the page), both requests start HERE, at mount: the server
   // answers from the Data Cache or one month's rows, and the wait before the first byte was the
   // idle callback's (multi-user PLAN §9.2). What the idle callback protected, hydration, is kept
-  // safe by parsing and merging there instead (SegmentHistory, fetchPayload's `idle`).
+  // safe by parsing and merging there instead (SegmentHistory, PayloadCopy.fetch's `idle`).
   useEffect(() => {
     if (segments.current) {
       loadIndex();
@@ -959,7 +929,7 @@ export function DenHome({
   }, [selected]);
 
   const doRefresh = useRef<(force?: boolean, catchUp?: boolean) => Promise<void>>(async () => {});
-  // Ordering guard: three independent triggers (track change + its 4s echo, the 120s
+  // Ordering guard: three independent triggers (track change + its 4s echo, since removed, the 120s
   // interval, visibilitychange) used to run doRefresh concurrently with no sequencing —
   // the slower run could land LAST with staler rows, resurrecting provisionals the faster
   // one had already confirmed (double-count; audit 2026-08-19, T1.9). Last-started wins.
@@ -977,58 +947,64 @@ export function DenHome({
       const run = ++refreshRun.current;
       const at = selected;
       // A pinned past day is frozen history, and a search owns its own result set: in both
-      // cases refresh the stats but skip rows we'd only overwrite with identical ones.
-      const followingLatest = selected === (daily[0]?.day ?? null);
-      const want = searching ? null : selected === "all" ? "all" : followingLatest ? "latest" : null;
+      // cases refresh the stats but skip rows we'd only overwrite with identical ones. All time
+      // answered from memory is skipped too: the patch below re-renders it (71204-3). An empty
+      // strip follows the latest (memory-rows.ts), so the first plays reach the rows (71740 A2).
+      const want = refreshWant(selected, daily[0]?.day ?? null, searching, memoryAllTime !== null);
       // Tell the server the newest play minute the in-memory index holds, so it can hand
       // back exactly the plays the index is missing — including ones the cron tick synced
       // (those return added=0 here and would otherwise slip through until the next payload).
-      const held = histReq.current ? await histReq.current : null;
-      const since = held?.plays[0]?.[1] ?? null;
+      const held = (await pairRef.current?.held()) ?? null;
+      // A held body with no plays asks from minute 0, so the first plays a new user's harvest
+      // stores reach this tab's search and day list at the next refresh (lane 71740 A3); null,
+      // as before, only when nothing is held.
+      const since = held ? (held.plays[0]?.[1] ?? 0) : null;
       // A tab catching up (visible again) asks for the segment manifest too: what the minute patch
       // below cannot reconcile (a late insert below the held head, a play ruled skipped, a renamed
       // track) moves a segment's version, and the segments that moved are fetched again (Codex
-      // review item 12, lane 71486).
+      // review item 12). The answer brings it on historyBehind unasked.
       const seg = segments.current;
       const r = seg && catchUp
         ? await refreshHistoryAction(want, daily.length, since, true)
         : await refreshHistoryAction(want, daily.length, since);
-      // Segments that moved: the history half comes again, and only the moved ones are requested.
+      // More new plays than one delta carries (8026-4), or segments that moved: the history half
+      // comes again instead (with the segments, only the moved ones are requested).
       if (seg && r.manifest && seg.setManifest(r.manifest)) {
         memoManifest.current = "";
-        histReq.current = null;
-        loadIndex();
-      }
+        pairRef.current?.refetchHistory();
+      } else if (r.historyBehind) pairRef.current?.refetchHistory();
       // New plays the index is missing. The server payload only rebuilds every 10 min (the
       // slow marker), so a refetch would come back without them — instead PATCH the copy in
       // memory with the delta, and search knows the play instantly. The next cold load
       // reconciles from the server. Only the history half — the library payload does not
       // move when you listen, which is the whole reason the two are separate.
+      // No payload in memory yet (still fetching or failed) — the pair drops the history
+      // request and refetches it: the old drop-and-refetch is the right fallback; the
+      // ≤10-min-stale copy beats none.
       if (r.newPlays?.length) {
-        const hist = histReq.current ? await histReq.current : null;
-        if (hist) {
-          const patched = patchHistoryPayload(hist, r.newPlays);
+        const newPlays = r.newPlays;
+        // A delta shorter than DELTA_ROWS lists every real play at minutes >= since, so a held play there that it no
+        // longer lists was ruled skipped after an earlier delta delivered it: the patch drops it from the payload
+        // `since` came from (finding 71783-F7).
+        const covered = since !== null && newPlays.length < DELTA_ROWS ? since : undefined;
+        const p = await pairRef.current?.patchHistory((hist) => {
+          const patched = patchHistoryPayload(hist, newPlays, hist === held ? covered : undefined);
           // The delta can re-deliver the boundary minute (the server filters `>=` now);
           // when everything deduped away, `plays` is the same reference — skip the
           // re-render entirely.
-          if (patched.plays !== hist.plays) {
-            histReq.current = Promise.resolve(patched);
-            const lib = libReq.current ? await libReq.current : null;
-            // This set is fresher than the browser's copy, and the pair's own handler, which
-            // would have said so, bails once the history ref is replaced: a late IndexedDB
-            // read must not undo it, nor mark index-idb for it.
-            fresh.current = true;
-            markIdb.current = false;
-            setEntries(buildEntries(lib, patched));
-            // Same delta, same object: the derived days re-group off the patched payload, so a
-            // play that just landed is in yesterday's rows too if that is where it belongs.
-            setHistory(patched);
-          }
-        } else {
-          // No payload in memory yet (still fetching or failed) — the old drop-and-refetch
-          // is the right fallback; the ≤10-min-stale copy beats none.
-          histReq.current = null;
-          loadIndex();
+          return patched.plays !== hist.plays ? patched : null;
+        });
+        if (p && p !== "refetch") {
+          // This set is fresher than the browser's copy, and the pair's own handler, which
+          // says so, may not have run yet (a pair still in flight settles after this, on the
+          // patched payload, lane 7643): a late IndexedDB read must not undo it, nor mark
+          // index-idb for it.
+          fresh.current = true;
+          markIdb.current = false;
+          setEntries(buildEntries(p.lib, p.hist));
+          // Same delta, same object: the derived days re-group off the patched payload, so a
+          // play that just landed is in yesterday's rows too if that is where it belongs.
+          setHistory(p.hist);
         }
       }
       if (!r.ok || selRef.current !== at || refreshRun.current !== run) return;
@@ -1055,15 +1031,16 @@ export function DenHome({
           ? reconcilePlays(r.tracks ?? [], provs, Date.now())
           : { rows: r.tracks ?? [], remaining: canReconcile ? [] : provsAll };
       provisionalsRef.current = bump.remaining;
-      setDaily(
-        canReconcile && bump.remaining.length && r.daily.length
-          ? [
-              { ...r.daily[0], plays: r.daily[0].plays + bump.remaining.length },
-              ...r.daily.slice(1),
-            ]
-          : r.daily,
-      );
+      // Each re-applied provisional adds its play and its run, as the mint did (70144-4).
+      const strip = canReconcile ? bumpToday(r.daily, bump.remaining) : r.daily;
+      // The answer is a calendar window, so on a history with days off it holds fewer cards
+      // than "Show more days" / "See all" put up: keep the held cards older than its oldest
+      // (frozen days, no store read; finding 7919-1). `cur`, not `daily`, so an extend that
+      // landed while this refresh was in flight keeps its cards too.
+      setDaily((cur) => keepOlderCards(strip, cur));
       setAllTime(r.allTime);
+      // The strip moved; the newest day's rows in `cache` moved with it only when this answer carried them.
+      latestRowsBehind.current = !(r.tracks && r.day && r.day === r.daily[0]?.day);
       if (!r.day || !r.tracks) return;
       const rows = r.day === r.daily[0]?.day ? bump.rows : r.tracks;
       cache.current.set(r.day, rows);
@@ -1071,8 +1048,19 @@ export function DenHome({
       // of leaving you parked on what used to be "today".
       if (r.day !== at) setSelected(r.day);
       setTracks(rows);
+      shownDay.current = r.day;
     };
   });
+
+  // A refresh asks for the rows of the view on screen only, so one that ran on another day, on All time or during a
+  // search moved the Today card and left Today's rows in `cache` behind it (latestRowsBehind). select() sets
+  // refreshShown when it shows those rows; the refresh runs here, after the doRefresh above has been re-made for the
+  // new selection, so it asks for the latest rows (finding 71783-F2).
+  useEffect(() => {
+    if (!refreshShown.current) return;
+    refreshShown.current = false;
+    void doRefresh.current(true);
+  }, [selected]);
 
   // Visible tabs only: the now-playing state is broadcast to every tab (one leader polls,
   // the rest listen), so without this gate N open Home tabs would each run the sync round
@@ -1081,18 +1069,25 @@ export function DenHome({
   useEffect(() => {
     if (document.visibilityState !== "visible") return;
     // Track changes force through the sync throttle (this is the just-finished play the
-    // shortcut exists for); the 4s echo covers Spotify's recently-played lag.
-    void doRefresh.current(true);
-    const t = setTimeout(() => void doRefresh.current(true), 4000);
-    return () => clearTimeout(t);
+    // shortcut exists for). One refresh: the 4s echo that covered Spotify's recently-played lag
+    // went with lane 71734 R6, since the action harvests nothing (history-actions.ts) and the
+    // tick stores the play up to 2 minutes later, so the echo could not see it either. Under the
+    // budget's economy and freeze it waits out /api/sync's interval (sync-interval.ts).
+    return trackChangeRefresh(
+      () => void doRefresh.current(true),
+      () => lastRefreshAt.current,
+      () => document.visibilityState === "visible",
+    );
   }, [nowPlayingId]);
 
   // ---- The play handoff: bar → today's list, same update ----
   // The client watched the song play; when it leaves the bar (track change or stop) it can
-  // appear in today's list immediately — no waiting for the sync round trip. Gated on ≥30s
-  // of observed progress, because that is what Spotify itself records as a play: an early
-  // skip never gets a row, so nothing has to be retracted later. The refresh that follows
-  // (the nowPlayingId effect above) confirms it against the store within seconds.
+  // appear in today's list immediately — no waiting for the sync round trip. Gated on the
+  // store's own skip rule (handoff.ts judgeHandoff): a song counts when it was CURRENT for at
+  // least 40% of its length (30 s when the length is unknown), so a skip never gets a row. A
+  // run within 1.5 s of that bar mints a PENDING row, which the store may rule a skip and never
+  // list; the TTL retracts it (optimistic-play.ts). The refresh that follows (the nowPlayingId
+  // effect above) confirms a play against the store within seconds.
   const provisionalsRef = useRef<Provisional[]>([]);
   const [freshKey, setFreshKey] = useState<string | null>(null);
   const freshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1107,6 +1102,9 @@ export function DenHome({
   // When the last song this tab watched stopped being current. The next song cannot have
   // started before it; a seek before our first look would otherwise date its start earlier.
   const lastChangeAtRef = useRef<number | null>(null);
+  // False until the fold's first run, Home's mount: the state the provider holds then is as old
+  // as playingAt(), and its progress with it (handoff.ts foldHandoff `held`; lane 7644, F4).
+  const foldedRef = useRef(false);
   // The last song this tab finished, for the handoff beacon's `pred`.
   const predIdRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1116,11 +1114,12 @@ export function DenHome({
       // mint happens purely in the browser, so a wrong row on screen is undiagnosable from
       // the store alone — the 2026-08-19 phantom took store archaeology to rule paths out.
       // One event per song change while the tab is open; meta carries the inputs the
-      // guards judged.
+      // guards judged. A private-session song's row carries no value: like its meta
+      // (handoffBeaconMeta), it keeps only that it was private and how long it played (/privacy).
       const vsEnd = p.endAt === null ? undefined : Date.now() - p.endAt;
       // The track by its id, never its name (handoffBeaconMeta, multi-user PLAN §13.1).
       const verdict = (v: string) =>
-        recordAppEvent("handoff", handoffBeaconMeta(v, p, { ran, endedAt, pred: predId, now: Date.now(), vsEndMs: vsEnd }), vsEnd);
+        recordAppEvent("handoff", handoffBeaconMeta(v, p, { ran, endedAt, pred: predId, now: Date.now(), vsEndMs: vsEnd }), p.privateSession ? undefined : vsEnd);
       // The guards live in src/lib/handoff.ts (pure, known-answer tested — they killed
       // three separate phantom-play bugs and must never regress silently again).
       const localToday = new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
@@ -1133,14 +1132,13 @@ export function DenHome({
       // Only mint while the TODAY view is actually on screen: that's the one universe
       // where `basePlays` (the song's current today-count, confirmation's baseline) is
       // known, and the whole point of the shortcut is instant feedback on the visible
-      // list. Off-today/searching, the ~4s refresh covers it — minting there was what
+      // list. Off-today/searching, the ~4s refresh covered it (that echo went with lane 71734
+      // R6; the refreshes after the tick stores the play cover it now) — minting there was what
       // created the wrong-universe reconcile class (simplicity call, 2026-08-20).
       const today = daily[0]?.day;
       if (!today || selRef.current !== today) return verdict("not-viewing");
-      const identityKey = `${p.artist.toLowerCase()}\n${p.title.toLowerCase()}`;
-      const basePlays =
-        tracks.find((t) => `${t.artist.toLowerCase()}\n${t.name.toLowerCase()}` === identityKey)
-          ?.plays ?? 0;
+      // Every row of the song, as the confirmation counts: one song can be two rows (8040-2).
+      const basePlays = songPlays(tracks, p.title, p.artist);
       const nowIso = new Date().toISOString();
       const row = {
         id: p.id,
@@ -1157,19 +1155,9 @@ export function DenHome({
         ...(ruled === "pending" ? { pending: true } : {}),
       };
       verdict(ruled);
-      provisionalsRef.current.push({ row, at: Date.now(), day: localToday, basePlays });
-      setDaily((d) =>
-        d.length
-          ? [
-              {
-                ...d[0],
-                plays: d[0].plays + 1,
-                durationMs: d[0].durationMs + (ran ?? 0),
-              },
-              ...d.slice(1),
-            ]
-          : d,
-      );
+      const prov: Provisional = { row, at: Date.now(), day: localToday, basePlays, runMs: ran ?? 0 };
+      provisionalsRef.current.push(prov);
+      setDaily((d) => bumpToday(d, [prov]));
       if (today && selRef.current === today) {
         setTracks((ts) => {
           const next = addPlay(ts, row);
@@ -1185,14 +1173,32 @@ export function DenHome({
     };
     // The fold (handoff.ts foldHandoff, tested on poll sequences): the answer, its receipt on
     // this tab's clock and when the provider took it → the song on the bar, and the song it
-    // ended with the instant it stopped.
-    const fold = foldHandoff(lastPlayingRef.current, playing, Date.now(), lastChangeAtRef.current, playingAt());
+    // ended with the instant it stopped. On mount the held state's sample is its receipt.
+    const held = !foldedRef.current;
+    foldedRef.current = true;
+    const fold = foldHandoff(lastPlayingRef.current, playing, Date.now(), lastChangeAtRef.current, playingAt(), held);
     lastPlayingRef.current = fold.current;
     lastChangeAtRef.current = fold.lastChangeAt;
     if (fold.finished) finish(fold.finished.p, fold.finished.endedAt);
     // `daily` is deliberately not a dep: the effect must fire exactly on player movement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
+
+  // A new store's first plays land through the load's /api/sync step (or the next cron tick):
+  // while the strip is still empty, each sync reply re-reads the store at once, so they reach
+  // the cards and rows without waiting for the 2-minute timer below (lane 71740 A2). Once the
+  // strip has a day this does nothing, and the steady state is unchanged.
+  const stripEmpty = useRef(daily.length === 0);
+  useEffect(() => {
+    stripEmpty.current = daily.length === 0;
+  }, [daily]);
+  useEffect(
+    () =>
+      onSyncReply(() => {
+        if (stripEmpty.current && document.visibilityState === "visible") void doRefresh.current(true);
+      }),
+    [],
+  );
 
   useEffect(() => {
     // Every 2 minutes, or the longer interval /api/sync last set (the budget's economy, freeze).
@@ -1267,16 +1273,7 @@ export function DenHome({
 
     // Scope an entry's plays to the picked day; an entry with none left drops out. The
     // copy keeps `entries` itself untouched — the scope is a view, not a mutation.
-    let scope: ((e: Entry) => Entry | null) | null = null;
-    if (scopeDay) {
-      const offMin = -new Date().getTimezoneOffset();
-      const m0 = Date.parse(`${scopeDay}T00:00:00Z`) / 60000 - offMin;
-      const m1 = m0 + 1440;
-      scope = (e) => {
-        const plays = e.plays.filter((p) => p.minute >= m0 && p.minute < m1);
-        return plays.length ? { ...e, plays } : null;
-      };
-    }
+    const scope = scopeDay ? scopeToDay(scopeDay, -new Date().getTimezoneOffset()) : null;
 
     if (mode === "songs") {
       let hits: Entry[];
@@ -1429,10 +1426,12 @@ export function DenHome({
     }
   };
 
+  // All time follows the payload's list once it is in (memory-rows.ts shownRows, 71204-3).
+  const viewTracks = shownRows(selected, memoryAllTime, tracks);
   const dayRows = useMemo(() => {
     const f = dir === "asc" ? 1 : -1;
-    return [...tracks].sort((a, b) => f * compareTracks(a, b, sort));
-  }, [tracks, sort, dir]);
+    return [...viewTracks].sort((a, b) => f * compareTracks(a, b, sort));
+  }, [viewTracks, sort, dir]);
 
   // Phone day view: one row PER PLAY (newest first), not per song with a count — a song
   // played twice appears twice, in its actual slots (Rem, 2026-08-13). Desktop (sortable
@@ -1472,6 +1471,18 @@ export function DenHome({
   return (
     <>
       <section className="flex min-h-0 flex-1 flex-col gap-4">
+        {/* First Home (lane 71715 §1.6): while the account has no recorded play. It reads the
+            live day strip as well as the all-time count: the count (P2, db.ts
+            ALLTIME_RECOMPUTE_SQL and the accumulator) counts only plays already ruled not skipped
+            (skipped = 0), while the strip also counts a play still waiting for its verdict (db.ts
+            readDailyStats leaves out only skipped = 1), so the count alone could keep the band up
+            after the first sync's plays are on the strip. */}
+        {allTime.plays === 0 && daily.length === 0 && (
+          <p className="den-home-band shrink-0 text-[13px] sm:text-[0.8125rem] text-muted-foreground">
+            Welcome. Your last 50 plays are coming in now and your playlists take a minute or two. From here on,
+            everything you play on Spotify is recorded.
+          </p>
+        )}
         <div className="shrink-0">
           <DayCards
             daily={daily}
@@ -1593,7 +1604,7 @@ export function DenHome({
           >
             {displayRows.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
-                No plays recorded here.
+                Nothing yet. Play something on Spotify and it shows up here in a couple of minutes.
               </p>
             ) : (
               // Fixed-layout table (like the live history table): column widths stay put
@@ -1617,21 +1628,24 @@ export function DenHome({
                   // Phone: the gutters live here (the box clips, it doesn't pad).
                   className="thin-scroll h-full overflow-y-auto pl-2.5 pr-2.5 sm:pl-[var(--day-text-inset)] sm:pr-2"
                 >
-                <table className="w-full table-fixed text-[15px]">
+                <table className="w-full table-fixed text-[15px] sm:text-[0.9375rem]">
                   {/* Phone: no header row at all — column-header sorting is a pointer
                       affordance, and a caps SONG·ARTIST/PLAYS line over a two-column list
                       was desktop furniture adding noise. The default order stands there. */}
                   <thead className="sticky top-0 z-10 hidden bg-background sm:table-header-group">
                     {/* The header row IS the sort control — the sort keys were always just the
                         columns, so a dropdown restating them (in its own full-width row) was
-                        redundant. The Song column holds title + artist, so it offers both. */}
-                    <tr className="border-b border-border/60 text-left text-[11px] whitespace-nowrap uppercase tracking-wide text-muted-foreground/70">
+                        redundant. The Song column holds title + artist, so it offers both.
+                        Widths: Song takes whatever the others leave, so a wider screen goes to
+                        the titles; on the 24" column (den.css, 72rem) Album and From get 1rem
+                        each of its extra 8rem (Rem, Dec 22). */}
+                    <tr className="border-b border-border/60 text-left text-[11px] sm:text-[0.6875rem] whitespace-nowrap uppercase tracking-wide text-muted-foreground/70">
                       <th className="py-2 pr-4 font-medium">
                         <SortHead k="title" label="Song" sort={sort} dir={dir} onSort={sortBy} />
                         <span className="px-1.5 text-muted-foreground/40">·</span>
                         <SortHead k="artist" label="Artist" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
-                      <th className="hidden w-56 py-2 pr-4 font-medium md:table-cell">
+                      <th className="hidden w-56 py-2 pr-4 font-medium md:table-cell min-[118.75rem]:w-60">
                         <SortHead k="album" label="Album" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                       <th className="hidden w-16 py-2 pr-6 text-right font-medium sm:table-cell">
@@ -1649,7 +1663,7 @@ export function DenHome({
                           onSort={sortBy}
                         />
                       </th>
-                      <th className="hidden w-20 py-2 text-right font-medium lg:table-cell">
+                      <th className="hidden w-20 py-2 text-right font-medium lg:table-cell min-[118.75rem]:w-24">
                         <SortHead k="source" label="From" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                     </tr>
@@ -1691,9 +1705,12 @@ export function DenHome({
                                     where the plays count used to sit (the count is gone —
                                     a repeat play is its own row). suppressHydrationWarning
                                     on the time: same clock/zone mechanisms as the cells
-                                    below. */}
+                                    below. It sits on the <p>, so it does not cover the
+                                    time's <span>: a time that still differs (a stale
+                                    cookie) throws the mismatch and React re-renders the
+                                    rows on the client, as before (7806-5). */}
                                 <div className="flex min-w-0 items-baseline gap-2">
-                                  <p className="truncate text-[13px] text-muted-foreground select-none sm:select-text">
+                                  <p className="truncate text-[13px] sm:text-[0.8125rem] text-muted-foreground select-none sm:select-text">
                                     {t.artist}
                                   </p>
                                   <p
@@ -1704,7 +1721,7 @@ export function DenHome({
                                       <span className="truncate">{from}&nbsp;·&nbsp;</span>
                                     ) : null}
                                     <span className="whitespace-nowrap">
-                                      {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed)}
+                                      {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed, tz)}
                                     </span>
                                   </p>
                                 </div>
@@ -1727,12 +1744,13 @@ export function DenHome({
                           </td>
                           {/* suppressHydrationWarning: same two mechanisms as the phone fold
                               above — timeAgo()'s clock boundary, clockTime()'s server-UTC vs
-                              browser-local zone. */}
+                              browser-local zone (the server shifts by the `tzoffset` cookie, so
+                              only a stale cookie or a DST change still differs). */}
                           <td
                             suppressHydrationWarning
                             className="hidden py-2 pr-6 text-right tabular-nums text-muted-foreground sm:table-cell"
                           >
-                            {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed)}
+                            {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed, tz)}
                           </td>
                           <td className="hidden py-2 text-right text-muted-foreground lg:table-cell">
                             <FromCell text={from ?? "(queued)"} />
@@ -1770,7 +1788,9 @@ export function DenHome({
         stayDocked={searchMode}
         placeholder={mode === "songs" ? "Search your songs…" : "Search artists…"}
       >
-        <div className="flex h-9 shrink-0 items-center gap-0.5 rounded-full bg-muted/60 p-0.5 sm:h-8">
+        {/* Desktop sizes in the pill's unit (den.css --pill-u), so the switch keeps its fit in the
+            pill as the pill grows. */}
+        <div className="flex h-9 shrink-0 items-center gap-0.5 rounded-full bg-muted/60 p-0.5 sm:h-[calc(2*var(--pill-u))]">
           {(["songs", "artists"] as const).map((m) => (
             <button
               key={m}
@@ -1781,7 +1801,7 @@ export function DenHome({
               }}
               aria-pressed={mode === m}
               className={cn(
-                "h-8 rounded-full px-3.5 text-[13px] font-medium capitalize transition-colors sm:h-7 sm:px-3 sm:text-[12px]",
+                "h-8 rounded-full px-3.5 text-[13px] font-medium capitalize transition-colors sm:h-[calc(1.75*var(--pill-u))] sm:px-[calc(0.75*var(--pill-u))] sm:text-[length:calc(0.75*var(--pill-u))]",
                 mode === m
                   ? "bg-secondary text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground",
@@ -1904,9 +1924,9 @@ function Art({
 }) {
   const cls = sizeCls ?? (size === 9 ? "size-9" : size === 10 ? "size-10" : "size-11");
   return image ? (
-    <img src={image} alt="" loading="lazy" className={`${cls} shrink-0 rounded-md object-cover`} />
+    <img src={image} alt="" loading="lazy" className={`${cls} shrink-0 rounded-[4px] object-contain`} />
   ) : (
-    <span className={`${cls} shrink-0 rounded-md bg-secondary`} />
+    <span className={`${cls} shrink-0 rounded-[4px] bg-secondary`} />
   );
 }
 
@@ -2007,16 +2027,16 @@ function ArtistResult({
         type="button"
         onClick={onToggle}
         aria-expanded={expanded}
-        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left sm:gap-4"
+        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left [-webkit-touch-callout:none] sm:gap-4"
       >
         <Art image={group.image} />
         <div className="min-w-0">
           {/* Same 15px as the day table's titles — the results rows read as one system with
               the browsing view (Rem). */}
-          <p className="truncate text-[15px] font-medium select-text">{group.artist}</p>
+          <p className="truncate text-[15px] sm:text-[0.9375rem] font-medium select-none sm:select-text">{group.artist}</p>
           {/* Library first, listening second: how much of them you HAVE is the fact that
               survives an artist you've never got to. */}
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-[13px] sm:text-[0.8125rem] text-muted-foreground">
             {plural(group.songs, "song")}
             {playsKnown && group.plays > 0 ? ` · ${plural(group.plays, "play")}` : ""}
             {playsKnown && played > 0 && played < group.songs ? ` · ${played} played` : ""}
@@ -2035,7 +2055,7 @@ function ArtistResult({
           {listed.map((e) => (
             <li
               key={e.key}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-[13px]"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-[13px] sm:text-[0.8125rem]"
             >
               <span className="truncate">
                 {e.name}
@@ -2059,7 +2079,7 @@ function ArtistResult({
               <button
                 type="button"
                 onClick={() => setShowAll(true)}
-                className="text-[13px] font-medium text-muted-foreground/80 transition-colors hover:text-foreground"
+                className="text-[13px] sm:text-[0.8125rem] font-medium text-muted-foreground/80 transition-colors hover:text-foreground"
               >
                 Show all {group.entries.length}
               </button>
@@ -2107,16 +2127,16 @@ function SongResult({
         onClick={onToggle}
         onContextMenu={onMenu}
         aria-expanded={expanded}
-        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left sm:gap-4 md:grid-cols-[auto_minmax(0,5fr)_minmax(0,4fr)_auto_auto]"
+        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left [-webkit-touch-callout:none] sm:gap-4 md:grid-cols-[auto_minmax(0,5fr)_minmax(0,4fr)_auto_auto]"
       >
         <Art image={image} />
         <div className="min-w-0">
           {/* 15px, matching the day table's titles — results were a step smaller than the
               browsing view and read as a different, cramped surface (Rem, 2026-08-13). */}
-          <p className="truncate text-[15px] font-medium select-text">{name}</p>
-          <p className="truncate text-[13px] text-muted-foreground select-text">{artist}</p>
+          <p className="truncate text-[15px] sm:text-[0.9375rem] font-medium select-none sm:select-text">{name}</p>
+          <p className="truncate text-[13px] sm:text-[0.8125rem] text-muted-foreground select-none sm:select-text">{artist}</p>
         </div>
-        <p className="hidden truncate text-[13px] text-muted-foreground md:block">{album}</p>
+        <p className="hidden truncate text-[13px] sm:text-[0.8125rem] text-muted-foreground md:block">{album}</p>
         <div className="text-right">
           {playsKnown && plays.length > 1 ? (
             <p className="text-sm font-medium tabular-nums">×{plays.length}</p>
@@ -2134,13 +2154,13 @@ function SongResult({
       {expanded && detail ? (
         <ul className="mb-2 ml-[3.75rem] space-y-1 border-l border-border/60 pl-4">
           {playlists.length > 0 ? (
-            <li className="text-[13px] text-muted-foreground/80">
+            <li className="text-[13px] sm:text-[0.8125rem] text-muted-foreground/80">
               In {playlists.slice(0, IN_SHOW).join(", ")}
               {playlists.length > IN_SHOW ? ` +${playlists.length - IN_SHOW} more` : ""}
             </li>
           ) : null}
           {listed.map((p, i) => (
-            <li key={i} className="flex items-baseline gap-3 text-[13px] text-muted-foreground">
+            <li key={i} className="flex items-baseline gap-3 text-[13px] sm:text-[0.8125rem] text-muted-foreground">
               {/* Fixed width from sm up so the sources line up into a column rather than
                   ragging off each timestamp. */}
               <span className="shrink-0 tabular-nums sm:min-w-[8.5rem]">
@@ -2157,7 +2177,7 @@ function SongResult({
               <button
                 type="button"
                 onClick={() => setShowAllPlays(true)}
-                className="text-[13px] font-medium text-muted-foreground/80 transition-colors hover:text-foreground"
+                className="text-[13px] sm:text-[0.8125rem] font-medium text-muted-foreground/80 transition-colors hover:text-foreground"
               >
                 Show all {plays.length}
               </button>

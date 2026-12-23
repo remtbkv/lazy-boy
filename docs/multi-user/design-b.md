@@ -14,7 +14,7 @@ Status: complete, 2026-10-14.
 
 - **Targets, refined (§1).** Five users, because Spotify's development mode allows five per app and
   extended quota is closed to individuals; 250 stays as the sizing point for everything Spotify does
-  not control. Search: first visit ≤ 2 s and repeat ≤ 300 ms after first paint, keystroke ≤ 50 ms, on a
+  not control. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.] Search: first visit ≤ 2 s and repeat ≤ 300 ms after first paint, keystroke ≤ 50 ms, on a
   4×-throttled CPU at 10 Mbit/s. Freshness split in two: what any screen shows is always within 2
   minutes; what the store holds with the app closed is within 2 minutes for up to two heavy listeners
   and ~10 at five, if the quota is shared as Spotify documents. Per heavy user a day: ≤ 100,000 rows
@@ -67,7 +67,7 @@ only thing that binds. §10 carries every budget at 5, 25 and 250. The path past
 policy is each person running their own copy (01f §5.2, option E); the per-user work in this design
 speeds those copies up too, since a one-user copy runs the same code. Today: one account (the owner
 guard, `src/lib/owner.ts:10-14`). Checked by: the dashboard's User Management list, which also says
-whether the owner counts toward the five (01f §1.2, unverified).
+whether the owner counts toward the five (01f §1.2, unverified). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.]
 
 **T2 — Search.** Briefed: first payload under 2 s on a phone, keystroke filtering under 50 ms.
 Refined, using 01d's definitions (01d §2.3, §5.2, decision 3):
@@ -1249,7 +1249,7 @@ an L before the first friend.
 
 | target | met? | where | if missed: the options and what they cost |
 |---|---|---|---|
-| T1: five users | yes, at Spotify's cap | §1 | – |
+| T1: five users | yes, at Spotify's cap [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; 01f §1.2 has the source.] | §1 | – |
 | T1: 25 and 250 | **no, on one Spotify app** | §1, §7.4, §10.4 | a grandfathered list, if the dashboard shows one (a one-minute read); each person running their own copy (01f option E: $0 hosting each, about an hour of setup each, their own Premium). Even with the cap lifted, the shared recently-played budget cannot keep 250 users complete, and their probes alone exceed the 30-second rate limit observed safe |
 | T2: first visit ≤ 2 s at 4×, 10 Mbit/s | yes for light, typical and heavy one-year users and for Rem (0.7-1.6 s); **no** for a heavy three-year user (~2.6 s) | §9.4 | one art and album dictionary per user (M, ~2.3 s); loading the library and the newest months first, with the box saying older history is still loading (M, usable in ~1.2 s) |
 | T2: slow 4G | **no** (Rem ~5.9 s) | §9.4 | the same newest-first loading: the library and the current month (~400 KB) usable in ~2.5 s, everything in ~6 s |

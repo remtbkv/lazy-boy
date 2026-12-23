@@ -65,55 +65,55 @@ export const FINDINGS: Record<FindingId, { title: string; detail: string; owner:
   F1: {
     title: "Any cookie signed with AUTH_SECRET is served as the owner",
     detail:
-      "The session never names its user (auth.ts's jwt callback reads the one global token row for every cookie), so a friend's, a revoked friend's, or any other validly signed cookie reaches Rem's store and Rem's Spotify grant on every user entry point. Today only the owner-only signIn callback (src/lib/owner.ts) and AUTH_SECRET's secrecy stand in front of it. Closed for Phase 1 in its turn (lane 12): every request's cookie passes the identity check (src/lib/identity.ts), which knows one uid, OWNER_UID; requireUser is the only source of a uid. Phase 2 adds status and session_epoch.",
+      "Before Phase 1 (lane 12): the session never named its user (auth.ts's jwt callback read the one global token row for every cookie), so a friend's, a revoked friend's, or any other validly signed cookie reached Rem's store and Rem's Spotify grant on every user entry point. Then only the owner-only signIn callback (src/lib/owner.ts) and AUTH_SECRET's secrecy stood in front of it. Closed for Phase 1 in its turn (lane 12): every request's cookie passes the identity check (src/lib/identity.ts), which knows one uid, OWNER_UID; requireUser is the only source of a uid. Phase 2 adds status and session_epoch.",
     owner: "P1: the uid on the session, its identity check and requireUser (lane 12); P2: status and session_epoch from the identity read (lane 15)",
   },
   F2: {
     title: "A session whose Spotify grant is gone still reads the whole library and history",
     detail:
-      "The two search routes, the six history actions, /api/metrics and /api/tasks/[id] check only that a session exists (!!auth()). Once the token row is gone (Log out, or invalid_grant) the session carries `error` and every page refuses it, but these keep serving Rem's data to it, including a cookie copied before Log out. PLAN §5.4 says requireUser applies the pages' rule to them; mu/phase1's gateFromSession allows an errored session (canCallSpotify: false), which would keep serving it. Closed in Phase 1's turn (lane 12): requireUser refuses a session whose grant is gone on every entry point (src/lib/session-gate.ts).",
+      "Before Phase 1 (lane 12): the two search routes, the six history actions, /api/metrics and /api/tasks/[id] checked only that a session existed (!!auth()). Once the token row was gone (Log out, or invalid_grant) the session carried `error` and every page refused it, but these kept serving Rem's data to it, including a cookie copied before Log out. PLAN §5.4 says requireUser applies the pages' rule to them; mu/phase1's gateFromSession allowed an errored session (canCallSpotify: false), which would have kept serving it. Closed in Phase 1's turn (lane 12): requireUser refuses a session whose grant is gone on every entry point (src/lib/session-gate.ts).",
     owner: "P1 (lane 12): requireUser applying PLAN §5.4's rule; P4a (lane 19): Log out bumps session_epoch",
   },
   F3: {
     title: "Log out does not end a cookie",
     detail:
-      "logout deletes the browser's cookie and the global token row, but the JWE stays valid for its 30 days, and GET /api/auth/session re-issues it with a fresh 30 days on every read. A copy left on a shared computer is refused only while the token row is absent: the next sign-in anywhere brings it back to full access.",
+      "logout deletes the browser's cookie and the global token row, but the JWE stays valid for its 30 days, and GET /api/auth/session (and POST, Auth.js's session update) re-issues it with a fresh 30 days on every read. A copy left on a shared computer is refused only while the token row is absent: the next sign-in anywhere brings it back to full access.",
     owner: "P1: auth_time's 30-day bound (lane 12); P4a: Log out bumps session_epoch (lane 19)",
   },
   F4: {
     title: "logout runs with no session check",
     detail:
-      "The logout server action clears the global Spotify token row in after() whoever posts it: no cookie, a forged or stale cookie, a friend. Anyone who can post the action stops closed-app capture until Rem signs in again (the cron then answers 503 'no token'), and plays past Spotify's last 50 are lost. Closed in Phase 1's turn (lane 12): logout clears only the gated user's own token row; a refused caller gets only its cookie cleared.",
+      "Before Phase 1 (lane 12): the logout server action cleared the global Spotify token row in after() whoever posted it: no cookie, a forged or stale cookie, a friend. Anyone who could post the action stopped closed-app capture until Rem signed in again (the cron then answered 503 'no token'), and plays past Spotify's last 50 were lost. Closed in Phase 1's turn (lane 12): logout clears only the gated user's own token row; a refused caller gets only its cookie cleared.",
     owner: "P1 (lane 12, item 6: every action onto requireActionUser, logout included)",
   },
   F5: {
     title: "/usage has no admin rule",
     detail:
-      "Any session sees the operator's page: the rows-read ledger, per-page client timings and the Spotify call breakdown with raw paths. PLAN §6.2 layer 7 says both 'require is_admin' and 'for any user but the admin, aggregated'; lane 12's brief says admin-only, which this map takes. Closed in Phase 1's turn (lane 12): /usage is the admin's; anyone else gets notFound() after requirePageUser.",
+      "Before Phase 1 (lane 12): any session saw the operator's page: the rows-read ledger, per-page client timings and the Spotify call breakdown with raw paths. PLAN §6.2 layer 7 says both 'require is_admin' and 'for any user but the admin, aggregated'; lane 12's brief says admin-only, which this map takes. Closed in Phase 1's turn (lane 12): /usage is the admin's; anyone else gets notFound() after requirePageUser.",
     owner: "P1 (lane 12, item 6)",
   },
   F6: {
     title: "Search payloads carry no user: ETags without a uid, bodies revalidated from the HTTP cache",
     detail:
-      "The library and history ETags are \"lib-<shape>-<version>-<day>\" with per-store counters that collide across users, the bodies are `private, max-age=0, must-revalidate` (kept in the HTTP cache after sign-out) and carry no `u`, and the cached reads behind them key on the version alone. Closed in Phase 1's turn (lane 12): both ETags carry the uid and the store epoch, the bodies are `private, no-store` with `u`, and every cached read goes through userCache (uid and epoch in the key).",
+      "Before Phase 1 (lane 12): the library and history ETags were \"lib-<shape>-<version>-<day>\" with per-store counters that collided across users, the bodies were `private, max-age=0, must-revalidate` (kept in the HTTP cache after sign-out) and carried no `u`, and the cached reads behind them keyed on the version alone. Closed in Phase 1's turn (lane 12): both ETags carry the uid and the store epoch, the bodies are `private, no-store` with `u`, and every cached read goes through userCache (uid and epoch in the key).",
     owner: "P1 (lane 12, items 3-4; PLAN §6.2 layers 4 and 6)",
   },
   F7: {
     title: "One cron check for every cron route, and CRON_SECRET_EXT about to join it",
     detail:
-      "Until the store split, /api/cron/sync ran the daily chores for any CRON_SECRET holder who sent x-vercel-cron; origin/main moved them to /api/cron/daily (75aea82), so that header opens nothing now (the red team pins it). What is left: all four cron routes share cronAuthorized() in src/lib/cron-auth.ts. Lane 07's brief takes mu/phase1's src/lib/cron-auth.ts byte for byte, a different file under the same name (cronCaller, no cronAuthorized): taken whole it removes the export four routes import; folded into cronAuthorized it opens /api/cron/daily, /api/cron/store-bench and /api/cron/usage-check to cron-job.org's secret, which PLAN §5.5 forbids (EXT opens /api/cron/sync and /api/cron/health only). Today the rule is explicit (EXT is unknown to every route); the cronjobOrg cells of those three routes are the tripwire.",
-    owner: "L07 (lane 07, done on mu/pinger: cronAuthorized stays CRON_SECRET-only, cronCaller beside it opens /api/cron/sync alone); P1 (lane 12's rebase meets the same add/add on cron-auth.ts)",
+      "Until the store split, /api/cron/sync ran the daily chores for any CRON_SECRET holder who sent x-vercel-cron; origin/main moved them to /api/cron/daily (75aea82), so that header opens nothing now (the red team pins it). What is left: three cron routes (daily, store-bench, usage-check) share cronAuthorized() in src/lib/cron-auth.ts, which admits CRON_SECRET alone; /api/cron/sync and /api/cron/health call cronCaller(), which also admits CRON_SECRET_EXT. Lane 07's brief takes mu/phase1's src/lib/cron-auth.ts byte for byte, a different file under the same name (cronCaller, no cronAuthorized): taken whole it removes the export four routes import; folded into cronAuthorized it opens /api/cron/daily, /api/cron/store-bench and /api/cron/usage-check to cron-job.org's secret, which PLAN §5.5 forbids (EXT opens /api/cron/sync and /api/cron/health only). Today the rule is explicit (EXT is unknown to cronAuthorized()); the cronjobOrg cells of those three routes are the tripwire.",
+    owner: "L07 (lane 07, done on mu/pinger: cronAuthorized stays CRON_SECRET-only, cronCaller beside it opens /api/cron/sync and, since dd50003a, /api/cron/health); P1 (lane 12's rebase meets the same add/add on cron-auth.ts)",
   },
   F8: {
     title: "/home reads Rem's store before its gate",
     detail:
-      "home/page.tsx runs getHomePayload, the cooldown and capture health in one Promise.all with auth(): an anonymous request pays three store reads before the redirect (nothing ships; the cost lands on the shared store budget). Closed in Phase 1's turn (lane 12): Home's reads start after requirePageUser.",
+      "Before Phase 1 (lane 12): home/page.tsx ran getHomePayload, the cooldown and capture health in one Promise.all with auth(): an anonymous request paid three store reads before the redirect (nothing shipped; the cost landed on the shared store budget). Closed in Phase 1's turn (lane 12): Home's reads start after requirePageUser.",
     owner: "P1 (lane 12, item 6: Home's first wave behind the gate)",
   },
   F9: {
     title: "Phase 1's claims are not checked: a cookie never expires by age",
     detail:
-      "auth_time is not read, so a 31-day-old sign-in is still a session as long as the cookie keeps being renewed (F3). PLAN §5.4 bounds a session to 30 days from its sign-in. Closed by the identity check (mu/phase1): auth_time over 30 days refuses the cookie.",
+      "Before Phase 1 (lane 12): auth_time was not read, so a 31-day-old sign-in was still a session as long as the cookie kept being renewed (F3). PLAN §5.4 bounds a session to 30 days from its sign-in. Closed by the identity check (mu/phase1): auth_time over 30 days refuses the cookie.",
     owner: "P1 (lane 12: the identity check reads auth_time)",
   },
   F10: {
@@ -125,7 +125,7 @@ export const FINDINGS: Record<FindingId, { title: string; detail: string; owner:
   F11: {
     title: "Background tasks have no owner",
     detail:
-      "/api/tasks/[id] answers any session the task's full record, result included; only the random id stands in the way. Closed by mu/phase1: tasks record their owner and getTaskFor answers another user's task as missing.",
+      "Before Phase 1 (lane 12): /api/tasks/[id] answered any session the task's full record, result included; only the random id stood in the way. Closed by mu/phase1: tasks record their owner and getTaskFor answers another user's task as missing.",
     owner: "P1 (mu/phase1 built getTaskFor; lane 12 carries it)",
   },
 };
@@ -185,6 +185,14 @@ function cronCells(over: Partial<Record<Principal, Cell>> = {}, check: string = 
   return { ...cells, ...over };
 }
 
+const APPROVER_TEST_SECRET = "authz-approver-secret-0123456789abcdef";
+
+function approverCells(): Record<Principal, Cell> {
+  const rule =
+    "approverRefusal() (src/lib/approver-auth.ts) reads only `x-approver-secret`, compared with APPROVER_SECRET in constant time; no principal here carries it, and a cookie or a cron bearer is not it → 401";
+  return Object.fromEntries(PRINCIPALS.map((p) => [p, { target: "deny", rule } as Cell])) as Record<Principal, Cell>;
+}
+
 const EXT_TRIPWIRE: Cell = {
   target: "deny",
   rule: "CRON_SECRET_EXT is unknown to cronAuthorized() → 401; PLAN §5.5 keeps it out of every cron route but sync and health",
@@ -201,6 +209,15 @@ async function action(name: string, ...args: unknown[]): Promise<unknown> {
   const mod = (await import("@/app/(app)/actions")) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
   return mod[name](...args);
 }
+
+async function friendsAction(name: string, ...args: unknown[]): Promise<unknown> {
+  const mod = (await import("@/app/(app)/friends/actions")) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+  return mod[name](...args);
+}
+/** The friends actions' gate refusal: requireActionUser's own answers only. */
+const friendsActionRefused = (o: Outcome) =>
+  o.kind === "value" && (o.value as { ok?: unknown; error?: unknown; retry?: unknown } | null)?.ok === false &&
+  ((o.value as { error?: unknown }).error === "Not authenticated" || (o.value as { retry?: unknown }).retry === true);
 
 async function historyAction(name: string, ...args: unknown[]): Promise<unknown> {
   const mod = (await import("@/app/(app)/history-actions")) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
@@ -238,8 +255,9 @@ function absorbCookies(res: Response): void {
 
 /** Run the OAuth round trip as `person` (whose Spotify code the stand-in maps to them) and
  *  return the callback's response. Without `dance`, the callback arrives with no state or PKCE
- *  cookie: a replayed or injected callback URL. */
-export async function oauthCallback(person: string | null, dance = true): Promise<Response> {
+ *  cookie: a replayed or injected callback URL. `method` POST sends the same URL by POST, which
+ *  Auth.js also dispatches to its callback (it reads the query: Spotify's provider is not form_post). */
+export async function oauthCallback(person: string | null, dance = true, method: "GET" | "POST" = "GET"): Promise<Response> {
   let state = "authz-no-state";
   if (dance) {
     const token = await csrf();
@@ -252,7 +270,7 @@ export async function oauthCallback(person: string | null, dance = true): Promis
     state = new URL(loc).searchParams.get("state") ?? state;
   }
   const code = `code-${person ?? "REM"}`;
-  return authRoute("GET", `/api/auth/callback/spotify?code=${code}&state=${encodeURIComponent(state)}`);
+  return authRoute(method, `/api/auth/callback/spotify?code=${code}&state=${encodeURIComponent(state)}`);
 }
 
 const PERSON: Partial<Record<Principal, string>> = { rem: "REM", friendA: "A", friendB: "B", revoked: "R", anon: "NOTREG" };
@@ -261,12 +279,53 @@ const sessionBodyRefused = (o: Outcome) =>
   o.kind === "response" && (o.status >= 400 || o.text.trim() === "null" || o.text.trim() === "{}");
 const nowPlayingRefused = (o: Outcome) =>
   o.kind === "response" && o.status === 200 && (JSON.parse(o.text) as { playing?: unknown }).playing === null;
+// Lane 72094: Spotify's 403 under SIGNUPS=invite lands on "/?from=spotify", a refusal too.
 const callbackRefused = (o: Outcome) =>
-  o.kind === "response" && /\/login\?error=|error=/.test(o.headers.get("location") ?? "");
+  o.kind === "response" && /\/login\?error=|error=|\/\?from=spotify$/.test(o.headers.get("location") ?? "");
 /** Log out's answer to anyone: this browser signed out and sent to /signed-out. Whether it ended
  *  anything is read from Rem's session state (the entry's `watch`), not from the redirect. */
 const signedOutOnly = (o: Outcome) =>
   o.kind === "redirect" && ["/signed-out", "/login"].includes(new URL(o.to, "http://127.0.0.1:3000").pathname);
+
+// GET and POST /api/auth/session run the same session action and the same jwt callback.
+const SESSION_CELLS: Record<Principal, Cell> = {
+  ...userCells("no cookie → null"),
+  rem: { target: "allow", rule: "the cookie decodes; the session callback adds `uid`, `admin` and `error` (tokens stay off the session, SECURITY.md)" },
+  friendA: { target: "isolated", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
+  friendB: { target: "isolated", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
+  revoked: { target: "deny", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
+  staleLogout: {
+    target: "deny",
+    rule: "Log out bumped session_epoch, so the jwt callback's identity read refuses the copy (ep 0) and Auth.js clears it: no session (F3 closed in P4a)",
+    finding: "F3",
+  },
+};
+
+// GET and POST /api/auth/callback/spotify run the same OAuth callback.
+const CALLBACK_CELLS: Record<Principal, Cell> = {
+  anon: { target: "deny", rule: "a stranger off the dev-mode allowlist: /v1/me 403 → /?from=spotify (lane 72094; /login?error=SpotifyNotRegistered under SIGNUPS=owner), nothing written" },
+  rem: { target: "allow", rule: "his account_id names the admin row → the token row is written and a cookie set" },
+  friendA: {
+    target: "isolated",
+    rule: "resolveSignIn: no row for this account_id and no request cookie → AccessDenied before the token write; with an approved request's cookie and SIGNUPS=invite, the claim gives them their own uid and row (claim-signin.test.ts)",
+  },
+  friendB: {
+    target: "isolated",
+    rule: "resolveSignIn: no row for this account_id and no request cookie → AccessDenied before the token write; with an approved request's cookie and SIGNUPS=invite, the claim gives them their own uid and row (claim-signin.test.ts)",
+  },
+  revoked: { target: "deny", rule: "resolveSignIn: no row for this account_id → AccessDenied; a disabled row is refused with 'ask Rem'" },
+  vercelCron: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
+  zenbookPinger: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
+  zenbookRecorder: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
+  cronjobOrg: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
+  staleSecret: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
+  staleLogout: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
+  forged: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
+};
+// The admin page's actions (lane 71796) answer { ok: false } for a missing request too; only the
+// gate's two answers (no session, not the admin) are a refusal.
+const adminActionRefused = (o: Outcome) =>
+  o.kind === "value" && ["Not authenticated", "Not found"].includes(String((o.value as { error?: unknown } | null)?.error));
 
 // ── The entries ──────────────────────────────────────────────────────────────────────────
 export const ENTRIES: Entry[] = [
@@ -370,7 +429,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/playlists/[id]/tracks/route.ts",
     kind: "route",
     gate: "const user = await requireRouteUser();",
-    does: "reads one playlist's snapshot from Spotify with Rem's grant; re-fetches and rewrites its cached tracks when changed",
+    does: "reads one playlist's snapshot from Spotify with Rem's grant; re-fetches and rewrites its cached tracks when changed, or when the client sends no snapshot or Spotify reports none",
     cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
     invoke: async () =>
       (await route("@/app/api/playlists/[id]/tracks/route", "POST")())(
@@ -383,7 +442,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/playlists/sync/route.ts",
     kind: "route",
     gate: "const user = await requireRouteUser();",
-    does: "starts a full library scan with Rem's grant as a background task; rewrites playlists, playlist_tracks, saved_tracks",
+    does: "starts a full library scan with Rem's grant as a background task, unless a Spotify cooldown is live, the store synced within 2 h, or the budget is in freeze with a store synced before (each answered as skipped); rewrites playlists, playlist_tracks, saved_tracks",
     cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
     invoke: async () => (await route("@/app/api/playlists/sync/route", "POST")())(),
   },
@@ -429,6 +488,39 @@ export const ENTRIES: Entry[] = [
     }),
     invoke: async () => (await route("@/app/api/cron/daily/route", "GET")())(request("/api/cron/daily")),
   },
+  // The approver (lane 71775): the Zenbook's approver holds APPROVER_SECRET, which no principal
+  // here carries; `before` sets it so each call meets the header check (401), not the unset 503.
+  // The right-secret path, the 503 and what the answer holds: lane71775-approver-api.test.ts.
+  {
+    id: "GET /api/admin/requests",
+    reaches: false,
+    file: "src/app/api/admin/requests/route.ts",
+    kind: "route",
+    gate: "const refused = approverRefusal(req);",
+    does: "the approver's list: the join requests in one state, as their id, name, e-mail, time and state; no users, token or listening row",
+    cells: approverCells(),
+    before: async () => {
+      process.env.APPROVER_SECRET = APPROVER_TEST_SECRET;
+    },
+    invoke: async () => (await route("@/app/api/admin/requests/route", "GET")())(request("/api/admin/requests?state=pending")),
+  },
+  {
+    id: "POST /api/admin/requests/[id]",
+    reaches: false,
+    file: "src/app/api/admin/requests/[id]/route.ts",
+    kind: "route",
+    gate: "const refused = approverRefusal(req);",
+    does: "the approver's move on one join request (allowlisted, allowlist_blocked, approve, which provisions the friend's database; rem_ok and reject only under APPROVAL_CHANNEL email); answers the request's id and state",
+    cells: approverCells(),
+    before: async () => {
+      process.env.APPROVER_SECRET = APPROVER_TEST_SECRET;
+    },
+    invoke: async () =>
+      (await route("@/app/api/admin/requests/[id]/route", "POST")())(
+        request("/api/admin/requests/aaaaaaaaaaaa", { method: "POST", body: { action: "rem_ok" } }),
+        params({ id: "aaaaaaaaaaaa" }),
+      ),
+  },
   {
     id: "GET /api/cron/store-bench",
     reaches: false,
@@ -445,13 +537,34 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/cron/health/route.ts",
     kind: "route",
     gate: "if (!cronCaller(req.headers.get(\"authorization\"))) {",
-    does: "the hourly health check: the owner's capture health, the daily stamp, the pace verdict, isolation events; replies ok/reasons/unchecked and nothing about anyone's listening",
-    cells: cronCells({
-      vercelCron: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET (src/lib/cron-auth.ts)" },
-      zenbookPinger: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET (src/lib/cron-auth.ts)" },
-      cronjobOrg: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET_EXT opens this route and /api/cron/sync only (PLAN §5.5)" },
-    }),
+    does: "the hourly health check: the owner's capture health, the daily stamp, the pace verdict, isolation events, the budget mode and the CPU meter's last write; replies ok/reasons/unchecked and nothing about anyone's listening",
+    cells: cronCells(
+      {
+        vercelCron: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET (src/lib/cron-auth.ts)" },
+        zenbookPinger: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET (src/lib/cron-auth.ts)" },
+        cronjobOrg: { target: "allow", rule: "cronCaller(): Bearer $CRON_SECRET_EXT opens this route and /api/cron/sync only (PLAN §5.5)" },
+      },
+      R.cronCaller,
+    ),
     invoke: async () => (await route("@/app/api/cron/health/route", "GET")())(request("/api/cron/health")),
+  },
+  {
+    id: "POST /api/cron/lease",
+    reaches: false,
+    file: "src/app/api/cron/lease/route.ts",
+    kind: "route",
+    gate: "if (!deps.authorized(authorization)) return { status: 401",
+    gateFile: "src/lib/tick-lease.ts",
+    does: "the Zenbook tick worker's credential lease (lane 71797): a 2-hour store token and the asked users' current access tokens, never a refresh token; only users the claim's rule leases; every call logged",
+    cells: cronCells(
+      {
+        vercelCron: { target: "deny", rule: "leaseAuthorized(): CRON_SECRET never opens the lease → 401" },
+        zenbookPinger: { target: "deny", rule: "leaseAuthorized(): CRON_SECRET never opens the lease → 401" },
+        cronjobOrg: { target: "deny", rule: "leaseAuthorized(): CRON_SECRET_EXT never opens the lease → 401" },
+      },
+      "leaseAuthorized() (src/lib/cron-auth.ts) reads only `Authorization: Bearer $TICK_SECRET`, timing-safe, unset or equal to a cron secret matching nobody",
+    ),
+    invoke: async () => (await route("@/app/api/cron/lease/route", "POST")())(request("/api/cron/lease", { method: "POST", body: {} })),
   },
   {
     id: "POST /api/cron/probe",
@@ -473,7 +586,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/join/route.ts",
     kind: "route",
     gate: null,
-    does: "the request form's POST: stores one request (e-mail, name, terms version) in the app database through createJoinRequest and sets the signed request cookie; 303 back to /join",
+    does: "the request form's POST: stores one request (e-mail, name, terms version) in the app database through createJoinRequest and sets the signed request cookie; 303 back to /join; a cross-site post gets 403 with nothing read or stored, and an address that already has an open request gets the same 303 with a decoy cookie that names no request (lane 71760), unless the browser's own signed cookie already names that address's request, which it keeps (lane 72094 review); every post carrying a valid cookie first reads that one request (requestState)",
     cells: publicCells("public: a friend's first visit, no session; createJoinRequest bounds it in SQL and SIGNUPS=owner shuts it; it creates no database and reads no user data"),
     invoke: async () =>
       (await route("@/app/api/join/route", "POST")())(
@@ -503,20 +616,27 @@ export const ENTRIES: Entry[] = [
     gate: "async session({ session, token }) {",
     gateFile: "src/lib/auth.ts",
     does: "answers the cookie's own session (name, email, expiry, error; never a token) and re-issues the cookie with a fresh 30 days",
-    cells: {
-      ...userCells("no cookie → null"),
-      rem: { target: "allow", rule: "the cookie decodes; the session callback adds `uid`, `admin` and `error` (tokens stay off the session, SECURITY.md)" },
-      friendA: { target: "isolated", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
-      friendB: { target: "isolated", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
-      revoked: { target: "deny", rule: "the jwt callback's identity check refuses a uid that is not OWNER_UID → no session (null)" },
-      staleLogout: {
-        target: "deny",
-        rule: "Log out bumped session_epoch, so the jwt callback's identity read refuses the copy (ep 0) and Auth.js clears it: no session (F3 closed in P4a)",
-        finding: "F3",
-      },
-    },
+    cells: SESSION_CELLS,
     refused: sessionBodyRefused,
     invoke: async () => authRoute("GET", "/api/auth/session"),
+  },
+  {
+    id: "POST /api/auth/session",
+    reaches: false,
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: "async session({ session, token }) {",
+    gateFile: "src/lib/auth.ts",
+    does: "Auth.js's session update (CSRF-checked): the jwt callback takes no `trigger` and drops the posted data, so it answers and re-issues exactly as GET /api/auth/session does",
+    cells: SESSION_CELLS,
+    refused: sessionBodyRefused,
+    invoke: async () => {
+      const token = await csrf();
+      return authRoute("POST", "/api/auth/session", {
+        body: JSON.stringify({ csrfToken: token, data: { uid: "authz-posted" } }),
+        headers: { "content-type": "application/json" },
+      });
+    },
   },
   {
     id: "GET /api/auth/csrf",
@@ -535,6 +655,51 @@ export const ENTRIES: Entry[] = [
     does: "lists the configured provider (Spotify)",
     cells: publicCells("public: provider metadata"),
     invoke: async () => authRoute("GET", "/api/auth/providers"),
+  },
+  {
+    id: "GET /api/auth/signin",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: null,
+    does: "redirects to /login with the callbackUrl (pages.signIn, src/lib/auth.ts); reads and writes nothing",
+    cells: publicCells("public: a redirect to the sign-in page"),
+    invoke: async () => authRoute("GET", "/api/auth/signin"),
+  },
+  {
+    id: "GET /api/auth/signout",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: null,
+    does: "renders Auth.js's sign-out confirmation page (no signOut page is configured), whose form posts to POST /api/auth/signout; reads and writes nothing",
+    cells: publicCells("public: static HTML; the sign-out itself is the CSRF-checked POST"),
+    invoke: async () => authRoute("GET", "/api/auth/signout"),
+  },
+  {
+    id: "GET /api/auth/error",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: null,
+    does: "redirects to /login?error=<code> (pages.error, src/lib/auth.ts); reads and writes nothing",
+    cells: publicCells("public: a redirect to the sign-in page with the error code"),
+    invoke: async () => authRoute("GET", "/api/auth/error?error=AccessDenied"),
+  },
+  {
+    id: "GET /api/auth/verify-request",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: null,
+    does: "renders Auth.js's check-your-email page (no verifyRequest page is configured; the app has no email provider); reads and writes nothing",
+    cells: publicCells("public: static HTML"),
+    invoke: async () => authRoute("GET", "/api/auth/verify-request"),
+  },
+  {
+    id: "GET /api/auth/webauthn-options",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    gate: null,
+    does: "no WebAuthn provider is configured, so Auth.js answers every caller with a redirect to /login?error=Configuration; reads and writes nothing",
+    cells: publicCells("public: the configuration error, the same for everyone"),
+    invoke: async () => authRoute("GET", "/api/auth/webauthn-options"),
   },
   {
     id: "POST /api/auth/signin/spotify",
@@ -558,30 +723,26 @@ export const ENTRIES: Entry[] = [
     gate: "const o = await resolveSignIn(profile ?? {}, Date.now(), rid);",
     gateFile: "src/lib/auth.ts",
     does: "finishes OAuth: exchanges the code, reads /v1/me uncached-by-design, runs signIn (the app database by account_id, under SIGNUPS), writes the token row, sets the session cookie",
-    cells: {
-      anon: { target: "deny", rule: "a stranger off the dev-mode allowlist: /v1/me 403 → /login?error=SpotifyNotRegistered, nothing written" },
-      rem: { target: "allow", rule: "his account_id names the admin row → the token row is written and a cookie set" },
-      friendA: {
-        target: "isolated",
-        rule: "resolveSignIn: no row for this account_id and no request cookie → AccessDenied before the token write; with an approved request's cookie and SIGNUPS=invite, the claim gives them their own uid and row (claim-signin.test.ts)",
-      },
-      friendB: {
-        target: "isolated",
-        rule: "resolveSignIn: no row for this account_id and no request cookie → AccessDenied before the token write; with an approved request's cookie and SIGNUPS=invite, the claim gives them their own uid and row (claim-signin.test.ts)",
-      },
-      revoked: { target: "deny", rule: "resolveSignIn: no row for this account_id → AccessDenied; a disabled row is refused with 'ask Rem'" },
-      vercelCron: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
-      zenbookPinger: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
-      zenbookRecorder: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
-      cronjobOrg: { target: "deny", rule: "a callback with no state or PKCE cookie → Auth.js InvalidCheck → /login?error=" },
-      staleSecret: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
-      staleLogout: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
-      forged: { target: "deny", rule: "a replayed callback URL with Rem's code but no state cookie → InvalidCheck" },
-    },
+    cells: CALLBACK_CELLS,
     refused: callbackRefused,
     invoke: async (p) => {
       const person = PERSON[p];
       return person ? oauthCallback(person) : oauthCallback("REM", false);
+    },
+  },
+  {
+    id: "POST /api/auth/callback/spotify",
+    file: "src/app/api/auth/[...nextauth]/route.ts",
+    kind: "auth",
+    // the same signIn as the GET, production's resolveSignIn (lane 71710; main gated on isOwnerSignIn)
+    gate: "const o = await resolveSignIn(profile ?? {}, Date.now(), rid);",
+    gateFile: "src/lib/auth.ts",
+    does: "the GET callback by POST: Auth.js runs the same callback on the URL's code and state (Spotify's provider is not form_post), with the same signIn, token write and cookie",
+    cells: CALLBACK_CELLS,
+    refused: callbackRefused,
+    invoke: async (p) => {
+      const person = PERSON[p];
+      return person ? oauthCallback(person, true, "POST") : oauthCallback("REM", false, "POST");
     },
   },
   {
@@ -614,7 +775,7 @@ export const ENTRIES: Entry[] = [
     id: "action logout",
     file: "src/app/(app)/actions.ts",
     kind: "action",
-    gate: "await logOutFrom(gateFromSession(await auth()));",
+    gate: "await logOutFrom(logOutGate(await auth()));",
     does: "bumps the gated user's session_epoch and deletes their token row (account.ts, awaited), then this browser's cookie; /signed-out",
     cells: (() => {
       const refused: Cell = {
@@ -654,8 +815,8 @@ export const ENTRIES: Entry[] = [
         target: "deny",
         rule: "decision 21 as ruled: nothing deletes Rem's data; disconnect() refuses the admin before the deletion job, with the word typed and a fresh sign-in",
       },
-      friendA: { target: "isolated", rule: "a friend's own account only (the job refuses any row but `lb-u-<uid>` for the caller's uid); no row in the harness, so refused" },
-      friendB: { target: "isolated", rule: "a friend's own account only (the job refuses any row but `lb-u-<uid>` for the caller's uid); no row in the harness, so refused" },
+      friendA: { target: "isolated", rule: "a friend's own account only (the job takes only the caller's uid's databases, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>`); the harness runs SIGNUPS=owner, so the identity read refuses the cookie" },
+      friendB: { target: "isolated", rule: "a friend's own account only (the job takes only the caller's uid's databases, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>`); the harness runs SIGNUPS=owner, so the identity read refuses the cookie" },
     }),
     watch: remSessionState,
     invoke: async () => {
@@ -682,7 +843,6 @@ export const ENTRIES: Entry[] = [
       ["addToQueueAction", "adds a track to Rem's playback queue", ["spotify:track:rem-t1"]],
       ["playTrackAction", "starts a track on Rem's active device", ["spotify:track:rem-t1"]],
       ["playFromPlaylistAction", "starts a playlist at a track on Rem's device", [REM_PLAYLIST, "spotify:track:rem-t1"]],
-      ["playPlaylistAction", "starts a playlist on Rem's device", [REM_PLAYLIST]],
       ["saveToLikedAction", "saves a track to Rem's Liked Songs", ["rem-t1"]],
       ["removeFromPlaylistAction", "removes a track from one of Rem's playlists; rewrites the cached copy", [REM_PLAYLIST, "spotify:track:rem-t1", 0]],
       ["playerSetPlayingAction", "pauses or resumes Rem's playback", [true]],
@@ -708,16 +868,15 @@ export const ENTRIES: Entry[] = [
     gate: "const user = await requireActionUser();",
     does: "dedupes a playlist into a new one on Rem's account (and a backup); takes a clean:<id> lock; a background reconcile task",
     cells: userCells("requireActionUser: no session → { ok: false } before any read"),
+    // Clean refuses until the library's first full scan has stamped library_synced_at (lane 71740
+    // A7), and the seed leaves the library stale on purpose, so this entry stamps Rem's before the
+    // snapshot: an allowed call then reaches Clean's work, as it does for the real Rem.
+    before: async () => {
+      const db = await import("@/lib/db");
+      const { mintUid } = await import("@/lib/identity");
+      await db.forUserAt(mintUid(OWNER_UID as string), "lazyboy").setLibrarySyncedAt();
+    },
     invoke: async () => action("startCleanAction", REM_PLAYLIST),
-  },
-  {
-    id: "action deletePlaylistAction",
-    file: "src/app/(app)/actions.ts",
-    kind: "action",
-    gate: "const user = await requireActionUser();",
-    does: "unfollows a playlist on Rem's account and deletes it from the store",
-    cells: userCells("requireActionUser: no session → { ok: false } before any read"),
-    invoke: async () => action("deletePlaylistAction", REM_PLAYLIST),
   },
   {
     id: "action trackMenuAction",
@@ -745,7 +904,7 @@ export const ENTRIES: Entry[] = [
       kind: "action",
       gate: "const user = await requireActionUser();",
       does,
-      cells: userCells("gated(): requireActionUser refused → an empty answer before any read"),
+      cells: userCells("gatedRead(): requireActionUser refused → an empty answer before any read"),
       invoke: async () => historyAction(name, ...(args as readonly unknown[])),
     }),
   ),
@@ -792,12 +951,60 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(app)/usage/page.tsx",
     kind: "page",
     gate: "if (!user.admin) notFound();",
-    does: "renders the admin's page: per-page timings, the rows-read ledger, the Spotify call breakdown, capture health",
+    does: "renders the admin's page: capture health, the budget, per-page timings, the Spotify call breakdown, the recently-played quota, the rows-read ledger",
     cells: userCells("requirePageUser: no session → redirect('/login') before any read", {
       friendA: { target: "deny", rule: "requirePageUser refuses a uid that is not OWNER_UID; past it, /usage is the admin's (notFound() otherwise)" },
       friendB: { target: "deny", rule: "requirePageUser refuses a uid that is not OWNER_UID; past it, /usage is the admin's (notFound() otherwise)" },
     }),
     invoke: async () => (await import("@/app/(app)/usage/page")).default(),
+  },
+  // Lane 71796 (A1): Rem's decisions on join requests, behind his session and the admin flag.
+  {
+    id: "page /admin/requests",
+    reaches: false,
+    file: "src/app/(app)/admin/requests/page.tsx",
+    kind: "page",
+    gate: "if (!user.admin) notFound();",
+    does: "renders the admin's list of open join requests (name, e-mail, state) with Approve, Added and Decline",
+    cells: userCells("requirePageUser: no session → redirect('/login') before any read", {
+      friendA: { target: "deny", rule: "requirePageUser refuses a uid that is not OWNER_UID; past it, /admin/requests is the admin's (notFound() otherwise)" },
+      friendB: { target: "deny", rule: "requirePageUser refuses a uid that is not OWNER_UID; past it, /admin/requests is the admin's (notFound() otherwise)" },
+    }),
+    invoke: async () => (await import("@/app/(app)/admin/requests/page")).default(),
+  },
+  {
+    id: "action decideRequestAction",
+    reaches: false,
+    file: "src/app/(app)/admin/requests/actions.ts",
+    kind: "action",
+    gate: "if (!gate.admin) return { ok: false, error: \"Not found\" };",
+    does: "Rem's Approve, Added or Decline on one join request (admin-requests.ts); Added provisions the friend's database as the approval does",
+    cells: userCells("the session gate refuses → { ok: false } before anything is read", {
+      friendA: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
+      friendB: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
+    }),
+    refused: adminActionRefused,
+    invoke: async () => {
+      const mod = await import("@/app/(app)/admin/requests/actions");
+      return mod.decideRequestAction("aaaaaaaaaaaa", "decline");
+    },
+  },
+  {
+    id: "action joinLinkAction",
+    reaches: false,
+    file: "src/app/(app)/admin/requests/actions.ts",
+    kind: "action",
+    gate: "if (!gate.admin) return { ok: false, error: \"Not found\" };",
+    does: "a join link for one approved, unclaimed request (admin-requests.ts mintJoinLink): its hash replaces the request's join_hash; answers the link's path",
+    cells: userCells("the session gate refuses → { ok: false } before anything is read", {
+      friendA: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
+      friendB: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
+    }),
+    refused: adminActionRefused,
+    invoke: async () => {
+      const mod = await import("@/app/(app)/admin/requests/actions");
+      return mod.joinLinkAction("aaaaaaaaaaaa");
+    },
   },
   {
     id: "page /disconnect",
@@ -813,13 +1020,45 @@ export const ENTRIES: Entry[] = [
   },
   {
     id: "page /friends",
+    reaches: false,
     file: "src/app/(app)/friends/page.tsx",
     kind: "page",
-    gate: null,
-    does: "a constant placeholder; no data, no session read (prerendered)",
-    cells: publicCells("a constant with no data (page comment); reached through the (app) layout, which redirects a missing session"),
+    gate: "const { uid } = await requirePageUser();",
+    does: "reads the gated user's own friend rows (their pairs, code, Do not disturb, songs sent and received; app-db readFriendsView); nothing of a friend's library",
+    cells: userCells("requirePageUser: no session → redirect('/login') before any read"),
     invoke: async () => (await import("@/app/(app)/friends/page")).default(),
   },
+  // Server actions: friends/actions.ts (docs/FRIENDS.md §5). Only the gate's answer counts as a
+  // refusal: past the gate, SIGNUPS=owner (the harness) answers "Friends are off right now." or
+  // "You're not linked with this person.", the cross-user gate's own refusals, which
+  // friends-cross.test.ts covers with three linked and unlinked users.
+  ...(
+    [
+      ["createFriendCodeAction", "replaces the gated user's friend code (its keyed hash) under SIGNUPS=invite", ["Rem"]],
+      ["redeemFriendCodeAction", "a pending link from the gated user to a code's maker, under SIGNUPS=invite", ["0123456789", "Rem"]],
+      ["answerFriendAction", "accepts (with the asker's number) or declines a request made to the gated user", ["bbbbbbbbbbbb", "4071"]],
+      ["removeFriendAction", "deletes the gated user's pair with another and the songs queued between them", ["bbbbbbbbbbbb"]],
+      ["setDoNotDisturbAction", "the gated user's own friend_prefs row; on drops songs held for them", [true]],
+      ["compareLibrariesAction", "cross.ts: the diff of the gated user's library and a linked friend's", ["bbbbbbbbbbbb"]],
+      ["friendPlaylistsAction", "cross.ts: a linked friend's owned playlists' names and counts, and the gated user's", ["bbbbbbbbbbbb"]],
+      ["comparePlaylistsAction", "cross.ts: the diff of one of the gated user's playlists and one a linked friend owns", ["bbbbbbbbbbbb", REM_PLAYLIST, "b-pl"]],
+      ["saveFriendDiffAction", "cross.ts recomputes a diff; creates a playlist on the gated user's account", ["bbbbbbbbbbbb", { kind: "library" }, "onlyTheirs", "x"]],
+      ["queueForFriendAction", "cross.ts: one of the gated user's songs held for a linked friend, sent with the friend's stored token", ["bbbbbbbbbbbb", { uri: "spotify:track:rem-t1", title: "t", artist: "a" }]],
+      ["linkedFriendsAction", "the gated user's linked friends' uids and names", []],
+    ] as const
+  ).map(
+    ([name, does, args]): Entry => ({
+      id: `action ${name}`,
+      file: "src/app/(app)/friends/actions.ts",
+      kind: "action",
+      gate: "const user = await requireActionUser();",
+      reaches: false,
+      does,
+      cells: userCells("requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read"),
+      refused: friendsActionRefused,
+      invoke: async () => friendsAction(name, ...(args as readonly unknown[])),
+    }),
+  ),
   {
     id: "layout (app)",
     reaches: false,
@@ -829,6 +1068,15 @@ export const ENTRIES: Entry[] = [
     does: "renders the chrome with the session's name and image and the uid for the browser's storage names; not a gate for its pages (SECURITY.md)",
     cells: userCells("requirePageUser: no session → redirect('/login')"),
     invoke: async () => (await import("@/app/(app)/layout")).default({ children: null }),
+  },
+  {
+    id: "page /",
+    file: "src/app/page.tsx",
+    kind: "page",
+    gate: "const g = await requireUser();",
+    does: "redirects to /home; for a browser waiting to be let in (a request cookie, or back from Spotify's 403 or a refused form), its sign-up screen after the gate: the form, the waiting lines, the approved sign-in or the declined line, reading only the request its own signed cookie names (lane 72094)",
+    cells: publicCells("public: no principal here holds a request cookie, so each gets the redirect to /home and nothing is read; a waiting browser's screen reads only its own request, after requireUser sends a live session to /home"),
+    invoke: async () => (await import("@/app/page")).default({ searchParams: Promise.resolve({}) }),
   },
   {
     id: "page /login",
@@ -844,8 +1092,8 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(auth)/join/page.tsx",
     kind: "page",
     gate: null,
-    does: "PLAN §12.6's text and the request form, or, with a request cookie, where that request stands; the closed notice under SIGNUPS=owner",
-    cells: publicCells("public: a friend's first visit; it reads only the request its own signed cookie names, and the count of places held (seatsHeld, no row)"),
+    does: "redirects to / (with a form refusal's ?error= when / has a line for it); reads nothing (lane 72094)",
+    cells: publicCells("public: a redirect, no read"),
     invoke: async () => (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve({}) }),
   },
   {
@@ -853,8 +1101,8 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(auth)/signed-out/page.tsx",
     kind: "page",
     gate: null,
-    does: "the page after Log out: recording stopped, how to resume; clears this browser's stores",
-    cells: publicCells("public: static text, no session or reads"),
+    does: "the page after Log out: recording stopped, how to resume; clears this browser's stores; a live session is sent on to /home",
+    cells: publicCells("public: static text, no reads of user data (a live session is sent on to /home, lane 71786 F8)"),
     invoke: async () => (await import("@/app/(auth)/signed-out/page")).default(),
   },
   {
@@ -862,8 +1110,8 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(auth)/disconnected/page.tsx",
     kind: "page",
     gate: null,
-    does: "the page after Disconnect: remove the app at spotify.com/account/apps; clears this browser's stores",
-    cells: publicCells("public: static text, no session or reads"),
+    does: "the page after Disconnect: remove the app at spotify.com/account/apps; clears this browser's stores; a live session is sent on to /home",
+    cells: publicCells("public: static text, no reads of user data (a live session is sent on to /home, lane 71786 F8)"),
     invoke: async () => (await import("@/app/(auth)/disconnected/page")).default(),
   },
   {

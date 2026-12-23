@@ -35,6 +35,26 @@ export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promis
  *  should sit behind a log write to a frozen host. */
 export type StoreFetchOptions = { attempts?: number; attemptTimeoutMs?: number };
 
+// The tick worker on the Zenbook (ops/zenbook-tick, lane 71797) holds no static store token: it
+// leases a 2-hour one from Vercel (/api/cron/lease) and hands a reader of it in here, asked at
+// each attempt, so a lease renewed during the ladder is the one sent. Never set on Vercel, where
+// createClient's authToken (TURSO_AUTH_TOKEN) stands as before.
+type StoreAuth = (url: string) => string | null;
+const authHook = globalThis as unknown as { __lbStoreAuth?: StoreAuth };
+
+/** The worker's store credential: a bearer per store URL, or null to send none. */
+export function setStoreAuth(f: StoreAuth | null): void {
+  authHook.__lbStoreAuth = f ?? undefined;
+}
+
+function withStoreAuth(headers: Headers, url: string): Headers {
+  const token = authHook.__lbStoreAuth?.(url);
+  if (!token) return headers;
+  const h = new Headers(headers);
+  h.set("authorization", `Bearer ${token}`);
+  return h;
+}
+
 /** Build the store fetch. `doFetch` is injected so the retry ladder can be tested without a
  *  network (tests/store-fetch.test.ts); production passes nothing and gets global fetch. */
 export function makeStoreFetch(
@@ -54,14 +74,16 @@ export function makeStoreFetch(
     // and attempts 2-3 rejected instantly, making the gateway-retry ladder unreachable
     // (wave-3 adversarial review, M1). Every other outbound fetch in the repo carries a
     // timeout; this one carries EVERY store query — a funnel that accepts and stalls used to
-    // hang the render to the platform timeout. Caller-supplied signals win.
+    // hang the render to the platform timeout. Caller-supplied signals win. A signal carried
+    // by a Request input (req.signal follows it) aborts the attempt alongside the timeout
+    // (finding 70929-1); a Request built without one has a signal that never aborts.
     const send = () =>
       doFetch(req.url, {
         method: req.method,
-        headers,
+        headers: withStoreAuth(headers, req.url),
         body,
         redirect: req.redirect,
-        signal: init?.signal ?? AbortSignal.timeout(attemptTimeoutMs),
+        signal: init?.signal ?? AbortSignal.any([req.signal, AbortSignal.timeout(attemptTimeoutMs)]),
       });
 
     // Some Vercel invocations intermittently fail to RESOLVE the funnel hostname

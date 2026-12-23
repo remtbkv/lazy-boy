@@ -7,7 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createClient } from "@libsql/client";
-import { deleteTelemetryRows, TELEMETRY_SQL } from "../src/lib/deletion.ts";
+import { deleteTelemetryRows, readOwner, TELEMETRY_SQL } from "../src/lib/deletion.ts";
 import { makeStoreFetch } from "../src/lib/store-fetch.ts";
 
 export const API = "https://api.turso.tech/v1";
@@ -43,11 +43,22 @@ export function platform(deps, org = deps.env.TURSO_ORG || ORG) {
     return { status: res.status, json };
   };
   return {
+    // Only a 404 is "no such database", which the deletion job passes over; a 200 that does not carry
+    // the database (a cut or non-JSON body) throws, as the runtime's userDatabaseOwner does.
     async database(name) {
       const r = await call("GET", `/databases/${name}`);
       if (r.status === 404) return null;
-      if (r.status !== 200) throw new Error(`GET database ${name}: ${r.status} ${r.json.error ?? ""}`);
+      if (r.status !== 200 || !r.json.database?.Hostname) throw new Error(`GET database ${name}: ${r.status} ${r.json.error ?? ""}`);
       return r.json.database;
+    },
+    // An entry without its `Name` names no database, so it throws, as a failed list does.
+    async names() {
+      const r = await call("GET", "/databases");
+      if (r.status !== 200 || !Array.isArray(r.json.databases)) throw new Error(`list databases: ${r.status} ${r.json.error ?? ""}`);
+      return r.json.databases.map((d) => {
+        if (typeof d?.Name !== "string") throw new Error(`list databases: an entry without a Name`);
+        return d.Name;
+      });
     },
     async create(name) {
       const r = await call("POST", "/databases", { name, group: GROUP });
@@ -55,7 +66,7 @@ export function platform(deps, org = deps.env.TURSO_ORG || ORG) {
       return r.json.database;
     },
     async destroy(name) {
-      if (!/^lb-u-[a-z2-7]{12}$/.test(name)) throw new Error(`refusing to destroy ${name}: only a friend's lb-u-<uid>`);
+      if (!/^lb-u-[a-z2-7]{12}(-r[0-9]{1,3})?$/.test(name)) throw new Error(`refusing to destroy ${name}: only a friend's lb-u-<uid> or its restore's lb-u-<uid>-r<N>`);
       const r = await call("DELETE", `/databases/${name}`);
       if (r.status !== 200 && r.status !== 404) throw new Error(`destroy ${name}: ${r.status}`);
     },
@@ -96,14 +107,12 @@ export async function appendLifecycle(tele, e) {
 export function macDeletionDeps(deps, plat, app, tele, by) {
   return {
     exec: async (stmts) => (await app.batch(stmts, "write")).map((r) => ({ rows: r.rows, rowsAffected: r.rowsAffected })),
+    databases: () => plat.names(),
     ownerOf: async (name) => {
       const c = await openByName(deps, plat, name);
       if (!c) return null;
       try {
-        const r = await c.execute("SELECT value FROM meta WHERE key = 'owner_uid'");
-        return r.rows[0] ? String(r.rows[0].value) : "";
-      } catch {
-        return "";
+        return await readOwner((sql) => c.execute(sql));
       } finally {
         c.close();
       }

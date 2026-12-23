@@ -37,6 +37,13 @@ function dayLabel(day: string): string {
   });
 }
 
+/** The UTC calendar day before `day` (both `YYYY-MM-DD`), or "" when `day` does not parse,
+ *  which ends a gap fill instead of throwing. */
+function utcDayBefore(day: string): string {
+  const t = Date.parse(`${day}T00:00:00Z`);
+  return Number.isNaN(t) ? "" : new Date(t - 86_400_000).toISOString().slice(0, 10);
+}
+
 /** Rows per call, at the precision the figure earns: the big modeled paths are five digits
  *  and a decimal is noise, the small ones (~2 rows a call) are all decimal. */
 function perCall(rows: number, calls: number): string {
@@ -71,7 +78,19 @@ export function LedgerDays({ ledger }: { ledger: LedgerRow[] }) {
       // out of the day's modeled total — the same split ledgerDayModeledTotal makes in SQL.
       if (!r.reader.startsWith("_")) last.modeledTotal += r.modeledRows;
     }
-    return buckets;
+    // A UTC day with no rows is still a day: it gets an empty page, so the pager walks calendar
+    // days and `days[index + 1]` is the day before, a zero day when nothing was recorded on it.
+    const filled: DayBucket[] = [];
+    for (const b of buckets) {
+      const newer = filled[filled.length - 1];
+      if (newer) {
+        for (let d = utcDayBefore(newer.day); d > b.day; d = utcDayBefore(d)) {
+          filled.push({ day: d, byReader: new Map(), modeledTotal: 0 });
+        }
+      }
+      filled.push(b);
+    }
+    return filled;
   }, [ledger]);
 
   // Any reader the ledger holds that read-costs.ts doesn't name yet — a path instrumented
@@ -151,7 +170,7 @@ export function LedgerDays({ ledger }: { ledger: LedgerRow[] }) {
             >
               <ChevronLeft className="size-4" />
             </button>
-            <span className="w-10 text-center font-mono text-[11px] tabular-nums text-muted-foreground">
+            <span className="w-10 text-center font-mono text-[11px] sm:text-[0.6875rem] tabular-nums text-muted-foreground">
               {index + 1}/{days.length}
             </span>
             <button

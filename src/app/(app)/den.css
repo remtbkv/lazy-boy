@@ -1,6 +1,7 @@
 /* App skin — scoped entirely under #den-root so the main app's tokens/styles are
-   untouched. Cool-neutral "ink" palette (Rem's pick). Green stays semantic: green =
-   alive/now (played today, syncing, live). */
+   untouched. Cool-neutral "ink" palette (Rem's pick). The amber accent stays semantic: accent =
+   playing now (the phone's now-playing ring, the current song's row in a track list), plus the
+   active sort's mark in sort-menu's legacy (non-split) mode and, through --ring, focus outlines. */
 
 /* ---- Phone density -----------------------------------------------------------------
    On a phone the whole skin runs at 85% scale (Rem, 2026-08-12: 75% read as too small on
@@ -20,6 +21,41 @@
   .thin-scroll::-webkit-scrollbar {
     display: none;
   }
+}
+
+/* ---- Big screens ---------------------------------------------------------------------
+   Rem, Dec 22: a 13" laptop (about 1470 px wide) is right as it is, a 15" (about 1710) "a little
+   small", a 27" monitor (about 2560) "definitely looks too small". From 1480 px the root
+   font-size grows with the window, 4 px per 920 px, and stops at 125% from 2400 px: about 106% on
+   a 15", 112% on a 24", 125% on a 27". The root font-size scales every rem size together (type,
+   paddings, control heights, art, the column's max-width), so each width shows the 13" layout,
+   larger. Sizes the phone keeps in px (its 85% root above must not shrink them) carry an sm: rem
+   twin in their components, so they grow here too. Media queries still read the browser's 16 px,
+   so no breakpoint moves. CSS zoom on <html> was tried first and dropped: it scales 100dvh as
+   well, and Home and Friends ran taller than the window on a 27". */
+@media (min-width: 1480px) {
+  html:has(#den-root) {
+    /* The height term keeps a short, wide window (a 2560x1080 ultrawide) from scaling up as if
+       it were a 27": Home is held to the window's height, so a bigger font there only shrinks
+       the song list. Laptop and 16:9 monitor windows are tall enough that width decides. */
+    font-size: clamp(100%, min(calc(100% + (100vw - 1480px) / 230), calc(100% + (100vh - 760px) / 125)), 125%);
+  }
+}
+
+/* A 24" monitor (about 1920 px) gets a wider column, 72rem, so Home's day strip shows one more
+   day and the song table gets room. max-w-5xl reads --container-5xl, so one variable widens
+   every page and the header together. */
+@media (min-width: 118.75rem) {
+  #den-root {
+    --container-5xl: 72rem;
+  }
+}
+
+/* The search pill's unit: 1rem until the root passes about 17 px (a 15" laptop), then a
+   quarter of the root's growth (18 px on a 27"). Rem: bigger, "up to the 15" size", little
+   after. */
+html:has(#den-root) {
+  --pill-u: min(1rem, calc(0.25rem + 13px));
 }
 
 /* iOS paints the status-bar / Dynamic Island area (and rubber-band overscroll) with the
@@ -66,9 +102,11 @@ html:has(#den-root) body {
    fit — which shifts everything to its right as songs change. We pin the
    title/artist box to a constant width (long titles clip / scroll on hover, short ones
    don't shrink the slot) and kill the width transition. The chip's inner markup is
-   [art span][text span] inside a button; the text span is the second/last one. */
-.den-np button > span:last-child {
-  width: 158px !important; /* 10% off the previous 176px (11rem), rounded to a whole pixel */
+   [art span][text span] inside a button (touch) or a link to the song on Spotify (pointer,
+   71779 C2); the text span is the second/last one. */
+.den-np button > span:last-child,
+.den-np a > span:last-child {
+  width: 9.875rem !important; /* 158px at 16px: 10% off the previous 176px (11rem), rounded to a whole pixel; rem so it grows with the chip's text on big screens */
   transition: none !important;
 }
 
@@ -87,7 +125,7 @@ html:has(#den-root) body {
    card padding ever changes, this is the single place to re-derive. The table's RIGHT edge is
    untouched, so "From" stays flush with the All-time card. */
 #den-root {
-  --day-text-inset: 22px;
+  --day-text-inset: calc(2px + 1.25rem); /* 22px at 16px; the borders stay 2px, the paddings are rem */
 }
 
 /* ---- Home: single-viewport lock ------------------------------------------------
@@ -173,13 +211,13 @@ html:has(#den-root) body {
 .den-panda-awake  { animation: den-sway 3.2s ease-in-out infinite; transform-origin: 50% 85%; }
 
 /* ---- Now-playing ring (phone) ----------------------------------------------------
-   The playing state on the header chip's art: a thin green ring that stands OFF the
+   The playing state on the header chip's art: a thin accent ring that stands OFF the
    cover (the art span carries 2.5px of padding, so the ring never overlaps the art the
    way the old 2px box-shadow on the img did), breathing slowly while the song runs.
    Phone only — the desktop chip carries the title + progress bar instead. */
 @keyframes lb-np-pulse {
-  0%, 100% { box-shadow: 0 0 0 1.5px rgba(29, 185, 84, 0.9); }
-  50%      { box-shadow: 0 0 0 1.5px rgba(29, 185, 84, 0.35); }
+  0%, 100% { box-shadow: 0 0 0 1.5px rgba(240, 166, 60, 0.9); }
+  50%      { box-shadow: 0 0 0 1.5px rgba(240, 166, 60, 0.35); }
 }
 .np-live {
   animation: lb-np-pulse 2.6s ease-in-out infinite;
@@ -191,43 +229,67 @@ html:has(#den-root) body {
   }
 }
 
-/* ---- Bottom sheet (mobile action panels) ---------------------------------------- */
-@keyframes den-sheet-up {
-  from { transform: translateY(100%); }
-  to   { transform: translateY(0); }
-}
 @keyframes den-fade-in {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
-.den-sheet { animation: den-sheet-up 0.3s cubic-bezier(0.32, 0.72, 0, 1); }
-.den-scrim { animation: den-fade-in 0.25s ease-out; }
 
-/* Animated exits (Rem, 2026-08-13: closing must roll down, never blink out). All
-   transform/opacity — compositor-only, no per-frame layout. The sheet slides back the
-   way it came while the scrim lifts; the queue bubble pops in near its button and drops
-   away with a short fade-down. */
-@keyframes den-sheet-down {
-  from { transform: translateY(0); opacity: 1; }
-  to   { transform: translateY(100%); opacity: 0.6; }
+/* ---- The dock's motion (Home's Resume, Clean, Save queue, Merge, Subtract) ----------
+   Everything the dock moves (the action sheet and its scrim, the Save-queue bubble, the
+   "Tidying up…" pill) shares ONE duration and ONE easing and animates
+   transform and opacity only, on the compositor. A surface grows out of the control that was
+   pressed (dock.tsx sets its transform-origin to that control's centre, lib/dock-motion.ts) and
+   shrinks back into it on close, so the motion reads as caused by the press and nothing
+   travels away from where the eye is. Rem, 2026-10-26, on the old roll-down: "very choppy",
+   it "fades down"; recorded, it slid 630-750 px down, faded only to 60% and then blinked out.
+   Transitions, not keyframes: a close during the opening reverses from where it is. The entry
+   is @starting-style; the exit is the .dock-leaving class, and the element is removed when its
+   transitions end (exitDone), never on a timer. Subtract's result replaces the picker inside
+   the held sheet without a fade: the picker cannot fade out under it unless both stay mounted,
+   and a fade-in alone showed an empty sheet for its first frames. tests/dock-motion.test.ts
+   fails on any animated property here or in the dock's markup that is not transform or opacity. */
+#den-root {
+  --dock-dur: 240ms;
+  --dock-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-@keyframes den-fade-out {
-  from { opacity: 1; }
-  to   { opacity: 0; }
+.dock-surface {
+  /* set inline on mount. A custom property here instead is inherited by the sheet's ~180 rows,
+     and setting it restyled every one in the opening frame: a first open's frame took a median
+     34 ms with it, 25 ms inline, 25 ms on the old dock (5 page loads each, lane 0598) */
+  transform-origin: 50% 0%;
+  transition:
+    opacity var(--dock-dur) var(--dock-ease),
+    transform var(--dock-dur) var(--dock-ease);
 }
-.den-sheet.den-closing { animation: den-sheet-down 230ms cubic-bezier(0.4, 0, 0.7, 0.95) both; }
-.den-scrim.den-closing { animation: den-fade-out 230ms ease-out both; }
-
-@keyframes den-pop-in {
-  from { opacity: 0; transform: translateY(-4px) scale(0.94); }
-  to   { opacity: 1; transform: none; }
+/* A leaving surface takes no taps; its scrim still does until it unmounts, so a tap during the
+   exit lands on nothing instead of on the page under it. */
+.dock-surface.dock-leaving {
+  opacity: 0;
+  pointer-events: none;
 }
-@keyframes den-pop-out {
-  from { opacity: 1; transform: none; }
-  to   { opacity: 0; transform: translateY(8px); }
+.dock-scrim.dock-leaving {
+  opacity: 0;
 }
-.den-pop { animation: den-pop-in 170ms cubic-bezier(0.2, 0.8, 0.25, 1) both; }
-.den-pop.den-closing { animation: den-pop-out 180ms ease-in both; }
+.dock-scrim {
+  transition: opacity var(--dock-dur) var(--dock-ease);
+}
+@starting-style {
+  .dock-surface,
+  .dock-scrim {
+    opacity: 0;
+  }
+}
+/* The scale is the motion; reduced motion keeps the fade alone (no element moves or grows). */
+@media (prefers-reduced-motion: no-preference) {
+  .dock-surface.dock-leaving {
+    transform: scale(0.9);
+  }
+  @starting-style {
+    .dock-surface {
+      transform: scale(0.9);
+    }
+  }
+}
 
 /* ---- Row states, ported from Spotify (Rem, 2026-08-16) ---------------------------
    Hover: a quiet wash. Click or RIGHT-CLICK: a stronger wash that STAYS after the cursor
@@ -277,12 +339,6 @@ tr.den-rowstate > td:last-child {
 @media (prefers-reduced-motion: reduce) {
   .den-panda-asleep,
   .den-panda-awake,
-  .den-sheet,
-  .den-scrim,
-  .den-sheet.den-closing,
-  .den-scrim.den-closing,
-  .den-pop,
-  .den-pop.den-closing,
   .np-live,
   #den-root.den-reveal .den-row,
   .den-marquee[data-run] > span {

@@ -149,7 +149,7 @@ describe("71488-1: the catalog segment reads through idx_plays_catalog", () => {
   });
 
   it("a database at schema 2 gains the index on its next open, with every plays row as it was", async () => {
-    expect(USER_SCHEMA_VERSION).toBe(3);
+    expect(USER_SCHEMA_VERSION).toBeGreaterThanOrEqual(3); // 4 since feat/friends (playlists.is_public)
     copyFileSync(fileOf("src"), fileOf("v2"));
     await withDb("v2", async (c) => {
       await c.execute("DROP INDEX IF EXISTS idx_plays_catalog");
@@ -158,7 +158,7 @@ describe("71488-1: the catalog segment reads through idx_plays_catalog", () => {
     const before = await plays("v2");
     expect(await indexSql("v2")).toBeNull();
     await forUserAt(A, "v2").getLastSync();
-    expect(await schemaVersion("v2")).toBe("3");
+    expect(await schemaVersion("v2")).toBe(String(USER_SCHEMA_VERSION));
     expect(await indexSql("v2")).toBe(INDEX_SQL);
     expect(await plays("v2")).toEqual(before);
     const { sql } = await readCatalog("v2");

@@ -33,10 +33,28 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@libsql/client", "libsql"],
   // `/` serves Home in place, with no 307 to /home first: a bare-domain open saves a round trip
   // (lane 71782's C7; pending Rem, 71782 For Rem 4). The address bar keeps `/`, so the chrome and
-  // the metrics key read `/` as /home (lib/app-path.ts). beforeFiles, so it holds even if an
-  // app/page.tsx comes back.
+  // the metrics key read `/` as /home (lib/app-path.ts). beforeFiles, so it runs ahead of
+  // app/page.tsx, which keeps every `/` this rule leaves alone: a browser waiting to be let in
+  // (lane 72094) holds the request cookie (lib/request-cookie.ts REQUEST_COOKIE) or arrives with
+  // ?from=spotify (lib/pending-request.ts SPOTIFY_REFUSED_HOME) or a form refusal's ?error=, and
+  // gets its sign-up screen from that page as before. tests/lane71799-c7-root-home.test.ts holds
+  // these three names to the code's.
   async rewrites() {
-    return { beforeFiles: [{ source: "/", destination: "/home" }], afterFiles: [], fallback: [] };
+    return {
+      beforeFiles: [
+        {
+          source: "/",
+          missing: [
+            { type: "cookie", key: "lb-request" },
+            { type: "query", key: "from" },
+            { type: "query", key: "error" },
+          ],
+          destination: "/home",
+        },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
   },
   // Baseline security headers. (A strict CSP needs per-request nonces for Next's
   // inline runtime — left as a production follow-up; see docs/SECURITY.md.)

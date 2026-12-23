@@ -3,21 +3,23 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { redirect, unstable_rethrow } from "next/navigation";
-import { disconnect, DISCONNECT_WORD, logOutFrom } from "@/lib/account";
-import { auth, signIn, signOut, getValidAccessTokenFor, spotifyAccessTokenFor } from "@/lib/auth";
+import { disconnect, disconnectError, DISCONNECT_WORD, logOutFrom } from "@/lib/account";
+import { auth, signIn, signOut, getValidAccessTokenFor, readSpotifyAccessToken } from "@/lib/auth";
 import type { Uid } from "@/lib/identity";
 import { requireActionUser } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
 import { LEASE_WINDOW_MS } from "@/lib/deletion";
 import { deleteAccount } from "@/lib/deletion-runtime";
-import { gateFromSession } from "@/lib/session-gate";
-import { spotifyClient, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
+import { expireUserCache } from "@/lib/user-cache";
+import { gateFromSession, logOutGate } from "@/lib/session-gate";
+import { spotifyClient, spotifyCooldownMs, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
 import { intersect, keyOf, reinsertPositions, subtract } from "@/lib/spotify/domain";
+import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { runTask, taskDone } from "@/lib/tasks/registry";
 import { cleanPhase1, reconcileClean } from "@/lib/clean/run";
-import { syncLibrary } from "@/lib/sync/library";
 import { forUser, type UserStore } from "@/lib/db";
-import { allowUserCall, PLAYER_LIMIT } from "@/lib/user-bucket";
+import { getAppMeta } from "@/lib/app-db";
+import { allowUserCall, LIBRARY_WRITE_LIMIT, PLAYER_LIMIT, SAVE_QUEUE_LIMIT } from "@/lib/user-bucket";
 
 export type ActionResult<T = object> =
   | ({ ok: true } & T)
@@ -31,7 +33,7 @@ function fail(e: unknown): { ok: false; error: string } {
   return { ok: false, error: e instanceof Error ? e.message : String(e) };
 }
 
-// A token getter for background tasks (clean reconcile, library sync) that can outlive
+// A token getter for background tasks (clean reconcile, library sync) and the Save-queue walk that can outlive
 // the ~1h access token. It refreshes through the shared cross-instance lock and caches
 // briefly, so a long run never dies on a mid-run 401 yet doesn't re-hit the DB per call.
 // (getValidAccessTokenFor only returns a token with ≥60s headroom, so a sub-60s cache is safe.)
@@ -49,6 +51,16 @@ function refreshingToken(uid: Uid): () => Promise<OwnedToken> {
   };
 }
 
+// The token check for the actions that build their own client (Clean, Delete) instead of calling
+// getSpotify. The user already passed the gate, so a failed read gets getSpotify's sentence, never
+// "Not authenticated"; only a missing token row says that (70119-1, lane 8588).
+async function requireSpotifyToken(uid: Uid): Promise<void> {
+  const t = await readSpotifyAccessToken(uid).catch((e: unknown) => {
+    throw new Error("Couldn't read your Spotify session. Try again in a moment.", { cause: e });
+  });
+  if (!t) throw new Error("Not authenticated");
+}
+
 // ---- auth ----
 export async function login() {
   await signIn("spotify", { redirectTo: "/home" });
@@ -61,16 +73,18 @@ export async function reauthForDisconnect() {
 // Log out (RULINGS Oct 15 1:33 PM): every browser signed out and the listening history no longer
 // recorded (account.ts), awaited, so capture has stopped by the time the page after it says so.
 // A session whose identity check could not run is refused with an error and stays signed in, since
-// nothing could be ended and the page after it says otherwise (account.ts logOutFrom).
+// nothing could be ended and the page after it says otherwise (account.ts logOutFrom). A session
+// whose Spotify grant is gone logs out like a live one (logOutGate, lane 71786 F2).
 export async function logout() {
-  await logOutFrom(gateFromSession(await auth()));
+  await logOutFrom(logOutGate(await auth()));
   await signOut({ redirectTo: "/signed-out" });
 }
 
 // Disconnect (RULINGS Oct 15 1:17 PM; PLAN.md §5.4, §12.3), from /disconnect's form: the typed word
 // and a sign-in within the last 10 minutes, never the admin; then the deletion job. Steps 1-3 run
 // now; its last step waits out the 50-s lease window, so it is retried once that has passed, and
-// by the daily chores until it finishes.
+// by the daily chores until it finishes. A job that could not start (its checks could not run) or
+// refused leaves the person signed in with an error (account.ts disconnectError).
 export async function disconnectAction(formData: FormData): Promise<{ ok: false; error: string } | void> {
   const session = await auth();
   const g = gateFromSession(session);
@@ -84,8 +98,16 @@ export async function disconnectAction(formData: FormData): Promise<{ ok: false;
     if (r.reason === "stale") redirect("/disconnect?fresh=1");
     return { ok: false, error: r.reason === "admin" ? "Rem's account is never deleted." : `Type ${DISCONNECT_WORD} to confirm.` };
   }
-  if (r.outcome.kind === "refused") return { ok: false, error: "Couldn't disconnect this account. Ask Rem." };
+  const error = disconnectError(r.outcome);
+  if (error) return { ok: false, error };
   after(async () => {
+    // The first Data Cache purge now, not at the next daily run (lane 71727 row 5, /privacy's
+    // purge sentence); the daily chores repeat it while the `deleted` row is kept (purgeDeparted).
+    try {
+      expireUserCache(g.gate.uid);
+    } catch (e) {
+      console.error(`[disconnect] Data Cache purge: ${String(e).split(g.gate.uid).join("<uid>")}`);
+    }
     await new Promise((res) => setTimeout(res, LEASE_WINDOW_MS + 2_000));
     await deleteAccount(g.gate.uid).catch((e) => console.error(`[disconnect] retry: ${String(e)}`));
   });
@@ -95,9 +117,10 @@ export async function disconnectAction(formData: FormData): Promise<{ ok: false;
 // ---- playlist tools ----
 
 // The grid renders from the DB store, so a playlist created on Spotify is invisible
-// until the next full library sync (up to 15 min) unless we insert its row now. The
-// next sync fills in the mosaic image and true position. Best-effort: the playlist
-// exists on Spotify either way, so store upkeep must never fail the action.
+// until the next full library sync (up to 30 min) in normal mode (120 in economy, none in
+// freeze, src/lib/budget/modes.ts) unless we insert its row now. The next sync fills in the
+// mosaic image and true position. Best-effort: the playlist exists on Spotify either way, so
+// store upkeep must never fail the action.
 async function recordNewPlaylist(store: UserStore, id: string, name: string, trackCount: number): Promise<void> {
   try {
     const me = await store.getMeId();
@@ -107,18 +130,54 @@ async function recordNewPlaylist(store: UserStore, id: string, name: string, tra
   }
 }
 
+// startCleanAction's double-submit guard for the other dock actions that create a playlist: two
+// clicks landing before React commits `disabled={pending}` (or a second tab or device) ran Merge
+// twice into two identical playlists, and two Save-queue walks split one device's queue between
+// two playlists (finding 7898-2). A held lock answers `busy` before any Spotify call; the lock is
+// released on every exit, so a finished or failed run never blocks the next for the TTL.
+async function withActionLock<T>(
+  store: UserStore,
+  name: string,
+  busy: string,
+  run: () => Promise<ActionResult<T>>,
+): Promise<ActionResult<T>> {
+  const lock = await store.acquireLock(name, 5 * 60 * 1000);
+  if (!lock) return { ok: false, error: busy };
+  try {
+    return await run();
+  } finally {
+    await store.releaseLock(name, lock).catch(() => {});
+  }
+}
+// Merge, Subtract's preview, Save diff, Save to Liked and Remove share one per-user window, as the
+// player actions do (lane 71805, audit 71804 F6): one stuck tab or replayed request could otherwise
+// open the app-wide rate limit, and every user's probe reads "rate-limited" for that window. Merge
+// and Subtract also take at most MAX_PICKED playlists, each one or more reads. Checked after the
+// gate, before the token.
+const LIBRARY_BUSY = { ok: false, error: "Too many library changes in a minute. Wait a moment and try again." } as const;
+const libraryAllowed = (uid: Uid) =>
+  allowUserCall("library-write", uid, Date.now(), LIBRARY_WRITE_LIMIT.limit, LIBRARY_WRITE_LIMIT.windowMs);
+const MAX_PICKED = 50;
+
 export async function mergeAction(
   sourceIds: string[],
-): Promise<ActionResult<{ name: string; count: number; id: string }>> {
+): Promise<ActionResult<{ name: string; count: number; id: string; leftOut: number }>> {
   try {
     if (sourceIds.length < 2) throw new Error("Pick at least two playlists.");
+    if (sourceIds.length > MAX_PICKED) throw new Error(`Pick at most ${MAX_PICKED} playlists.`);
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:merge");
-    const r = await sp.mergePlaylists(sourceIds);
-    await recordNewPlaylist(forUser(user.uid), r.id, r.name, r.count);
-    revalidatePath("/playlists");
-    return { ok: true, ...r };
+    const store = forUser(user.uid);
+    // Per source set: the same playlists picked in another order are the same merge.
+    const key = `merge:${[...new Set(sourceIds)].sort().join(",")}`;
+    return await withActionLock(store, key, "A merge of these playlists is already running.", async () => {
+      const r = await sp.mergePlaylists(sourceIds);
+      await recordNewPlaylist(store, r.id, r.name, r.count);
+      revalidatePath("/playlists");
+      return { ok: true, ...r };
+    });
   } catch (e) {
     return fail(e);
   }
@@ -137,6 +196,7 @@ export async function startCleanAction(
     kept: number;
     removed: number;
     deduped?: number;
+    leftOut?: number;
     taskId?: string;
     unique?: boolean;
   }>
@@ -144,7 +204,7 @@ export async function startCleanAction(
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
-    if (!(await spotifyAccessTokenFor(user.uid))) throw new Error("Not authenticated");
+    await requireSpotifyToken(user.uid);
     const store = forUser(user.uid);
     // Background bulk work can outlive the access token → refreshing getter, not a fixed
     // string (a 1h+ clean would otherwise 401 mid-run). Patient: ride out rate limits.
@@ -181,10 +241,11 @@ export async function startCleanAction(
         user.uid,
       );
       // Keep the invocation alive for the detached reconcile (serverless may freeze it
-      // once the action returns).
-      after(taskDone(task.id));
+      // once the action returns). A callback, not the promise, so the reconcile's own after()
+      // writes (api_log, the ledger) join the queue it holds open and land too (lane 71726).
+      after(() => taskDone(task.id));
       revalidatePath("/playlists");
-      return { ok: true, name: result.name, kept: result.kept, removed: result.removed, deduped: result.deduped, taskId: task.id };
+      return { ok: true, name: result.name, kept: result.kept, removed: result.removed, deduped: result.deduped, leftOut: result.leftOut, taskId: task.id };
     } finally {
       await store.releaseLock(`clean:${playlistId}`, lock).catch(() => {});
     }
@@ -193,65 +254,49 @@ export async function startCleanAction(
   }
 }
 
-/** Start playing a playlist on the active device, like double-clicking it in Spotify.
- *  Shuffle is left at whatever the device is already set to. */
-export async function playPlaylistAction(playlistId: string): Promise<ActionResult> {
-  return playerControl("action:playPlaylist", (sp) =>
-    sp.playContext(`spotify:playlist:${playlistId}`),
-  );
-}
-
-/** Delete (unfollow) one of the user's playlists, then drop it from the local store.
- *  If Spotify says it's already gone (404 — the local index was stale), treat that as a
- *  clean, silent removal AND kick off a background resync, since other things may have
- *  changed too. The resync is non-blocking — it never holds up this action. */
-export async function deletePlaylistAction(
-  playlistId: string,
-): Promise<ActionResult<{ alreadyGone?: boolean }>> {
-  try {
-    const user = await requireActionUser();
-    if ("ok" in user) return user;
-    if (!(await spotifyAccessTokenFor(user.uid))) throw new Error("Not authenticated");
-    const store = forUser(user.uid);
-    // Getter, not a fixed string: the delete is quick, but the fire-and-forget resync
-    // below can outlive the token.
-    const token = refreshingToken(user.uid);
-    let alreadyGone = false;
-    try {
-      await spotifyClient(user.uid, token, false, "action:deletePlaylist").deletePlaylist(playlistId);
-    } catch (e) {
-      if (e instanceof SpotifyError && e.status === 404) alreadyGone = true;
-      else throw e;
-    }
-    await store.deletePlaylistFromDb(playlistId);
-    revalidatePath("/playlists");
-    if (alreadyGone) {
-      // Background resync; after() keeps the invocation alive until it finishes.
-      const t = runTask(
-        "sync-backend",
-        (onProgress) => syncLibrary(spotifyClient(user.uid, token, true, "action:library-scan"), store, onProgress),
-        user.uid,
-      );
-      after(taskDone(t.id));
-    }
-    return { ok: true, alreadyGone };
-  } catch (e) {
-    return fail(e);
-  }
+// Save Queue's walk sends a skip and at least one /me/player read per queued song, up to ~210
+// player calls in about a minute, and a long 429 there cools the player bucket for every user's
+// probe (lane 71750, 71735 finding 7). So it takes a window of its own, and it refuses while
+// `cooldown:player` is live, or when that cannot be read.
+const SAVE_QUEUE_BUSY = { ok: false, error: "Save Queue is busy. Wait a few minutes and try again." } as const;
+async function saveQueueAllowed(uid: Uid): Promise<boolean> {
+  const now = Date.now();
+  if (spotifyCooldownMs() > 0) return false;
+  const until = await getAppMeta("cooldown:player").then((v) => Number(v) || 0, () => Infinity);
+  if (now < until) return false;
+  return allowUserCall("save-queue", uid, now, SAVE_QUEUE_LIMIT.limit, SAVE_QUEUE_LIMIT.windowMs);
 }
 
 export async function saveQueueAction(): Promise<
-  ActionResult<{ name: string; count: number }>
+  ActionResult<{ name: string; count: number; partial?: true }>
 > {
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
-    const sp = await getSpotify(user.uid, "action:saveQueue");
-    const r = await sp.saveQueue();
-    await recordNewPlaylist(forUser(user.uid), r.id, r.name, r.count);
-    revalidatePath("/playlists");
-    return { ok: true, name: r.name, count: r.count };
+    if (!(await saveQueueAllowed(user.uid))) return SAVE_QUEUE_BUSY;
+    // getSpotify is the gate (a dead session redirects to /login). The walk mutes the device
+    // and can outlast a token handed out with a minute left; on a fixed token its 401s left
+    // the device muted and nothing saved (finding 8024-2), so it runs on the refreshing getter.
+    await getSpotify(user.uid, "action:saveQueue");
+    const store = forUser(user.uid);
+    // Per user: an account has one device queue, and two walks would each skip part of it.
+    return await withActionLock(store, "save-queue", "Save queue is already running.", async () => {
+      // The playlist is named in the user's own zone (service.ts saveQueue; lane 71740 A9).
+      const zone = await store.getUserTz().catch(() => null);
+      const r = await spotifyClient(user.uid, refreshingToken(user.uid), false, "action:saveQueue").saveQueue(zone);
+      await recordNewPlaylist(store, r.id, r.name, r.count);
+      revalidatePath("/playlists");
+      // partial: the walk stopped early and the rest is still queued (finding 71785-1).
+      return { ok: true, name: r.name, count: r.count, ...(r.partial ? { partial: true as const } : {}) };
+    });
   } catch (e) {
+    unstable_rethrow(e);
+    // The walk is player commands: a free account's 403 PREMIUM_REQUIRED on the first one
+    // reaches here with nothing collected, and fail() would show Spotify's raw body (8313-2).
+    // The playlist write after the walk rethrows as a plain Error, so it goes to fail() (8362-1).
+    if (e instanceof SpotifyError && (e.status === 404 || e.status === 403)) {
+      return { ok: false, error: playbackError(e) };
+    }
     return fail(e);
   }
 }
@@ -278,7 +323,16 @@ async function playlistTracksCached(
 ): Promise<Track[]> {
   const cached = await store.getPlaylistTracks(id);
   if (cached.length) return cached;
-  const live = await sp.playlistTracks(id);
+  let live: Track[];
+  try {
+    live = await sp.playlistTracks(id);
+  } catch (e) {
+    // The sync caches owned playlists only, so a followed pick is read here, and in development
+    // mode its 403 is another account's playlist; without this the toast was Spotify's raw body
+    // (8388-1). Other statuses keep their message, as Merge's source reads do.
+    if (e instanceof SpotifyError && e.status === 403) throw new SpotifyError(403, FORBIDDEN_PLAYLIST);
+    throw e;
+  }
   if (live.length) void store.storePlaylistTracks(id, live).catch(() => {});
   return live;
 }
@@ -293,8 +347,10 @@ export async function subtractPreviewAction(
 ): Promise<ActionResult<{ kept: SubtractTrack[]; overlap: SubtractTrack[] }>> {
   try {
     if (others.length === 0) throw new Error("Pick at least one playlist to subtract.");
+    if (others.length > MAX_PICKED) throw new Error(`Pick at most ${MAX_PICKED} playlists to subtract.`);
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:subtractPreview");
     const store = forUser(user.uid);
     const [baseTracks, ...otherLists] = await Promise.all([
@@ -339,11 +395,17 @@ export async function saveCompareDiffAction(
     if (uris.length === 0) throw new Error("Nothing to save.");
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:saveCompareDiff");
-    const r = await sp.createFromUris(name, uris);
-    await recordNewPlaylist(forUser(user.uid), r.id, name, r.count);
-    revalidatePath("/playlists");
-    return { ok: true, count: r.count };
+    const store = forUser(user.uid);
+    // Per source pair: the action gets no playlist ids, only the name the dock builds from the
+    // pair ("A minus B + C"), so that name keys the lock.
+    return await withActionLock(store, `compare-diff:${name}`, "A save of this comparison is already running.", async () => {
+      const r = await sp.createFromUris(name, uris);
+      await recordNewPlaylist(store, r.id, r.name, r.count);
+      revalidatePath("/playlists");
+      return { ok: true, count: r.count };
+    });
   } catch (e) {
     return fail(e);
   }
@@ -420,7 +482,7 @@ export async function trackMenuAction(
 ): Promise<
   ActionResult<{
     track: Track;
-    playlists: { id: string; name: string }[];
+    playlists: { id: string; name: string; uri: string }[];
   }>
 > {
   const user = await requireActionUser();
@@ -451,6 +513,7 @@ export async function saveToLikedAction(trackId: string): Promise<ActionResult> 
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:saveToLiked");
     await sp.saveTrack(trackId);
     return { ok: true };
@@ -470,10 +533,13 @@ export async function removeFromPlaylistAction(
   playlistId: string,
   uri: string,
   position: number,
+  // How many copies of the song the user's list shows; omitted by a tab of an older build.
+  seenCopies?: number,
 ): Promise<ActionResult> {
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
+    if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:removeFromPlaylist");
     const store = forUser(user.uid);
     // Spotify's DELETE takes EVERY occurrence of a uri. When the playlist holds this song
@@ -481,9 +547,18 @@ export async function removeFromPlaylistAction(
     // lazyboy-review 2026-10-03, P1) — but only against the list the user is looking at.
     const order = (await store.getPlaylistTrackOrder(playlistId)).map((t) => t.uri);
     const copies = order.filter((u) => u === uri).length;
+    const changed = "This playlist changed on Spotify. The list is refreshed; try again.";
+    // A list showing another count is out of date. The case that matters: one copy of [A,B,A]
+    // already removed, the same row pressed again or pressed in a second tab: the cache holds one
+    // copy, so the DELETE below would take the copy that was meant to stay (finding 71785-3).
+    // Counts, not the row: a remove compacts the cache, so a single song's row can lag by one
+    // until the list re-renders, and its DELETE is right anyway.
+    if (seenCopies !== undefined && seenCopies !== copies) {
+      revalidatePath(`/playlists/${playlistId}`);
+      return { ok: false, error: changed };
+    }
     let keep: number[] = [];
     if (copies > 1) {
-      const changed = "This playlist changed on Spotify. The list is refreshed; try again.";
       if (order[position] !== uri) {
         revalidatePath(`/playlists/${playlistId}`);
         return { ok: false, error: changed };
@@ -492,15 +567,10 @@ export async function removeFromPlaylistAction(
         sp.playlist(playlistId),
         store.getPlaylistSnapshot(playlistId),
       ]);
-      // The cache drops local files and episodes, so its positions are not Spotify's.
-      if (live.trackCount !== order.length) {
-        return {
-          ok: false,
-          error: "This playlist has local files or episodes, so the other copy can't be put back in place. Remove it in Spotify.",
-        };
-      }
       // A stale snapshot is normal right after this app's own edit; the positions still
-      // hold if the live list is the cached one.
+      // hold if the live list is the cached one. Compared before the count below: a song
+      // added on Spotify also moves the count, and was blamed on local files with nothing
+      // re-read, so every press answered the same until a reload (finding 71785-7).
       if (!cachedSnap || live.snapshot !== cachedSnap) {
         const tracks = await sp.playlistTracks(playlistId);
         if (tracks.length !== order.length || tracks.some((t, i) => t.uri !== order[i])) {
@@ -509,11 +579,20 @@ export async function removeFromPlaylistAction(
           return { ok: false, error: changed };
         }
       }
+      // The cache drops local files and episodes, so its positions are not Spotify's.
+      if (live.trackCount !== order.length) {
+        return {
+          ok: false,
+          error: "This playlist has local files or episodes, so the other copy can't be put back in place. Remove it in Spotify.",
+        };
+      }
       keep = reinsertPositions(order, uri, position);
     }
     await sp.removeFromPlaylist(playlistId, uri);
     try {
-      for (const at of keep) await sp.addItemsAt(playlistId, [uri], at);
+      // Patient: the DELETE took every copy, so a rate limit here must be waited out, not
+      // answered by the fast client's give-up (lane 71805, audit 71804 F3).
+      for (const at of keep) await sp.patientResources.addItemsAt(playlistId, [uri], at);
     } catch {
       await store.removeCachedPlaylistTrack(playlistId, uri).catch(() => {});
       revalidatePath(`/playlists/${playlistId}`);
@@ -609,15 +688,15 @@ export async function playPlaylistTrackAction(
 // song *after* where you left off. Assumes in-order (non-shuffled) listening.
 //
 // The leave-off point is scoped to your MOST RECENT listening session, then within that
-// session it's the end of the longest in-order run of songs you played (small skips
-// allowed). Two protections, two scales:
+// session it's the end of the run (gaps of up to 10 positions) holding the newest play, or, when that run is one stray tap, the longest run's
+// end, unless every run is a single song (the newest wins). Two protections, two scales:
 //   - Recency (session scope): if you got deep into the playlist days ago, then today
 //     restarted and only played a few songs, today's short session wins — we don't shove
 //     you back to the old deep spot. (This was the bug: the all-time longest run let an
 //     older, deeper session push the resume point far past where you actually stopped.)
-//   - In-session robustness (longest run): a one-off accidental tap deep in the list
-//     during the session is its own length-1 run and won't win, so we never skip you past
-//     songs you haven't heard.
+//   - In-session robustness (newest run, longest as fallback): a deliberate jump of two or more songs wins,
+//     while a one-off accidental tap deep in the list is its own length-1 run and won't win, so we never
+//     skip you past songs you haven't heard, unless every run in the session is a single song (the newest wins).
 // No history for that playlist → start from the top. Needs an active device + Premium.
 export async function resumePlaylistAction(
   playlistId: string,
@@ -639,7 +718,17 @@ export async function resumePlaylistAction(
     ]);
     let tracks = cached;
     if (tracks.length === 0) {
-      const fetched = await sp.playlistTracks(playlistId);
+      let fetched: Track[];
+      try {
+        fetched = await sp.playlistTracks(playlistId);
+      } catch (e) {
+        // The sync caches owned playlists only, so a followed playlist is read here, and in
+        // development mode its 403 is another account's playlist, as in playlistTracksCached.
+        // Answered here so the catch below keeps playbackError for the player's own errors;
+        // without this the toast said Premium (finding 70159-1).
+        if (e instanceof SpotifyError && e.status === 403) return { ok: false, error: FORBIDDEN_PLAYLIST };
+        throw e;
+      }
       tracks = fetched;
       if (fetched.length > 0) void store.storePlaylistTracks(playlistId, fetched).catch(() => {});
     }
@@ -712,8 +801,8 @@ export async function resumePlaylistAction(
     // The newest play's run wins — that's where you stopped — UNLESS it's a length-1 run:
     // an unconditional override let a single stray tap as the session's last event skip
     // you past everything you'd actually heard (wave-3 adversarial review, A4 — the exact
-    // case the length-tolerance exists for). A deliberate jump shows ≥2 plays and wins;
-    // a lone tap falls back to the longest run.
+    // case the length-tolerance exists for). A deliberate jump covers ≥2 songs and wins;
+    // a lone tap falls back to the longest run, unless every run is a single song (the newest wins).
     if (lastPosRunEnd >= 0 && (lastPosRunLen >= 2 || bestLen <= 1)) bestEnd = lastPosRunEnd;
     // If your run already reached the last track, you've finished the playlist — start
     // over from the top rather than replaying the final song.

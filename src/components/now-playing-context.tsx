@@ -18,22 +18,29 @@ import {
   type SkewSource,
   type SkewStreak,
 } from "@/lib/build-skew";
+import { settleAction } from "@/lib/home-recovery";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { npChange, npChangeMeta, npInApp } from "@/lib/np-change";
 import {
+  ACTION_CONFIRM_MS,
+  ACTION_CONFIRM_TRIES,
+  ACTION_RECHECK_MS,
   agePlaying,
+  contradictsAction,
   holdWhile,
   leaderElection,
   NO_SCREEN_MEMORY,
   PollLoop,
+  RECLAIM_MS,
   screenAnswer,
   STEADY_MS,
   suppress,
+  type ActionWant,
   type PollOutcome,
   type ScreenMemory,
   type SuppressionEvent,
 } from "@/lib/now-playing-poll";
-import { leaveForAnotherUser, namesAnotherUser, userStorageName } from "@/lib/user-storage";
+import { browserCleared, leaveForAnotherUser, namesAnotherUser, userStorageName } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
 
 export type NowPlayingTrack = {
@@ -83,13 +90,17 @@ const Ctx = createContext<NowPlayingValue | null>(null);
 // Cross-tab messages on the shared BroadcastChannel.
 type NPMessage =
   // A poll result. `authAt` is when the sender's /api/build probe ran — the relayed reading
-  // keeps its own age instead of looking fresh on receipt (src/lib/build-skew.ts).
-  | { type: "state"; playing: Playing; at: number; build?: string; authBuild?: string; authAt?: number }
+  // keeps its own age instead of looking fresh on receipt (src/lib/build-skew.ts). `minPollMs` is
+  // the server's floor the sender was given (absent = keep the last one), the rescue's clock.
+  | { type: "state"; playing: Playing; at: number; build?: string; authBuild?: string; authAt?: number; minPollMs?: number }
   | { type: "optimistic"; playing: Playing; until: number; at: number } // a user action
   // Save Queue's walk: no tab polls until `until` (0 = released). Unlike `optimistic`, it may
   // shorten the suppression, which is how the release reaches the other tabs.
   | { type: "hold"; until: number }
-  | { type: "request" }; // a new tab asking the leader for the current state
+  | { type: "request" } // a new tab asking the leader for the current state
+  // The leader's poll failed and its next one is at `until` (its backoff): no tab rescues the lead
+  // or polls before then (lane 71787, finding 11).
+  | { type: "backoff"; until: number };
 
 // The channel, the cache key and the leader lock are per user: userStorageName(uid,
 // "lb-nowplaying") for the first two and (uid, "lb-nowplaying-leader") for the lock, so two
@@ -168,8 +179,16 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
   // Timestamp of the newest state we've applied — so an older broadcast (or a slow poll)
   // can never overwrite a newer one, across tabs.
   const lastAppliedAt = useRef(0);
+  // The server's now-playing floor (economy's and freeze's minPollMs; 0 = none), from this tab's
+  // own replies and the leader's relayed states: the follower rescue waits 4 poll periods at it.
+  const floorRef = useRef(0);
   const bcRef = useRef<BroadcastChannel | null>(null);
   const isLeaderRef = useRef(false);
+  // When the leader's backed-off poll is due (0 = no backoff): set by this tab's own failed poll or
+  // a relayed one, cleared by a fresh state. During a 429 or an outage two visible windows used to
+  // trade the lead through the rescue, each new leader polling at once, about one poll per 30 s
+  // where the ladder meant one per 1 to 5 minutes (lane 71787, finding 11).
+  const backoffUntil = useRef(0);
   // When the last in-app play went out (the beacon's "in-app" kind), or null.
   const inAppAtRef = useRef<number | null>(null);
   // When this tab last went hidden and last came back: an np-change spanning either is filed as
@@ -200,6 +219,9 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
   const refreshSeq = useRef(0);
   // screenAnswer's memory: a held empty answer, and the last change (for the flip-back rule).
   const screenRef = useRef<ScreenMemory>(NO_SCREEN_MEMORY);
+  // What the last in-app play or pause (here or relayed) should show, and how many contradicting
+  // answers may still be asked again before one is applied (now-playing-poll.ts contradictsAction).
+  const actionWantRef = useRef<{ want: ActionWant; left: number; until: number } | null>(null);
 
   // Stale-build detection. The poll's reply carries the server's build id; a tab whose own
   // id no longer matches is running a bundle the deploy left behind and must reload itself
@@ -231,6 +253,9 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       /* storage unavailable */
     }
     const now = Date.now();
+    // A touch stamped after now means the wall clock stepped back since: count it as a touch
+    // just now, or the deferral holds until the clock catches up, the whole step (70921-1).
+    if (lastInteractionRef.current !== null && lastInteractionRef.current > now) lastInteractionRef.current = now;
     const decision = evaluateSkew({
       clientBuild: BUILD_ID,
       serverBuild,
@@ -295,14 +320,15 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
   }, [checkSkew]);
 
   // Post a message on the shared channel (+ mirror state to localStorage so a brand-new tab
-  // can paint instantly before the leader answers its `request`).
+  // can paint instantly before the leader answers its `request`). Not after the sign-out
+  // form's clear: a poll or toggle landing before the redirect would put the copy back.
   const broadcast = useCallback((msg: NPMessage) => {
     try {
       bcRef.current?.postMessage(msg);
     } catch {
       /* channel closed */
     }
-    if (msg.type === "state" || msg.type === "optimistic") {
+    if ((msg.type === "state" || msg.type === "optimistic") && !browserCleared()) {
       try {
         localStorage.setItem(
           userStorageName(uid, "lb-nowplaying"),
@@ -346,6 +372,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
     try {
       const sentAt = Date.now();
       const res = await fetch(fresh ? "/api/now-playing?fresh=1" : "/api/now-playing", { cache: "no-store" });
+      if (res.ok) backoffUntil.current = 0;
       if (!res.ok) {
         if (fresh) freshRef.current = true; // the retry still has to get past the memo
         const retryAfterS = res.status === 429 ? Number(res.headers.get("Retry-After")) : NaN;
@@ -367,7 +394,19 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       // Independent of the ordering/suppression guards below: the build id is about this
       // tab's code, not about what's playing, and a superseded reply reports it just as well.
       checkSkew(data.build, "poll");
+      if (data.minPollMs !== undefined) floorRef.current = data.minPollMs;
       if (aliveRef.current && seq === refreshSeq.current && Date.now() >= suppressUntil.current) {
+        // Spotify still reporting the state from before an in-app play or pause: kept off the bar and
+        // asked again in a second (fresh), up to ACTION_CONFIRM_TRIES times (lane 71787, finding 5).
+        const action = actionWantRef.current;
+        if (action && data.playing) {
+          if (action.left > 0 && Date.now() < action.until && contradictsAction(action.want, data.playing)) {
+            action.left -= 1;
+            freshRef.current = true;
+            return { kind: "skipped", retryInMs: ACTION_RECHECK_MS };
+          }
+          actionWantRef.current = null;
+        }
         // A lone empty answer is asked again before Home finishes the song on it, and a flip back
         // to the song that just ended is ignored (now-playing-poll.ts screenAnswer).
         const screened = screenAnswer(playingRef.current, data.playing, Date.now(), screenRef.current);
@@ -398,6 +437,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
           build: data.build,
           authBuild: authBuildRef.current,
           authAt: authBuildAtRef.current,
+          minPollMs: data.minPollMs,
         });
       }
       // The server's floor under the cadence (the budget's economy and freeze): PollLoop holds it.
@@ -432,17 +472,28 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       "locks" in navigator;
 
     const isVisible = () => document.visibilityState === "visible";
-    const loop = new PollLoop(() => pollOnceRef.current(), isVisible);
+    const loop = new PollLoop(
+      () => pollOnceRef.current(),
+      isVisible,
+      (until) => {
+        backoffUntil.current = until;
+        broadcast({ type: "backoff", until });
+      },
+    );
     loopRef.current = loop;
     let election: ReturnType<typeof leaderElection> | null = null;
+    // When this tab last came into view while leading (the onChange(false) re-claim below).
+    let shownAsLeaderAt = -Infinity;
 
     // Coming back to the tab is exactly when a stale display is most visible to the user, so
     // re-poll immediately on return instead of waiting out the rest of the cadence. A follower
     // coming into view takes the lead first (a hidden leader only polls track boundaries).
     const onVisible = () => {
       if (!isVisible()) return;
-      if (isLeaderRef.current) loop.wake();
-      else election?.claim();
+      if (isLeaderRef.current) {
+        shownAsLeaderAt = Date.now();
+        loop.wake();
+      } else election?.claim();
     };
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
@@ -507,6 +558,8 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         // equally-old build ids into skew clearing — a replayed pre-deploy "authoritative"
         // match could absolve a genuine streak forever (audit 2026-08-19, T1.1/T2.15).
         if (Date.now() - msg.at <= CACHE_MAX_AGE_MS) {
+          if (msg.minPollMs !== undefined) floorRef.current = msg.minPollMs;
+          backoffUntil.current = 0; // the leader's poll answered
           markNowPlayingReady();
           // Authoritative goes LAST: it is the one reading allowed to clear the streak, so
           // it must land after the poll id it overrules.
@@ -517,10 +570,13 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         // A user action elsewhere — apply it and match its suppression so neither this tab's
         // view nor the leader's next poll clobbers it before Spotify catches up.
         moveSuppression(suppressUntil, holdUntil, freshRef, { kind: "action", until: msg.until });
+        if (msg.playing) actionWantRef.current = { want: { id: msg.playing.track.id, isPlaying: msg.playing.isPlaying }, left: ACTION_CONFIRM_TRIES, until: Date.now() + ACTION_CONFIRM_MS };
         if (msg.at > lastAppliedAt.current) {
           lastAppliedAt.current = msg.at;
           if (aliveRef.current) setPlaying(msg.playing);
         }
+      } else if (msg.type === "backoff") {
+        backoffUntil.current = msg.until;
       } else if (msg.type === "hold") {
         moveSuppression(suppressUntil, holdUntil, freshRef, { kind: "hold", until: msg.until });
         if (msg.until === 0 && isLeaderRef.current) loop.kick();
@@ -537,6 +593,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
             build: serverBuildRef.current,
             authBuild: authBuildRef.current,
             authAt: authBuildAtRef.current,
+            minPollMs: floorRef.current,
           });
         } else {
           loop.wake();
@@ -553,9 +610,14 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
     // fresh state in 4 poll periods takes the lead (its first poll broadcasts, so one rescue
     // feeds every other starved tab). The visibilitychange steal covers a tab brought forward;
     // this covers a window that was already visible when the leader's window was hidden.
+    // In economy and freeze the poll period is the server's floor (30 s, 60 s): on 6 s two
+    // visible tabs traded the lead and each new lead polled at once, past the floor (70160-1).
     const rescue = setInterval(() => {
       if (document.visibilityState !== "visible" || isLeaderRef.current) return;
-      if (Date.now() - lastAppliedAt.current > POLL_MS * 4) election?.claim();
+      // Not while the leader is backing off, nor for one period after: its poll at `until` answers
+      // (a state, or a new backoff) within it.
+      if (Date.now() < backoffUntil.current + Math.max(POLL_MS, floorRef.current)) return;
+      if (Date.now() - lastAppliedAt.current > Math.max(POLL_MS, floorRef.current) * 4) election?.claim();
     }, POLL_MS * 2);
 
     // Leader election: the lock holder is the sole poller. A visible tab takes the lock (from a
@@ -566,10 +628,15 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       isLeaderRef.current = lead;
       if (!lead) {
         loop.stop();
+        // Shown while still leading, then the rejection of the steal that took the lead landed:
+        // take it back from the hidden stealer (finding 70885-2, RECLAIM_MS). A microtask, so
+        // the claim runs after the election queues this tab again and replaces that request.
+        if (isVisible() && Date.now() - shownAsLeaderAt < RECLAIM_MS) queueMicrotask(() => election?.claim());
         return;
       }
       const at = lastAppliedAt.current;
-      loop.start(Date.now() - at < POLL_MS ? { playing: playingRef.current, at } : undefined);
+      // A relayed backoff still running: the first poll waits for it.
+      loop.start(Date.now() - at < POLL_MS ? { playing: playingRef.current, at } : undefined, backoffUntil.current);
     });
 
     return () => {
@@ -592,6 +659,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       const until = Date.now() + 2000;
       moveSuppression(suppressUntil, holdUntil, freshRef, { kind: "action", until });
       const next: Playing = { track, isPlaying: true, progressMs: 0, durationMs, context: null };
+      actionWantRef.current = { want: { id: track.id, isPlaying: true }, left: ACTION_CONFIRM_TRIES, until: Date.now() + ACTION_CONFIRM_MS };
       const at = Date.now();
       lastAppliedAt.current = at;
       setPlaying(next);
@@ -627,6 +695,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       const cur = playingRef.current;
       if (!cur) return { ok: true };
       const nextPlaying = !cur.isPlaying;
+      actionWantRef.current = { want: { id: cur.track.id, isPlaying: nextPlaying }, left: ACTION_CONFIRM_TRIES, until: Date.now() + ACTION_CONFIRM_MS };
       const until = Date.now() + 2000;
       moveSuppression(suppressUntil, holdUntil, freshRef, { kind: "action", until });
       const optimistic: Playing = {
@@ -638,9 +707,12 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       lastAppliedAt.current = at;
       setPlaying(optimistic);
       broadcast({ type: "optimistic", playing: optimistic, until, at });
-      const r = await playerSetPlayingAction(nextPlaying);
+      // settleAction: a transport failure answers {ok:false} like the action's own failures, so
+      // the flip is dropped and the callers (the chip, the playing row's button) show a toast.
+      const r = await settleAction(playerSetPlayingAction(nextPlaying));
       if (!r.ok) {
         moveSuppression(suppressUntil, holdUntil, freshRef, { kind: "failed" }); // failed → drop the optimistic flip, show real state (a hold stays)
+        actionWantRef.current = null; // the pause never happened: the next answer is the truth
         refresh();
       }
       return r;

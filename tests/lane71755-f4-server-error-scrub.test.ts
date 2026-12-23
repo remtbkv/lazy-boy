@@ -48,7 +48,8 @@ describe("71737 F4: the server-error row instrumentation.ts writes", () => {
     const req = { path: "/x", method: "GET", headers: {} };
     const err = Object.assign(new Error(`open lb-u-${UID}: Spotify 404 on /playlists/${PLAYLIST}?market=from_token for a@b.io`), { digest: "123" });
     await onRequestError(err, req, ctx);
-    expect(metas).toEqual(["123 open [id]: Spotify 404 on /playlists/[id]?[id] for [id]"]);
+    // lane 71766's maskIds runs first on converge (lb-u-<uid>, <id>), then the scrub (lane 71758).
+    expect(metas).toEqual(["123 open lb-u-<uid>: Spotify 404 on /playlists/<id>?[id] for [id]"]);
   });
 
   it("scrubs before it cuts at 200 characters, so an id split by the cut is not half kept", async () => {

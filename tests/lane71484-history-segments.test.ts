@@ -18,11 +18,12 @@ import {
   dropUnlistedSegments,
   historyOk,
   libraryOk,
-  readStored,
+  readStoredCopy,
   segmentOk,
   slotFor,
   writeStored,
   type SearchKV,
+  type Slot,
 } from "@/lib/search-cache";
 import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
 import { F1_CATALOG, F1_PLAYS, F1_TRACKS, f1Play } from "./fixtures/history-f1";
@@ -30,6 +31,10 @@ import { F1_SEGMENT_BODIES, F1_SINGLE_BODY, f1Segment, type F1Segment } from "./
 
 const UID = "aaaaaaaaaaaa";
 const EPOCH = "7";
+// readStoredCopy's body, or null (the copy's ETag is not what these cases check).
+const readBody = async <T>(kv: SearchKV, slot: Slot, ok: (d: unknown) => boolean): Promise<T | null> =>
+  (await readStoredCopy<T>(kv, slot, ok))?.body ?? null;
+
 const VERSIONS: Record<F1Segment, number> = { "2026-11": 3, "2026-10": 2, catalog: 1 };
 const seg = (s: F1Segment, n?: number): HistorySegment =>
   f1Segment(s, UID, `${EPOCH}.${VERSIONS[s]}`, n) as HistorySegment;
@@ -302,13 +307,13 @@ describe("the browser copy, one record per segment", () => {
     for (const s of F1_SEGMENTS()) await writeStored(kv, slotFor(UID, "history", s.seg), s.v, JSON.stringify(s));
     await writeStored(kv, slotFor(UID, "history"), "907", JSON.stringify({ ...SINGLE(), u: UID, v: "907" }));
     expect(kv.map.size).toBe(4);
-    for (const s of F1_SEGMENTS()) expect(await readStored(kv, slotFor(UID, "history", s.seg), segmentOk)).toEqual(s);
+    for (const s of F1_SEGMENTS()) expect(await readBody(kv, slotFor(UID, "history", s.seg), segmentOk)).toEqual(s);
     // A newer version of one segment replaces that segment's record only.
     const newer = { ...seg("2026-11", 6), v: "7.4" };
     await writeStored(kv, slotFor(UID, "history", "2026-11"), newer.v, JSON.stringify(newer));
     expect(kv.map.size).toBe(4);
-    expect(await readStored(kv, slotFor(UID, "history", "2026-11"), segmentOk)).toEqual(newer);
-    expect(await readStored(kv, slotFor(UID, "history", "2026-10"), segmentOk)).toEqual(seg("2026-10"));
+    expect(await readBody(kv, slotFor(UID, "history", "2026-11"), segmentOk)).toEqual(newer);
+    expect(await readBody(kv, slotFor(UID, "history", "2026-10"), segmentOk)).toEqual(seg("2026-10"));
   });
 
   it("deletes the records of segments the manifest no longer lists, and nothing else", async () => {
@@ -322,7 +327,7 @@ describe("the browser copy, one record per segment", () => {
     const gone = before.filter((k) => !kv.map.has(k)).map((k) => JSON.parse(k)[3]);
     expect(gone.sort()).toEqual(["2026-09", "2026-10"]);
     expect(kv.map.size).toBe(4);
-    expect(await readStored(kv, slotFor(UID, "history", "2026-11"), segmentOk)).toEqual(seg("2026-11"));
-    expect(await readStored(kv, slotFor(UID, "history"), historyOk)).not.toBeNull();
+    expect(await readBody(kv, slotFor(UID, "history", "2026-11"), segmentOk)).toEqual(seg("2026-11"));
+    expect(await readBody(kv, slotFor(UID, "history"), historyOk)).not.toBeNull();
   });
 });

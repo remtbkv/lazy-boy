@@ -180,10 +180,7 @@ describe("71492 item 2: alltime_dirty stays set while a real play is pending", (
   const G = { ...f1Record("p2"), playedAt: "2026-11-15T09:58:00.000Z" };
   const WITH_G = { ...F1_ALLTIME, plays: 6, durationMs: 1_380_000 - 200_000 + 120_000 + 180_000 };
 
-  // [Lane 71601's port onto mu/deploy-p4a: an empty recordPlays sends no statement on this line
-  // (tests/isolation/open.test.ts T8), so main's "an empty harvest" variants settle the flag with an
-  // unchanged harvest here, the next harvest with rows.]
-  for (const next of ["an unchanged harvest"] as const) {
+  for (const next of ["an empty harvest", "an unchanged harvest"] as const) {
     it(`a recompute whose batch lands after a cut-off writer's pending play keeps the flag; ${next} then settles it`, async () => {
       await resetStore();
       await store.recordPlays(recs(F1_PLAYS.map((p) => p.label)));
@@ -203,7 +200,7 @@ describe("71492 item 2: alltime_dirty stays set while a real play is pending", (
       expect(writer).toContain("cut-off");
       expect(pending).toBe(2);
       expect(dirtyAfter).toBe("1");
-      await store.recordPlays(recs(["p7"]));
+      await store.recordPlays(next === "an empty harvest" ? [] : recs(["p7"]));
       console.log(`71492 item 2a after ${next}: ${JSON.stringify(await four())} dirty ${await meta("alltime_dirty")}`);
       expect(await row("tB", G.playedAt)).toEqual([0, 180_000]);
       expect(await row("tA", f1At("p6"))).toEqual([0, 120_000]);
@@ -212,7 +209,7 @@ describe("71492 item 2: alltime_dirty stays set while a real play is pending", (
     });
   }
 
-  it("a batch whose tail append re-opens a successor a concurrent append already counted sets the flag; an unchanged harvest settles it", async () => {
+  it("a batch whose tail append re-opens a successor a concurrent append already counted sets the flag; an empty harvest settles it", async () => {
     await resetStore();
     await store.recordPlays(recs(["p1", "p2", "p3", "p4", "p5"]));
     // Harvest X read p5 as the newest play, then harvest Y landed p7 before X's batch.
@@ -237,7 +234,7 @@ describe("71492 item 2: alltime_dirty stays set while a real play is pending", (
     expect(writer).toContain("cut-off");
     expect(p7).toEqual([null, null]);
     expect(dirtyAfter).toBe("1");
-    await store.recordPlays(recs(["p7"]));
+    await store.recordPlays([]);
     expect(await row("tA", f1At("p7"))).toEqual([1, 0]);
     expect(await four()).toEqual(F1_ALLTIME);
     expect(await meta("alltime_dirty")).toBeNull();

@@ -9,7 +9,7 @@ import { meteredBody } from "@/lib/budget/request-meter";
 //
 // Same gate and caching contract as the library route — personal data, `private, no-store`,
 // the uid and the store epoch in the ETag, `u` in the body. This one is the small, volatile
-// half: its version is the write marker, so it moves whenever a song finishes.
+// half: its version is the slow marker (write_seq published at most every 10 min).
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {

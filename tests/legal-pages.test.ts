@@ -59,8 +59,9 @@ describe("/privacy and /terms", () => {
       // Lane 09's review: §5.4 steps 3-4 keep the data when the failure may be Spotify's (several
       // people at once) or a lapsed six-month grant, so the page must not promise the deletion.
       "it keeps your data until you sign in again or ask Rem to delete it",
-      // The deleted row keeps account_id for five days (deletion.ts markDeleted), so say so.
-      "keeps only your Spotify account ID with a note that the account was deleted",
+      // The deleted row keeps account_id for five days (deletion.ts markDeleted), so say so; with the
+      // uid and dates, and lifecycle_log the uid after (lane 71727 row 2, pending Rem).
+      "keeps your Spotify account ID and its own random ID for your account, with when you joined and when the account was deleted, for at most five days",
       "spotify.com/account/apps",
       // Phase 4a's turn: the backup job keeps only Rem's rows (ops/zenbook-backup, RULINGS Oct 15
       // 6:21 PM); /usage shows a friend's diagnostics only in totals by page; the host's Data
@@ -75,7 +76,8 @@ describe("/privacy and /terms", () => {
       // messages, and the handoff record's song IDs (handoffBeaconMeta: `id=`, `pred=`).
       "and error messages), with a random ID for the browser tab",
       "the Spotify IDs of that song and the one before it",
-      "Errors the server runs into are logged by page and message, with no account's ID.",
+      // Lane 71727 row 1 (pending Rem): deletion and token re-encrypt lines still name the uid.
+      "Errors the server runs into are logged by page and message. A few log lines about deleting an account or re-encrypting its sign-in tokens also name your account's random ID",
       // Lane 21: the daily chores expire a departed user's Data Cache entries by their uid's tag
       // for the five days the deleted row is kept (daily-4a.ts, user-cache.ts expireUserCache).
       "Lazy Boy tells Vercel to purge every copy labelled with your ID",
@@ -136,18 +138,61 @@ describe("/privacy says what the code stores and logs", () => {
     expect(t).toContain("those copies hold none of yours");
   });
 
+  it("names where a request's name and address go and how long a declined one stays (lane 71796)", async () => {
+    const t = await text();
+    // app-db.ts dailySweeps: rejected requests deleted 14 days after created_at.
+    expect(t).toContain("If Rem declines your request, it is kept, with your name and address, for up to 14 days after you asked, then deleted");
+    // /admin/requests (admin only) shows them; notify.sh's push carries a count only.
+    expect(t).toContain("Rem sees your name and address on a page of the app only he can open");
+    expect(t).toContain("names no one");
+    // mail.mjs (APPROVAL_CHANNEL=email) and approver.mjs's blockNotice name the request.
+    expect(t).toContain("each notice carries your name and address to his mailbox");
+    // spotify-allowlist.mjs on the Zenbook (ALLOWLIST_MODE robot).
+    expect(t).toContain("type your name and address into Spotify's dashboard");
+  });
+
   it("names Phase 2's accounts database, the account ID and the encrypted tokens", async () => {
     const t = await text();
     expect(t).toContain("your Spotify user ID and account ID"); // users.account_id (identity-read.ts resolveSignIn)
     expect(t).toContain("stored encrypted"); // user_tokens.blob (token-crypto.ts, AES-256-GCM)
-    expect(t).toContain("accounts database (who has an account, your request, and your encrypted sign-in tokens) is on Turso too"); // app-db.ts users, requests, user_tokens
+    // app-db.ts users, requests, user_tokens, sync_state, events (lane 71727 row 3, pending Rem)
+    expect(t).toContain("accounts database (who has an account, your request, your encrypted sign-in tokens, your place in the sync schedule");
     expect(t).not.toContain("timezone and sign-in tokens are in a database"); // the tokens left `lazyboy` for user_tokens
+  });
+
+  it("names the join form's per-network code (lane 71760, 71724 F2; pending Rem)", async () => {
+    const t = await text();
+    // join-client.ts joinClientKey: an HMAC of the network, requests.client_key; invite.mjs --approve, the approver's approval and a decline set it NULL (land 71758).
+    expect(t).toContain("a code made from your IP address that cannot be turned back into the address");
+    expect(t).toContain("the code is deleted when Rem approves or declines the request");
   });
 
   it("names Phase 3's timezone name beside its offset", async () => {
     const t = await text();
     expect(t).toContain("your timezone (its name and offset)"); // db.ts user_tz and user_tz_offset (api/sync)
     expect(t).toContain("two cookies holding your timezone"); // timezone-cookie.tsx: tzoffset and tzname
+  });
+
+  // docs/FRIENDS.md §9: "Who it is shared with" names exactly what a linked friend sees and does.
+  it("says what a linked friend sees and can do, and that nobody is linked until both act", async () => {
+    const t = await text();
+    expect(t).not.toContain("Who it is shared with No one. Lazy Boy"); // the old unqualified answer
+    expect(t).toContain("No one, unless you link with a friend on the Friends page"); // friend_links, linkedFriend
+    expect(t).toContain("Nobody is linked until they do this"); // no row by default; redeem + accept
+    // Rem, Dec 23: only the playlists a person owns that are public on Spotify (cross.ts ownedPlaylists).
+    expect(t).toContain("sees the songs in every playlist you own that is public on Spotify");
+    expect(t).toContain("never your Liked Songs, your private playlists, or playlists you only follow or collaborate on");
+    expect(t).not.toContain("private ones included");
+    // The friend's side is their public playlists, never "your library" (review of cb4cf135, item 6).
+    expect(t).not.toContain("compared with the other's library");
+    expect(t).not.toContain("compared with your library");
+    expect(t).not.toMatch(/friend sees your Liked Songs/);
+    expect(t).toContain("as a playlist on their own Spotify account"); // saveFriendDiffAction
+    expect(t).toContain("unless you turn on Do not disturb"); // friend_prefs.dnd
+    expect(t).toContain("They never see your listening history"); // cross.ts reads no plays
+    expect(t).toContain("deletes the songs queued between you"); // app-db removeFriend
+    expect(t).toContain("only as a code made from it that cannot be turned back into it"); // friends/code.ts HMAC
+    expect(t).toContain("your friend links and the songs queued between you and a friend"); // deletion.ts friendRows
   });
 });
 

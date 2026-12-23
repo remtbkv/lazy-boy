@@ -66,7 +66,11 @@ export function getTaskFor(id: string, uid: Uid): Task | undefined {
 export function updateTask(id: string, patch: Partial<Omit<Task, "id" | "owner">>): void {
   const t = store.get(id);
   if (!t) return;
-  store.set(id, { ...t, ...patch, updatedAt: Date.now() });
+  // A key set to undefined leaves the stored value alone, so status stays one of the four
+  // (70969-2). A patch held in a variable can carry id or owner past the type, so both are
+  // pinned after the spread (70969-1).
+  const set = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+  store.set(id, { ...t, ...set, id: t.id, owner: t.owner, updatedAt: Date.now() });
 }
 
 /**

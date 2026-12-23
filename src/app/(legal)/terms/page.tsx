@@ -32,6 +32,11 @@ export default function TermsPage() {
           it, including changes it makes to your Spotify library.
         </li>
         <li>Use it only with your own Spotify account, and within Spotify&apos;s own terms.</li>
+        <li>
+          If you link with a friend, use what you see of their public playlists only for yourself, and queue
+          songs for them only as a friend would; they can turn on Do not disturb or unlink at any
+          time. The <Link href="/privacy">Privacy Policy</Link> says what a linked friend sees.
+        </li>
       </ul>
 
       <h2>Spotify</h2>
@@ -64,7 +69,7 @@ export default function TermsPage() {
 
       <h2>Leaving</h2>
       <p>
-        Lazy Boy has room for five people, Rem included, and Rem decides who joins. You can log out
+        Lazy Boy has room for six people, Rem included, and Rem decides who joins. You can log out
         or disconnect at any time; the <Link href="/privacy">Privacy Policy</Link> says how, and
         what happens to your data. Questions go to{" "}
         <a href="mailto:remtbkv@gmail.com">remtbkv@gmail.com</a>.

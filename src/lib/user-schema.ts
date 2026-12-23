@@ -9,7 +9,8 @@
 // migrateListenedMs), additive, so min_reader stays 1 below.]
 // [Lane 71601: version 3 is P3's step (idx_plays_catalog, db.ts migrateCatalogIndex, main 90b89a94,
 // lane 71525), additive too; main copies it into scripts/provision-store.mjs, which this line lacks.]
-export const USER_SCHEMA_VERSION = 3;
+// [feat/friends: version 4 is playlists.is_public (db.ts migratePlaylistPublic), additive.]
+export const USER_SCHEMA_VERSION = 4;
 /** The oldest code that may read a database this file provisions: db.ts's MIN_READER_WRITTEN.
  *  Every step so far is additive, so it stays 1 while the version moves. */
 const MIN_READER = 1;
@@ -46,7 +47,9 @@ export const USER_SCHEMA_STATEMENTS: readonly string[] = [
     owner_id TEXT,
     image TEXT,
     track_count INTEGER,
-    position INTEGER
+    position INTEGER,
+    is_public INTEGER,
+    is_collab INTEGER
   )`,
   `CREATE TABLE IF NOT EXISTS playlist_tracks (
     playlist_id TEXT NOT NULL,

@@ -29,10 +29,17 @@ const spy = vi.hoisted(() => {
 vi.mock("@/lib/db", () => ({
   pruneApiLog: spy.chore("pruneApiLog"),
   pruneClientMetrics: spy.chore("pruneClientMetrics"),
+  // recordPlayerDay's read of yesterday's api_log (lane 71750): the chore, as far as this file sees it.
+  readApiLogWindow: async () => {
+    spy.calls.push("recordPlayerDay");
+    return [];
+  },
 }));
 // The admin's store (multi-user Phase 2: the cron and the chores run for the admin, at the
 // database his users row names).
 vi.mock("@/lib/identity-read", () => ({
+  // No friend: the per-user half runs for the admin alone (lane 71754's file tests friends).
+  friendStores: async () => [],
   adminStore: async () => ({
     uid: "ownerownerow",
     recomputeAllTimeStats: spy.chore("recomputeAllTimeStats"),
@@ -50,6 +57,7 @@ vi.mock("@/lib/identity-read", () => ({
 }));
 vi.mock("@/lib/usage-check", () => ({ runUsageCheck: spy.chore("runUsageCheck") }));
 vi.mock("@/lib/budget/daily", () => ({ runBudgetChore: spy.chore("runBudgetChore") }));
+vi.mock("@/lib/token-rekey", () => ({ rekeyTokens: spy.chore("rekeyTokens") }));
 // Phase 4a's chores (daily-4a.ts, its own tests) run after the route's.
 vi.mock("@/lib/daily-4a", () => ({
   runPhase4aChores: async () => {
@@ -79,7 +87,8 @@ describe("cron routes", () => {
   });
 
   it("daily and store-bench answer 401 without the secret, and run nothing", async () => {
-    for (const h of [{}, { authorization: "Bearer wrong" }, { authorization: "s3cret" }]) {
+    const headers: Record<string, string>[] = [{}, { authorization: "Bearer wrong" }, { authorization: "s3cret" }];
+    for (const h of headers) {
       expect((await daily.GET(req("/api/cron/daily", h))).status).toBe(401);
       expect((await bench.GET(req("/api/cron/store-bench", h))).status).toBe(401);
     }
@@ -92,11 +101,13 @@ describe("cron routes", () => {
     const chores = [
       "recomputeAllTimeStats",
       "rebuildHomePayload",
+      "recordPlayerDay",
       "pruneApiLog",
       "pruneClientMetrics",
       "checkPlayedAtConvention",
       "runUsageCheck",
       "runBudgetChore",
+      "rekeyTokens",
       "phase4a",
     ];
     for (const c of chores) expect(spy.calls.filter((x) => x === c), c).toHaveLength(1);
@@ -125,7 +136,8 @@ describe("cron routes", () => {
       expect(spy.calls).toEqual([]);
       await setAppMeta("daily_at", String(Date.UTC(2026, 9, 19, 9, 0)));
       expect((await daily.GET(req("/api/cron/daily", authed))).status).toBe(200);
-      expect(spy.calls).toEqual(ran);
+      // recordPlayerDay (lane 71750) already read yesterday's api_log this UTC day, so its read is skipped.
+      expect(spy.calls).toEqual(ran.filter((c) => c !== "recordPlayerDay"));
     } finally {
       vi.useRealTimers();
     }
@@ -210,7 +222,8 @@ describe("cron routes", () => {
     const { runDailyChores } = await import("@/lib/daily-chores");
     const { adminStore } = await import("@/lib/identity-read");
     const out = await runDailyChores((await adminStore())!);
-    expect(Object.keys(out)).toHaveLength(10);
+    expect(Object.keys(out)).toHaveLength(12); // 71765 F5 adds rekeyTokens
+    expect(spy.calls.filter((x) => x === "rekeyTokens")).toHaveLength(1);
     expect(spy.calls.filter((x) => x === "phase4a")).toHaveLength(1);
     expect(spy.calls.filter((x) => x === "runBudgetChore")).toHaveLength(1);
     // The caller stamps daily_at (the daily route, or the tick in the app database).

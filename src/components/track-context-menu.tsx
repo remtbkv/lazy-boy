@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { CircleMinus, CirclePlus, ListPlus, ListMusic, Play } from "lucide-react";
+import { CircleMinus, CirclePlus, ExternalLink, ListPlus, ListMusic, Play, Send } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
   addToQueueAction,
@@ -12,10 +12,41 @@ import {
 } from "@/app/(app)/actions";
 import type { Track } from "@/lib/spotify";
 import { useNowPlaying } from "@/components/now-playing-context";
+import { settleAction } from "@/lib/home-recovery";
 import { playThenShow } from "@/lib/np-change";
+import { spotifyTrackUrl } from "@/lib/spotify-brand";
+import { queueForFriendAction } from "@/app/(app)/friends/actions";
+import { QueueForFriend } from "@/components/queue-for-friend";
 
 // "Play from <playlist>" lists at most this many before it stops being a menu.
 const PLAY_FROM_MAX = 3;
+
+// The menu's dismiss listeners: a click or right-click elsewhere, a scroll, a resize or Escape
+// calls onClose. Returns the disarm. IdentityTrackMenu arms the same ones while its menu is
+// still resolving, so a dismissal in that window counts too (finding 7919-2).
+export function armMenuClosers(onClose: () => void): () => void {
+  const close = () => onClose();
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Escape") onClose();
+  };
+  // Arm the dismiss listeners on the next frame so the trailing events of the
+  // right-click that opened the menu (mouseup/contextmenu) don't instantly close it.
+  const raf = requestAnimationFrame(() => {
+    window.addEventListener("click", close);
+    window.addEventListener("contextmenu", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", onKey);
+  });
+  return () => {
+    cancelAnimationFrame(raf);
+    window.removeEventListener("click", close);
+    window.removeEventListener("contextmenu", close);
+    window.removeEventListener("scroll", close, true);
+    window.removeEventListener("resize", close);
+    window.removeEventListener("keydown", onKey);
+  };
+}
 
 // A lightweight right-click menu for a track — custom (not Base UI) so it's
 // reliable. Positioned at the cursor and clamped to the viewport. Mirrors the
@@ -37,15 +68,16 @@ export function TrackContextMenu({
   onClose: () => void;
   // When set (the track lives in one of the user's own playlists), the menu
   // offers "Remove from this playlist" for the row at `position` (playlist order).
-  removeFrom?: { playlistId: string; position: number };
+  removeFrom?: { playlistId: string; position: number; copies?: number };
   onRemoved?: () => void;
   // "Play now" (bare track, no context) — the search rows opt in.
   withPlay?: boolean;
-  // Play-focused menu only (no Save to Liked / Share) — the search/day rows use this.
+  // Play-focused menu (no Save to Liked / Share; Listen on Spotify stays) — the search/day rows use this.
   playOnly?: boolean;
   // Playlists to offer "Play from <name>" for: starts that playlist AT this track, so
   // what follows is the playlist rather than silence. Capped to PLAY_FROM_MAX.
-  playFrom?: { id: string; name: string }[];
+  // `uri`: the id variant that playlist holds, when it differs from `track`'s (finding 71785-6).
+  playFrom?: { id: string; name: string; uri?: string }[];
 }) {
   const [pending, start] = useTransition();
   const { playOptimistic, refresh } = useNowPlaying();
@@ -61,43 +93,27 @@ export function TrackContextMenu({
       refresh();
     });
 
-  useEffect(() => {
-    const close = () => onClose();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    // Arm the dismiss listeners on the next frame so the trailing events of the
-    // right-click that opened the menu (mouseup/contextmenu) don't instantly close it.
-    const raf = requestAnimationFrame(() => {
-      window.addEventListener("click", close);
-      window.addEventListener("contextmenu", close);
-      window.addEventListener("scroll", close, true);
-      window.addEventListener("resize", close);
-      window.addEventListener("keydown", onKey);
-    });
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("click", close);
-      window.removeEventListener("contextmenu", close);
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [onClose]);
+  useEffect(() => armMenuClosers(onClose), [onClose]);
 
+  // The menu closes at once, so a toast says the action is out until its answer replaces it (same
+  // id): with nothing on screen a slow "Add to queue" got pressed twice (lane 71787, finding 12).
   function run(
     fn: () => Promise<{ ok: boolean; error?: string }>,
     okMessage: string,
+    pendingMessage: string,
     onOk?: () => void,
   ) {
     onClose();
+    toast.loading(pendingMessage, okMessage);
+    // settleAction: a transport failure (deploy skew, a dropped connection) rejects, and a
+    // rejection inside a transition goes to the error boundary instead of a toast.
     start(async () => {
-      const r = await fn();
+      const r = await settleAction(fn());
       if (r.ok) {
         toast.success(okMessage);
         onOk?.();
       } else {
-        toast.error(r.error ?? "Something went wrong");
+        toast.error(r.error ?? "Something went wrong", okMessage);
       }
     });
   }
@@ -127,9 +143,33 @@ export function TrackContextMenu({
     });
   }, [x, y]);
 
+  // Menu semantics for the keyboard and screen readers: the first item takes focus when the menu
+  // opens, and the arrows, Home and End move it (Escape closes, as before). It had no role, focus
+  // stayed behind it, and the arrows did nothing (lane 71787, finding 10).
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
+  }, []);
+  const onMenuKey = (e: React.KeyboardEvent) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const items = [...(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+    if (!items.length) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const next =
+      e.key === "Home" ? 0
+      : e.key === "End" ? items.length - 1
+      : e.key === "ArrowDown" ? (i + 1) % items.length
+      : i <= 0 ? items.length - 1 : i - 1;
+    items[next].focus({ preventScroll: true });
+  };
+
   return (
     <div
       ref={ref}
+      role="menu"
+      aria-label={track.title}
+      onKeyDown={onMenuKey}
       data-den-menu
       className="fixed z-50 w-max max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-border bg-popover p-1 text-sm shadow-2xl shadow-black/50 ring-1 ring-white/5"
       style={{ left: pos.left, top: pos.top }}
@@ -144,7 +184,7 @@ export function TrackContextMenu({
           icon={<Play className="size-4" />}
           label="Play now"
           disabled={pending}
-          onClick={() => run(playAndShow(() => playTrackAction(track.uri)), `Playing ${track.title}`)}
+          onClick={() => run(playAndShow(() => playTrackAction(track.uri)), `Playing ${track.title}`, `Starting ${track.title}…`)}
         />
       ) : null}
       {(playFrom ?? []).slice(0, PLAY_FROM_MAX).map((p) => (
@@ -154,7 +194,7 @@ export function TrackContextMenu({
           label={`Play from ${p.name}`}
           disabled={pending}
           onClick={() =>
-            run(playAndShow(() => playFromPlaylistAction(p.id, track.uri)), `Playing from ${p.name}`)
+            run(playAndShow(() => playFromPlaylistAction(p.id, p.uri ?? track.uri)), `Playing from ${p.name}`, `Starting ${p.name}…`)
           }
         />
       ))}
@@ -162,14 +202,27 @@ export function TrackContextMenu({
         icon={<ListPlus className="size-4" />}
         label="Add to queue"
         disabled={pending}
-        onClick={() => run(() => addToQueueAction(track.uri), "Added to queue")}
+        onClick={() => run(() => addToQueueAction(track.uri), "Added to queue", "Adding to queue…")}
       />
+      {/* Friends (docs/FRIENDS.md §6): one item per linked friend. */}
+      <QueueForFriend>
+        {(f) => (
+          <Item
+            key={f.uid}
+            icon={<Send className="size-4" />}
+            label={`Queue for ${f.name}`}
+            disabled={pending}
+            onClick={() => run(() => queueForFriendAction(f.uid, { uri: track.uri, title: track.title, artist: track.artist }), `Sent to ${f.name}`, "Sending…")}
+          />
+        )}
+      </QueueForFriend>
       {playOnly ? null : (
         <Item
           icon={<CirclePlus className="size-4" />}
           label="Save to Liked Songs"
           disabled={pending}
-          onClick={() => run(() => saveToLikedAction(track.id), "Saved to Liked Songs")}
+          // Spotify's own wording for a like (Design guidelines, "Liking a song"; 71779 C2).
+          onClick={() => run(() => saveToLikedAction(track.id), "Added to Liked Songs", "Saving to Liked Songs…")}
         />
       )}
       {removeFrom ? (
@@ -179,14 +232,31 @@ export function TrackContextMenu({
         disabled={pending}
         onClick={() =>
           run(
-            () => removeFromPlaylistAction(removeFrom.playlistId, track.uri, removeFrom.position),
+            () => removeFromPlaylistAction(removeFrom.playlistId, track.uri, removeFrom.position, removeFrom.copies),
             "Removed from playlist",
+            "Removing from playlist…",
             () => onRemoved?.(),
           )
         }
         />
       ) : null}
       {playOnly ? null : <Item icon={<ShareIcon />} label="Share" onClick={share} />}
+      {/* On every menu, playOnly included: each song reaches Spotify from its menu (COMMON.md §3;
+          finding 70992-1 on main, e683d0b5; 71779 C2 on this line). Every Track has a Spotify id
+          (normTrack drops local files and episodes). */}
+      <a
+        role="menuitem"
+        href={spotifyTrackUrl(track.id)}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={onClose}
+        className={ITEM_CLASS}
+      >
+        <span className="text-muted-foreground">
+          <ExternalLink className="size-4" />
+        </span>
+        Listen on Spotify
+      </a>
     </div>
   );
 }
@@ -214,6 +284,9 @@ function ShareIcon() {
   );
 }
 
+const ITEM_CLASS =
+  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-2 text-left text-foreground outline-none transition-colors hover:bg-accent focus-visible:bg-accent disabled:cursor-default disabled:opacity-50";
+
 function Item({
   icon,
   label,
@@ -228,9 +301,10 @@ function Item({
   return (
     <button
       type="button"
+      role="menuitem"
       disabled={disabled}
       onClick={onClick}
-      className="flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-2 text-left text-foreground transition-colors hover:bg-accent disabled:cursor-default disabled:opacity-50"
+      className={ITEM_CLASS}
     >
       <span className="text-muted-foreground">{icon}</span>
       {label}

@@ -68,8 +68,11 @@ export type IdentityVerdict =
   | { kind: "refused"; reason: RefuseReason }
   | { kind: "unavailable" };
 
-// needs_reconnect still signs in: the page gates send a dead grant to /login (§5.4).
-const SIGNED_IN_STATUSES = new Set(["active", "needs_reconnect"]);
+// needs_reconnect still signs in: the page gates send a dead grant to /reconnect (§5.4). So does
+// revoked: its token row is gone (token-core.ts deadGrant), so every gate refuses it as a dead
+// grant and the pages explain it at /reconnect, where a sign-in before day 4 keeps the friend's
+// data; refused here, it was sent to /login as signed out (finding 71762-1).
+const SIGNED_IN_STATUSES = new Set(["active", "needs_reconnect", "revoked"]);
 
 /** The check every request makes before it can read user data (§5.1). Refused signs the
  *  request out; unavailable (the lookup threw) keeps the cookie but yields no uid, so nothing
@@ -82,7 +85,7 @@ export async function checkIdentity(
   if (!isUidShape(claims.uid)) return { kind: "refused", reason: "no-uid" };
   const nowS = Math.floor(opts.now / 1000);
   const at = claims.auth_time;
-  if (typeof at !== "number" || nowS - at > SESSION_MAX_AGE_S || at - nowS > FUTURE_SKEW_S) {
+  if (typeof at !== "number" || !Number.isFinite(at) || nowS - at > SESSION_MAX_AGE_S || at - nowS > FUTURE_SKEW_S) {
     return { kind: "refused", reason: "expired" };
   }
   let row: IdentityRow | null;
@@ -101,4 +104,12 @@ export async function checkIdentity(
 /** `SIGNUPS`: "owner" (the default, Phases 1-3) admits the admin alone whatever the rows say. */
 export function signupsMode(): "owner" | "invite" {
   return process.env.SIGNUPS === "invite" ? "invite" : "owner";
+}
+
+/** FRIENDS_LINKING (docs/FRIENDS.md §10): friend linking is on only when it is exactly "on". Off,
+ *  no code is made, entered or accepted, and no read of another user goes through (linkedFriend
+ *  answers null), whatever pairs exist. Off by default until the /login consent line's wording
+ *  covers friend sharing. */
+export function friendsLinkingOn(): boolean {
+  return process.env.FRIENDS_LINKING === "on";
 }

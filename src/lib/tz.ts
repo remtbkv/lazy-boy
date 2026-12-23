@@ -7,11 +7,16 @@ import type { UserStore } from "@/lib/db";
 // history queries group by the user's local day, not Turso's UTC. Defaults to 0 (UTC)
 // when the cookie isn't present yet (first paint before the client sets it).
 export async function tzOffsetMinutes(store: UserStore): Promise<number> {
-  const v = (await cookies()).get("tzoffset")?.value;
-  const n = Number(v);
-  if (Number.isFinite(n)) return Math.max(-720, Math.min(840, Math.round(n)));
+  const c = await cookieTzOffsetMinutes();
+  if (c !== null) return c;
   // No cookie (first paint, or a request that lost it): the last offset any browser
   // published beats UTC — a cookie-less refresh used to re-bucket the whole strip in UTC
   // against a payload bucketed locally (audit 2026-08-19, T2.20).
   return (await store.getUserTzOffset().catch(() => null)) ?? 0;
+}
+
+/** The `tzoffset` cookie alone, clamped as above; null when the request has none. No store read. */
+export async function cookieTzOffsetMinutes(): Promise<number | null> {
+  const n = Number((await cookies()).get("tzoffset")?.value);
+  return Number.isFinite(n) ? Math.max(-720, Math.min(840, Math.round(n))) : null;
 }

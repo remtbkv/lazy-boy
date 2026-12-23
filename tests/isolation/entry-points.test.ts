@@ -41,19 +41,27 @@ const REGISTRY: Record<string, Status> = {
   "src/app/(app)/layout.tsx": { gated: true },
   "src/app/(app)/home/page.tsx": { gated: true },
   "src/app/(app)/usage/page.tsx": { gated: true },
+  "src/app/(app)/admin/requests/page.tsx": { gated: true },
+  "src/app/(app)/admin/requests/actions.ts": { gated: true },
   "src/app/(app)/playlists/page.tsx": { gated: true },
   "src/app/(app)/playlists/[id]/page.tsx": { gated: true },
   "src/app/(app)/history-actions.ts": { gated: true },
   "src/app/(app)/actions.ts": { gated: true },
   "src/app/(app)/disconnect/page.tsx": { gated: true },
+  // docs/FRIENDS.md: the page reads the signed-in person's own friend rows; the actions' reads of a
+  // friend go through src/lib/friends/cross.ts (friends-cross.test.ts).
+  "src/app/(app)/friends/page.tsx": { gated: true },
+  "src/app/(app)/friends/actions.ts": { gated: true },
 
   "src/app/layout.tsx": { exempt: "the root layout: no user data" },
+  // Lane 72094: "/" redirects to /home reading nothing, except for a browser waiting to be let in,
+  // whose sign-up screen reads its own request after requireUser (lane72094-one-button-signup.test.ts).
+  "src/app/page.tsx": { gated: true },
   "src/app/(auth)/login/page.tsx": { exempt: "/login" },
   "src/app/(legal)/layout.tsx": { exempt: "the legal pages' layout: static text" },
   "src/app/(legal)/privacy/page.tsx": { exempt: "/privacy: static text" },
   "src/app/(legal)/terms/page.tsx": { exempt: "/terms: static text" },
-  "src/app/(app)/friends/page.tsx": { exempt: "prerendered placeholder with no user data; gate it when it gains any" },
-  "src/app/(auth)/join/page.tsx": { exempt: "/join: a friend's first visit, no session; shows only the cookie's own request and the count of places held (join-routes.test.ts)" },
+  "src/app/(auth)/join/page.tsx": { exempt: "/join: a redirect to / since lane 72094, reads nothing (lane72094-one-button-signup.test.ts)" },
   "src/app/api/join/route.ts": { exempt: "the request form's POST: public, bounded in SQL, shut under SIGNUPS=owner (join-request.test.ts)" },
   "src/app/api/join/link/route.ts": { exempt: "the join link: a token whose hash opens one approved invite; reads no user data (join-routes.test.ts)" },
   "src/app/(auth)/signed-out/page.tsx": { exempt: "the page after Log out: static text, no session or reads (logout-disconnect.test.ts)" },
@@ -61,13 +69,16 @@ const REGISTRY: Record<string, Status> = {
   "src/app/(auth)/reconnect/page.tsx": { exempt: "decision 20's page for a dead grant: static text and the sign-in, no session or reads" },
   "src/app/kbtest/page.tsx": { exempt: "dev-only keyboard test page; notFound() in production" },
   "src/app/api/build/route.ts": { exempt: "build id, no auth and no store by design (GOTCHAS)" },
-  "src/app/api/auth/[...nextauth]/route.ts": { exempt: "Auth.js" },
+  "src/app/api/auth/[...nextauth]/route.ts": { exempt: "Auth.js: each action it dispatches needs its own AUTHZ registry row (authz-map.test.ts's census)" },
   "src/app/api/cron/health/route.ts": { exempt: "cron secret (T13 in health.test.ts)" },
   "src/app/api/cron/sync/route.ts": { exempt: "cron secret" },
   "src/app/api/cron/daily/route.ts": { exempt: "cron secret" },
   "src/app/api/cron/store-bench/route.ts": { exempt: "cron secret" },
   "src/app/api/cron/usage-check/route.ts": { exempt: "cron secret" },
   "src/app/api/cron/probe/route.ts": { exempt: "the planted probe: CRON_SECRET only, never CRON_SECRET_EXT (planted-probe.test.ts)" },
+  "src/app/api/admin/requests/route.ts": { exempt: "the approver's list: APPROVER_SECRET only, request rows only (lane71775-approver-api.test.ts)" },
+  "src/app/api/admin/requests/[id]/route.ts": { exempt: "the approver's move on one request: APPROVER_SECRET only (lane71775-approver-api.test.ts)" },
+  "src/app/api/cron/lease/route.ts": { exempt: "TICK_SECRET only, never a cron secret; users the claim leases (lane71797-lease.test.ts)" },
 
 };
 

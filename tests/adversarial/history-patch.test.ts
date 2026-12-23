@@ -75,8 +75,7 @@ describe("patchHistoryPayload — purity", () => {
       tracks: [["Old", "Band", -1, -1, 0]],
       plays: [[0, 100, -1]],
     };
-    const frozen = Object.freeze(hist.tracks[0]);
-    hist.tracks[0] = frozen;
+    Object.freeze(hist.tracks[0]);
     expect(() =>
       patchHistoryPayload(hist, [play({ name: "New" }), play({ name: "Old", artist: "Band" })]),
     ).not.toThrow();

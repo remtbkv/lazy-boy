@@ -13,8 +13,10 @@
 //   can bind is the admin's, once (§11.4 step 1).
 import "server-only";
 import {
+  activeUserDbs,
   bindAdminAccount,
   claimInvite,
+  clearDeletionStalled,
   findUserByAccountId,
   moveStatus,
   readIdentityRow,
@@ -43,11 +45,20 @@ export const appIdentityLookup = async (uid: string): Promise<AppIdentityRow | n
  *  every request, so a restore that moved the user reaches this process at their next one
  *  (§4.2, §12.5). */
 export async function readIdentity(claims: SessionClaims, now = Date.now()): Promise<IdentityVerdict> {
+  return (await readIdentityWithToken(claims, now)).verdict;
+}
+
+/** readIdentity, plus what the same statement read of an allowed user's token row: its
+ *  `expires_at`, null when there is no row. The jwt callback checks the token's freshness on it
+ *  instead of reading the row a second time (lane 71786 F3). */
+export type IdentityRead = { verdict: IdentityVerdict; tokenExpiresAt: number | null };
+export async function readIdentityWithToken(claims: SessionClaims, now = Date.now()): Promise<IdentityRead> {
   const read: { row?: AppIdentityRow | null } = {};
   const lookup: IdentityLookup = async (uid) => (read.row = await appIdentityLookup(uid));
   const v = await checkIdentity(claims, lookup, { now, signups: signupsMode() });
   if (v.kind === "allowed" && read.row) forUserAt(v.uid, read.row.dbName);
-  return v;
+  const row = v.kind === "allowed" ? read.row : null;
+  return { verdict: v, tokenExpiresAt: row?.blob != null && row.expiresAt != null ? row.expiresAt : null };
 }
 
 /** The admin's data, for the paths that act for him with no session until Phase 3's claim
@@ -61,7 +72,15 @@ export async function adminStore(): Promise<UserStore | null> {
   return row?.isAdmin ? forUserAt(uid, row.dbName) : null;
 }
 
-export type SignInProfile = { id?: unknown; account_id?: unknown };
+/** Every other user the daily chores' per-user half runs for (lanes 71738 row 9, 71740 A4):
+ *  each user the claim can lease under this deployment's SIGNUPS but the admin, at the database
+ *  their `users` row names, as the tick opens them. Throws when the read does. */
+export async function friendStores(): Promise<UserStore[]> {
+  const rows = await activeUserDbs(signupsMode());
+  return rows.filter((u) => !u.isAdmin).map((u) => forUserAt(u.uid, u.dbName));
+}
+
+export type SignInProfile ={ id?: unknown; account_id?: unknown };
 export type SignInRefusal = "NoAccountId" | "AccountDisabled" | "AccountDeleted" | "AccessDenied";
 export type SignInOutcome =
   | { kind: "allowed"; user: UserRow }
@@ -84,6 +103,9 @@ export async function resolveSignIn(profile: SignInProfile, now = Date.now(), re
   let user = (await findUserByAccountId(aid)) ?? (await bindAdminAccount(aid, sid, now));
   // SIGNUPS=owner refuses a claim before it is attempted, so nothing is written.
   if (!user && requestId && signupsMode() === "invite") user = await claimInvite(requestId, aid, sid, now);
+  // A deleted account invited again: the new invite claims over the `deleted` row, which then
+  // keeps no account_id; with nothing to claim the row still answers AccountDeleted (71736 F7).
+  else if (user?.status === "deleted" && requestId && signupsMode() === "invite") user = (await claimInvite(requestId, aid, sid, now)) ?? user;
   // Every refusal comes before any write. A fresh consent is what needs_reconnect and revoked
   // were waiting for; if someone else moved the row first (the deletion job), decide again on
   // what it says now.
@@ -99,6 +121,7 @@ export async function resolveSignIn(profile: SignInProfile, now = Date.now(), re
       return { kind: "refused", code: "AccessDenied" };
     }
     if (await moveStatus(user.uid, user.status, "active", now)) {
+      if (user.status === "revoked") await clearDeletionStalled(user.uid);
       user = { ...user, status: "active", statusAt: now };
       break;
     }

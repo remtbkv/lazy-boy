@@ -9,6 +9,7 @@ UTC against `TURSO_DATABASE_NAME=lazyboy` (Production), and `turso plan show` /
 which is `lazyboy`'s (the old `lazy-boy` reads 0); its first call on 2026-10-16 09:08 UTC read
 5,209,457 rows read (1.0% of 500M), 24 written. Its per-day reconciliation does **not** work
 yet: see "The reconciliation" below. The August status that follows is history.
+[Dec 11, 2026: the parser fix landed on local main as 2b65faef (lane 70563, 5d26dda's change); that landing did not deploy it.]
 
 **Status, 2026-08-11.** Two halves, and they have different lifespans. **The ledger lives on**:
 `usage_ledger` + `src/lib/read-costs.ts` still charge every named read path its modeled cost on
@@ -128,7 +129,11 @@ the primary, ~1,000+ calls/day.
    client patches its in-memory index with the delta instead of waiting for a rebuild —
    `refreshHistoryAction` takes the index's newest play minute and returns the plays it
    is missing (`searchHistory("", n)` head check ~3 billed rows steady-state, delta rows
-   only when there is one; includes cron-synced plays, which `added` alone would miss),
+   only when there is one; includes cron-synced plays, which `added` alone would miss;
+   **Dec 10:** since the boundary minute became inclusive (Aug 19, T2.5) the 50-row delta
+   read also runs when the client holds the newest minute, so it runs on every
+   steady-state refresh, and `history_refresh` now charges the rows its reads returned,
+   1 + 50 steady-state, in place of a flat 5: finding 70146-7, lane 70199),
    and `patchHistoryPayload` (`src/lib/history-patch.ts`, known-answer tested) merges
    them newest-first, idempotently. The 10-min lag now applies only to a cold page load
    and to the all-time list.
@@ -144,8 +149,9 @@ Since 2026-10-16 production runs on Turso `lazyboy` and this guard watches it, r
 `/api/cron/daily` (which records the result and notifies nobody, STORE_MIGRATION R6). The
 cron-job.org job described below has not called it since 2026-08-10 (the last `usage_check`
 ledger row before Oct 16); its `CRONJOB_API_KEY` is a sensitive Vercel variable and does not
-pull, so whether the job still exists is unknown (Rem's, burn review Z2). A breach therefore
-shows on `/usage` and in the ledger, and e-mails nobody. Until Oct 16 the paragraph below held:
+pull, so whether the job still exists is unknown (Rem's, burn review Z2). A residual alarm
+therefore shows on `/usage` and in the ledger; a pace breach shows in the daily chores'
+record and the hourly health check (meta `quota_pace`). The daily route itself e-mails nobody. Until Oct 16 the paragraph below held:
 the pace check ran against Turso, which production no longer used; it was kept armed
 because it is the guard the fallback would need immediately, and because its second half (the
 reconciliation, below) is what writes the platform total and the residual into the ledger that
@@ -154,8 +160,10 @@ reconciliation, below) is what writes the platform total and the residual into t
 Two dashboard-at-86% surprises in one week establish that a doc rule is not a guard. The
 standing mechanism is `/api/cron/usage-check`: reads the org's usage from Turso's
 platform API (`TURSO_PLATFORM_TOKEN`), compares **every** metered dimension (rows read,
-rows written, syncs, storage) against a pro-rated month line with a 1.5× allowance, and
-returns HTTP 500 on breach. A daily cron-job.org job calls it; cron-job.org emails on
+rows written, syncs, storage) against a pro-rated month line with a 1.5× allowance (the
+elapsed share of the month, floored at an hour; storage, a level, on the share of the
+month's days begun), or 90% of the limit absolute, whichever is lower, and returns HTTP 500
+on breach. A daily cron-job.org job calls it; cron-job.org emails on
 failing jobs, so a breach lands in Rem's inbox while there is still headroom, instead of
 in a dashboard nobody re-visits. Tripping it deliberately (allowance temporarily set
 below current usage) is part of its acceptance test — a guard that has never fired is a
@@ -201,10 +209,16 @@ fact. The ledger makes the attribution continuous instead.
 **How it works.** Every named read path records what it MODELS itself to cost as it runs.
 `src/lib/read-costs.ts` owns the model — one named constant or formula per path, each with a
 comment saying what it was calibrated against and when, and with the linear terms taking the
-current plays count as a parameter rather than baking in an August store size.
+current plays count as a parameter rather than baking in an August store size. That count is
+the plays table's ROW count, skipped and backfill rows included, since every scan reads them
+(finding 70146-1, lane 70198): the once-a-day context pass counts it (`SELECT COUNT(*),
+COUNT(context_uri) FROM plays`, up to one row per play a day, charged to
+`contexts_full_pass`) into meta `plays_rows`. Before the first count the size falls back to
+the cached all-time play count, which leaves out skips and backfill and so reads low.
 `usage_ledger (day, reader, calls, modeled_rows)` in `src/lib/db.ts` stores it, one row per
-(UTC day, reader). Writes are `void ledgerAdd(...)` — fire-and-forget, error-swallowing, off
-the awaited path, and deliberately not batched into any real write. Attribution that can slow
+(UTC day, reader). Writes run after the response, `afterResponse(() => ledgerAdd(...))`
+(src/lib/after-response.ts: a bare `void` insert on the telemetry client is lost when Vercel
+suspends the function) — error-swallowing, off the awaited path, and deliberately not batched into any real write. Attribution that can slow
 a render or fail a batch is worse than no attribution. It is meta-class data, so it does
 **not** bump `write_seq` (the marker rule in `db.ts`; api_log is excluded for the same
 reason).
@@ -214,8 +228,9 @@ so a cache HIT costs nothing and is counted as nothing. The readers:
 
 | reader | what it counts |
 |---|---|
-| `sync_tick_steady` / `sync_tick_landed` | `/api/cron/sync`, split on whether the tick landed a play |
-| `sync_onload` | `POST /api/sync`, the open tab's on-load sync |
+| `sync_tick_steady` / `sync_tick_landed` | `/api/cron/sync`, split on whether the tick landed a play (the landed cost no longer includes the all-time recompute, which `alltime_recompute` charges when it runs; lane 70200) |
+| `alltime_recompute` | `recomputeAllTimeStats`' full plays scan, charged inside the read (`orderedRealPlays`) from every caller: a landed tick whose gate opened, the daily heal, a duration arrival, the library sync, a cold all-time card (finding 70146-6) |
+| `sync_onload` | `POST /api/sync`, the open tab's on-load sync; not charged since the converge (lane 71710): production's `POST /api/sync` runs `runOpenApp`, which charges no reader, and the name left `LEDGER_READERS` |
 | `history_refresh` | `refreshHistoryAction` — the sync plus its own head/delta check only |
 | `history_payload` / `library_payload` | the two search payloads, on actual rebuild |
 | `alltime_list` | `readAllTimePlays`, on actual rebuild |
@@ -223,6 +238,7 @@ so a cache HIT costs nothing and is counted as nothing. The readers:
 | `search_fallback` | `searchHistory`'s LIKE path (not the bounded empty-query branch) |
 | `contexts_full_pass` | the once-a-day `unresolvedContextUris` scan |
 | `unique_song_count` | `recomputeUniqueSongCount` |
+| `library_tracks` | `getLibraryTracks`, the Clean's library read (twice per Clean): every membership with two probes at the count the last unique-song scan recorded, plus 2 per returned row for the saved half, an upper bound (`libraryTracksRows`; finding 70146-6) |
 | `orphan_full_pass` | the UNSCOPED `recomputeOrphanFlags()` — once the ~2.5M term (5.1M at 21,950 plays); no write path runs it since L10, so it is the backfill or a manual repair |
 | `orphan_purge_pass` | the pass after a list rewrite, scoped to the playlists its purge deleted rows of; modeled as purged playlists × average plays per playlist × 10 (`orphanPurgePassRows`). The other scopes are bounded and not ledgered |
 | `playlist_rewrite` | `storePlaylists`' delete-all + reinsert branch (its read side: the probe and the purge) |
@@ -239,12 +255,16 @@ ledger. It returns **500 — the same email path as a pace breach** — when the
 unexplained: `|residual| > max(1,000,000, 0.5 × platform_day_total)` **and**
 `platform_day_total > 200,000`. A platform API that times out records `_platform_error` and
 does **not** alarm; it hung for 20+ minutes on Aug 7, and paging on an unreachable meter
-trains you to ignore the one email that matters. `fetchPlatformDayUsage` is isolated and
+trains you to ignore the one email that matters. A day's ledger that cannot be read (the
+telemetry store down at the daily chore) is the same kind of gap: no ledger row is written,
+the answer's `reconcile` says `error: "ledger unavailable"`, nothing alarms, and the pace
+verdict above still stands, so the daily chore still records it (finding 70117-4).
+`fetchPlatformDayUsage` is isolated and
 marked swappable for the same reason: if the windowed endpoint proves unreliable, the
 replacement strategy behind the same signature is differencing daily snapshots of the
 month-to-date total.
 
-**The parser matched no real response through 2026-10-16** (fixed 2026-10-22: lane 2626's parser, landed by lane 2963). `fetchPlatformDayUsage`
+**The parser matched no real response through 2026-10-16** (fixed 2026-10-22 on production's line: lane 2626's parser, landed by lane 2963; on local main 2026-12-11, carried as 5d26dda and landed by lane 70563; both lines meet on `converge/final`, lane 71710). `fetchPlatformDayUsage`
 (`src/lib/usage-check.ts`) used to read `database.total.rows_read`, else sum
 `database.instances` as a map of counters. The endpoint (checked 2026-10-16 for `lazyboy`, HTTP
 200) returns the sum at the top level, `total.rows_read`, plus `database.usage.rows_read`, and
@@ -261,11 +281,13 @@ them: usage attributed to a day can still be arriving when the next day's cron r
 which shows as a spurious positive residual followed by a matching negative one. Until then,
 treat a single day's alarm as a reason to look, not as proof.
 
-**Known model biases**, stated rather than discovered later. The landed-tick cost includes
+**Known model biases**, stated rather than discovered later. ~~The landed-tick cost includes
 the all-time recompute, which is gated to once per 10 minutes; the sync route cannot see
 whether the gate opened, so consecutive landed ticks in one window are over-charged. That
 inflates the ledger and therefore *shrinks* the residual — the bias runs toward
-under-alarming, never toward a false alarm. And the ledger's own writes (~2 rows each, ~3K a
+under-alarming, never toward a false alarm.~~ Gone since lane 70200: the recompute is charged
+inside its read as `alltime_recompute`, once per scan that actually ran, so a gated tick pays
+nothing for it. And the ledger's own writes (~2 rows each, ~3K a
 day) are not ledgered: an instrument that measures itself does not terminate.
 
 **Where to look:** `/usage` — authed, no nav link. The last 14 days, ONE day at a time (← / →
@@ -286,23 +308,23 @@ returns; **linear-rare** = full scan but only on real change, cost named; **fixe
 |---|---|---|
 | `unresolvedContextUris` (per-sync) | was `SCAN plays`+probes every call | **fixed** → bounded (≤50 indexed rows) |
 | `recomputeOrphanFlags({newOnly})` | was `SCAN plays` per landing tick | **fixed** → bounded (partial index) |
-| `recomputeAllTimeStats` | full plays scan + tracks probes (~14.4K) | **fixed** → throttled 10 min; linear growth remains, queued lever: incremental accumulator |
-| `recomputeOrphanFlags({})` full pass | predicate over every play × its playlist's members. Estimated here at ≈1.3M rows; **measured at 2,544,558** (Aug 7 12:15–12:20 PM ET, windowed usage endpoint — the estimate was ~2× low, see `orphanFullPassRows`) | ~~linear-rare (`library_seq` = 5 lifetime)~~ **FALSIFIED.** It was not rare and it was not cold: it ran on the hourly cron sync for weeks, and it is the single largest term of the whole crisis (~60M/day). The change-probe was never keeping it cold, because a rotating artwork URL counted as a list change. **Now:** the rewrite branch runs it only when membership can actually have moved — the playlist ID SET changed, or the `playlist_tracks` purge reported `rowsAffected > 0` (`needsFullOrphanPass`). A rename, a reorder or a count drift rewrites the list and skips it. Ledgered as `orphan_full_pass`, so a return to hourly is now visible on `/usage` instead of only in the platform counter |
+| `recomputeAllTimeStats` | full plays scan + tracks probes (~14.4K) | **fixed** → throttled to once per 10 min (30 in economy and freeze, `ALLTIME_GATE_MS`, src/lib/budget/modes.ts); linear growth remains, queued lever: incremental accumulator |
+| `recomputeOrphanFlags({})` full pass | predicate over every play × its playlist's members. Estimated here at ≈1.3M rows; **measured at 2,544,558** (Aug 7 12:15–12:20 PM ET, windowed usage endpoint — the estimate was ~2× low; the member-walk model it was measured against was replaced at L10; `orphanFullPassRows` now models the identity-first predicate at 10 rows a play) | ~~linear-rare (`library_seq` = 5 lifetime)~~ **FALSIFIED.** It was not rare and it was not cold: it ran on the hourly cron sync for weeks, and it is the single largest term of the whole crisis (~60M/day). The change-probe was never keeping it cold, because a rotating artwork URL counted as a list change. **Now (since L10, lane 1910b, Oct 16):** no write path runs the unscoped pass. The rewrite branch runs `recomputeOrphanFlags({ playlistIds })` over the playlists its purge's `RETURNING playlist_id` named (none purged → no pass; row L10 below), ledgered as `orphan_purge_pass`. The unscoped pass is left to the backfill and a manual repair, and is still ledgered as `orphan_full_pass`, so a return of it is visible on `/usage` |
 | `recomputeOrphanFlags({playlistIds})` | indexed by `idx_plays_context` + predicate over those playlists' plays | bounded per changed playlist |
-| L10 (lane 1910b, Oct 16) | the rewrite's pass scoped to the purge's `RETURNING playlist_id` (none purged → no pass); renamed tracks re-ruled by `{identities}`; identity-first predicate, ~10 rows a judged play from its plan against ~2 × the playlist's size before (`ORPHAN_ROWS_PER_PLAY`, an estimate) | **fixed** → bounded by the plays from the purged playlists |
-| `readHistoryIndex` (search payload) | full plays scan ×3 probes ≈ 21.6K, once per `write_seq` change | linear-rare: ~15/day ≈ 0.3M/day; grows with history — same queued lever class |
-| `readLibraryIndex` | playlist_tracks scan + probes ≈ 30K, once per `library_seq` change | linear-rare: `library_seq` moved 5× ever |
-| `readDailyStats` | indexed 16-day window (~1.7K + probes) per bump | bounded by window |
+| L10 (lane 1910b, Oct 16) | the rewrite's pass scoped to the purge's `RETURNING playlist_id` (none purged → no pass); renamed tracks re-ruled by `identityOrphanStmts(renamed)` inside the writer's own batch (`{identities}` until lane 8598, finding 70116-2); identity-first predicate, ~10 rows a judged play from its plan against ~2 × the playlist's size before (`ORPHAN_ROWS_PER_PLAY`, an estimate) | **fixed** → bounded by the plays from the purged playlists |
+| `readHistoryIndex` (search payload) | full plays scan ×3 probes ≈ 21.6K, once per slow-marker change (`meta.slow_seq_pub`: write_seq published at most every 10 min, fix 5), and again when the entry's 24 h `revalidate` (db.ts `FROZEN_TTL_S`) lapses, and on each request whose version read fails (a search route: db.ts `getHistoryIndex`/`getLibraryIndex` with a null version), and twice on each `?store=core` call of `/api/cron/store-bench` (db.ts `benchStore`, which reads it with a null version on purpose) (charged since lane 70198 as every plays row plus 2 probes per non-skipped row returned) | linear-rare: ~15/day ≈ 0.3M/day; grows with history — same queued lever class |
+| `readLibraryIndex` | playlist_tracks scan + probes ≈ 30K, plus a saved_tracks scan + probes (2 rows per Liked Song) and the playlists list (≈180); `library_payload` charges all three from the rows read since lane 70188 (finding 70146-2). Once per `library_seq` change, and again when the entry's 24 h `revalidate` (db.ts `FROZEN_TTL_S`) lapses, and on each request whose version read fails (a search route: db.ts `getHistoryIndex`/`getLibraryIndex` with a null version) | linear-rare: `library_seq` moved 5× ever |
+| `readDailyStats` | indexed 16-day window (~1.4K rows at 90 plays a day, plus a tracks probe each: ~2.9K, `dailyStatsRows`; charged at the window's real row count) per bump | bounded by window |
 | `readPlaysByDay` | indexed day range ~90 rows + frozen-day cache | bounded |
-| `readAllTimePlays` | full scan + per-track subquery ≈ 25K, once per bump when the view is open | linear-rare, cached on `write_seq` |
-| `searchHistory` LIKE | scans tracks; **fallback only** since `13515d8` | linear-rare, user-triggered |
-| `playsWithListened` | full plays scan + probes | only called by `recomputeAllTimeStats`/`getDailyStats`-adjacent paths above |
+| `readAllTimePlays` | full scan + per-track subquery ≈ 25K, once per bump when the view is open | linear-rare, cached on the slow marker (`meta.slow_seq_pub`, fix 5) |
+| `searchHistory` LIKE | ~~scans tracks~~ walks `plays` newest first by `idx_plays_played_at` with a `tracks` probe per non-skipped play until 300 matches (the plan on lane 70146's fixture store; production's plan not read), charged as 2 × plays rows + matches (`searchHistoryLikeRows`, finding 70146-5); **fallback only** since `13515d8` | linear-rare, user-triggered |
+| `orderedRealPlays` (was `playsWithListened`) | full plays scan + a tracks probe a row (`allTimeRecomputeRows`, 2 × plays) | only called by `recomputeAllTimeStats`; charged inside the read as `alltime_recompute` |
 | `recordPlays` reads | indexed probes ~120 | bounded |
 | `storePlaylistTracks` cached-positions read | indexed per playlist | bounded |
 | `storePlaylists` change-probe | 180-row scan hourly | bounded, and always was — its READ cost was never the issue. Its **verdict** was: two-way (exact match → stamp, anything else → delete-all + reinsert + full orphan pass), so the rotating `mosaic.scdn.co` art on 156 of 180 rows failed the match nearly every hour and took the expensive branch with it. ~~"the change-probe is what keeps the full pass cold"~~ **FALSIFIED** by the same measurements. **Now three-way** (`diffPlaylistList`, src/lib/store-diff.ts): identical → stamp meta, no marker; **images only → per-row `UPDATE playlists SET image`**, `write_seq` bumped (a cached read serves the table), no `library_seq` (the search payload reads only `id, name` from `playlists`), no purge, no orphan pass; anything else → the rewrite, ledgered as `playlist_rewrite`. When it does differ it logs one `storePlaylists-diff` line naming the first differing field, so the claim "it's the artwork" stays checkable in production. Known answers: `node scripts/test-playlist-sync.mjs` |
 | `recomputeUniqueSongCount` | DISTINCT over playlist_tracks + probes ≈ 30K | linear-rare: only when the library actually changed |
 | meta reads (tokens, locks, seq, stamps) | single-key indexed | bounded |
-| `api_log` writes/reads | indexed, 1 h TTL | bounded |
+| `api_log` writes/reads | indexed by ts, 30-day TTL (`API_LOG_TTL_MS`, pruned by the daily chores and on every 256th write in a process, db.ts `logSpotifyRequest`), on the telemetry store since 2026-10-16, so off Turso's counter | bounded |
 
 ## Where August actually went (resolved 2026-08-08)
 

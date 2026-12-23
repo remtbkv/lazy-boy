@@ -8,10 +8,14 @@
 // platform counter — so the UNEXPLAINED part of the burn is a number on /usage instead of a
 // surprise on a dashboard.
 //
-// The store moved to self-hosted sqld on 2026-08-08 and meters nothing, so nobody bills these
-// rows any more. The model stays because rows scanned is still what a read COSTS: this is the
-// instrument that names the path behind a regression, and the reconciliation against Turso's
-// counter is the half that goes dormant, not the accounting.
+// The store moved to self-hosted sqld on 2026-08-08 and metered nothing, so nobody billed these
+// rows until 2026-10-16, when the app's data moved to Turso `lazyboy` and its rows are counted
+// against the quota again (docs/READ_QUOTA.md, "Status, 2026-10-16"). The model stayed through
+// those months because rows scanned is still what a read COSTS: this is the instrument that
+// names the path behind a regression, and the reconciliation against Turso's counter was the
+// half that went dormant, not the accounting. The reconciliation is wired again, and records
+// `_platform_error` until its parser matches the usage endpoint (READ_QUOTA, "The reconciliation").
+// [Dec 12, 2026: the parser fix landed on local main as 2b65faef (lane 70563, Dec 11) and reads the captured body (tests/usage-check-parse.test.ts); that landing did not deploy it.]
 //
 // EVERY FIGURE HERE IS A MODEL, not a measurement of the call that just ran. Each one states
 // what it was calibrated against and when. Two consequences, stated rather than buried:
@@ -52,11 +56,17 @@ const SCAN_PLUS_PROBE = 2;
 // ── The sync path ───────────────────────────────────────────────────────────────────────
 
 /** One sync call that lands nothing — the steady-state cron tick, the open tab's poll, and
- *  the on-load POST when the debounce lets it through.
+ *  the on-load POST when the debounce lets it through. That POST's onload-sync claim (the meta
+ *  upsert, db.ts:3417-3422, and a lost claim's single-key read-back, :3428) is outside the 159
+ *  and unledgered: `sync_onload` charges a won claim's sync alone, and a lost claim nothing.
+ *  Since the converge (lane 71710) `POST /api/sync` runs production's runOpenApp, which charges no
+ *  reader, so `sync_onload` left LEDGER_READERS; older ledger rows under it still render, after the
+ *  listed names.
  *
  *  MEASURED, not modeled: 159 rows, from the 15-second counter-vs-tick timeline run against
- *  the live counter on 2026-08-07 11:50 AM–12:00 PM ET (docs/READ_QUOTA.md, "Measurement
- *  outcomes"). Its parts — `unseenContexts` over ≤50 indexed URIs, `recordPlays`' cached-
+ *  the live counter on 2026-08-07 11:50 AM–12:00 PM ET (docs/READ_QUOTA.md's "Measurement
+ *  outcomes", a section 241f276 removed: `git show 241f276^:docs/READ_QUOTA.md`; the 159 is
+ *  also quoted in docs/quota-forensic/BRIDGE.md). Its parts — `unseenContexts` over ≤50 indexed URIs, `recordPlays`' cached-
  *  tracks and existing-plays probes (~120), a handful of single-key meta reads — sum to the
  *  same order, but the 159 is the observed figure and stays the constant. Pre-fix this same
  *  call was ~14.25K. */
@@ -73,35 +83,39 @@ export const ORPHAN_NEW_ONLY_ROWS = 50;
  *  calibration store). It was an ordered full scan with a `tracks` probe per row
  *  (`orderedRealPlays`, 2 per row, ~14.4K) throttled to once per 10 minutes; the incremental
  *  accumulator in recordPlays' batch replaced that throttle, and the recompute now runs only
- *  when `meta.alltime_dirty` is set, on a cold card and in the daily heal. */
+ *  when `meta.alltime_dirty` is set, on a cold card, after a duration arrival and in the daily
+ *  heal. Charged as `alltime_recompute` by every caller that runs it (finding 70146-6, lane
+ *  70200). */
 export function allTimeRecomputeRows(plays: number = CALIBRATION.plays): number {
   return plays;
 }
 
 /** One sync call that lands at least one play: the steady cost and the bounded orphan
- *  recompute. ~14.6K modeled at the calibration store against ~14.8K measured for a landed-play
- *  tick on 2026-08-07 — the closest agreement in this file — when it also charged the all-time
- *  recompute.
+ *  recompute. The all-time recompute such a tick may run is charged by its own read, under
+ *  `alltime_recompute`, only when it runs (lane 70200; since lane 71482 only when
+ *  `meta.alltime_dirty` is set, the 10-minute gate gone). With the old chain scan, ~14.6K modeled at
+ *  the calibration store against ~14.8K measured for a landed-play tick on 2026-08-07 — the
+ *  closest agreement in this file.
  *
- *  KNOWN BIAS (before P2): the all-time recompute was gated to once per 10 minutes
- *  (`ALLTIME_RECOMPUTE_MIN_MS` in db.ts), and the sync route could not see whether the gate
- *  opened, so consecutive landed ticks inside one window were each charged the full recompute
- *  when only the first paid it. That OVERSTATED the ledger during a listening session, which
- *  shrinks the residual — the bias ran toward under-alarming, never toward a false alarm.
- *  [Dec 18, 2026, lane 71600 (P2 ported onto this line): the 10-minute gate is gone and a landed
- *  tick recomputes only when `meta.alltime_dirty` is set, so the recompute is charged by its own
- *  read, under `alltime_recompute` (db.ts recomputeAllTimeStats), only when it runs, as on main
- *  (lane 70200), and this bias is gone.] */
+ *  Removed with the recompute term (lane 70200): the KNOWN BIAS note that consecutive landed
+ *  ticks inside one 10-minute gate window were each charged the full recompute when only the
+ *  first paid it. The sync route could not see whether the gate opened; the read itself can. */
 export function landedSyncTickRows(): number {
   return STEADY_SYNC_TICK_ROWS + ORPHAN_NEW_ONLY_ROWS;
 }
 
 /** `refreshHistoryAction`'s own reads on top of the sync call it makes: the
- *  `searchHistory("", 1)` head check (one indexed row) and, only when the client's index is
- *  actually behind, up to 50 more delta rows. The strip / day / all-time reads it also
+ *  `searchHistory("", 1)` head check (one indexed row) and, when the client's index is
+ *  behind or holds the newest minute (the boundary minute is inclusive, T2.5), up to 50 more delta rows (and, only when those 50 do not reach back to the
+ *  client's held minute, one read of up to 1,000: a hidden tab's catch-up, 8026-4). The strip / day / all-time reads it also
  *  triggers are ledgered under their OWN readers, so they are deliberately not counted here
- *  — including them would double-count them. */
-export const HISTORY_REFRESH_EXTRA_ROWS = 5;
+ *  — including them would double-count them.
+ *
+ *  No constant: the action charges these reads the rows they returned, counted at the call
+ *  site once they settle (history-actions.ts). The flat 5 this replaced under-charged the
+ *  steady state, where the inclusive boundary minute runs the 50-row read on every refresh
+ *  (finding 70146-7, lane 70199). Rows returned is a lower bound on what the store bills:
+ *  the 50-row read's plan visited 171 rows on lane 70146's fixture. */
 
 /** The once-a-day full context pass, `unresolvedContextUris()`: a full `plays` scan plus a
  *  `contexts` probe for every play that has a context. 7,194 + 6,951 ≈ 14.1K at calibration
@@ -113,13 +127,28 @@ export function contextsFullPassRows(
   return plays + contextedPlays;
 }
 
+/** The daily pass's own `SELECT COUNT(*), COUNT(context_uri) FROM plays` (lane 70198): the
+ *  row count every linear term in this file is sized by, taken once a day instead of read off
+ *  the all-time totals, which leave out skipped and backfill rows every scan still reads.
+ *  Modeled as one row per plays row, the upper bound: whether Turso bills a COUNT per row was
+ *  not measured. Charged with the pass, under `contexts_full_pass`. */
+export function playsRowCountRows(plays: number = CALIBRATION.plays): number {
+  return plays;
+}
+
 // ── The derived payloads and lists ──────────────────────────────────────────────────────
 
 /** `readHistoryIndex` — the browser search payload's history half. A full `plays` scan with
  *  a `tracks` join and a `contexts` join, ≈3 billed rows per play: ~21.6K at calibration
- *  (sibling sweep). Runs once per slow-marker change, not once per play. */
-export function historyPayloadRebuildRows(plays: number = CALIBRATION.plays): number {
-  return 3 * plays;
+ *  (sibling sweep). Runs once per slow-marker change, not once per play. The scan reads every
+ *  plays row and the two probes run only for the `returned` rows its NOT_SKIPPED filter keeps:
+ *  1,000 + 2 × 700 = 2,400 on a 1,000-row store with 300 skips, as its plan reads (lane 70146's
+ *  measurement); `returned` defaults to every row, the ≈3 per play above. */
+export function historyPayloadRebuildRows(
+  plays: number = CALIBRATION.plays,
+  returned: number = plays,
+): number {
+  return plays + 2 * returned;
 }
 
 /** `readHistorySegment` — one history segment (P3, the search route's `h/<segment>`). The same
@@ -141,17 +170,35 @@ export function allTimeListRebuildRows(plays: number = CALIBRATION.plays): numbe
 
 /** `readLibraryIndex` — the search payload's library half. Driven from `playlist_tracks`
  *  (one seek per membership) with a `tracks` probe each, plus the saved-tracks and playlist
- *  lists: ~30K at calibration (sibling sweep). Keyed on `library_seq`, which has moved five
- *  times in the store's life. */
-export function libraryPayloadRebuildRows(members: number = CALIBRATION.libraryMembers): number {
-  return SCAN_PLUS_PROBE * members;
+ *  lists: ~30K at calibration (sibling sweep) for the membership walk. On top of it, the
+ *  saved-tracks walk with a `tracks` probe per Liked Song and one row per playlist in the list
+ *  (180 at calibration; the Aug 6 reading did not count saved_tracks). The caller passes the
+ *  three row counts it read, so there is no calibration default (finding 70146-2). Keyed on
+ *  `library_seq`, which has moved five times in the store's life. */
+export function libraryPayloadRebuildRows(members: number, saved: number, playlists: number): number {
+  return SCAN_PLUS_PROBE * (members + saved) + playlists;
 }
 
 /** `recomputeUniqueSongCount` — DISTINCT (artist, title) over `playlist_tracks` joined to
  *  `tracks`: ~30K at calibration (sibling sweep). Only runs when a library sync actually
- *  changed something. */
+ *  changed something. Its caller passes the store's membership count, which the same
+ *  statement returns (finding 70146-3); the default is the calibration store. */
 export function uniqueSongCountRows(members: number = CALIBRATION.libraryMembers): number {
   return SCAN_PLUS_PROBE * members;
+}
+
+/** `getLibraryTracks` — the Clean's library read, run twice per Clean: Liked Songs with a
+ *  `tracks` probe each, UNION every membership row with a `tracks` and a `playlists` probe
+ *  (the owner and name filters run after the probes, so every membership is read). Lane
+ *  70146's fixture plan: 150 + 150 + 3 × 500 = 1,800. `members` is the membership count the
+ *  last `recomputeUniqueSongCount` scanned; `saved` is passed the rows the UNION returned,
+ *  which is at least the saved count, so the saved half is an upper bound. ~46K for the
+ *  membership half at calibration (finding 70146-6, lane 70200). */
+export function libraryTracksRows(
+  members: number = CALIBRATION.libraryMembers,
+  saved: number = 0,
+): number {
+  return (SCAN_PLUS_PROBE + 1) * members + SCAN_PLUS_PROBE * saved;
 }
 
 // ── The library-sync write path ─────────────────────────────────────────────────────────
@@ -191,7 +238,8 @@ export function orphanPurgePassRows(
 /** `storePlaylists`' rewrite branch, READ side: the change-probe's ordered scan of `playlists`
  *  (~180) plus the purge, `DELETE FROM playlist_tracks WHERE playlist_id NOT IN (SELECT id
  *  FROM playlists)`, which walks every membership row and probes the playlists key per row
- *  (~30.7K). ~30.9K at calibration.
+ *  (~30.7K). ~30.9K at calibration. Its caller passes the store's size from the probe's rows:
+ *  their count, and their track counts summed as the membership estimate (finding 70146-3).
  *
  *  Its WRITE side is the number the forensics actually saw — ~640 rows_written per rewrite
  *  (180 deletes + 180 inserts plus index bookkeeping; the 645 / 638 / 622 writes in the same
@@ -200,7 +248,8 @@ export function orphanPurgePassRows(
  *
  *  The probe half runs on EVERY library sync, including the two tiers that don't rewrite; at
  *  180 rows a few dozen times a day it sits below the noise floor of the residual it would
- *  feed, so only the rewrite branch is instrumented (same reasoning as playlistGridRows). */
+ *  feed, so only the rewrite branch is instrumented (the same reasoning leaves the playlist
+ *  grid's ~180-row `readStoredPlaylists` uninstrumented). */
 export function playlistRewriteRows(
   members: number = CALIBRATION.libraryMembers,
   playlists: number = CALIBRATION.playlists,
@@ -212,42 +261,43 @@ export function playlistRewriteRows(
 
 /** `readPlaysByDay` — one local day. The redundant UTC range bound lets
  *  `idx_plays_played_at` seek the day's ~90 rows instead of scanning the table, and the
- *  `source` subquery probes once per output row. ~180 at the typical day size. A frozen day
+ *  `source` subquery, per output row, reads every play of that song ever (idx_plays_track),
+ *  billed like the all-time list's subquery at 1.5 rows a play (its 3.5 less the scan and
+ *  probe). `sourcePlays` is those plays summed over the day's songs; the caller models it
+ *  (finding 70146-4). ~180 at the typical day size before the source term. A frozen day
  *  served from the cache costs zero and is never ledgered. */
-export function dayPlaysRows(playsInDay: number = TYPICAL_PLAYS_PER_DAY): number {
-  return SCAN_PLUS_PROBE * playsInDay;
+export function dayPlaysRows(playsInDay: number = TYPICAL_PLAYS_PER_DAY, sourcePlays: number = 0): number {
+  return SCAN_PLUS_PROBE * playsInDay + 1.5 * sourcePlays;
 }
 
 /** `readDailyStats` — the day strip. An indexed window of (days + 2) days with a `tracks`
  *  probe per play: ~2.9K for the default 14-day strip at the typical day size (the sibling
- *  sweep quotes the scan half of that, "~1.7K + probes"). Bounded by the window, not by
+ *  sweep quotes the scan half of that, ~1.4K at 90 plays a day). Bounded by the window, not by
  *  history. Callers that know the real row count should pass it. */
 export function dailyStatsRows(windowPlays: number = 16 * TYPICAL_PLAYS_PER_DAY): number {
   return SCAN_PLUS_PROBE * windowPlays;
 }
 
-/** `searchHistory` with a query — the `LIKE '%q%'` fallback, unindexable by construction, so
- *  it scans `tracks`: ~15K at calibration. Only reachable while the browser payloads are in
+/** `searchHistory` with a query — the `LIKE '%q%'` fallback, unindexable by construction.
+ *  Its plan (lane 70146, on a 1,000-play fixture store; production's plan needs Turso's own
+ *  statistics and was not read) walks `plays` newest first by `idx_plays_played_at`, probes
+ *  `tracks` for each non-skipped play, and stops at the 300-row limit; each returned play
+ *  also probes `contexts`. Modeled as a walk of every play with a probe each, plus the
+ *  `matched` rows' probes: ~14.4K at calibration. An upper bound: a query that fills the
+ *  limit stops early and skipped plays are not probed (a no-match query read 1,700 rows on
+ *  that store against 2,000 modeled). Only reachable while the browser payloads are in
  *  flight or after both failed (docs/GOTCHAS.md, "If a query is slow, count the rows it
  *  SCANS"). The empty-query branch is a bounded indexed head/delta read and is not this. */
-export function searchHistoryLikeRows(tracks: number = CALIBRATION.tracks): number {
-  return tracks;
-}
-
-/** `readStoredPlaylists` — the playlist grid, one row per playlist: ~180. Named for
- *  completeness and NOT instrumented: at 180 rows a handful of times a day it is below the
- *  noise floor of the residual it would feed. */
-export function playlistGridRows(playlists: number = CALIBRATION.playlists): number {
-  return playlists;
+export function searchHistoryLikeRows(plays: number = CALIBRATION.plays, matched: number = 0): number {
+  return SCAN_PLUS_PROBE * plays + matched;
 }
 
 // ── The instrument's own cost ───────────────────────────────────────────────────────────
 
-/** What one `ledgerAdd` costs: a primary-key probe plus the upsert. At the post-fix traffic
- *  of roughly 1,500 instrumented calls a day that is ~3K rows/day against a ~0.69M/day
- *  budget — the price of knowing where the rest went. Not itself ledgered: an instrument
- *  that measures itself never terminates. */
-export const LEDGER_WRITE_ROWS = 2;
+// One `ledgerAdd` costs 2 rows: a primary-key probe plus the upsert. At the post-fix traffic
+// of roughly 1,500 instrumented calls a day that is ~3K rows/day against a ~0.69M/day
+// budget — the price of knowing where the rest went. Not itself ledgered: an instrument
+// that measures itself never terminates.
 
 /** `/api/cron/usage-check`'s own DB cost: one bounded range read of the reconciled day (one
  *  row per reader, ~15) plus the two reconciliation upserts. The platform API calls are HTTP
@@ -269,14 +319,15 @@ export const USAGE_CHECK_ROWS = 30;
 export const LEDGER_READERS = [
   "sync_tick_steady",
   "sync_tick_landed",
-  "sync_onload",
   "history_refresh",
+  "alltime_recompute",
   "contexts_full_pass",
   "history_payload",
   "history_segment",
   "alltime_list",
   "library_payload",
   "unique_song_count",
+  "library_tracks",
   "orphan_full_pass",
   "orphan_purge_pass",
   "playlist_rewrite",
@@ -319,7 +370,9 @@ export const RESIDUAL_MIN_PLATFORM_ROWS = 200_000;
 
 export type ResidualVerdict = {
   /** platform − ledger. Positive = the platform counter saw rows the model didn't explain.
-   *  Negative = the model over-charged (the landed-tick bias above is the known source). */
+   *  Negative = the model over-charged (the landed-tick bias above was the known source
+   *  until lane 70200 moved the recompute's charge into its read; the upper-bound terms,
+   *  such as `searchHistoryLikeRows` and `libraryTracksRows`' saved half, remain). */
   residual: number;
   /** The bar |residual| had to clear, for the record in the alarm body. */
   threshold: number;

@@ -7,7 +7,8 @@
 // differ on every load, not just across a minute boundary. Call sites that are in the first
 // render carry `suppressHydrationWarning` on the smallest element that holds the text; see
 // docs/GOTCHAS.md "Hydration mismatches". `formatDuration`/`formatListenTime` take a plain
-// number and are safe anywhere.
+// number and are safe anywhere. `clockTime` shifts the server's render by the browser's offset,
+// so its two renders differ only when that offset is stale or a DST change lies between.
 
 /** Track length, e.g. 5:29. */
 export function formatDuration(ms?: number | null): string {
@@ -19,6 +20,7 @@ export function formatDuration(ms?: number | null): string {
 
 /** Total listening time, e.g. "2h 14m" or "45m". */
 export function formatListenTime(ms: number): string {
+  if (ms <= 0) return "0m"; // nothing reads "0m", never "<1m" (COMMON.md:163)
   const min = Math.round(ms / 60000);
   if (min < 1) return "<1m";
   const h = Math.floor(min / 60);
@@ -41,9 +43,12 @@ export function timeAgo(iso: string): string {
   return `${Math.floor(d / 30)}mo ago`;
 }
 
-/** Exact local timestamp for hover titles, e.g. "06/01/26, 4:30 PM". */
-export function exactTime(iso: string): string {
+/** Exact local timestamp for hover titles, e.g. "Jun 1, 2026, 4:30 PM". `timeZone`: an IANA zone
+ *  for server code naming something for a user (Save queue, lane 71740 A9); without it the
+ *  runtime's own zone, which is UTC on the server. */
+export function exactTime(iso: string, timeZone?: string): string {
   return new Date(iso).toLocaleString(undefined, {
+    timeZone,
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -60,6 +65,21 @@ export function exactTimeShort(iso: string): string {
     day: "numeric",
     hour: "numeric",
     minute: "2-digit",
+  });
+}
+
+/** Time of day only, e.g. "4:30 PM" (Home's day rows already sit under a picked day, so
+ *  repeating the date on every line would be noise). The browser formats in its own zone; the
+ *  server (UTC on Vercel) shifts by `tzMin`, the browser's offset from the `tzoffset` cookie,
+ *  so its HTML holds the browser's text and hydration matches (7806-5, DECIDED.md Q53). A
+ *  stale cookie or a time across a DST change from now still differs; which text React then
+ *  shows depends on where the call site puts suppressHydrationWarning. */
+export function clockTime(at: string | number, tzMin: number): string {
+  const opts = { hour: "numeric", minute: "2-digit" } as const;
+  if (typeof window !== "undefined") return new Date(at).toLocaleTimeString(undefined, opts);
+  return new Date(new Date(at).getTime() + tzMin * 60_000).toLocaleTimeString(undefined, {
+    ...opts,
+    timeZone: "UTC",
   });
 }
 
@@ -80,9 +100,18 @@ export function dayLabel(day: string): string {
   if (day === local(yest)) return "Yesterday";
   const parsed = new Date(`${day}T00:00:00`);
   // Junk in → the raw string out, matching this file's other guards ("—", never "NaN…").
-  if (Number.isNaN(parsed.getTime())) return day;
+  // A key that names no calendar date ("2018-02-29") parses, rolled into the next month, so
+  // it must also round-trip through `local` (finding 70922-1).
+  if (Number.isNaN(parsed.getTime()) || local(parsed) !== day) return day;
   return parsed.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
   });
+}
+
+/** The tail Merge's and Clean's toasts add when a copy had to leave entries out: ", 3 local files
+ *  or episodes left out"; empty for none (71740 For Rem 6, pending Rem). */
+export function leftOutNote(n: number | undefined): string {
+  if (!n || n < 1) return "";
+  return n === 1 ? ", 1 local file or episode left out" : `, ${n} local files or episodes left out`;
 }

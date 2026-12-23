@@ -3,8 +3,8 @@ import { Figtree, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 
-// Figtree — a geometric sans close to Spotify's "Circular", so the app feels
-// familiar to Spotify users.
+// Figtree — the app's sans (not a Spotify typeface: Developer Policy,
+// Visual Differentiation).
 const fontSans = Figtree({
   variable: "--font-sans",
   subsets: ["latin"],
@@ -48,9 +48,18 @@ export default function RootLayout({
         />
         {children}
         {/* Subtle, Spotify-style toasts: neutral, centered, low on the screen — sitting
-            just above the bottom search pill (spans ~24–62px from the bottom) with a
-            small gap, so it lands in the same spot on every page. */}
-        <Toaster position="bottom-center" offset="6rem" />
+            just above the bottom search pill (from sm up 20–60px from the bottom; phones
+            10.2–58.2px plus the safe area, at den.css's 85% root under 640px) with a small
+            gap, so it lands in the same spot on every page. Sonner uses mobileOffset
+            instead of offset at 600px and below. It is px plus the safe area because the
+            pill's 48px height does not scale with rem and sonner adds no inset, and it
+            names the bottom only: a string would set left and right too and narrow every
+            phone toast. */}
+        <Toaster
+          position="bottom-center"
+          offset="6rem"
+          mobileOffset={{ bottom: "calc(env(safe-area-inset-bottom) + 72px)" }}
+        />
       </body>
     </html>
   );

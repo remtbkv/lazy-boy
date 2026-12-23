@@ -105,6 +105,86 @@ export const APP_SCHEMA: readonly SchemaStep[] = [
       `CREATE INDEX IF NOT EXISTS idx_requests_created ON requests (created_at)`,
     ],
   },
+  {
+    // When the user's own tab last pinged /api/sync (load, return or its 2-minute timer while
+    // visible). A track change is harvested at once only while the tab was seen in the last 5
+    // minutes; otherwise it waits for a 20-minute batch (harvest-policy.ts UNWATCHED_BATCH_MS,
+    // lane 71805, audit 71804 F1).
+    version: 3,
+    kind: "additive",
+    statements: [`ALTER TABLE sync_state ADD COLUMN tab_at INTEGER`],
+  },
+  {
+    // Lane 71738 row 7: the owner alarm and the grant reads ask `events` by code and time on every
+    // tick (app-db.ts readOwnerAlarm, readGrantCase); without this they scan the whole table.
+    // Step 4 since lane 71758: 71805's tab_at landed as step 3 first.
+    version: 4,
+    kind: "additive",
+    statements: [`CREATE INDEX IF NOT EXISTS idx_events_code_at ON events (code, at)`],
+  },
+  {
+    // The form's per-client limit (71724 F2): the keyed hash of the network a request came from
+    // (src/lib/join-client.ts), so a client holds at most one pending request. NULL on rows from
+    // before this step, on a request with no usable address, and once `invite.mjs --approve` has
+    // approved it. Additive: older code names its columns and never reads this one.
+    // Step 5 since lane 71758: 71805's tab_at (3) and 71738's index (4) landed first.
+    version: 5,
+    kind: "additive",
+    statements: [`ALTER TABLE requests ADD COLUMN client_key TEXT`],
+  },
+  {
+    // Friends (docs/FRIENDS.md §3): a code's keyed hash with its maker's chosen name; one row per
+    // pair, uids ordered, pending until the one who did not ask accepts; Do not disturb; the songs
+    // one friend queued for another, held until the receiver's step delivers them; each user's count of friend reads today. No user has a row
+    // until they act, so every existing user starts unlinked. Additive: older code never names them.
+    version: 6,
+    kind: "additive",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS friend_codes (
+        code_hash  TEXT PRIMARY KEY,
+        uid        TEXT NOT NULL UNIQUE,
+        name       TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS friend_links (
+        lo_uid     TEXT NOT NULL,
+        hi_uid     TEXT NOT NULL,
+        state      TEXT NOT NULL,
+        asker      TEXT NOT NULL,
+        lo_name    TEXT NOT NULL,
+        hi_name    TEXT NOT NULL,
+        check_no   TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        state_at   INTEGER NOT NULL,
+        lo_read_at INTEGER,
+        hi_read_at INTEGER,
+        accept_tries INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (lo_uid, hi_uid),
+        CHECK (lo_uid < hi_uid),
+        CHECK (asker IN (lo_uid, hi_uid)),
+        CHECK (state IN ('pending', 'linked'))
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_friend_links_hi ON friend_links (hi_uid)`,
+      `CREATE TABLE IF NOT EXISTS friend_prefs (uid TEXT PRIMARY KEY, dnd INTEGER NOT NULL DEFAULT 0)`,
+      `CREATE TABLE IF NOT EXISTS friend_queue (
+        id         TEXT PRIMARY KEY,
+        from_uid   TEXT NOT NULL,
+        to_uid     TEXT NOT NULL,
+        uri        TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        artist     TEXT NOT NULL,
+        status     TEXT NOT NULL,
+        reason     TEXT,
+        attempts   INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        status_at  INTEGER NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_friend_queue_to ON friend_queue (to_uid, status)`,
+      `CREATE INDEX IF NOT EXISTS idx_friend_queue_from ON friend_queue (from_uid, created_at)`,
+      // How many times friends read this user's database on one UTC day (the cap in FRIENDS.md §4).
+      `CREATE TABLE IF NOT EXISTS friend_reads (uid TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)`,
+    ],
+  },
 ];
 
 export const APP_SCHEMA_VERSION = APP_SCHEMA[APP_SCHEMA.length - 1].version;

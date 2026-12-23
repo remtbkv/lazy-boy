@@ -19,8 +19,8 @@ import { liveTickDeps } from "@/lib/sync/tick-deps";
 // within 20 s and the rest finishes in after(). cron-job.org hears {"ok":true} at once.
 export const maxDuration = 60;
 
-// The chores' per-user half runs for the admin until Phase 4a (src/lib/daily-chores.ts), at the
-// database his `users` row names (multi-user Phase 2).
+// The chores run for the admin, at the database his `users` row names (multi-user Phase 2), and
+// their per-user half then for every other leasable user (src/lib/daily-chores.ts, lane 71754).
 async function dailyChores(): Promise<void> {
   const store = await adminStore();
   if (!store) throw new Error("no admin row");

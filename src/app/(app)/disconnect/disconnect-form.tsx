@@ -5,7 +5,7 @@ import { disconnectAction } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { useUid } from "@/components/user-context";
 import { clearStored, idbKV } from "@/lib/search-cache";
-import { clearThisBrowser } from "@/lib/user-storage";
+import { clearThisBrowser, markLeaving } from "@/lib/user-storage";
 
 // Step 0 of the deletion job (PLAN.md §12.3): the export, built in the browser from the two
 // payloads Home already loads (every play, and the library), offered before anything is deleted.
@@ -54,6 +54,7 @@ export function DisconnectForm() {
     <form
       action={run}
       onSubmit={() => {
+        markLeaving();
         clearThisBrowser(uid);
         void clearStored(idbKV(uid));
       }}

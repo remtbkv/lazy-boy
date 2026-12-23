@@ -43,15 +43,15 @@ describe("captureHealth", () => {
 
 describe("captureHealthMessage", () => {
   it("is empty when healthy", () => {
-    expect(captureHealthMessage({ ok: true, staleForMs: H, reason: null })).toBe("");
+    expect(captureHealthMessage({ ok: true, staleForMs: H, reason: null }, true)).toBe("");
   });
   it("names the age in minutes, then hours, then days", () => {
-    expect(captureHealthMessage({ ok: false, staleForMs: 42 * MIN, reason: "stale" })).toMatch(/stopped 42 min ago/);
-    expect(captureHealthMessage({ ok: false, staleForMs: 5 * H + 1, reason: "stale" })).toMatch(/stopped 5 h ago/);
-    expect(captureHealthMessage({ ok: false, staleForMs: 50 * H, reason: "stale" })).toMatch(/stopped 2 days ago/);
+    expect(captureHealthMessage({ ok: false, staleForMs: 42 * MIN, reason: "stale" }, true)).toMatch(/stopped 42 min ago/);
+    expect(captureHealthMessage({ ok: false, staleForMs: 5 * H + 1, reason: "stale" }, true)).toMatch(/stopped 5 h ago/);
+    expect(captureHealthMessage({ ok: false, staleForMs: 50 * H, reason: "stale" }, true)).toMatch(/stopped 2 days ago/);
   });
   it("tells a signed-out user to sign in again", () => {
-    expect(captureHealthMessage({ ok: false, staleForMs: 3 * H, reason: "signed out" })).toMatch(/sign in again/i);
+    expect(captureHealthMessage({ ok: false, staleForMs: 3 * H, reason: "signed out" }, true)).toMatch(/sign in again/i);
   });
 });
 

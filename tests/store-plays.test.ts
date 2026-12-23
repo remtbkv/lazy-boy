@@ -33,8 +33,11 @@ function play(
   };
 }
 
-describe("plays pipeline (simulated store)", () => {
+// The cases build on each other's rows, so they run in file order even under --sequence.shuffle (70485-4).
+describe("plays pipeline (simulated store)", { shuffle: false }, () => {
   beforeAll(async () => {
+    // Start empty: the C1 suite below leaves its last case's rows when it runs first (70485-4).
+    await resetStore();
     // Warm the store (runs migrations once).
     await store.recordPlays([]);
   });
@@ -92,7 +95,7 @@ describe("plays pipeline (simulated store)", () => {
     const all = await store.getAllTimeStats();
     // All-time counts only the real plays inserted above (a,b,d,e1,e2 — c,e3 skipped).
     expect(all.plays).toBe(5);
-    expect(all.since >= at("10:00:00")).toBe(true); // never the backfill sentinel
+    expect((all.since ?? "") >= at("10:00:00")).toBe(true); // never the backfill sentinel
   });
 
   it("daily stats agree with the day view on count and exclusions", async () => {
@@ -112,17 +115,24 @@ describe("plays pipeline (simulated store)", () => {
   });
 
   it("locks: nonce owners, expiry takeover, release only frees your own", async () => {
-    const a = await store.acquireLock("simtest", 200);
-    expect(a).not.toBeNull();
-    expect(await store.acquireLock("simtest", 200)).toBeNull(); // held
-    await new Promise((r) => setTimeout(r, 250));
-    const b = await store.acquireLock("simtest", 60_000); // expired → takeover
-    expect(b).not.toBeNull();
-    expect(b).not.toBe(a);
-    await store.releaseLock("simtest", a as string); // stale owner: must NOT free b's lock
-    expect(await store.acquireLock("simtest", 60_000)).toBeNull();
-    await store.releaseLock("simtest", b as string);
-    expect(await store.acquireLock("simtest", 60_000)).not.toBeNull();
+    // The TTL is read from Date.now(): pin only Date, so a store round-trip slower than 200 ms
+    // under load cannot expire the lock before the "held" check, and step the clock past it (70410).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const a = await store.acquireLock("simtest", 200);
+      expect(a).not.toBeNull();
+      expect(await store.acquireLock("simtest", 200)).toBeNull(); // held
+      vi.setSystemTime(Date.now() + 250);
+      const b = await store.acquireLock("simtest", 60_000); // expired → takeover
+      expect(b).not.toBeNull();
+      expect(b).not.toBe(a);
+      await store.releaseLock("simtest", a as string); // stale owner: must NOT free b's lock
+      expect(await store.acquireLock("simtest", 60_000)).toBeNull();
+      await store.releaseLock("simtest", b as string);
+      expect(await store.acquireLock("simtest", 60_000)).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -202,9 +212,10 @@ describe("skip verdicts and listened time come from the previous play (C1)", () 
   });
 
   it("the day strip measures its first play from the play before the window", async () => {
-    // getDailyStats(0, 1) reads from now − 3 days. p ends 5 min before that cutoff, q 5 min
-    // after: q ran 10 min of its 20, so the strip must count 600 s, not q's full 1,200 s.
-    const cutoff = Date.now() - 3 * 86_400_000;
+    // getDailyStats(0, 1) reads from the (UTC, offset 0) midnight of the day now − 3 days falls
+    // on. p ends 5 min before that start, q 5 min after: q ran 10 min of its 20, so the strip
+    // must count 600 s, not q's full 1,200 s.
+    const cutoff = Date.parse(`${new Date(Date.now() - 3 * 86_400_000).toISOString().slice(0, 10)}T00:00:00.000Z`);
     await store.recordPlays([
       play(new Date(cutoff - 300_000).toISOString(), { trackId: "p", durationMs: 1_200_000 }),
       play(new Date(cutoff + 300_000).toISOString(), { trackId: "q", durationMs: 1_200_000 }),

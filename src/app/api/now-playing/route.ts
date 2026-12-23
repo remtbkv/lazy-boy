@@ -6,14 +6,16 @@ import { currentMode } from "@/lib/budget/mode";
 import { NOW_PLAYING_MIN_POLL_MS } from "@/lib/budget/modes";
 import { meteredBody } from "@/lib/budget/request-meter";
 import { memoizedNowPlaying, rememberNowPlaying } from "@/lib/now-playing-memo";
+import { allowUserCall, FRESH_NOW_PLAYING_LIMIT } from "@/lib/user-bucket";
 
-// Live "what's playing right now". Returns { playing: null } when nothing is
-// actively playing or there's no active device — never stale/last-played data —
-// and a 503 when it can't tell (see the catch).
+// Live "what's playing right now". Returns { playing: null } when no track is loaded (nothing,
+// an episode, a local file) or there's no active device — never stale/last-played data; a paused
+// track answers with that track and isPlaying: false — and a 503 when it can't tell (see the catch).
 // Resolves the playback context (playlist/album name) once and caches it, so the
 // poll doesn't re-hit Spotify for a name it already knows.
 
-// Every reply also carries this deployment's build id. It rides the 6s poll the app
+// Every 200 reply also carries this deployment's build id (the 503s and the 429 carry none,
+// and the poll reads no body from a non-OK reply). It rides the 6s poll the app
 // already makes — no extra endpoint, no extra request — and lets a tab left open across a
 // deploy notice its bundle is stale and reload itself (src/lib/build-skew.ts,
 // docs/GOTCHAS.md "Deployment skew + stale tabs").
@@ -44,7 +46,10 @@ export async function GET(req?: Request) {
   // signed-out answer is indistinguishable from "nothing playing".
   if (user.kind !== "allowed") return reply(null);
   const uid = user.gate.uid;
-  if (!accessToken) return reply(null, uid);
+  // The gate let the user in but the token could not be read (spotifyAccessTokenFor turns a
+  // failed store read into undefined; a missing row is refused at the gate): could not tell,
+  // the same non-200 as the catch below, never "nothing playing" (7758-1, lane 7782).
+  if (!accessToken) return Response.json({ error: "unavailable" }, { status: 503 });
   const store = forUser(uid);
   // The same user's answer from the last ~5 s, so their tabs share one Spotify call (§6.6).
   const now = Date.now();
@@ -53,8 +58,13 @@ export async function GET(req?: Request) {
   const floor = currentMode().then((m) => NOW_PLAYING_MIN_POLL_MS[m]);
   // `?fresh=1`: the poll after an in-app play, pause or Save Queue walk, and the re-ask that
   // confirms an empty answer. The memo's answer predates what the tab is checking, so it reads
-  // Spotify (and still writes the memo). Bounded by user actions (code review 0156 H2).
-  const fresh = !!req && new URL(req.url).searchParams.get("fresh") === "1";
+  // Spotify (and still writes the memo). Bounded by user actions (code review 0156 H2), and by a
+  // per-user window: past ten a minute it reads as a plain poll, so a stuck tab or a script gets
+  // the memo instead of one /me/player call per request (lane 71750, 71735 finding 6).
+  const fresh =
+    !!req &&
+    new URL(req.url).searchParams.get("fresh") === "1" &&
+    allowUserCall("now-playing-fresh", uid, now, FRESH_NOW_PLAYING_LIMIT.limit, FRESH_NOW_PLAYING_LIMIT.windowMs);
   const memo = fresh ? null : memoizedNowPlaying(uid, now);
   if (memo) return reply(memo.playing, uid, await floor);
   try {
@@ -80,11 +90,16 @@ export async function GET(req?: Request) {
         // Never cached — resolve once and cache. `null` (negative-cached, known 403/404)
         // deliberately falls through with no name and no Spotify call: re-hitting it every
         // 6s poll is what the negative cache exists to prevent.
-        const resolved = await sp.contextName(playing.context.uri);
+        // A transient failure (429, 5xx, timeout: contextName rethrows all but 403/404) is
+        // `undefined`: the player read succeeded, so answer the track with no name and cache
+        // nothing, and the next poll retries. Throwing here made the whole answer a 503 (or a
+        // 429) and the chip held its last state while the context kept failing (lane 7651).
+        // A 429 has already set the client's shared cooldown, so the next poll still backs off.
+        const resolved = await sp.contextName(playing.context.uri).catch(() => undefined);
         if (resolved) {
           await store.recordContexts([{ uri: playing.context.uri, name: resolved.name, type: resolved.type }]);
           context = { name: resolved.name, type: resolved.type };
-        } else {
+        } else if (resolved === null) {
           // Cache the FAILURE too. Only the sync path wrote negative rows, so a 403'd
           // context playing right now (a friend's playlist, dev mode) cost ~2 forbidden
           // Spotify calls per 6s poll until a sync happened to carry the URI — ~1,200

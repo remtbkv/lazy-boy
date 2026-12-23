@@ -37,7 +37,7 @@ Rem was asked on Oct 15 at 4:15 PM and has not answered yet. An answer from him 
 - No uppercase letter-spaced labels anywhere. Title case for column headers, sentence case elsewhere.
 - Figtree only (`var(--font-sans)`, already loaded). Weight and size do the work. Geist Mono
   (`var(--font-geist-mono)`, Tailwind `font-mono`) only for machine strings on the Usage page.
-- Selection is neutral: grey fills, lines or inverted ink, never green. Green (`#1db954`) means
+- Selection is neutral: grey fills, lines or inverted ink, never the accent. The amber accent (`#f0a63c`, Spotify green until Dec 10, 2026) means
   "playing now" and nothing else.
 - Hover reveals extra controls on desktop; everything is reachable by touch on the phone; every phone
   control has a 44px tap target even when it draws smaller.
@@ -64,7 +64,7 @@ From Spotify's Design & Branding Guidelines and Developer Policy, quoted in
   artwork, never inside a sentence, never recoloured, never at reduced opacity, never stretched. The
   logo and icon may be links (to the playing track, `aria-label="Open Spotify"`).
 - **Link back.** Every song reaches Spotify through its menu item **"Listen on Spotify"** (today's track
-  menu says "Open in Spotify": fork the menu to change it). Every playlist page has a "Listen on Spotify"
+  menu says "Open in Spotify": fork the menu to change it). Every playlist page's cover links (aria-label "Listen on Spotify"; the visible button went on Rem's word, Dec 22)
   link to `https://open.spotify.com/playlist/<id>`. The now-playing display links to the track. Link
   words come from Spotify's list: "Listen on Spotify", "Play on Spotify", "Open Spotify".
 - **Artwork.** Spotify's images only, square, **4px corner radius at every size**, on desktop and phone.

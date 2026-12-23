@@ -13,6 +13,7 @@
 //     and one finishing after the deletion job removed the row stores nothing.
 // The refresh rules themselves (retries, the fresh-token veto, the lock and its waits) are the
 // single-user code's, unchanged; their comments say why each is there.
+import "server-only";
 import type { SpotifyTokens } from "@/lib/db";
 import type { Uid } from "@/lib/identity";
 import { reportIsolation } from "@/lib/isolation";
@@ -49,12 +50,22 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // log the user out; a transient one must not.
 export class RefreshError extends Error {
   terminal: boolean;
-  constructor(terminal: boolean, message: string) {
+  /** Set when the token endpoint's Retry-After asked for longer than our backoff. */
+  retryAfterMs?: number;
+  /** On a terminal error, the refresh token the call sent. A caller that joined another
+   *  request's refresh read a different one, and clears against this one (70967-2). */
+  attemptedRefreshToken?: string;
+  constructor(terminal: boolean, message: string, retryAfterMs?: number) {
     super(message);
     this.name = "RefreshError";
     this.terminal = terminal;
+    this.retryAfterMs = retryAfterMs;
   }
 }
+
+// A Retry-After longer than this is honored only up to it (client.ts caps its persisted
+// cooldown the same way), so a junk or multi-hour value cannot stop refreshes for good.
+const RETRY_AFTER_CAP_MS = 30 * 60 * 1000;
 
 export async function refreshAccessToken(refreshToken: string): Promise<SpotifyTokens> {
   const basic = Buffer.from(
@@ -113,9 +124,24 @@ export async function refreshAccessToken(refreshToken: string): Promise<SpotifyT
     const data = await res.json().catch(() => ({}) as { error?: string });
     // A revoked/invalid refresh token is the one case that truly needs re-login.
     if (res.status === 400 && data?.error === "invalid_grant") {
-      throw new RefreshError(true, "invalid_grant");
+      const dead = new RefreshError(true, "invalid_grant");
+      dead.attemptedRefreshToken = refreshToken;
+      throw dead;
     }
-    // Rate-limited or server error: retry, then give up transiently (no logout).
+    // Rate-limited or server error: retry, then give up transiently (no logout). A Retry-After
+    // (seconds) longer than the next backoff step ends the refresh at once and rides out on the
+    // error, so refreshShared holds this user's refreshes until it passes (8024-1, lane 8054).
+    if (res.status === 429 || res.status >= 500) {
+      const header = res.headers.get("Retry-After");
+      const asked = header === null || header.trim() === "" ? NaN : Number(header) * 1000;
+      if (Number.isFinite(asked) && asked > 300 * (attempt + 1)) {
+        throw new RefreshError(
+          false,
+          `token endpoint ${res.status}, Retry-After ${header}`,
+          Math.min(asked, RETRY_AFTER_CAP_MS),
+        );
+      }
+    }
     if ((res.status === 429 || res.status >= 500) && attempt < 2) {
       await sleep(300 * (attempt + 1));
       continue;
@@ -124,13 +150,14 @@ export async function refreshAccessToken(refreshToken: string): Promise<SpotifyT
   }
 }
 
-export const isFresh = (t: SpotifyTokens) => Date.now() / 1000 < t.expiresAt - 60;
+export const isFresh = (t: Pick<SpotifyTokens, "expiresAt">) => Date.now() / 1000 < t.expiresAt - 60;
 
 export type TokenCoreOptions = {
-  /** Phase 4a (PLAN.md §5.4 step 1): a dead grant on the request path stops and keeps instead of
-   *  clearing the row, so the tick's confirming refresh 10 minutes later can ask again. Called once
-   *  the row is shown to still hold the refresh token that died. Without it, the row is cleared
-   *  (the single-user rule). */
+  /** Phase 4a (PLAN.md §5.4 step 1): a dead grant stops the user (needs_reconnect, then the
+   *  verdict: revoked or not, app-db.ts stopDeadGrant). Called once the row is shown to still hold
+   *  the refresh token that died, before the row is cleared, so the verdict can read granted_at.
+   *  The row is cleared either way: Spotify's docs say not to retry the refresh after
+   *  invalid_grant (Rem, Dec 19, 2:58 AM: no confirming refresh; lane 71808). */
   onDeadGrant?: (uid: Uid) => Promise<void>;
 };
 
@@ -166,19 +193,25 @@ export function createTokenCore(store: TokenStore, opts: TokenCoreOptions = {}) 
     knownDead.delete(uid);
   }
 
-  // The refresh token that last died for each user on the request path, so an open tab polling a
-  // dead grant does not send it to Spotify's token endpoint at every request. Keyed by uid; the
-  // tick's confirmation (tokenForTick) never reads it, so the question still reaches Spotify.
+  // The refresh token that last died for each user, so an open tab polling a dead grant does not
+  // send it to Spotify's token endpoint at every request while the row's clear has not landed.
   const knownDead = new Map<Uid, string>();
 
-  /** A terminal refresh failure on the request path: stop and keep (opts.onDeadGrant), or clear. */
+  /** A terminal refresh failure (the request path and the tick): stop the user (opts.onDeadGrant),
+   *  then discard the row through the compare-before-clear guard, so no later read sends the dead
+   *  refresh token to Spotify again. A row that moved on (a rotation or a sign-in stored another
+   *  grant) is neither stopped nor cleared. */
   async function deadGrant(uid: Uid, attemptedRefreshToken: string): Promise<void> {
     if (!opts.onDeadGrant) return clearTokensIfStale(uid, attemptedRefreshToken);
     const current = await readRow(uid);
     if (!current || isFresh(current.t) || current.t.refreshToken !== attemptedRefreshToken) return;
     if (knownDead.get(uid) === attemptedRefreshToken) return;
     knownDead.set(uid, attemptedRefreshToken);
-    await opts.onDeadGrant(uid);
+    try {
+      await opts.onDeadGrant(uid);
+    } finally {
+      await clearTokensIfStale(uid, attemptedRefreshToken);
+    }
   }
 
   /** The request path's refresh: refreshShared, unless this refresh token is already known dead. */
@@ -218,12 +251,27 @@ export function createTokenCore(store: TokenStore, opts: TokenCoreOptions = {}) 
   // user's expired token share ONE refresh instead of each firing their own (which, with
   // Spotify's rotating PKCE refresh token, would invalidate each other and log the user out).
   const inflight = new Map<Uid, Promise<UserTokens>>();
+  // Per user, in this instance: until when the token endpoint's Retry-After asked us to wait.
+  // While it lasts a refresh fails transiently without calling Spotify, instead of every
+  // request that finds the token expired spending more token calls on the limit (8024-1).
+  const holdUntil = new Map<Uid, number>();
   function refreshShared(uid: Uid): Promise<UserTokens> {
     let p = inflight.get(uid);
     if (!p) {
-      p = coordinatedRefresh(uid).finally(() => {
-        inflight.delete(uid);
-      });
+      const until = holdUntil.get(uid) ?? 0;
+      if (Date.now() < until) {
+        return Promise.reject(
+          new RefreshError(false, "token endpoint rate-limited (Retry-After)", until - Date.now()),
+        );
+      }
+      p = coordinatedRefresh(uid)
+        .catch((e: unknown) => {
+          if (e instanceof RefreshError && e.retryAfterMs) holdUntil.set(uid, Date.now() + e.retryAfterMs);
+          throw e;
+        })
+        .finally(() => {
+          inflight.delete(uid);
+        });
       inflight.set(uid, p);
     }
     return p;
@@ -290,7 +338,9 @@ export function createTokenCore(store: TokenStore, opts: TokenCoreOptions = {}) 
   // Session-less access token for background jobs (the cron tick, library scans) that run
   // without a request. Reuses the same stored row and refresh lock as the request path, so
   // background and request refreshes coordinate (no PKCE rotation races). Null when the user
-  // has no row or the refresh token is dead.
+  // has no row or the refresh token is dead. A transient refresh failure (rate limit, 5xx,
+  // network) throws its RefreshError instead: the task getters read null as "log out and back
+  // in", which a live grant must never hear (8024-4, lane 8054).
   async function getValidAccessToken(uid: Uid): Promise<UserTokens | null> {
     const stored = await getStored(uid);
     if (!stored) return null;
@@ -300,21 +350,44 @@ export function createTokenCore(store: TokenStore, opts: TokenCoreOptions = {}) 
       await assertTokenOwner(fresh, uid);
       return fresh;
     } catch (e) {
-      if (e instanceof RefreshError && e.terminal) await deadGrant(uid, stored.refreshToken);
-      return null;
+      if (!(e instanceof RefreshError && e.terminal)) {
+        // A row gone while the refresh ran (the deletion job's first step, a sign-out) leaves no
+        // grant to answer: null, as a read with no row answers. Any other failure is transient and
+        // throws, so a caller never reads it as signed out (8024-4).
+        if (e instanceof RefreshError && !(await getStored(uid))) return null;
+        throw e;
+      }
+      // Against the token the failed call sent: a joined refresh may have sent another (70967-2).
+      await deadGrant(uid, e.attemptedRefreshToken ?? stored.refreshToken);
+      // The dead-grant step keeps a fresh row (a sign-in or another refresh landed meanwhile):
+      // answer it, as the jwt callback does after its own check. Null only when the grant is
+      // gone or stopped (70157-1).
+      const after = await getStored(uid);
+      return after && isFresh(after) ? after : null;
     }
   }
 
   // The cron tick's read (PLAN.md §5.4 step 1, §7.2 step 3): the same row, lock and in-flight map
   // as getValidAccessToken, but every failure reaches the step, which treats each differently: a
-  // dead grant throws the terminal RefreshError and clears nothing, so the user stops with the
-  // blob kept for the confirming refresh 10 minutes later; a read that fails (a blob that does
-  // not decrypt, the keys refusing, the store) throws as it is. Null only when there is no row.
-  async function tokenForTick(uid: Uid): Promise<UserTokens | null> {
+  // dead grant stops the user and discards the row (deadGrant), then throws the terminal
+  // RefreshError; a read that fails (a blob that does not decrypt, the keys refusing, the store)
+  // throws as it is. Null only when there is no row. When the row moved on while the refresh was
+  // out (a sign-in stored another grant), the step goes on with that grant: a fresh one as it is,
+  // an expired one refreshed once with its own, different refresh token (not a retry).
+  async function tokenForTick(uid: Uid, again = true): Promise<UserTokens | null> {
     const stored = await getStored(uid);
     if (!stored) return null;
     if (isFresh(stored)) return stored;
-    const fresh = await refreshShared(uid);
+    let fresh: UserTokens;
+    try {
+      fresh = await refreshShared(uid);
+    } catch (e) {
+      if (!(e instanceof RefreshError && e.terminal && e.attemptedRefreshToken)) throw e;
+      await deadGrant(uid, e.attemptedRefreshToken).catch((x) => console.error(`[token] dead grant: ${String(x)}`));
+      const now = await getStored(uid);
+      if (again && now && (isFresh(now) || now.refreshToken !== e.attemptedRefreshToken)) return tokenForTick(uid, false);
+      throw e;
+    }
     await assertTokenOwner(fresh, uid);
     return fresh;
   }
@@ -331,5 +404,3 @@ export function createTokenCore(store: TokenStore, opts: TokenCoreOptions = {}) 
     assertTokenOwner,
   };
 }
-
-export type TokenCore = ReturnType<typeof createTokenCore>;

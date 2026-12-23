@@ -15,13 +15,14 @@
 // itself rules with — so this cannot drift from the store.
 import { createClient } from "@libsql/client";
 import { allTimeStats, isSkip, playedAtConvention } from "../src/lib/skip-rule.ts";
-import { checkScriptDb, scriptUserOrExit } from "./script-user.mjs";
+import { checkScriptDb, scriptStoreOrExit, scriptUserOrExit } from "./script-user.mjs";
 
-const USER = scriptUserOrExit(process.argv.slice(2));
-const URL = process.env.TURSO_DATABASE_URL;
+const USER = await scriptUserOrExit(process.argv.slice(2));
+const STORE = await scriptStoreOrExit(USER);
+const URL = STORE.url;
 if (!URL) throw new Error("TURSO_DATABASE_URL missing (run with --env-file=.env.local)");
 const APPLY = process.argv.includes("--apply");
-const client = createClient({ url: URL, authToken: process.env.TURSO_AUTH_TOKEN, intMode: "number" });
+const client = createClient({ url: URL, authToken: STORE.authToken, intMode: "number" });
 await checkScriptDb(client, USER, URL);
 
 // Same fetch as db.ts orderedRealPlays(), plus the row id to write back to.
@@ -98,7 +99,6 @@ try {
         "write",
       );
     }
-    const now = String(Date.now());
     await client.batch(
       [
         {
@@ -106,10 +106,13 @@ try {
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
           args: [JSON.stringify(after)],
         },
+        // These totals carry no throughId, so mark them for the recompute from the stored
+        // columns (the same SQL as scripts/import-tail.mjs and db.ts ALLTIME_DIRTY_STMT). No
+        // alltime_at: only a build without P2 reads it, and this build's recompute deletes it.
         {
-          sql: `INSERT INTO meta (key, value) VALUES ('alltime_at', ?)
-                ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-          args: [now],
+          sql: `INSERT INTO meta (key, value) VALUES ('alltime_dirty', '1')
+                ON CONFLICT(key) DO UPDATE SET value = '1'`,
+          args: [],
         },
         // Home rebuilds a missing payload on its next load (db.ts rebuildHomePayload).
         { sql: "DELETE FROM meta WHERE key = 'home_payload'", args: [] },

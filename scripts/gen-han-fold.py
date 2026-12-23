@@ -2,10 +2,12 @@
 """Generate src/lib/han-fold.ts: a per-character traditional→simplified table from ICU's
 Hant-Hans transform (icu4c's uconv), keeping only 1:1 mappings.
 
-Each record is written as `<codepoint-hex>\t<char>` so the mapping is recovered by INDEX, not
-by line position — uconv drops or substitutes some unassigned code points, which silently
-shifted a positional zip (that produced 見 -> 蜗)."""
-import subprocess, sys
+Each record is written as `<codepoint-hex>\t<char>` so the mapping is recovered by the code point
+the record carries, not by line position, in case uconv drops or substitutes an unassigned code
+point (ICU 78.3 drops none, lane 70460). The 見 -> 蜗 mis-mapping came from indexing the paired
+TRAD/SIMP strings by UTF-16 code unit past the astral simplified forms (㠣 -> 𫵷); the generated
+han-fold.ts builds its table by code point for that reason."""
+import os, subprocess, sys
 
 UCONV = "/opt/homebrew/opt/icu4c/bin/uconv"
 RANGES = [(0x3400, 0x4DBF), (0x4E00, 0x9FFF), (0xF900, 0xFAFF)]
@@ -35,6 +37,32 @@ for line in out.stdout.split("\n"):
 seen = sum(1 for line in out.stdout.split("\n") if line)
 dropped = len(codes) - seen
 
+# hanFold maps ONE step per character, so a target that is itself a key makes folding
+# non-idempotent: ICU's Hant-Hans holds 苧 -> 苎 AND 苎 -> 苧, so 苧麻 and 苎麻 folded onto each
+# other and never matched (finding 8039-1). A chained pair whose reverse is ICU's own Hans-Hant
+# mapping is backwards (simplified -> traditional) and is dropped; any chain left is followed to
+# its end (薴 -> 苧 -> 苎 becomes 薴 -> 苎); a cycle that survives refuses the table.
+chained = [a for a, b in pairs.items() if b in pairs]
+if chained:
+    back = subprocess.run([UCONV, "-x", "Hans-Hant"], capture_output=True, text=True,
+                          input="".join(f"{ord(a):x}\t{a}\n" for a in chained))
+    if back.returncode != 0:
+        sys.exit(f"uconv failed: {back.stderr}")
+    for line in filter(None, back.stdout.split("\n")):
+        head, _, rev = line.partition("\t")
+        a = chr(int(head, 16))
+        if rev == pairs[a]:
+            del pairs[a]
+for a in list(pairs):
+    hops = set()
+    while pairs[a] in pairs:
+        if pairs[a] in hops:
+            sys.exit(f"fold cycle through {a} (U+{ord(a):04X}); nothing written")
+        hops.add(pairs[a])
+        pairs[a] = pairs[pairs[a]]
+if any(b in pairs for b in pairs.values()):
+    sys.exit("a fold target is itself folded (not idempotent); nothing written")
+
 trad = "".join(pairs.keys())
 simp = "".join(pairs.values())
 print(f"pairs: {len(pairs)}  non-1:1 skipped: {non11}  records lost by uconv: {dropped}", file=sys.stderr)
@@ -42,7 +70,8 @@ print(f"pairs: {len(pairs)}  non-1:1 skipped: {non11}  records lost by uconv: {d
 ok = True
 for a, b in [("見", "见"), ("憶", "忆"), ("個", "个"), ("兩", "两"), ("過", "过"),
              ("髮", "发"), ("陌", None), ("人", None), ("再", None), ("這", "这"),
-             ("樣", "样"), ("黃", "黄"), ("時", "时")]:
+             ("樣", "样"), ("黃", "黄"), ("時", "时"), ("苧", "苎"), ("苎", None),
+             ("薴", "苎")]:
     got = pairs.get(a)
     good = got == b
     ok &= good
@@ -72,7 +101,7 @@ header = '''// Traditional → simplified Han folding, for SEARCH MATCHING only.
 // Paired strings rather than an object literal because it is a third of the bytes.
 '''
 
-with open("/Users/remtbkv/projects/lazyboy/src/lib/han-fold.ts", "w") as f:
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "lib", "han-fold.ts"), "w") as f:
     f.write(header)
     f.write(f'\nconst TRAD =\n  "{trad}";\nconst SIMP =\n  "{simp}";\n')
     f.write('''

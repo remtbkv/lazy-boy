@@ -3,7 +3,8 @@
 //
 //   node --env-file=.env.local scripts/np-latency.mjs --user <OWNER_UID> [--since <ISO>]
 //
-// From the telemetry store (TELEMETRY_DATABASE_URL; client_metrics, this user's rows only):
+// From the telemetry store (TELEMETRY_DATABASE_URL, or the core store when it is blank or unset,
+// as db.ts; client_metrics, this user's rows only):
 //   np-change rows: n, p50, p95 and max of the bound by path and kind (nearest rank, as db.ts),
 //     and how many per-tab sequence numbers are missing (a beacon batch lost on its way).
 //   handoff rows: Home's verdict on each finished song, joined to the store's plays
@@ -11,8 +12,10 @@
 //     predecessor in the store is not the song Home saw before it is excluded and listed (REVIEW
 //     M7: an unlisted predecessor lengthens the store's run). Plays the store never listed are
 //     listed apart (decision D3's input).
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
-import { checkScriptDb, scriptUserOrExit } from "./script-user.mjs";
+import { checkScriptDb, scriptStoreOrExit, scriptUserOrExit } from "./script-user.mjs";
 
 /** Nearest-rank percentile (p a fraction), as db.ts's. */
 export function percentile(values, p) {
@@ -32,11 +35,24 @@ export function parseMeta(meta) {
   return out;
 }
 
-/** np-change rows → [{ path, kind, n, p50, p95, max }], sorted by path then kind. */
+/** np-change rows → [{ path, kind, n, p50, p95, max }], sorted by path then kind. A row whose
+ *  ts_delta lies over 1 s from its tab session's median ts_delta is left out (NOW_PLAYING_2S
+ *  §4.1's rule, run on the median-subtracted delta so a browser's clock skew on the poll path
+ *  does not drop its every row; finding 70146-9). A row with no ts_delta is kept. */
 export function summarize(rows) {
+  const deltas = new Map();
+  for (const r of rows) {
+    const d = parseMeta(r.meta).ts_delta;
+    if (d === undefined || d === "" || !Number.isFinite(Number(d))) continue;
+    if (!deltas.has(r.session)) deltas.set(r.session, []);
+    deltas.get(r.session).push(Number(d));
+  }
+  const medians = new Map([...deltas].map(([s, v]) => [s, percentile(v, 0.5)]));
   const groups = new Map();
   for (const r of rows) {
     const m = parseMeta(r.meta);
+    const d = m.ts_delta === undefined || m.ts_delta === "" ? NaN : Number(m.ts_delta);
+    if (Number.isFinite(d) && Math.abs(d - medians.get(r.session)) > 1000) continue;
     const key = `${m.path ?? "?"}\n${m.kind ?? "?"}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(Number(r.value));
@@ -51,7 +67,8 @@ export function summarize(rows) {
 
 /** Missing sequence numbers per tab session. Each page load counts from 1, and a reload keeps
  *  the tab's session id, so a session's rows in time order split into runs wherever the count
- *  goes back. */
+ *  goes back. A session's first run counts from its first seen seq: main reads from `--since`,
+ *  so a page load that began before it arrives with its head cut off (finding 70122-2). */
 export function seqGaps(rows) {
   const bySession = new Map();
   for (const r of [...rows].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0))) {
@@ -64,8 +81,11 @@ export function seqGaps(rows) {
   for (const seqs of bySession.values()) {
     let run = new Set();
     let last = 0;
+    let first = true;
     const close = () => {
-      if (run.size) missing += Math.max(...run) - run.size;
+      if (!run.size) return;
+      missing += Math.max(...run) - (first ? Math.min(...run) - 1 : 0) - run.size;
+      first = false;
     };
     for (const seq of seqs) {
       if (seq <= last) {
@@ -118,12 +138,27 @@ export function joinVerdicts(handoffs, plays) {
 }
 
 async function main() {
-  const user = scriptUserOrExit(process.argv.slice(2));
+  const user = await scriptUserOrExit(process.argv.slice(2));
+  const store = await scriptStoreOrExit(user);
   const at = process.argv.indexOf("--since");
-  const since = at >= 0 ? process.argv[at + 1] : new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const telemetry = createClient({ url: process.env.TELEMETRY_DATABASE_URL, authToken: process.env.TELEMETRY_AUTH_TOKEN });
-  const core = createClient({ url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN });
-  await checkScriptDb(core, user, process.env.TURSO_DATABASE_URL);
+  let since = at >= 0 ? process.argv[at + 1] : new Date(Date.now() - 7 * 86_400_000).toISOString();
+  if (since === undefined || Number.isNaN(Date.parse(since))) {
+    console.error("--since <ISO date> needs a date Date.parse can read, such as 2026-12-01T00:00:00Z");
+    process.exit(2);
+  }
+  // ts is stored as toISOString() and compared as text, so compare it to the same form (70920-1).
+  since = new Date(Date.parse(since)).toISOString();
+  const core = createClient({ url: store.url, authToken: store.authToken });
+  // Blank, unset or the core URL: the log tables sit in Rem's database (db.ts's separateTelemetry),
+  // the admin's at TURSO_DATABASE_URL even when --user names a friend (lane 71764's resolved store).
+  const telemetryUrl = process.env.TELEMETRY_DATABASE_URL;
+  const telemetry =
+    !!telemetryUrl && telemetryUrl !== process.env.TURSO_DATABASE_URL
+      ? createClient({ url: telemetryUrl, authToken: process.env.TELEMETRY_AUTH_TOKEN })
+      : store.url === process.env.TURSO_DATABASE_URL
+        ? core
+        : createClient({ url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN });
+  await checkScriptDb(core, user, store.url);
   const metrics = (
     await telemetry.execute({
       sql: `SELECT ts, session, event, value, meta FROM client_metrics
@@ -155,4 +190,6 @@ async function main() {
   for (const u of v.unlisted) console.log(`  never listed ${u.id} (Home: ${u.home})`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+// Run as a script; imported (by its tests), do nothing. Node gives the main module's URL as its
+// realpath, percent-encoded, so compare to argv[1]'s realpath (a symlinked or spaced path runs too).
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) await main();

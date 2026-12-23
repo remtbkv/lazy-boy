@@ -1,8 +1,10 @@
-// Home's history half as monthly segments (multi-user PLAN §9.1-9.2, P3; lane 71486). No React, no network:
-// SegmentHistory, the history half when a manifest rides the page, gets its fetch, storage and idle scheduler from
-// den-home. [Lane 71601's port onto mu/deploy-p4a: main's search-pair.ts also holds SearchPair, its den-home's
-// request pair (lane 7643). This line keeps that pair inline in den-home.tsx, so only SegmentHistory is here.]
+// Home's two search payload requests and the refresh that patches the history half, extracted
+// from den-home's loadIndex/doRefresh so the race between them is a known-answer test (lane
+// 7643, audit finding F3). Holds the request refs, the retry window and the settle step; the
+// React state it feeds stays in den-home behind `onSettle`. No React, no network: SegmentHistory (below), the
+// history half when a manifest rides the page, gets its fetch, storage and idle scheduler from den-home.
 
+import { settleWithStored } from "@/lib/home-recovery";
 import type { HistoryPayload } from "@/lib/history-days";
 import {
   mergeSegments,
@@ -22,6 +24,197 @@ import {
 } from "@/lib/search-cache";
 import { HISTORY_SEGMENT_SHAPE } from "@/lib/search-shape";
 import { clearIfSignedOut } from "@/lib/user-storage";
+
+type Payload = { tracks: unknown[] };
+
+/** How long a refresh waits on an unanswered history request before it goes on without it (finding 71783-F6,
+ *  lane 71788): the request has no timeout, and a hung one held every refresh behind it. */
+export const HELD_WAIT_MS = 5_000;
+/** `p`'s answer, or null when it has not answered within `ms`. */
+function answerWithin<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((done) => (t = setTimeout(() => done(null), ms)));
+  return Promise.race([p, late]).finally(() => clearTimeout(t));
+}
+
+export type PairSettle<L extends Payload, H extends Payload> = ReturnType<
+  typeof settleWithStored<L, H>
+>;
+
+export type SearchPairDeps<L extends Payload, H extends Payload> = {
+  fetchLib: () => Promise<L | null>;
+  fetchHist: () => Promise<H | null>;
+  /** What the browser's copy held at mount (search-cache.ts), read when the pair settles. */
+  stored: () => { lib: L | null; hist: H | null };
+  /** Called just before the requests start; `libStarting` when the library half is refetched. */
+  onStart?: (libStarting: boolean) => void;
+  /** The pair settled and was not superseded: `h` is the history half as it arrived, with any
+   *  patch a refresh made while the pair was in flight. `pair` on the settle of both halves, not the
+   *  history-first one (den-home stores that set for the next visit, lane 71793 C4). */
+  onSettle: (s: PairSettle<L, H>, h: H | null, pair?: true) => void;
+  retryMs: number;
+  now?: () => number;
+  /** held() and patchHistory()'s wait on an unanswered history request; HELD_WAIT_MS when unset. */
+  heldWaitMs?: number;
+};
+
+export class SearchPair<L extends Payload, H extends Payload> {
+  lib: Promise<L | null> | null = null;
+  hist: Promise<H | null> | null = null;
+  // When a failed half may be retried (see den-home's note on retryAt).
+  private retryAt = 0;
+  // Which history request the current `hist` descends from: bumped when the half is dropped or
+  // fetched again, NOT when a refresh patches it. The pair's handler compared the ref itself, so
+  // a patch landing while the pair was in flight read as "superseded" and the settle step never
+  // ran (audit F3, lane 7643).
+  private histGen = 0;
+  // The latest patch of that request, so the settle builds from it and does not undo it.
+  private histPatched: H | null = null;
+  // A history refetch the retry window held: the held payload stays until the first load after it (70900-1).
+  private histRefetchHeld = false;
+  // The visit's last good history payload (a network body, or one a refresh patched). A refetch that fails settles
+  // on it rather than on the copy stored at mount, and held() and patchHistory() read it while the history request
+  // is dropped (finding 71783-F3, lane 71788).
+  private lastHist: H | null = null;
+
+  constructor(private readonly d: SearchPairDeps<L, H>) {}
+
+  private now(): number {
+    return (this.d.now ?? Date.now)();
+  }
+
+  /** den-home's loadIndex: idempotent; starts whichever half has no request. */
+  load(): void {
+    if ((!this.lib || !this.hist) && this.now() < this.retryAt) return;
+    if (this.histRefetchHeld) {
+      this.histRefetchHeld = false;
+      this.hist = null;
+    }
+    if (this.lib && this.hist) return;
+    this.d.onStart?.(!this.lib);
+    this.lib ??= this.d.fetchLib();
+    const histStarting = !this.hist;
+    if (!this.hist) {
+      this.hist = this.d.fetchHist();
+      this.histGen++;
+      this.histPatched = null;
+    }
+    const [lib, hist, gen] = [this.lib, this.hist, this.histGen];
+    // The history half settles on its own when it lands first (multi-user PLAN §9.2, lane 71486): the day list
+    // needs only the history, so history-ready no longer waits for the library. The library half is still in
+    // flight, so it is answered by the browser's copy, neither dropped nor retried; the pair settles again on
+    // both below. A failed history half waits for that settle, which drops it and arms the retry.
+    let libLanded = false;
+    void lib.then(() => (libLanded = true));
+    if (histStarting) {
+      void hist.then((fetched) => {
+        if (libLanded || !fetched || this.lib !== lib || this.histGen !== gen) return;
+        const h = this.histPatched ?? fetched;
+        const stored = this.d.stored();
+        const s = settleWithStored(stored.lib, h, stored.lib, stored.hist);
+        this.lastHist = h;
+        this.d.onSettle({ ...s, clearLib: false, armRetry: false }, h);
+      });
+    }
+    void Promise.all([lib, hist]).then(([l, fetched]) => {
+      // A refresh that found new plays drops the history request to force a re-fetch; ignore a
+      // pair that was superseded while in flight. A refresh that PATCHED it supersedes nothing:
+      // the pair settles on the patched payload.
+      if (this.lib !== lib || this.histGen !== gen) return;
+      const h = fetched && (this.histPatched ?? fetched);
+      const stored = this.d.stored();
+      // For the history half, the visit's last good payload comes before the copy stored at mount: a failed
+      // refetch keeps the plays search knew (finding 71783-F3).
+      const s = settleWithStored(l, h, stored.lib, this.lastHist ?? stored.hist);
+      if (h) this.lastHist = h;
+      if (s.clearLib) this.lib = null;
+      if (s.clearHist) this.hist = null;
+      if (s.armRetry) this.retryAt = this.now() + this.d.retryMs;
+      this.d.onSettle(s, h, true);
+    });
+  }
+
+  /** The history payload in memory, once its request answers; after a failed or dropped request, the visit's last
+   *  good payload (null: none ever landed). A half that failed is asked for again first once its retry window has
+   *  passed, so a refresh restarts it with no keystroke; before any half failed nothing starts early (71783-F3). */
+  async held(): Promise<H | null> {
+    if (this.retryAt) this.load();
+    const wait = this.d.heldWaitMs ?? HELD_WAIT_MS;
+    for (;;) {
+      const p = this.hist;
+      // A request still unanswered after the wait answers with the visit's last good payload (71783-F6).
+      const v = p ? await answerWithin(p, wait) : null;
+      if (this.hist === p) return v ?? this.lastHist;
+    }
+  }
+
+  /** A refresh's delta could not cover the plays since the held payload (refreshHistoryAction's
+   *  `historyBehind`, finding 8026-4): drop the history half and fetch it again, as patchHistory
+   *  does when no payload is in memory. The pair settles on the new body. While a retry window
+   *  holds the refetch (the library half failed), the held payload stays and search and patches
+   *  keep using it; the first load() after the window drops it and fetches it again (70900-1). */
+  refetchHistory(): void {
+    if (this.hist && this.now() < this.retryAt) {
+      this.histRefetchHeld = true;
+      return;
+    }
+    this.hist = null;
+    this.histGen++;
+    this.load();
+  }
+
+  /** doRefresh's patch: `patch` returns the patched payload, or null when nothing changed.
+   *  "refetch": no payload in memory, so the history half is dropped and fetched again, by the
+   *  first load() after the retry window when one is armed. A payload refetchHistory held during
+   *  the window is in memory, so it is patched. Once the window has ended, that held refetch starts
+   *  first and the fresh body is patched: den-home's load() runs only at mount, on a query and on
+   *  search focus, so nothing else would start it (71631-1).
+   *  Otherwise the patched payload and the library half to build the set from. */
+  async patchHistory(
+    patch: (h: H) => H | null,
+  ): Promise<"refetch" | null | { lib: L | null; hist: H }> {
+    if (this.histRefetchHeld && this.now() >= this.retryAt) this.load();
+    // Patch what `hist` holds once the wait ends, not the body of the request awaited: two
+    // refreshes whose answers land while one request is in flight both wait on it, and the second
+    // must build on the first's patch, or its plays are dropped for the visit (7742-1, lane 7950).
+    let hist: H | null;
+    // The wait is bounded only when the visit holds a last good payload to patch instead (71783-F6). With none,
+    // held() answered null after its wait, the refresh asked for no delta, and no patch follows; a patch that does
+    // wait here awaits the request itself, so it lands before the pair's settle, which builds on it (7742-1).
+    const wait = this.lastHist ? (this.d.heldWaitMs ?? HELD_WAIT_MS) : null;
+    for (;;) {
+      const p = this.hist;
+      // An unanswered request past the wait reads as none: the last good payload takes the patch (71783-F6).
+      hist = p ? await (wait === null ? p : answerWithin(p, wait)) : null;
+      if (this.hist === p) break;
+    }
+    if (!hist && this.lastHist) {
+      // The request failed or was dropped, but the visit holds a good payload: the delta is patched into it, and
+      // the dropped request stays dropped, so load() still asks for the half again (finding 71783-F3).
+      const patched = patch(this.lastHist);
+      if (!patched) return null;
+      this.lastHist = patched;
+      const lib = (this.lib ? await this.lib : null) ?? this.d.stored().lib;
+      return { lib, hist: patched };
+    }
+    if (!hist) {
+      this.hist = null;
+      this.histGen++;
+      this.load();
+      return "refetch";
+    }
+    const patched = patch(hist);
+    if (!patched) return null;
+    this.hist = Promise.resolve(patched);
+    this.histPatched = patched;
+    this.lastHist = patched;
+    // A failed library half answers from the browser's copy, as in the settle: the settle clears
+    // the failed half's ref for its retry, and a patch after it built the set without every
+    // never-played library song until the retry landed (F3b, lane 7657).
+    const lib = (this.lib ? await this.lib : null) ?? this.d.stored().lib;
+    return { lib, hist: patched };
+  }
+}
 
 // ---- The history half as monthly segments (multi-user PLAN §9.1-9.2, P3; lane 71486) ---------------------------
 
@@ -182,7 +375,7 @@ export class SegmentHistory {
     if (cv !== null && cv > segmentVersion(b.v, epoch)!) return;
     this.held.set(b.seg, b);
     if (text !== null) {
-      void writeStored(this.d.kv, slotFor(this.d.uid, "history", b.seg, epoch), b.v, text, b.n);
+      void writeStored(this.d.kv, slotFor(this.d.uid, "history", b.seg, epoch), b.v, text, null, b.n);
     }
   }
 }

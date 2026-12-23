@@ -144,9 +144,8 @@ the day list needs only the history half.
   (`HAS_HAN`, `han-fold.ts:39`); only strings with Han characters walk the 18.6 KB traditional →
   simplified table (GOTCHAS "Simplified vs traditional Han"). Latin text costs a `toLowerCase` and a
   regex test.
-- **`fuzzyFilter`** (`filter.ts:11-28`) is not on Home. Its one caller is the playlists grid
-  (`playlists-grid.tsx:52`) over ~114 playlist names; its header comment (`filter.ts:3`) still names
-  the merge panel, which no longer calls it.
+- **`fuzzyFilter`** (`filter.ts:11-29`) is not on Home. Its one caller is the playlists grid
+  (`playlists-grid.tsx:52`) over ~114 playlist names.
 - **The day list** comes from `buildDays`, which walks every play once and builds two maps: per day,
   one row per song with a count; and per day, one row per play for the phone view
   (`history-days.ts:64-120`). It builds every day in the history up front, including the catalog

@@ -67,6 +67,7 @@ export function userCache<A extends unknown[], R>(
     });
     const got = await cached(uid, ...args);
     if (got?.o === uid) return got.v;
+    // The events row is awaited; its telemetry row rides afterResponse() inside (70128-6).
     await reportIsolation("cache-stamp", uid);
     return fn(uid, ...args);
   };

@@ -1,8 +1,8 @@
 // ADVERSARIAL — src/lib/spotify/client.ts, driven entirely by a scripted global fetch.
-// ZERO network. Expectations from the file's own comments: the retry budgets (lines 8-30),
-// the shared cooldown (43-47), Retry-After parsing (129-139), the hard-ban rule (168-185),
-// the 403 rule (17-20, 194-199), the POST/player-mutation rule (114-125), the body rules
-// (204-223) and the pagination guard (238-264).
+// ZERO network. Expectations from the file's own comments: the retry budgets (lines 10-34),
+// the shared cooldown (47-52), Retry-After parsing (166-177), the hard-ban rule (206-223),
+// the 403 rule (20-24, 231-237), the POST/player-mutation rule (150-159), the body rules
+// (248-260) and the pagination guard (276-302).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -93,10 +93,11 @@ function track<T>(p: Promise<T>) {
 describe("429 Retry-After parsing", () => {
   it('"0" is a real immediate-retry answer: retried after the 250ms floor, logged as 0', async () => {
     // "`Number(x) || null` read 'Retry-After: 0' as null; 0 is a real (immediate-retry)
-    //  answer and now passes through." (client.ts:130-133)
+    //  answer and now passes through." (client.ts:166-167)
     script(rl("0"), ok({ v: 1 }));
     const c = new HttpClient("tok");
     const p = c.get<{ v: number }>("/x");
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(200);
     expect(fetchCalls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(100);
@@ -109,10 +110,11 @@ describe("429 Retry-After parsing", () => {
 
   it('"  " (whitespace) reads as NO answer, not as 0', async () => {
     // "Empty/whitespace headers must read as 'no answer' too — Number('') is 0, which the
-    //  429 branch would treat as 'retry immediately'" (client.ts:134-135)
+    //  429 branch would treat as 'retry immediately'" (client.ts:170-171)
     script(rl("  "), ok({ v: 2 }));
     const c = new HttpClient("tok");
     const p = c.get<{ v: number }>("/x");
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(500);
     expect(fetchCalls).toHaveLength(1); // the 1s default, not an immediate retry
     await vi.advanceTimersByTimeAsync(1_000);
@@ -124,10 +126,11 @@ describe("429 Retry-After parsing", () => {
   });
 
   it('an HTTP-date Retry-After parses to "no answer" and uses the 1s default', async () => {
-    // "HTTP-date forms still parse to NaN -> null ('no answer' -> 1s default)" (client.ts:131-133)
+    // "HTTP-date forms still parse to NaN -> null ('no answer' -> 1s default)" (client.ts:167-168)
     script(rl("Wed, 21 Oct 2015 07:28:00 GMT"), ok({ v: 3 }));
     const c = new HttpClient("tok");
     const p = c.get<{ v: number }>("/x");
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(500);
     expect(fetchCalls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -142,6 +145,7 @@ describe("429 Retry-After parsing", () => {
     script(rl(null), ok({ v: 4 }));
     const c = new HttpClient("tok");
     const p = c.get<{ v: number }>("/x");
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(500);
     expect(fetchCalls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(1_000);
@@ -150,12 +154,13 @@ describe("429 Retry-After parsing", () => {
 
   it("a NEGATIVE Retry-After still imposes the backoff floor", async () => {
     // A 429 always "sets this window" so that "every request ... should back off"
-    // (client.ts:43-47); the `+ 0.25` in the retry sleep (client.ts:188) is the floor that
+    // (client.ts:47-51); the `+ 0.25` in the retry sleep (client.ts:226) is the floor that
     // stops a tight loop. `Math.min(rawRetryAfter, cap)` passes a negative straight through,
     // so a junk header removes both the sleep and the shared window.
     script(rl("-5"), ok({ v: 5 }));
     const c = new HttpClient("tok");
     const p = c.get<{ v: number }>("/x");
+    p.catch(() => {});
     await vi.advanceTimersByTimeAsync(200);
     expect(fetchCalls).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(2_000);
@@ -168,7 +173,7 @@ describe("429 Retry-After parsing", () => {
 describe("the hard-ban boundary (HARD_BAN_S = 120)", () => {
   it("Retry-After 121 stops immediately and persists the cooldown", async () => {
     // "If Spotify is asking us to wait far longer than we'd ever usefully retry ... stop now"
-    // + "AWAITED: this write is the entire cross-invocation mechanism" (client.ts:168-185)
+    // + "AWAITED: this write is the entire cross-invocation mechanism" (client.ts:206-218)
     script(rl("121"), ok({ never: true }));
     const c = new HttpClient("tok");
     const err = await c.get("/x").catch((e) => e);
@@ -180,21 +185,21 @@ describe("the hard-ban boundary (HARD_BAN_S = 120)", () => {
   });
 
   it("Retry-After 120 is NOT a hard ban: no persisted cooldown, and it retries", async () => {
+    // A fast caller is refused at the 429 itself: 120 s is over twice its 5 s cap, so no wait it
+    // allows could end in a send (lane 71805, audit 71804 F4; it slept 5.25 s first before).
     script(rl("120"), ok({ v: 1 }));
     const c = new HttpClient("tok");
     const t = track(c.get("/x"));
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(t.state.settled).toBe(false); // still sleeping out the per-wait cap
-    expect(app.extendCooldown).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(0);
     await t.done;
     expect(t.state.error).toBeInstanceOf(SpotifyError);
-    expect(String((t.state.error as Error).message)).toMatch(/try again shortly/);
+    expect((t.state.error as SpotifyError).status).toBe(429);
+    expect(app.extendCooldown).not.toHaveBeenCalled();
     expect(fetchCalls).toHaveLength(1);
   });
 
   it("the persisted cooldown is capped at 30 minutes", async () => {
-    // PERSIST_COOLDOWN_CAP_MS (client.ts:24-27)
+    // PERSIST_COOLDOWN_CAP_MS (client.ts:31)
     script(rl("86400"));
     const c = new HttpClient("tok");
     await c.get("/x").catch(() => {});
@@ -240,7 +245,7 @@ describe("the cooldown is shared across ALL Spotify requests", () => {
 
   it("a patient client bails on a cooldown longer than 2 minutes instead of poking through", async () => {
     // "the old patient behavior slept its 30s cap and then SENT ANYWAY — one poke per 30s
-    //  for the whole ban" (client.ts:80-85); PATIENT_MAX_COOLDOWN_WAIT_MS (client.ts:28-30)
+    //  for the whole ban" (client.ts:113-115); PATIENT_MAX_COOLDOWN_WAIT_MS (client.ts:34)
     script(rl("121"), ok({ never: true }));
     await new HttpClient("tok-a").get("/x").catch(() => {});
     expect(fetchCalls).toHaveLength(1);
@@ -281,7 +286,7 @@ describe("retry budgets", () => {
 
   it("403 is retried exactly once, then surfaces", async () => {
     // "retry only ONCE — enough to ride out a transient blip, but a real 'forbidden' fails
-    //  fast" (client.ts:17-20)
+    //  fast" (client.ts:22-23)
     script(status(403, "forbidden"), status(403, "forbidden"), ok({ never: true }));
     const c = new HttpClient("tok");
     const t = track(c.get("/x"));
@@ -324,9 +329,11 @@ describe("retry budgets", () => {
 // ------------------------------------------------------------ network errors
 
 describe("network errors and non-idempotent methods", () => {
-  it("a GET is retried MAX_RETRIES times then surfaces the network error", async () => {
+  // A patient client re-sends a GET MAX_RETRIES times, a fast one once (lane 71805, audit 71804
+  // F4; tests/lane71805-client-fast-waits.test.ts).
+  it("a patient GET is retried MAX_RETRIES times then surfaces the network error", async () => {
     script(...times(4, boom()));
-    const c = new HttpClient("tok");
+    const c = new HttpClient("tok", true);
     const t = track(c.get("/x"));
     await vi.advanceTimersByTimeAsync(10_000);
     await t.done;
@@ -334,9 +341,19 @@ describe("network errors and non-idempotent methods", () => {
     expect(fetchCalls).toHaveLength(4);
   });
 
+  it("a fast GET is retried once then surfaces the network error", async () => {
+    script(...times(4, boom()));
+    const c = new HttpClient("tok");
+    const t = track(c.get("/x"));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await t.done;
+    expect(t.state.error).toBeInstanceOf(TypeError);
+    expect(fetchCalls).toHaveLength(2);
+  });
+
   it("a GET recovers on a retry", async () => {
     script(boom(), boom(), ok({ v: 1 }));
-    const c = new HttpClient("tok");
+    const c = new HttpClient("tok", true);
     const t = track(c.get<{ v: number }>("/x"));
     await vi.advanceTimersByTimeAsync(10_000);
     await t.done;
@@ -345,7 +362,7 @@ describe("network errors and non-idempotent methods", () => {
   });
 
   it("a POST is NEVER retried on a network error", async () => {
-    // "Never blind-retry a POST: a timeout doesn't mean Spotify didn't apply it" (client.ts:114-119)
+    // "Never blind-retry a POST: a timeout doesn't mean Spotify didn't apply it" (client.ts:150)
     script(boom(), ok({ never: true }));
     const c = new HttpClient("tok");
     const t = track(c.post("/playlists/p/tracks", { uris: ["a"] }));
@@ -357,7 +374,7 @@ describe("network errors and non-idempotent methods", () => {
 
   it("a player PUT is NEVER retried on a network error", async () => {
     // "Player PUTs aren't idempotent either: a re-sent /me/player/play restarts the track
-    //  from 0, a re-sent seek yanks the head back (audit 2026-08-19, T2.11)" (client.ts:117-119)
+    //  from 0, a re-sent seek yanks the head back (audit 2026-08-19, T2.11)" (client.ts:153-154)
     for (const path of ["/me/player/play", "/me/player/seek?position_ms=1000", "/me/player"]) {
       fetchCalls.length = 0;
       script(boom(), ok({ never: true }));
@@ -374,11 +391,12 @@ describe("network errors and non-idempotent methods", () => {
     const t = track(new HttpClient("tok").delete("/me/player/queue"));
     await vi.advanceTimersByTimeAsync(10_000);
     await t.done;
+    expect(t.state.error).toBeInstanceOf(TypeError);
     expect(fetchCalls).toHaveLength(1);
   });
 
   it("a playlist PUT/DELETE IS retried on a network error", async () => {
-    // "Everything else (GET, playlist PUT/DELETE) is safe to re-send." (client.ts:119)
+    // "Everything else (GET, playlist PUT/DELETE) is safe to re-send." (client.ts:155)
     script(boom(), ok({ v: 1 }));
     const t = track(new HttpClient("tok").put<{ v: number }>("/playlists/p/tracks", { uris: [] }));
     await vi.advanceTimersByTimeAsync(10_000);
@@ -397,7 +415,7 @@ describe("response bodies", () => {
   });
 
   it("a 200 with an empty or whitespace body resolves to undefined", async () => {
-    // "an EMPTY body means a bodyless mutation and undefined is right" (client.ts:211-215)
+    // "an EMPTY body means a bodyless mutation and undefined is right" (client.ts:250)
     script(() => new Response("", { status: 200 }));
     expect(await new HttpClient("tok").get("/x")).toBeUndefined();
     fetchCalls.length = 0;
@@ -407,7 +425,7 @@ describe("response bodies", () => {
 
   it("a 200 with a NON-EMPTY non-JSON body is a SpotifyError, not undefined", async () => {
     // "silently widening it to undefined surfaced later as a bare TypeError deep in a caller
-    //  instead of a SpotifyError here (audit 2026-08-19, T2.11)" (client.ts:212-222)
+    //  instead of a SpotifyError here (audit 2026-08-19, T2.11)" (client.ts:252-253)
     script(() => new Response("<html>edge error</html>", { status: 200 }));
     const err = await new HttpClient("tok").get("/x").catch((e) => e);
     expect(err).toBeInstanceOf(SpotifyError);
@@ -458,7 +476,7 @@ describe("getAll", () => {
   });
 
   it("a later page reporting total 0 does not erase a known total", async () => {
-    // `total = page.total || total` (client.ts:259)
+    // `total = page.total || total` (client.ts:297)
     script(page([1, 2], "https://api.spotify.com/v1/x?offset=2", 5), page([3], null, 0));
     const seen: [number, number][] = [];
     await new HttpClient("tok").getAll("/x", (c, t) => seen.push([c, t]));
@@ -509,7 +527,7 @@ describe("getAll", () => {
 describe("request shape", () => {
   it("resolves a token getter per attempt so a mid-run refresh is picked up", async () => {
     // "long-running background work passes a getter so a token that expires mid-run is
-    //  refreshed, not used dead" (client.ts:50-53)
+    //  refreshed, not used dead" (client.ts:62)
     const tokens = ["t1", "t2", "t3"];
     let i = 0;
     const headers: string[] = [];
@@ -528,6 +546,7 @@ describe("request shape", () => {
     const t = track(c.get("/x"));
     await vi.advanceTimersByTimeAsync(5_000);
     await t.done;
+    expect(t.state.value).toEqual({ v: 1 });
     expect(headers.slice(0, 2)).toEqual(["Bearer t1", "Bearer t2"]);
   });
 

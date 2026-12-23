@@ -1,7 +1,7 @@
 // Typed Spotify endpoints + normalization to domain types. Built on HttpClient.
 // Everything above this layer works with Track/Playlist, never raw Spotify JSON.
 
-import { HttpClient, SpotifyError, type TokenSource } from "./client";
+import { HttpClient, SpotifyError, type Patience, type TokenSource } from "./client";
 import type {
   Playlist,
   RawPlaylist,
@@ -33,15 +33,20 @@ function normTrack(raw: RawTrack | null): Track | null {
 }
 
 // Spotify HTML-escapes playlist descriptions (&amp;, &#x27;, …); decode the common
-// entities so they read as plain text.
+// entities so they read as plain text. One pass, so the `&` that `&amp;` yields never
+// starts a second entity (`&amp;lt;` is the user's `&lt;`, not `<`).
+const ENTITIES: Record<string, string> = {
+  "&amp;": "&",
+  "&lt;": "<",
+  "&gt;": ">",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&#039;": "'",
+  "&#x27;": "'",
+  "&#x2f;": "/",
+};
 function decodeEntities(s: string): string {
-  return s
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;|&#x27;/gi, "'")
-    .replace(/&#x2F;/gi, "/");
+  return s.replace(/&amp;|&lt;|&gt;|&quot;|&#0?39;|&#[xX]27;|&#[xX]2[fF];/g, (m) => ENTITIES[m.toLowerCase()]);
 }
 
 function normPlaylist(raw: RawPlaylist): Playlist {
@@ -82,15 +87,19 @@ function savedOf(items: RawSavedTrackItem[]): Track[] {
 
 export class Resources {
   readonly http: HttpClient;
-  constructor(token: TokenSource, patient = false, source = "untagged", owner: string | null = null) {
-    this.http = new HttpClient(token, patient, source, owner);
+  constructor(token: TokenSource, patient: Patience = false, source = "untagged", owner: string | null = null, paceMs = 0) {
+    this.http = new HttpClient(token, patient, source, owner, paceMs);
   }
 
   /** Whole library in native order. It used to sit in a 60-second process-wide cache, the one
    *  cache that would hand one user's library to another once there are two (multi-user
    *  PLAN.md §6.2 layer 4, 01b A6); it saved at most a second /me/playlists read a minute. */
   private async allPlaylists(): Promise<Playlist[]> {
-    return (await this.http.getAll<RawPlaylist>("/me/playlists?limit=50")).map(normPlaylist);
+    // An entry that is null, or lacks its id or its owner's, is left out: normPlaylist reads
+    // both, and one such entry threw out of every library scan (lane 71769, 71740 A10).
+    return (await this.http.getAll<RawPlaylist | null>("/me/playlists?limit=50"))
+      .filter((p): p is RawPlaylist => !!p?.id && !!p.owner?.id)
+      .map(normPlaylist);
   }
 
   // ---- current user ----
@@ -131,8 +140,18 @@ export class Resources {
   async playlistTracks(
     id: string,
     onProgress?: (collected: number, total: number) => void,
-    opts: { paceMs?: number } = {},
+    opts: { paceMs?: number; deadline?: number } = {},
   ): Promise<Track[]> {
+    return (await this.playlistTracksCounted(id, onProgress, opts)).tracks;
+  }
+
+  /** The playlist's tracks, and how many of its entries were local files or podcast episodes,
+   *  which normTrack leaves out of every copy (Merge and Clean say so: 71740 For Rem 6). */
+  async playlistTracksCounted(
+    id: string,
+    onProgress?: (collected: number, total: number) => void,
+    opts: { paceMs?: number; deadline?: number } = {},
+  ): Promise<{ tracks: Track[]; leftOut: number }> {
     // Spotify migrated playlist tracks to the `/items` endpoint; the old
     // `/tracks` endpoint now returns 403.
     const items = await this.http.getAll<RawPlaylistTrackItem>(
@@ -141,14 +160,17 @@ export class Resources {
       opts,
     );
     const out: Track[] = [];
+    let leftOut = 0;
     for (const i of items) {
-      const t = normTrack(i.item ?? i.track ?? null);
+      const raw = i.item ?? i.track ?? null;
+      if (raw && (raw.is_local || raw.type === "episode")) leftOut++;
+      const t = normTrack(raw);
       if (t) out.push({ ...t, addedAt: i.added_at });
     }
-    return out;
+    return { tracks: out, leftOut };
   }
 
-  async createPlaylist(name: string, isPublic = false): Promise<string> {
+  async createPlaylist(name: string, isPublic = false): Promise<{ id: string; name: string }> {
     // Spotify removed `POST /users/{id}/playlists` in the Feb 2026 API changes;
     // the current create endpoint is `POST /me/playlists` (this was the source of
     // the 403 on Save queue / Clean / Merge). Body fields are unchanged.
@@ -156,14 +178,17 @@ export class Resources {
     // Callers build names from user playlist names with prefixes ("Cleaned: X", "A + B");
     // a silent Spotify-side truncation made the stored name diverge from every derived
     // name and the clean's name-based exclusion missed its own output (wave-2 audit, A1).
+    // The sent name is returned so callers record and show it, not the name they passed:
+    // Merge recorded the unclamped "A + B" until the next library scan (finding 7910-1).
+    const sent = name.slice(0, 100);
     const pl = await this.http.post<{ id: string }>(`/me/playlists`, {
-      name: name.slice(0, 100),
+      name: sent,
       public: isPublic,
       // Always blank — never let a placeholder ("no"/null/a coerced boolean) land in the
       // description, which is public-facing in the user's Spotify.
       description: "",
     });
-    return pl.id;
+    return { id: pl.id, name: sent };
   }
 
   /** Add track URIs in batches of 100. */
@@ -184,8 +209,8 @@ export class Resources {
     }
   }
 
-  /** Delete (unfollow) one of the user's own playlists. Spotify has no hard "delete";
-   *  removing your follow is how a playlist disappears from your library. */
+  /** Unfollow one of the user's own playlists (Spotify has no hard delete): Service.createFilled's cleanup of a
+   *  playlist whose fill failed (lane 71790, finding 71785-4). Lane 71613 removed it with the dead delete action. */
   async unfollowPlaylist(playlistId: string): Promise<void> {
     await this.http.delete(`/playlists/${playlistId}/followers`);
   }
@@ -208,23 +233,44 @@ export class Resources {
   }
 
   // ---- library ----
+  /** `onHead`: this page-through's own first raw page in savedTracksHead's terms (Spotify's raw
+   *  total and raw item 0's added_at, before normTrack drops anything), so a caller can stamp the
+   *  change-signals from the same moment as the list it stores (finding 71051-1). */
   async savedTracks(
     onProgress?: (collected: number, total: number) => void,
-    opts: { paceMs?: number; deadline?: number } = {},
+    opts: {
+      paceMs?: number;
+      deadline?: number;
+      onHead?: (head: { total: number; topAddedAt: string | null }) => void;
+    } = {},
   ): Promise<Track[]> {
+    let firstTotal: number | null = null;
     const items = await this.http.getAll<RawSavedTrackItem>(
       "/me/tracks?limit=50",
-      onProgress,
-      opts,
+      (collected, total) => {
+        // getAll's first call carries the first page's total (0 when the page has none).
+        if (firstTotal === null) firstTotal = total;
+        onProgress?.(collected, total);
+      },
+      { paceMs: opts.paceMs, deadline: opts.deadline },
     );
+    opts.onHead?.({ total: firstTotal ?? 0, topAddedAt: items[0]?.added_at ?? null });
     return savedOf(items);
   }
 
   /** One page of Liked Songs, newest first, from `cursor` (null: the first page): the library
-   *  scan reads from the top until it meets a stored like (multi-user PLAN §7.7). */
-  async savedTracksPage(cursor: string | null): Promise<{ tracks: Track[]; total: number; next: string | null }> {
+   *  scan reads from the top until it meets a stored like (multi-user PLAN §7.7). `topAddedAt` is
+   *  the page's raw item 0's added_at, before normTrack drops anything (finding 71012-1). */
+  async savedTracksPage(
+    cursor: string | null,
+  ): Promise<{ tracks: Track[]; total: number; topAddedAt: string | null; next: string | null }> {
     const page = await this.http.page<RawSavedTrackItem>(cursor ?? "/me/tracks?limit=50");
-    return { tracks: savedOf(page.items), total: page.total ?? 0, next: page.next };
+    return {
+      tracks: savedOf(page.items),
+      total: page.total ?? 0,
+      topAddedAt: page.items[0]?.added_at ?? null,
+      next: page.next,
+    };
   }
 
   /** Cheap Liked-Songs change-probe: total count + the newest added_at, without
@@ -238,9 +284,9 @@ export class Resources {
   }
 
   // ---- player ----
-  /** The track playing RIGHT NOW, or null if nothing is actively playing / there
-   *  is no active device. `/me/player` returns 204 (→ undefined) when there is no active
-   *  device, so we never surface stale "last played" data here. */
+  /** The track loaded RIGHT NOW, playing or paused (isPlaying: false), or null if no track is
+   *  loaded (nothing, an episode, a local file) or there is no active device. `/me/player`
+   *  returns 204 (→ undefined) with no active device, so we never surface stale "last played" data. */
   async currentlyPlaying(): Promise<{
     track: Track;
     isPlaying: boolean;
@@ -273,7 +319,7 @@ export class Resources {
     if (!data?.item) return null;
     const track = normTrack(data.item);
     if (!track) return null;
-    // normTrack picks the smallest image (for tiny thumbs); the now-playing card
+    // normTrack picks the 300px middle image (for small thumbs); the now-playing card
     // is much larger, so use the highest-res album image available here.
     const hiRes = data.item.album?.images?.[0]?.url;
     return {
@@ -291,13 +337,25 @@ export class Resources {
 
   /** The cron's probe (multi-user PLAN.md §7.3): `/me/player` alone, one call. It reports the
    *  active device's track even where currently-playing answers 204 mid-playback, and 204 (null
-   *  here) only when no device is active. An item that is not a track (an episode) has no id. */
-  async playerState(): Promise<{ trackId: string | null; isPlaying: boolean; progressMs: number } | null> {
+   *  here) only when no device is active. An item that is not a track (an episode) has no id.
+   *  `privateSession`: the device is in a private session, whose plays Spotify never lists. */
+  async playerState(): Promise<{ trackId: string | null; isPlaying: boolean; progressMs: number; privateSession: boolean } | null> {
     const data = await this.http.get<
-      { is_playing?: boolean; progress_ms?: number | null; item?: { id?: string | null } | null } | undefined
+      | {
+          is_playing?: boolean;
+          progress_ms?: number | null;
+          item?: { id?: string | null } | null;
+          device?: { is_private_session?: boolean } | null;
+        }
+      | undefined
     >("/me/player");
     if (!data) return null;
-    return { trackId: data.item?.id ?? null, isPlaying: Boolean(data.is_playing), progressMs: data.progress_ms ?? 0 };
+    return {
+      trackId: data.item?.id ?? null,
+      isPlaying: Boolean(data.is_playing),
+      progressMs: data.progress_ms ?? 0,
+      privateSession: data.device?.is_private_session === true,
+    };
   }
 
   /** Add a track to the active device's playback queue. 404 if no active device. */
@@ -339,7 +397,9 @@ export class Resources {
 
   /** Full player state incl. device volume; null when there's no active device.
    *  (`/me/player/currently-playing` omits the device, which save-queue needs to
-   *  restore the volume after muting.) */
+   *  restore the volume after muting.) Asks for episodes: Spotify's default item type is
+   *  `track` alone, so a playing episode came back with no item and ended the save-queue
+   *  walk there (finding 8318-1). */
   async playbackState(): Promise<{
     isPlaying: boolean;
     progressMs: number;
@@ -355,7 +415,7 @@ export class Resources {
           device?: { volume_percent?: number | null } | null;
         }
       | undefined
-    >("/me/player");
+    >("/me/player?additional_types=episode");
     if (!data || !data.item?.uri) return null;
     return {
       isPlaying: Boolean(data.is_playing),

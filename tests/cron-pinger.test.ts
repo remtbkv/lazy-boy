@@ -273,9 +273,10 @@ describe("/api/cron/sync, two pingers, Phase 3's tick", () => {
       await owner.clearSpotifyTokens();
     }
     // A week on (§11.4 step 6) the plaintext copy is gone and the token of record stays: no
-    // alarm, and the admin, due again, is probed.
+    // alarm, and the admin, due again, is probed. 330 s: the first probe found the player idle,
+    // so the next is 5 minutes on (IDLE_PROBE_EVERY_MS, lane 71750, 71735 row 6), not 2.
     await appTokenStore().set(OWNER, { accessToken: "at-rem", refreshToken: "rt-rem", expiresAt: Math.floor(base / 1000) + 3_600 });
-    at(200_000);
+    at(330_000);
     const z = await zen();
     expect(z.status).toBe(200);
     expect(probes()).toBe(2);

@@ -56,7 +56,7 @@ ruling here overrides the plan's recommendation where they differ.
   put some sort of filler thing in there ... the email, and then we add them in, and then it's all good." So a friend's
   first visit asks for an email (required: the one on their Spotify account, which is what User Management matches)
   and a name (optional; a filler when blank); Rem sees the requests and adds the email in Spotify's dashboard; after
-  that the friend connects with Spotify as usual. At most four friends while the app is in development mode.
+  that the friend connects with Spotify as usual. At most four friends while the app is in development mode. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; 01f §1.2 has the source.] Whether to admit a fifth friend is Rem's call.
 - **Decision 1 done.** AUTH_SECRET rotated at 12:46 PM with separate Production and Preview values, production
   redeployed at 12:47 PM; every older session cookie, the Oct 14 second account's included, is void. The deployments
   built before the rotation are deleted a day later (PLAN.md decision 1).
@@ -106,3 +106,14 @@ approves, as recommended to him on Oct 15:
   functionality and security on the backend, as well as performance with our database and make sure it's bounded
   for [V]ercel so we can have up to like five accounts, you know, at maximum ... realistic usage, make sure that
   still doesn't flip over and we have [a] way enough room to spare."
+
+## Dec 23, 2026, 1:24 AM
+
+- **The /login consent line stays word for word, friend features included.** Rem: "'goes nowhere' means obviously
+  in normal terms like I'm not selling data, like public playlists are public ... nothing special happening with that
+  data, stop being so pedantic with wording there". So linking a friend, who then sees the public playlists the other
+  person owns, does not make "It goes nowhere" or "your data stays with you" inaccurate, and no lane raises that
+  wording again. /privacy and /terms carry the detail of friend sharing.
+- **1:35 AM, Rem's own new wording (T4):** "By connecting your Spotify account you agree to the Terms and the
+  Privacy Policy. Lazy Boy is responsible for what happens with your Spotify data. Not that it does anything." It
+  replaces "It goes nowhere. But rest assured your data stays with you." Only Rem changes this line.

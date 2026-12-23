@@ -1,11 +1,11 @@
-// Module augmentation so the access token / refresh state are typed on the JWT and session.
+// Module augmentation so the Session's refresh `error` and user fields (uid, admin, idUnavailable) are typed.
 import type { DefaultSession } from "next-auth";
 
 declare module "next-auth" {
   // NO `accessToken` here, deliberately — whatever this interface carries, Auth.js serializes
   // to the browser at GET /api/auth/session. `error` is the only extra the client needs (it
   // drives the log-in-again state); the Spotify token is server-only and comes from
-  // `spotifyAccessToken()` in src/lib/auth.ts. Its absence from this type is what makes
+  // `spotifyAccessTokenFor(uid)` in src/lib/auth.ts. Its absence from this type is what makes
   // `session.accessToken` a compile error rather than a leak.
   interface Session {
     error?: "RefreshAccessTokenError";
@@ -18,17 +18,5 @@ declare module "next-auth" {
     /** The cookie's sign-in time (epoch s), for Disconnect's ten-minute rule (PLAN.md §5.4). */
     authTime?: number;
     idUnavailable?: true;
-  }
-}
-
-declare module "next-auth/jwt" {
-  interface JWT {
-    uid?: string;
-    ep?: number;
-    auth_time?: number;
-    accessToken?: string;
-    refreshToken?: string;
-    expiresAt?: number;
-    error?: "RefreshAccessTokenError";
   }
 }

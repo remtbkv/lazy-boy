@@ -6,10 +6,10 @@ import assert from "node:assert/strict";
 import {
   tracksNeedingWrite,
   identityChanges,
+  durationArrivals,
   newPlays,
   diffPositions,
   diffKeyed,
-  durationArrivals,
   type TrackFields,
 } from "./store-diff.ts";
 

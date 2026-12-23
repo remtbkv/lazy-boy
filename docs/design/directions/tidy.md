@@ -41,7 +41,7 @@ All colours are the ink palette Rem picked in July (`den.css`), named by job. Se
 | `--ink-3` | `#6b6b75` | placeholders, disabled, the error reference line |
 | `--hover` | `rgba(255,255,255,0.07)` | row and button hover |
 | `--selected` | `rgba(255,255,255,0.16)` | selected row (stays lit under its menu) |
-| `--playing` | `#1db954` | the phone's ring around the playing cover; nothing else |
+| `--playing` | `#f0a63c` (`#1db954`, Spotify green, until Dec 10, 2026) | the phone's ring around the playing cover; nothing else |
 | `--warn` | `#d4a72c` | the 6px dot before a notice; nothing else |
 | `--glass` | `rgba(27,27,33,0.92)` + `backdrop-filter: blur(16px)` | the floating search capsule only |
 

@@ -9,10 +9,13 @@
 // database. Each user database is opened by one factory and one URL rule, and its first open in
 // a process checks the database's `owner_uid` and schema version ("Clients" below). Rem's
 // database, `lazyboy`, is TURSO_DATABASE_URL. The telemetry client (TELEMETRY_DATABASE_URL)
-// carries the three log tables — api_log, client_metrics, usage_ledger — for everyone, rows
-// tagged with their user; a user path never awaits it. With TELEMETRY_DATABASE_URL unset, or
+// carries the six telemetry tables — api_log, client_metrics, usage_ledger, cpu_meter,
+// budget_days, budget_db_days — for everyone, the api_log, client_metrics, cpu_meter and
+// budget_db_days rows tagged with their user (usage_ledger and budget_days rows carry none, nor
+// budget_db_days's lazyboy-app row); a user path never awaits it. With TELEMETRY_DATABASE_URL unset, or
 // equal to Rem's URL, the log tables sit in Rem's database (docs/STORE_MIGRATION.md).
 import "server-only";
+import { afterResponse } from "@/lib/after-response";
 import { cache } from "react";
 import path from "node:path";
 import fs from "node:fs";
@@ -26,7 +29,7 @@ import {
 } from "@libsql/client";
 import { getAppMeta, setAppMeta } from "@/lib/app-db";
 import { newUid, type Uid } from "@/lib/identity";
-import { reportIsolation } from "@/lib/isolation";
+import { reportIsolation, SERVER_ONLY_EVENTS } from "@/lib/isolation";
 import { userCache } from "@/lib/user-cache";
 import type { Track } from "@/lib/spotify/types";
 import { BACKUP_PREFIX, cleanedName } from "@/lib/clean/names";
@@ -37,7 +40,7 @@ import {
   type AllTimeStats,
 } from "@/lib/skip-rule";
 import type { ProbeState } from "@/lib/harvest-policy";
-import { likedDiff, type LikedRow } from "@/lib/liked-diff";
+import { likedDiff, type LikedFill, type LikedRow } from "@/lib/liked-diff";
 import { makeStoreFetch } from "@/lib/store-fetch";
 import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
 import {
@@ -49,21 +52,25 @@ import {
 } from "@/lib/history-segments";
 import { isMode, type Mode } from "@/lib/budget/modes";
 import type { MeterSample } from "@/lib/budget/meter";
+import { deferTelemetry } from "@/lib/budget/telemetry-queue";
+import type { DbReading } from "@/lib/budget/db-usage";
 import {
   CALIBRATION,
   STEADY_SYNC_TICK_ROWS,
   allTimeListRebuildRows,
+  allTimeRecomputeRows,
   contextsFullPassRows,
   dailyStatsRows,
   dayPlaysRows,
   historyPayloadRebuildRows,
   historySegmentRebuildRows,
   landedSyncTickRows,
-  allTimeRecomputeRows,
   libraryPayloadRebuildRows,
+  libraryTracksRows,
   orphanFullPassRows,
   orphanPurgePassRows,
   playlistRewriteRows,
+  playsRowCountRows,
   searchHistoryLikeRows,
   uniqueSongCountRows,
 } from "@/lib/read-costs";
@@ -81,17 +88,18 @@ import {
 
 // ── Query conventions (remote stores — round trips and plan choice both matter) ──
 // Every read and every write of a user's data goes through that user's database (u.client());
-// the three log tables go through getTelemetryClient(), and no statement or batch mixes the two (the meter's core
+// the telemetry tables go through getTelemetryClient(), and no statement or batch mixes the two (the meter's core
 // fence, ops/zenbook-meter, and its test hold the telemetry side to that). There is no second
 // reader of the core data: the libSQL
 // embedded replica that used to serve scanning reads was switched off in production on
 // 2026-08-03 and deleted on 2026-08-11 (git history holds the code; docs/GOTCHAS.md keeps the
 // post-mortem of why it could not work on serverless).
 // The figures below are medians (min–max), n=15×2 interleaved / n=9 local, 2026-08-01,
-// scripts/bench-reads.mjs — measured against TURSO CLOUD, which this store no longer runs on.
-// The self-hosted sqld it moved to on 2026-08-08 answers the same scanning reads 5-8× faster
-// and meters nothing (docs/quota-forensic/BRIDGE.md), so read them as the SHAPE of the cost,
-// not as current constants. Follow these when adding queries:
+// scripts/bench-reads.mjs — measured against TURSO CLOUD in August, against the database the
+// store left on 2026-08-08. The self-hosted sqld it moved to then answered the same scanning
+// reads 5-8× faster and metered nothing (docs/quota-forensic/BRIDGE.md); since 2026-10-16 the
+// app's data is on Turso again, in the `lazyboy` database, so read them as the SHAPE of the
+// cost, not as current constants. Follow these when adding queries:
 //  • A scan is still the expensive kind of read, so no render path does one. Home reads a
 //    materialized payload out of `meta` ("The Home payload"), and the day list + search filter
 //    a payload the browser already holds ("The client-side search payloads"). A new render-path
@@ -179,8 +187,9 @@ export type DayStats = {
 //     (VERCEL_ENV=production) or on a local file; a dev server, a test or a script pointed
 //     at a remote database refuses, so a branch's schema never reaches Rem's database first;
 //   - a local file with none of the keys (dev's data/listens.db, a test's throwaway file) is
-//     provisioned for the uid that opens it; a remote database without them is refused
-//     (scripts/phase1-meta-keys.mjs writes them into Rem's).
+//     provisioned for the uid that opens it, unless its min_reader already refuses it; a
+//     remote database without them is refused (scripts/phase1-meta-keys.mjs writes them
+//     into Rem's). The open raises schema_version and never lowers it.
 // `store_epoch` is a random value written at provisioning (and by a restore); it goes into
 // every user cache key and both search ETags, so a restored database cannot meet entries
 // cached under the versions it re-issues.
@@ -189,7 +198,8 @@ const PRIMARY_DB = "lazyboy";
 const FILE_URL = `file:${path.join(process.cwd(), "data", "listens.db")}`;
 const url = process.env.TURSO_DATABASE_URL || FILE_URL;
 const authToken = process.env.TURSO_AUTH_TOKEN;
-// The telemetry store: api_log, client_metrics, usage_ledger (docs/STORE_MIGRATION.md §5).
+// The telemetry store: api_log, client_metrics, usage_ledger, cpu_meter, budget_days, budget_db_days
+// (docs/STORE_MIGRATION.md §5).
 // Unset, or the same URL as Rem's database, means ONE store: the log tables sit beside Rem's
 // data, as they did before the split (tests, dev).
 const telemetryUrl = process.env.TELEMETRY_DATABASE_URL;
@@ -252,7 +262,9 @@ function rawUserClient(dbName: string): Client {
   return c;
 }
 
-/** The three log tables, and nothing else. A user path never awaits this client: its calls
+/** The six telemetry tables (api_log, client_metrics, usage_ledger, cpu_meter, budget_days,
+ *  budget_db_days, lane 71738 row 6),
+ *  and nothing else. A user path never awaits this client: its calls
  *  are fired with `void` (or after the response, /api/metrics), and its fetch gives up after
  *  one 4 s attempt, so a frozen telemetry host costs a log row, never a page. */
 function getTelemetryClient(): Promise<Client> {
@@ -271,7 +283,7 @@ function getTelemetryClient(): Promise<Client> {
 
 async function initTelemetry(): Promise<Client> {
   const client = separateTelemetry
-    ? makeStoreClient(telemetryUrl!, telemetryAuthToken, telemetryFetch)
+    ? makeStoreClient(telemetryUrl, telemetryAuthToken, telemetryFetch)
     : makeStoreClient(url, authToken, retryingFetch);
   // Sharing Rem's database, the log tables' DDL is a schema step on it, and only production code
   // or a local file may apply one (the versioned open's rule, mayApplySchema).
@@ -314,8 +326,9 @@ export class StoreRefusedError extends Error {
  *  and additive. A new additive step appends here with the next version; a rebuild also
  *  raises MIN_READER_WRITTEN, so the previous build refuses the database instead of
  *  misreading it (PLAN §4.5 item 6). Version 2 adds plays.listened_ms (P2, migrateListenedMs).
- *  Version 3 adds idx_plays_catalog (P3, finding 71488-1, migrateCatalogIndex). */
-export const USER_SCHEMA_VERSION = 3;
+ *  Version 3 adds idx_plays_catalog (P3, finding 71488-1, migrateCatalogIndex). Version 4 adds
+ *  playlists.is_public (friends, migratePlaylistPublic). */
+export const USER_SCHEMA_VERSION = 4;
 const MIN_READER_WRITTEN = 1;
 const USER_SCHEMA: { version: number; kind: "additive" | "rebuild"; apply(c: Client): Promise<void> }[] = [
   {
@@ -335,6 +348,11 @@ const USER_SCHEMA: { version: number; kind: "additive" | "rebuild"; apply(c: Cli
     version: 3,
     kind: "additive",
     apply: (c) => migrateCatalogIndex(c),
+  },
+  {
+    version: 4,
+    kind: "additive",
+    apply: (c) => migratePlaylistPublic(c),
   },
 ];
 
@@ -368,16 +386,26 @@ export function openVerdict(
   if (keys.owner_uid !== undefined && keys.owner_uid !== uid) {
     return { kind: "refuse", code: "owner-mismatch", message: "this database belongs to another user" };
   }
+  // Before provisioning, so a database a rebuild put ahead of this code is written nothing.
+  const minReader = Number(keys.min_reader ?? "0") || 0;
+  if (minReader > code) {
+    return { kind: "refuse", code: "too-new", message: `updating: the database needs schema ${minReader}` };
+  }
   if (keys.owner_uid === undefined || keys.store_epoch === undefined) {
     return opts.local
       ? { kind: "provision" }
       : { kind: "refuse", code: "unprovisioned", message: "the database has no owner_uid or store_epoch" };
   }
-  const minReader = Number(keys.min_reader ?? "0") || 0;
-  if (minReader > code) {
-    return { kind: "refuse", code: "too-new", message: `updating: the database needs schema ${minReader}` };
-  }
   const version = Number(keys.schema_version ?? "0") || 0;
+  // A rebuild is the migrate script's (PLAN §4.5 items 3 and 5), never request code's, except
+  // on a local file.
+  if (version < code && !opts.local && USER_SCHEMA.some((s) => s.kind === "rebuild" && s.version > version && s.version <= code)) {
+    return {
+      kind: "refuse",
+      code: "schema-behind",
+      message: `the database is at schema ${version}; a rebuild step waits for the migrate script`,
+    };
+  }
   if (version < code) {
     return opts.mayApply
       ? { kind: "apply", from: version }
@@ -399,8 +427,11 @@ function openKeysOf(rs: ResultSet): OpenKeys {
   return out;
 }
 
+/** Raise a numeric meta key, never lower it: a database ahead of this code keeps its version
+ *  (PLAN §4.5 item 3, a rolled-back build keeps working). */
 const metaUpsert = (key: string, value: string): InStatement => ({
-  sql: `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  sql: `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)`,
   args: [key, value],
 });
 
@@ -425,7 +456,9 @@ async function settleOpen(uid: Uid, dbName: string, c: Client, keys: OpenKeys | 
   }
   if (verdict.kind === "refuse") {
     if (verdict.code === "owner-mismatch") await reportIsolation("owner-mismatch", uid);
-    console.error(`[store] refused ${dbName} for ${uid}: ${verdict.message}`);
+    // A friend's database is named after their uid (lb-u-<uid>), which /privacy keeps out of the
+    // server log (lane 71727 row 1): the name prints with the uid masked.
+    console.error(`[store] refused ${dbName.split(uid).join("<uid>")}: ${verdict.message}`);
     throw new StoreRefusedError(verdict.code, verdict.message);
   }
   const from = verdict.kind === "apply" ? verdict.from : Number(keys?.schema_version ?? "0") || 0;
@@ -433,7 +466,17 @@ async function settleOpen(uid: Uid, dbName: string, c: Client, keys: OpenKeys | 
   let run = runs.get(dbName);
   if (!run) {
     run = (async () => {
-      for (const step of USER_SCHEMA) if (step.version > from) await step.apply(c);
+      const pending = USER_SCHEMA.filter((step) => step.version > from);
+      for (const step of pending) await step.apply(c);
+      // A rebuild raises min_reader (never lowers it), before schema_version, so the previous
+      // build refuses the database even if the run stops between the two.
+      if (pending.some((step) => step.kind === "rebuild")) {
+        await c.execute({
+          sql: `INSERT INTO meta (key, value) VALUES ('min_reader', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)`,
+          args: [String(MIN_READER_WRITTEN)],
+        });
+      }
       if (verdict.kind === "provision") {
         // A local file: claim it for this uid unless someone already has, then fill what is
         // missing.
@@ -617,7 +660,8 @@ const TELEMETRY_SCHEMA = `
     );
     CREATE INDEX IF NOT EXISTS idx_client_metrics_ts ON client_metrics (ts);
     -- The CPU meter (src/lib/budget/request-meter.ts): one row per (UTC day, route, user), each
-    -- flush adding its counts. user_id is "-" for no user.
+    -- flush adding its counts. user_id is "-" for no user. steps, harvests and rescans are the
+    -- cron tick's work, on its own rows only (user_id "-"); zero elsewhere (migrateTelemetry).
     CREATE TABLE IF NOT EXISTS cpu_meter (
       day TEXT NOT NULL,
       route TEXT NOT NULL,
@@ -627,6 +671,9 @@ const TELEMETRY_SCHEMA = `
       wall_ms INTEGER NOT NULL DEFAULT 0,
       bytes INTEGER NOT NULL DEFAULT 0,
       updated_at INTEGER NOT NULL,
+      steps INTEGER NOT NULL DEFAULT 0,
+      harvests INTEGER NOT NULL DEFAULT 0,
+      rescans INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (day, route, user_id)
     );
     CREATE INDEX IF NOT EXISTS idx_cpu_meter_updated ON cpu_meter (updated_at);
@@ -641,6 +688,19 @@ const TELEMETRY_SCHEMA = `
       mode TEXT NOT NULL,
       at INTEGER NOT NULL,
       PRIMARY KEY (day, dimension)
+    );
+    -- The daily reading per database (src/lib/budget/db-usage.ts, lane 71738 row 6): Turso's
+    -- rows read and written by each database on one closed UTC day. Counts only. user_id is the
+    -- user whose database it is (NULL for the app database), so a deletion and the backups'
+    -- admin-only filter treat each row as that user's.
+    CREATE TABLE IF NOT EXISTS budget_db_days (
+      day TEXT NOT NULL,
+      db TEXT NOT NULL,
+      user_id TEXT,
+      rows_read INTEGER NOT NULL,
+      rows_written INTEGER NOT NULL,
+      at INTEGER NOT NULL,
+      PRIMARY KEY (day, db)
     );
 `;
 
@@ -701,7 +761,13 @@ async function migrateCore(client: Client): Promise<void> {
 async function migrateListenedMs(client: Client): Promise<void> {
   const playsInfo = await client.execute("PRAGMA table_info(plays)");
   if (!playsInfo.rows.some((r) => String(r.name) === "listened_ms")) {
-    await client.execute("ALTER TABLE plays ADD COLUMN listened_ms INTEGER");
+    // Two cold instances opening at deploy can both read no column; the one whose ALTER lands
+    // second finds the column there, which is the state it wanted (audit 71800 finding 7).
+    try {
+      await client.execute("ALTER TABLE plays ADD COLUMN listened_ms INTEGER");
+    } catch (e) {
+      if (!/duplicate column name/i.test(String(e))) throw e;
+    }
   }
   await client.execute(
     "CREATE INDEX IF NOT EXISTS idx_plays_listened_null ON plays (played_at) WHERE listened_ms IS NULL AND (context_type IS NULL OR context_type <> 'backfill')",
@@ -715,6 +781,22 @@ async function migrateCatalogIndex(client: Client): Promise<void> {
   await client.execute(
     "CREATE INDEX IF NOT EXISTS idx_plays_catalog ON plays (played_at) WHERE context_type = 'backfill'",
   );
+}
+
+// Schema 4 (friends, docs/FRIENDS.md §4): whether Spotify says a playlist is public, and whether it is
+// collaborative. 1 yes, 0 no, NULL unknown (stored before this step, or Spotify sent no value); a
+// friend sees a playlist only when is_public is 1 and is_collab is 0.
+async function migratePlaylistPublic(client: Client): Promise<void> {
+  const cols = await client.execute("PRAGMA table_info(playlists)");
+  for (const col of ["is_public", "is_collab"]) {
+    if (cols.rows.some((r) => String(r.name) === col)) continue;
+    // Two cold instances can both read no column; the second ALTER finds it there (as step 2).
+    try {
+      await client.execute(`ALTER TABLE playlists ADD COLUMN ${col} INTEGER`);
+    } catch (e) {
+      if (!/duplicate column name/i.test(String(e))) throw e;
+    }
+  }
 }
 
 async function migrateTelemetry(client: Client): Promise<void> {
@@ -739,6 +821,12 @@ async function migrateTelemetry(client: Client): Promise<void> {
   const metricsInfo = await client.execute("PRAGMA table_info(client_metrics)");
   if (!metricsInfo.rows.some((r) => String(r.name) === "user_id")) {
     await client.execute("ALTER TABLE client_metrics ADD COLUMN user_id TEXT");
+  }
+  // The cron tick's steps, harvests and rescans a day, beside its CPU (lane 71734 R0).
+  const meterInfo = await client.execute("PRAGMA table_info(cpu_meter)");
+  const meterCols = new Set(meterInfo.rows.map((r) => String(r.name)));
+  for (const col of ["steps", "harvests", "rescans"]) {
+    if (!meterCols.has(col)) await client.execute(`ALTER TABLE cpu_meter ADD COLUMN ${col} INTEGER NOT NULL DEFAULT 0`);
   }
 }
 
@@ -808,13 +896,13 @@ async function bumpWriteSeq(u: UserDb): Promise<void> {
 }
 
 // ── The library marker (`meta.library_seq`) ─────────────────────────────────────────────
-// A second counter, bumped by the writes that change WHICH TRACKS ARE IN THE LIBRARY —
-// playlists, playlist_tracks, saved_tracks — and by nothing else. It versions the library
-// search payload ("The client-side search payloads" below), which is the largest body this app
-// serves and must therefore survive a listening session in the browser cache. write_seq cannot
-// do that job: it bumps on every play, so the payload would be re-downloaded whole after every
-// listen. It rides ALONGSIDE write_seq (never instead of it) — the same write still has to
-// move the LIVE cache keys.
+// A second counter, bumped by the LIBRARY WRITES — playlists (not an artwork-only update), playlist_tracks
+// (which tracks, their order), saved_tracks, and a re-page's refresh of a track's fields — and by nothing else.
+// It versions the library search payload ("The client-side search payloads" below), the largest
+// body this app serves, which must therefore survive a listening session in the browser cache.
+// write_seq cannot do that job: it bumps on every play, so the payload would be re-downloaded
+// whole after every listen. It rides ALONGSIDE write_seq (never instead of it) — the same write
+// still has to move the LIVE cache keys.
 //
 // Same discipline as write_seq: bump in the same batch as the data, and only when the batch
 // actually changed something. A missing bump serves a stale library; an extra one costs a
@@ -918,10 +1006,6 @@ function trackUpsertStmt(t: TrackFields): InStatement {
 // duration and its predecessor's stamp (finding 8095-1). listened_ms re-opens with it (P2's
 // pairing rule: every statement that sets `skipped = NULL` sets `listened_ms = NULL`), and the
 // new duration moves the totals, so the statements mark them dirty.
-// [Lane 71600, port to mu/deploy-p4a: this line had no duration re-open (main's 8095-1). P2 needs
-// it, since the totals now sum the stored listened_ms instead of re-reading every duration; the
-// cache refresh main runs after it (refreshAfterDurationArrivals) is not ported, and
-// alltime_dirty makes the next tick recompute instead.]
 function reopenVerdictStmts(ids: string[]): InStatement[] {
   const out: InStatement[] = [];
   for (let i = 0; i < ids.length; i += 500) {
@@ -1193,13 +1277,46 @@ async function getHistoryManifest(u: UserDb): Promise<HistoryManifest> {
   return { epoch, segments };
 }
 
+// After the re-rule, refresh the cached all-time totals and Home's payload, which embeds them:
+// a flipped verdict and the new duration both move the totals, and outside the library sync
+// (the playlist page, the tracks route, the actions, the clean task) nothing else refreshes them
+// before the next landed play or the daily heal. Unthrottled, since a cache stamped within the
+// gate would skip it; durationArrivals lists a song once per duration change (its arrival, and
+// since lane 71492 a correction or a drop to unknown), so this runs once per change, never on a
+// write that lands no new duration (finding 8133-1). The library sync
+// passes `deferRefresh` to the two track writers and runs this once at its end instead of once
+// per changed playlist (finding 8150-2).
+async function refreshAfterDurationArrivals(u: UserDb): Promise<void> {
+  await recomputeAllTimeStats(u);
+  await rebuildHomePayload(u);
+}
+
+/** The harvest's `last_sync` stamp, which capture health (capture-health.ts) reads. */
+function lastSyncStmt(): InStatement {
+  return {
+    sql: `INSERT INTO meta (key, value) VALUES ('last_sync', :v)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    args: { v: new Date().toISOString() },
+  };
+}
+
 /** Insert plays, deduped on (track, played_at). Returns how many were new. */
 async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
-  // [Lane 71601: main's empty harvest also reads alltime_dirty (lane 71492, Codex review item 2). This
-  // line sends no statement for an empty list (tests/isolation/open.test.ts T8 pins it), so a flag left
-  // set is settled by the next harvest with rows, which reads it with its diff reads (dirtyAtRead).]
-  if (plays.length === 0) return 0;
   const client = await u.client();
+  // An empty list is still a successful read of recently-played, so it is a harvest and
+  // stamps last_sync; returning before the stamp read as "History capture stopped" for an
+  // account with no recent plays (lane 7650). A failed read never gets here.
+  // It reads meta.alltime_dirty with the stamp: a flag a cut-off call or a raced recompute left set
+  // is settled here too (the recompute rules every pending play first), not only on a tick that
+  // lands a play (Codex review item 2, lane 71492).
+  if (plays.length === 0) {
+    const [, dirty] = await client.batch(
+      [lastSyncStmt(), { sql: "SELECT value FROM meta WHERE key = 'alltime_dirty'", args: [] }],
+      "write",
+    );
+    if (dirty.rows.length > 0) await recomputeAllTimeStats(u);
+    return 0;
+  }
   // Diff before writing: the sync hands us the same ~50 recently-played rows every couple
   // of minutes, and blindly upserting them burned ~50 billed row writes per tick on
   // identical data. Two small indexed reads find what actually changed; a no-change tick
@@ -1218,7 +1335,10 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // read covers all the (track, played_at) pairs that could already exist.
   const minAt = plays.reduce((m, p) => (p.playedAt < m ? p.playedAt : m), plays[0].playedAt);
   // In the same read batch: the newest stored real play, the predecessor of a tail append (P2,
-  // PLAN §8.3: one indexed read), and the all-time dirty flag, so a tick finds it.
+  // PLAN §8.3: one indexed read), and the all-time dirty flag, so a tick finds it. The index is
+  // named: unnamed, the planner scanned and sorted every plays row on each harvest (audit 71800
+  // finding 3); named, it walks idx_plays_played_at back from the newest play and stops at its
+  // tie group (catalog rows sit at the 2026-05-30 sentinel, older than any harvested play).
   const [existingRes, newestRes, dirtyRes] = await client.batch(
     [
       {
@@ -1228,7 +1348,7 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
         args: [minAt],
       },
       {
-        sql: `SELECT p.played_at AS playedAt, p.track_id AS trackId FROM plays p
+        sql: `SELECT p.played_at AS playedAt, p.track_id AS trackId FROM plays p INDEXED BY idx_plays_played_at
               WHERE ${NOT_BACKFILL} ORDER BY p.played_at DESC, p.track_id DESC LIMIT 1`,
         args: [],
       },
@@ -1383,6 +1503,9 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
       args: ruled ? { at: r.playedAt, self: r.trackId } : { at: r.playedAt },
     });
   }
+  // A renamed song can move the verdict of older plays, from any playlist. In the batch, after
+  // the `tracks` rows it reads, so a cut-off call never commits the rename without it (70114-2).
+  stmts.push(...identityOrphanStmts(renamed));
   // Only announce a change if there IS one. A tick that found nothing new writes just the
   // last_sync stamp below — a meta key, which nothing cached is derived from — and the sync
   // runs every couple of minutes, so bumping unconditionally would throw away every cached
@@ -1390,11 +1513,7 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   const changed = stmts.length > 0;
   if (changed) stmts.push(writeSeqStmt());
   // Stamp last_sync atomically with the plays.
-  stmts.push({
-    sql: `INSERT INTO meta (key, value) VALUES ('last_sync', :v)
-          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-    args: { v: new Date().toISOString() },
-  });
+  stmts.push(lastSyncStmt());
   // The segment counts (P3, PLAN §9.1: the count step over the rowid range of new plays), then the
   // all-time totals, last in the batch (P2, PLAN §8.3): the advance over the same range, or the
   // dirty flag when it cannot advance.
@@ -1416,13 +1535,9 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   }
   const results = await client.batch(stmts, "write");
   const pendingAfter = pendingAt >= 0 && results[pendingAt].rows.length > 0;
-  // A renamed song can move the verdict of older plays, from any playlist.
-  if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });
   // A no-change tick (the steady-state cron every couple of minutes) wrote only last_sync —
   // nothing a cached read serves — so skip the orphan recompute (~0.2s UPDATE over zero rows)
   // it would otherwise pay each tick.
-  // [Lane 71600: the successor re-open moved into the batch above, as on main (70114-2/3), so
-  // P2's NULLs and P3's version bumps commit with the insert that caused them.]
   const inserted = insertResultIdx.length > 0;
   // Give the plays we just inserted (or a cut-off call left, `pending`) their membership
   // verdict before anything reads them.
@@ -1432,6 +1547,7 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // that landed also re-opened its plays' verdicts in the batch. Only when the batch's last read
   // found one pending, or the window held one (a verdict an older build left NULL).
   if (pendingAfter || pending) await recomputeSkipFlags(u);
+  if (!inserted && arrived.length > 0) await refreshAfterDurationArrivals(u);
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   if (changed) dropWriteSeqCache(u);
   let added = 0;
@@ -1440,8 +1556,7 @@ async function recordPlays(u: UserDb, plays: PlayRecord[]): Promise<number> {
   // (meta.alltime_dirty: found at the read, set by the batch because the new range held a pending
   // play, or by the skip pass that just filled one), recompute them from the stored columns now,
   // which clears the flag. A steady tick that finds no flag reads nothing more.
-  // A duration change with no new play (lane 71492, item 4) re-ruled verdicts above and set the flag.
-  if (dirtyAtRead || inserted || pending || arrived.length > 0) await maybeRecomputeAllTimeStats(u);
+  if (dirtyAtRead || inserted || pending) await maybeRecomputeAllTimeStats(u);
   return added;
 }
 
@@ -1537,10 +1652,10 @@ async function unresolvedContextUris(u: UserDb): Promise<{ uri: string; type: st
     args: { cutoff },
   });
   // Ledgered here, not at the call site: this is the once-a-day pass, and the sync route
-  // cannot see whether the gate opened on this tick.
-  ledgerAddLinear(u, "contexts_full_pass", (plays) =>
-    contextsFullPassRows(plays, Math.round(plays * CONTEXTED_PLAY_FRACTION)),
-  );
+  // cannot see whether the gate opened on this tick. The pass also counts the plays rows,
+  // skipped and backfill included, for every linear cost's size (modeledPlaysCount): one
+  // COUNT a day, off the awaited path, charged with the pass (finding 70146-1).
+  afterResponse(() => countPlaysRows(u));
   return (plainRows(res.rows) as unknown as { uri: string; type: string }[]).map(
     ({ uri, type }) => ({ uri, type }),
   );
@@ -1599,6 +1714,67 @@ export const ORPHAN_PREDICATE = `
 /** Ids per scoped orphan statement: bounds the bound-argument count of one UPDATE. */
 const ORPHAN_SCOPE_CHUNK = 100;
 
+/** A play whose stored verdict is missing or differs from the rule's. */
+const ORPHAN_STALE = `(p.ctx_orphan IS NULL OR p.ctx_orphan <> (${ORPHAN_PREDICATE}))`;
+
+// Each flipped row comes back (RETURNING) so a caller can count flips: the file client reports
+// rowsAffected 0 for a statement that returns rows.
+function orphanUpdateStmt(where: string, args: string[]): InStatement {
+  return {
+    sql: `UPDATE plays AS p SET ctx_orphan = (${ORPHAN_PREDICATE}) WHERE ${where} RETURNING ${segOf("")} AS seg`,
+    args,
+  };
+}
+
+/** One orphan flip as two statements for one batch: the segment bump of the rows it is about to
+ *  flip (P3, PLAN §9.1), then the flip. The bump evaluates the verdict before the flip writes it,
+ *  so it picks exactly the rows whose value changes, and it commits with the flip (Codex review
+ *  item 7, lane 71485: the bump was a second round trip after the flip's RETURNING, so a call cut
+ *  off between the two left the month's version unmoved). Cost: the verdict is evaluated twice
+ *  over the flip's scope (one playlist's plays, one renamed song's plays, the unruled rows). */
+function orphanFlipStmts(where: string, args: string[]): InStatement[] {
+  return [segBumpWhereStmt(`(${where}) AND p.ctx_orphan IS NOT (${ORPHAN_PREDICATE})`, args), orphanUpdateStmt(where, args)];
+}
+
+/** The `{ playlistIds }` re-judgment as statements, one per chunk of ids. storePlaylistTracks
+ *  runs them inside its batch, so the snapshot it stores never commits without them (finding
+ *  7994-4: a throw between the two left the snapshot stored, and the snapshot-gated rerun
+ *  skipped the playlist and never re-judged its plays). */
+function playlistOrphanStmts(playlistIds: string[]): InStatement[] {
+  const stmts: InStatement[] = [];
+  for (let i = 0; i < playlistIds.length; i += ORPHAN_SCOPE_CHUNK) {
+    const ids = playlistIds.slice(i, i + ORPHAN_SCOPE_CHUNK);
+    stmts.push(
+      ...orphanFlipStmts(
+        `${ORPHAN_STALE} AND p.context_uri IN (${ids.map(() => "?").join(", ")})`,
+        ids.map((id) => `spotify:playlist:${id}`),
+      ),
+    );
+  }
+  return stmts;
+}
+
+/** The `{ identities }` re-judgment as statements, one per chunk of identities; empty for an
+ *  empty list. recordPlays, storePlaylistTracks and storeSavedTracks run them inside their batch,
+ *  after the `tracks` rows they read, so a rename never commits without them (findings 70114-2
+ *  and 70116-2: a throw after the batch left the rename stored, and the rerun saw no rename and
+ *  never re-judged the song's older plays). */
+function identityOrphanStmts(identities: { name: string; artist: string }[]): InStatement[] {
+  const stmts: InStatement[] = [];
+  for (let i = 0; i < identities.length; i += ORPHAN_SCOPE_CHUNK) {
+    const ids = identities.slice(i, i + ORPHAN_SCOPE_CHUNK);
+    stmts.push(
+      ...orphanFlipStmts(
+        `${ORPHAN_STALE} AND p.track_id IN (SELECT x.id FROM tracks x WHERE ${ids
+          .map(() => "(lower(x.artist) = lower(?) AND lower(x.name) = lower(?))")
+          .join(" OR ")})`,
+        ids.flatMap((t) => [t.artist, t.name]),
+      ),
+    );
+  }
+  return stmts;
+}
+
 /** Refresh the stored `ctx_orphan` verdict, and return how many rows changed.
  *
  *  A verdict reads two things: the play's playlist's memberships, and the identity (name,
@@ -1608,12 +1784,14 @@ const ORPHAN_SCOPE_CHUNK = 100;
  *    `{ playlistIds }` those playlists' memberships changed (tracks stored or removed, a
  *                      playlist deleted, the library rewrite's purge), so only plays FROM them
  *                      can flip. Served by idx_plays_context.
- *    `{ identities }`  `tracks` rows were renamed (store-diff.ts identityChanges: each one's
+ *    identities        `tracks` rows were renamed (store-diff.ts identityChanges: each one's
  *                      old and new name/artist), so only plays whose song has one of those
  *                      identities can flip, from whichever playlist. Served by
- *                      idx_tracks_artist_name and idx_plays_track.
+ *                      idx_tracks_artist_name and idx_plays_track. Not an option here any more:
+ *                      every writer that renames runs identityOrphanStmts inside its own batch
+ *                      (findings 70114-2, 70116-2).
  *    `{}`              full pass: the one-time backfill and a manual repair. No write path
- *                      calls it (L10, STORE_MIGRATION §3).
+ *                      calls it (L10, STORE_MIGRATION §12, "1910b").
  *  An EMPTY id or identity list means nothing changed and runs nothing; it never widens to
  *  the full pass.
  *
@@ -1624,62 +1802,30 @@ async function recomputeOrphanFlags(
   u: UserDb,
   opts: {
     playlistIds?: string[];
-    identities?: { name: string; artist: string }[];
     newOnly?: boolean;
   } = {},
 ): Promise<number> {
-  if (opts.playlistIds?.length === 0 || opts.identities?.length === 0) return 0;
+  if (opts.playlistIds?.length === 0) return 0;
   const client = await u.client();
-  const stale = `(p.ctx_orphan IS NULL OR p.ctx_orphan <> (${ORPHAN_PREDICATE}))`;
   // One statement per chunk of the scope; the unscoped and newOnly forms are one statement.
   // newOnly deliberately does NOT evaluate the predicate in the WHERE clause: the point is to
   // avoid running it over every historical play just to learn nothing changed.
-  const scoped: { where: string; args: string[] }[] = [];
+  const scoped: InStatement[] = [];
   if (opts.newOnly) {
-    scoped.push({ where: "p.ctx_orphan IS NULL", args: [] });
+    scoped.push(...orphanFlipStmts("p.ctx_orphan IS NULL", []));
   } else if (opts.playlistIds) {
-    for (let i = 0; i < opts.playlistIds.length; i += ORPHAN_SCOPE_CHUNK) {
-      const ids = opts.playlistIds.slice(i, i + ORPHAN_SCOPE_CHUNK);
-      scoped.push({
-        where: `${stale} AND p.context_uri IN (${ids.map(() => "?").join(", ")})`,
-        args: ids.map((id) => `spotify:playlist:${id}`),
-      });
-    }
-  } else if (opts.identities) {
-    for (let i = 0; i < opts.identities.length; i += ORPHAN_SCOPE_CHUNK) {
-      const ids = opts.identities.slice(i, i + ORPHAN_SCOPE_CHUNK);
-      scoped.push({
-        where: `${stale} AND p.track_id IN (SELECT x.id FROM tracks x WHERE ${ids
-          .map(() => "(lower(x.artist) = lower(?) AND lower(x.name) = lower(?))")
-          .join(" OR ")})`,
-        args: ids.flatMap((t) => [t.artist, t.name]),
-      });
-    }
+    scoped.push(...playlistOrphanStmts(opts.playlistIds));
   } else {
     // Only the UNSCOPED pass is ledgered here; the rewrite's purge pass is ledgered by its
     // caller, and the rest are bounded by construction (a ≤50-row partial index, one
     // playlist's plays, one renamed song's plays) and would be noise.
     ledgerAddLinear(u, "orphan_full_pass", orphanFullPassRows);
-    scoped.push({ where: stale, args: [] });
+    scoped.push(...orphanFlipStmts(ORPHAN_STALE, []));
   }
+  // Each bump and its flip in one batch (orphanFlipStmts), one pair per round trip as before.
   let changed = 0;
-  // Each flip runs in one batch after the segment bump of the rows it is about to flip (P3, PLAN
-  // §9.1). The bump evaluates the verdict before the flip writes it, so it picks exactly the rows
-  // whose value changes, and it commits with the flip (Codex review item 7, lane 71485: a bump in a
-  // second round trip was lost when the call was cut off between the two). The flip returns its rows
-  // so they can be counted: the file client reports rowsAffected 0 for a statement that returns rows.
-  // Cost: the verdict is evaluated twice over the flip's scope.
-  for (const { where, args } of scoped) {
-    const [, res] = await client.batch(
-      [
-        segBumpWhereStmt(`(${where}) AND p.ctx_orphan IS NOT (${ORPHAN_PREDICATE})`, args),
-        {
-          sql: `UPDATE plays AS p SET ctx_orphan = (${ORPHAN_PREDICATE}) WHERE ${where} RETURNING ${segOf("")} AS seg`,
-          args,
-        },
-      ],
-      "write",
-    );
+  for (let i = 0; i < scoped.length; i += 2) {
+    const [, res] = await client.batch(scoped.slice(i, i + 2), "write");
     changed += res.rows.length;
   }
   // `plays` is served by cached reads and this ran AFTER its caller's batch already bumped,
@@ -1708,11 +1854,19 @@ const NOT_BACKFILL = `(p.context_type IS NULL OR p.context_type <> 'backfill')`;
 // it is), and every list and counter filters on it.
 const NOT_SKIPPED = `(p.skipped IS NULL OR p.skipped = 0)`;
 
+/** The skip pass's UPDATEs a write batch: with that batch's segment bumps (one statement per 500
+ *  months), the dirty flag and the write marker, under the 500 statements a batch the store's
+ *  other writers keep (audit 71800 finding 1). */
+const SKIP_PASS_CHUNK = 480;
+
 /** Rule on every pending (skipped or listened_ms NULL) real play from its PREDECESSOR: ran =
  *  min(gap from the previous play, duration); skipped = ran < 40% of duration. No
  *  predecessor, unknown duration or a clock-weird negative gap counts as not-skipped (be
- *  permissive). A play is ruled the moment it lands — its predecessor is already stored.
- *  Runs after each sync that inserted plays; the pending set is tiny (idx_plays_skip_null).
+ *  permissive); when the duration lands later, the track write re-opens that song's plays
+ *  (reopenVerdictStmts) and they are ruled again here. A play is ruled the moment it
+ *  lands — its predecessor is already stored.
+ *  Runs after each sync that inserted plays, and after one whose window still holds a pending
+ *  real play (a cut-off call's rerun, finding 8600-1); the pending set is tiny (idx_plays_skip_null).
  *
  *  TIES (two plays sharing one played_at) break on track_id, everywhere a gap chain is
  *  ordered — a verdict is a fact about the TIMELINE, and the rowid tie-break made it an
@@ -1759,6 +1913,7 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
     durationMs: number | null;
   }[];
   const updates: InStatement[] = [];
+  const months: string[] = []; // the month of each update's row, in step with `updates`
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (r.skipped !== null && r.listenedMs !== null) continue;
@@ -1780,14 +1935,17 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
     // listened_ms being measured again), its song still has the duration read, and its
     // predecessor in the chain still ends where the one read did. A writer that landed a play
     // before it or a new duration after this read has re-ruled it (or will), and this stale
-    // answer must not overwrite that (Codex review item 1, lane 71492).
+    // answer must not overwrite that (Codex review item 1, lane 71492). The `q.played_at <=` bound
+    // repeats what the OR implies so the predecessor is a range search of idx_plays_played_at; the
+    // OR alone walked the index from the newest play to this row (audit 71800 finding 2).
+    months.push(r.playedAt.slice(0, 7));
     updates.push({
       sql: `UPDATE plays SET ${sets.join(", ")}
             WHERE id = ? AND ${sets.map((s) => `${s.split(" ")[0]} IS ?`).join(" AND ")}
               AND (SELECT t.duration_ms FROM tracks t WHERE t.id = plays.track_id) IS ?
               AND (SELECT q.played_at FROM plays q
                    WHERE (q.context_type IS NULL OR q.context_type <> 'backfill')
-                     AND (q.played_at < plays.played_at OR (q.played_at = plays.played_at AND q.track_id < plays.track_id))
+                     AND q.played_at <= plays.played_at AND (q.played_at < plays.played_at OR q.track_id < plays.track_id)
                    ORDER BY q.played_at DESC, q.track_id DESC LIMIT 1) IS ?`,
       args: [
         ...args,
@@ -1799,24 +1957,34 @@ async function recomputeSkipFlags(u: UserDb): Promise<void> {
     });
   }
   if (updates.length > 0) {
-    // The months of the rows it writes (every one a real play) move (P3, PLAN §9.1).
-    updates.push(
-      ...segBumpStmts(rows.filter((r) => r.skipped === null || r.listenedMs === null).map((r) => r.playedAt.slice(0, 7))),
-    );
-    updates.push(ALLTIME_DIRTY_STMT);
-    await client.batch(updates, "write");
-    // Same rule recomputeOrphanFlags follows: this ran AFTER the caller's batch already
-    // bumped, and skipped is filtered by cached reads (day lists, counters, the history
-    // payload) — without its own announcement, an entry cached between the insert-bump and
-    // this write serves pre-verdict rows for its whole TTL (audit 2026-08-19, T1.4).
-    await bumpWriteSeq(u);
-    dropWriteSeqCache(u);
+    // At most SKIP_PASS_CHUNK UPDATEs a batch, each batch with the months of its rows (every one a
+    // real play; P3, PLAN §9.1) and the dirty flag: after schema step 2 without the fill every real
+    // play is pending, and one batch held them all (audit 71800 finding 1: ~23,000 statements in one
+    // request for Rem's store). A cut between batches leaves the rest pending for the next pass.
+    // Each batch also moves the write marker: this runs AFTER the caller's batch already bumped, and
+    // skipped is filtered by cached reads (day lists, counters, the history payload) — without its
+    // own announcement, an entry cached between the insert-bump and this write serves pre-verdict
+    // rows for its whole TTL (audit 2026-08-19, T1.4). In the batch, not a round trip after it, so a
+    // cut between the two cannot leave a committed batch unannounced (audit 71800 finding 6).
+    for (let i = 0; i < updates.length; i += SKIP_PASS_CHUNK) {
+      await client.batch(
+        [
+          ...updates.slice(i, i + SKIP_PASS_CHUNK),
+          ...segBumpStmts(months.slice(i, i + SKIP_PASS_CHUNK)),
+          ALLTIME_DIRTY_STMT,
+          writeSeqStmt(),
+        ],
+        "write",
+      );
+      dropWriteSeqCache(u);
+    }
   }
 }
 
 // `source` is the context (playlist/album name, or type) of the MOST RECENT play
 // only — not every context the track ever appeared in, which would be misleading
-// (a one-off queue shouldn't read as "in this playlist").
+// (a one-off queue shouldn't read as "in this playlist"). IFNULL keeps a play with no
+// context_type or a pending skip verdict from sorting first: SQLite sorts NULL before 0.
 const SELECT_TRACK = `
   SELECT t.id, t.name, t.artist, t.uri, t.album, t.album_image AS albumImage,
     t.duration_ms AS durationMs,
@@ -1824,7 +1992,7 @@ const SELECT_TRACK = `
     (SELECT ${sourceExpr("p2", "c2")}
        FROM plays p2 LEFT JOIN contexts c2 ON c2.uri = p2.context_uri
        WHERE p2.track_id = t.id
-       ORDER BY (p2.context_type = 'backfill') ASC, (p2.skipped = 1) ASC,
+       ORDER BY (IFNULL(p2.context_type, '') = 'backfill') ASC, (IFNULL(p2.skipped, 0) = 1) ASC,
                 p2.played_at DESC LIMIT 1) AS source
   FROM plays p LEFT JOIN tracks t ON t.id = p.track_id`;
 
@@ -1878,7 +2046,9 @@ async function searchHistory(u: UserDb, query: string, limit = 300): Promise<Tra
   });
   // Only the LIKE branch is ledgered: the empty-query branch above is the bounded indexed
   // head/delta read the history refresh uses, and charging it this cost would be a lie.
-  void ledgerAdd("search_fallback", searchHistoryLikeRows());
+  // Sized off the plays rows, which the plan walks (finding 70146-5), not the tracks table.
+  const matched = res.rows.length;
+  ledgerAddLinear(u, "search_fallback", (plays) => searchHistoryLikeRows(plays, matched));
   return plainRows(res.rows) as unknown as TrackStats[];
 }
 
@@ -1907,7 +2077,7 @@ async function searchHistory(u: UserDb, query: string, limit = 300): Promise<Tra
 //     source/ctx_orphan/skipped rewrites touch old rows too. So frozen entries carry the
 //     write marker in their key like everything else (audit 2026-08-19, T1.7); what makes
 //     them "frozen" now is only the longer TTL on superseded keys.
-//   • LIVE — today, yesterday, the strip, the all-time list, the playlist grid. Keyed on
+//   • LIVE — today, yesterday, the strip, the playlist grid. Keyed on
 //     `meta.write_seq`, so ANY write that changes what they read produces a different cache key
 //     and the next read recomputes. That is what keeps TODAY honest on the existing ~2-min
 //     cadence: recordPlays bumps the marker exactly when new plays land, and dropWriteSeqCache()
@@ -1931,9 +2101,11 @@ async function searchHistory(u: UserDb, query: string, limit = 300): Promise<Tra
 // no tracks in it and every client silently lost its index).
 // The rule, for all of these: CHANGING THE RETURN SHAPE OF A CACHED READ MEANS MOVING ITS CACHE
 // KEY in the same commit — bump a shape token in the key parts (what the search payloads do) or
-// rename the key array. `TrackStats`, `DayStats` and `StoredPlaylist` are the shapes the four
+// rename the key array. `TrackStats`, `DayStats` and `StoredPlaylist` are the shapes the five
 // entries below serve; add or remove a field on any of them and their keys must move with it.
-// A stale-shaped entry cannot be detected at runtime and does not expire for a day.
+// A stale-shaped entry cannot be detected at runtime and does not expire for a day
+// (`FROZEN_TTL_S`: "plays-by-day-frozen", like the two search payloads and "history-segment") or an hour
+// (`LIVE_TTL_S`: "all-time-plays", "daily-stats", "plays-by-day-live", "stored-playlists").
 const FROZEN_TTL_S = 86_400; // a frozen day re-reads at most once a day (see above)
 const LIVE_TTL_S = 3_600; // garbage bound only; write_seq in the key is what keeps these fresh
 // A day is frozen once it is today-2 or older in the user's zone.
@@ -2083,6 +2255,9 @@ async function reopenAfterOlderBuild(u: UserDb): Promise<void> {
 async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): Promise<AllTimeStats> {
   await reopenAfterOlderBuild(u);
   await recomputeSkipFlags(u);
+  // One scan of every plays row, charged as the scan starts (the store size it is sized from is
+  // read before this batch rewrites alltime_stats, as the chain scan's charge was).
+  ledgerAddLinear(u, "alltime_recompute", allTimeRecomputeRows);
   const client = await u.client();
   const all = await client.batch(
     [
@@ -2107,15 +2282,6 @@ async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): 
   if (opts.heal) await recordSegmentDrift(u, all[all.length - 4], all[all.length - 1]);
   const recomputed = JSON.parse(String(after.rows[0].value)) as Record<string, unknown>;
   const stats = pickAllTimeStats(recomputed);
-  // One scan of every plays row. [Lane 71600: this line charged the recompute inside every landed
-  // tick (landedSyncTickRows); with P2 a landed tick recomputes only when alltime_dirty is set, so
-  // the recompute charges itself, as on main (lane 70200), covering the cold read and the daily
-  // heal too. Sized by the totals it just wrote, the measure this line's modeledPlaysCount uses,
-  // and not through that function, whose 10-minute memo would hold the calibration default for a
-  // store with no totals yet (tests/orphan-scope.test.ts).]
-  void ledgerAdd("alltime_recompute", allTimeRecomputeRows(stats.plays)).catch(() => {
-    /* attribution must never break its caller */
-  });
   if (opts.heal) {
     const prior = (k: string) => before.rows.find((r) => String(r.key) === k)?.value;
     const storedRaw = prior("alltime_stats");
@@ -2138,7 +2304,8 @@ async function recomputeAllTimeStats(u: UserDb, opts: { heal?: boolean } = {}): 
 
 /** Daily self-check that Spotify still stamps played_at at the END of a play (skip-rule.ts
  *  playedAtConvention). If it flipped, every skip verdict is inverted, so log loudly and keep
- *  the last result in `meta.played_at_convention` for a capture-health surface to read. */
+ *  the last result in `meta.played_at_convention` for a capture-health surface to read
+ *  (the hourly health check's `convention` reason reads it, getHealthMarks). */
 async function checkPlayedAtConvention(u: UserDb): Promise<ReturnType<typeof playedAtConvention>> {
   const client = await u.client();
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
@@ -2192,38 +2359,62 @@ async function getDailyStats(u: UserDb, offsetMin = 0, days = 14): Promise<DaySt
 }
 
 async function readDailyStats(u: UserDb, offsetMin = 0, days = 14): Promise<DayStats[]> {
-  const client = await u.client();
   // Only fetch the recent window we actually display (a couple extra days of buffer for the
-  // tz day-edge), so this stays cheap as total history grows — not a full-table scan. Uses
-  // idx_plays_played_at. Listened ms = the run from the previous play, capped at song length,
+  // tz day-edge), so this stays cheap as total history grows — not a full-table scan. The window
+  // starts at the local midnight of the day `days + 2` days back, so its oldest day is counted
+  // whole, as readPlaysByDay counts it (finding 70115-1): an instant cut that day part way and the
+  // strip's oldest card short.
+  const edgeOffMs = clampOffset(offsetMin) * 60_000;
+  const edgeDay = new Date(Date.now() - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);
+  const cutoff = new Date(Date.parse(`${edgeDay}T00:00:00.000Z`) - edgeOffMs).toISOString();
+  return readDailyFrom(u, offsetMin, cutoff, days);
+}
+
+/** The day cards of every play at or after `cutoff` (an ISO instant), newest `days` first:
+ *  readDailyStats's read, and the payload rebuild's window (windowedDaily). */
+async function readDailyFrom(u: UserDb, offsetMin: number, windowFrom: string, days: number): Promise<DayStats[]> {
+  const client = await u.client();
+  // Uses idx_plays_played_at. Listened ms = the run from the previous play, capped at song length,
   // computed in JS (see the note above SELECT_PLAY for why the window function isn't used). The fetch
   // reaches back to the last play before the cutoff, so the window's first play has its
   // predecessor; that play itself is not counted.
-  const cutoff = new Date(Date.now() - (days + 2) * 86_400_000).toISOString();
-  const res = await client.execute({
-    // LEFT and INNER measured indistinguishable here, rows identical (primary 66/104ms LEFT
-    // vs 68/47ms INNER, medians n=15×2, 2026-08-01) — the old "INNER was 150ms-1.5s+" figure
-    // did not reproduce. LEFT is kept as the default style, not for performance.
-    sql: `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs,
-                 p.skipped AS skipped
-          FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
-          WHERE ${NOT_BACKFILL}
-            AND p.played_at >= COALESCE(
-                  (SELECT MAX(p3.played_at) FROM plays p3
-                   WHERE p3.played_at < :cutoff
-                     AND (p3.context_type IS NULL OR p3.context_type <> 'backfill')),
-                  :cutoff)
-          ORDER BY p.played_at ASC, p.track_id ASC`,
-    args: { cutoff },
-  });
-  const rows = plainRows(res.rows) as unknown as {
-    playedAt: string;
-    trackId: string;
-    durationMs: number | null;
-    skipped: number | null;
-  }[];
-  // The window's real row count, so this one is modeled off what was actually scanned.
-  void ledgerAdd("day_strip", dailyStatsRows(rows.length));
+  type WindowRow = { playedAt: string; trackId: string; durationMs: number | null; skipped: number | null };
+  const readWindow = async (from: string): Promise<WindowRow[]> => {
+    const res = await client.execute({
+      // LEFT and INNER measured indistinguishable here, rows identical (primary 66/104ms LEFT
+      // vs 68/47ms INNER, medians n=15×2, 2026-08-01) — the old "INNER was 150ms-1.5s+" figure
+      // did not reproduce. LEFT is kept as the default style, not for performance.
+      sql: `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs,
+                   p.skipped AS skipped
+            FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
+            WHERE ${NOT_BACKFILL}
+              AND p.played_at >= COALESCE(
+                    (SELECT MAX(p3.played_at) FROM plays p3
+                     WHERE p3.played_at < :cutoff
+                       AND (p3.context_type IS NULL OR p3.context_type <> 'backfill')),
+                    :cutoff)
+            ORDER BY p.played_at ASC, p.track_id ASC`,
+      args: { cutoff: from },
+    });
+    const got = plainRows(res.rows) as unknown as WindowRow[];
+    // The window's real row count, so this one is modeled off what was actually scanned.
+    afterResponse(() => ledgerAdd("day_strip", dailyStatsRows(got.length)));
+    return got;
+  };
+  let cutoff = windowFrom;
+  let rows = await readWindow(cutoff);
+  // Nothing in the window but its predecessor: a user with no play since the window began. The predecessor is their
+  // newest real play, so the window is measured back from it instead, to the same local midnight readDailyStats
+  // uses, and the strip is their last listening days rather than empty (finding 71783-F1, lane 71788). The second
+  // read runs for such a user only.
+  // A played_at Date.parse cannot read (the rest of this module compares them as strings) keeps the first read.
+  const newest = rows.length ? Date.parse(rows[rows.length - 1].playedAt) : NaN;
+  if (Number.isFinite(newest) && rows.every((r) => r.playedAt < cutoff)) {
+    const edgeOffMs = clampOffset(offsetMin) * 60_000;
+    const edgeDay = new Date(newest - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);
+    cutoff = new Date(Date.parse(`${edgeDay}T00:00:00.000Z`) - edgeOffMs).toISOString();
+    rows = await readWindow(cutoff);
+  }
   // Minutes to add to UTC for the user's local day (clamped, integer), same convention as
   // localDay() — toISOString() formats in UTC, so shifting first gives the local calendar day.
   const offMs = Math.max(-720, Math.min(840, Math.round(offsetMin) || 0)) * 60000;
@@ -2264,7 +2455,8 @@ async function hasPlaysBeforeDay(u: UserDb, day: string, offsetMin = 0): Promise
 }
 
 /** Tracks played on a specific local day (YYYY-MM-DD), most-played first.
- *  `plays`/`lastPlayed`/`source` are scoped to that day, not all-time.
+ *  `plays`/`lastPlayed` are scoped to that day; `source` is where the song's most recent
+ *  play overall came from (TrackStats), which can be a later day's.
  *
  *  Two cache shapes, one per day-kind — see "Read caching" above for which and why. */
 // Both day-kinds carry the write marker in the key now. The frozen shape used to key on
@@ -2326,8 +2518,12 @@ async function readPlaysByDay(u: UserDb, day: string, offsetMin = 0): Promise<Tr
   });
   // A frozen day served from the cache never reaches here and is correctly charged nothing.
   // The returned rows are grouped per song, so the day's typical play count models the scan
-  // better than res.rows.length would.
-  void ledgerAdd("day_plays", dayPlaysRows());
+  // better than res.rows.length would. Each returned song's `source` subquery reads all of that
+  // song's plays, modeled at the store's plays per track (finding 70146-4).
+  const songs = res.rows.length;
+  afterResponse(() =>
+    modeledPlaysPerTrack(u).then((perTrack) => ledgerAdd("day_plays", dayPlaysRows(undefined, songs * perTrack))),
+  );
   return plainRows(res.rows) as unknown as TrackStats[];
 }
 
@@ -2364,11 +2560,17 @@ async function readPlaysByDay(u: UserDb, day: string, offsetMin = 0): Promise<Tr
 // rather than recorded — `source` (a context name that 403'd can resolve later) and
 // `ctx_orphan` (flips when a playlist's membership changes) — can sit stale in the payload
 // until the next sync that lands a play rebuilds it. Same tradeoff the frozen-day cache
-// entries take, and it self-heals on the next play.
-export const HOME_PAYLOAD_SHAPE = "v1";
+// entries take, and it self-heals on the next play. Since lane 70129 (finding 70114-4) a sync
+// that resolves a context name rebuilds too, so for `source` the bound holds only for a name
+// the now-playing route records; `ctx_orphan` keeps it.
+export const HOME_PAYLOAD_SHAPE = "v2";
 const HOME_PAYLOAD_KEY = "home_payload";
 // The strip width Home renders on first paint; it extends on demand from dailyStatsAction.
 const HOME_DAILY_DAYS = 14;
+// The local days a rebuild re-reads when it can keep the stored payload's older cards (lane
+// 71738 row 2): today and the three days before it. A day leaves the window three days after
+// it ends; until then a late play, a skip verdict or a listened time can still move its card.
+const HOME_WINDOW_DAYS = 4;
 // The zone a user who has not published one yet is assumed to be in. The payload is built on
 // the WRITE path, where there is no browser and therefore no `tzoffset` cookie —
 // tzOffsetMinutes() returns 0 (UTC) in a cron context, which would bucket days wrong for every
@@ -2381,6 +2583,11 @@ export type HomePayload = {
   shape: string;
   builtAt: string; // ISO, for debugging a payload that looks wrong
   tzOffsetMinutes: number; // the offset the day buckets below were computed with
+  // The newest stored play (MAX(plays.id), AUTOINCREMENT so never reused) when the build began,
+  // read before the day reads; homePayloadCurrent() compares it with the store's (finding
+  // 7994-2), and the next rebuild keeps this payload's older cards only when no play stored
+  // since falls before its window (lane 71738 row 2). Null on an empty store.
+  maxPlayId: number | null;
   daily: DayStats[];
   allTime: AllTimeStats;
   initialDay: string;
@@ -2418,17 +2625,66 @@ export function payloadTzOffset(stored: number | null, zoneOffset: number): numb
   return stored;
 }
 
+// Whether a play stored since the prior build falls before the window: the rowid range past
+// the build, a handful of rows. The `+` keeps SQLite off idx_plays_played_at, which it picked
+// without it and walked every play before the window (7,001 rows read on a 7,376-play store,
+// sqld's count; tests/lane71754-home-payload-window.test.ts checks the plan).
+const LATE_PLAY_SQL = "SELECT EXISTS(SELECT 1 FROM plays WHERE id > :built AND +played_at < :start) AS e";
+
+/** The strip a full read would give, from the stored payload's cards older than the window and
+ *  a read of the window alone (lane 71738 row 2), or null when only a full read can say: no
+ *  prior payload with `maxPlayId`, another offset, a play stored since it that falls before the
+ *  window (a late insert, a sync cut off before its rebuild, an import), or fewer than 14 days
+ *  newer than the full read's oldest day, which its instant cutoff can leave partial. */
+async function windowedDaily(
+  u: UserDb,
+  prior: HomePayload | null,
+  tzOffsetMinutes: number,
+  maxPlayId: number | null,
+): Promise<DayStats[] | null> {
+  if (!prior || prior.tzOffsetMinutes !== tzOffsetMinutes || typeof prior.maxPlayId !== "number" || maxPlayId === null) {
+    return null;
+  }
+  const offMs = clampOffset(tzOffsetMinutes) * 60_000;
+  const now = Date.now();
+  const today = new Date(now + offMs).toISOString().slice(0, 10);
+  const startDay = new Date(Date.parse(`${today}T00:00:00.000Z`) - (HOME_WINDOW_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
+  const windowStart = new Date(Date.parse(`${startDay}T00:00:00.000Z`) - offMs).toISOString();
+  const client = await u.client();
+  const late = await client.execute({ sql: LATE_PLAY_SQL, args: { built: prior.maxPlayId, start: windowStart } });
+  if (Number(late.rows[0]?.e)) return null;
+  const edgeDay = new Date(now - (HOME_DAILY_DAYS + 2) * 86_400_000 + offMs).toISOString().slice(0, 10);
+  const fresh = await readDailyFrom(u, tzOffsetMinutes, windowStart, HOME_DAILY_DAYS);
+  const kept = prior.daily.filter((d) => d.day < startDay && d.day > edgeDay);
+  const merged = [...fresh, ...kept].sort((x, y) => (x.day < y.day ? 1 : -1));
+  return merged.length >= HOME_DAILY_DAYS ? merged.slice(0, HOME_DAILY_DAYS) : null;
+}
+
 /** Recompute Home's whole first paint and store it. Called from the sync (see
- *  `syncRecentPlays`) whenever plays land, and by Home itself when the row is missing. */
-async function rebuildHomePayload(u: UserDb): Promise<HomePayload> {
+ *  `syncRecentPlays`) whenever plays land, a context name resolves, or the stored payload is
+ *  older than the newest stored play or bucketed with another offset, and by Home itself when
+ *  the row is missing. Keeps the stored cards older than the window when windowedDaily can;
+ *  `full` (the daily chores) reads the whole strip, so a rewrite no play announces (a track's
+ *  length, a script's skip rule) reaches the kept cards within a day (lane 71738 row 2). */
+async function rebuildHomePayload(u: UserDb, opts: { full?: boolean } = {}): Promise<HomePayload> {
   // The browser's last-published offset when we have it (written through by /api/sync from
   // the tz cookie), the fixed home zone otherwise. The hardcoded zone alone meant the
   // payload's buckets and every cookie-driven read on the same page could disagree the
   // moment the user wasn't in NY (audit 2026-08-19, T2.20).
-  const [storedOffset, zone] = await Promise.all([getUserTzOffset(u), getUserTz(u)]);
+  // The newest play id is read in the same wave and BEFORE the day reads: a play landing
+  // mid-rebuild leaves the stamp behind the content (one wider read next time), never ahead.
+  const client = await u.client();
+  const [storedOffset, zone, maxRes, prior] = await Promise.all([
+    getUserTzOffset(u),
+    getUserTz(u),
+    client.execute("SELECT MAX(id) AS maxId FROM plays"),
+    opts.full ? null : getHomePayload(u).catch(() => null),
+  ]);
+  const maxId = maxRes.rows[0]?.maxId;
+  const maxPlayId = maxId === null || maxId === undefined ? null : Number(maxId);
   const tzOffsetMinutes = payloadTzOffset(storedOffset, zoneOffsetMinutes(zone ?? HOME_TZ));
   const [daily, allTime] = await Promise.all([
-    readDailyStats(u, tzOffsetMinutes, HOME_DAILY_DAYS),
+    windowedDaily(u, prior, tzOffsetMinutes, maxPlayId).then((d) => d ?? readDailyStats(u, tzOffsetMinutes, HOME_DAILY_DAYS)),
     // Already a single meta read off the primary, refreshed on write by recordPlays.
     getAllTimeStats(u),
   ]);
@@ -2442,6 +2698,7 @@ async function rebuildHomePayload(u: UserDb): Promise<HomePayload> {
     shape: HOME_PAYLOAD_SHAPE,
     builtAt: new Date().toISOString(),
     tzOffsetMinutes,
+    maxPlayId,
     daily,
     allTime,
     initialDay,
@@ -2465,9 +2722,10 @@ async function getHomePayload(u: UserDb): Promise<HomePayload | null> {
   }
 }
 
-/** Whether a payload of the current shape exists. Separate from getHomePayload() because the
- *  steady-state sync tick asks this every ~2 minutes and has no use for the body (~20KB over
- *  the funnel); json_extract answers it with the same one indexed meta row and a few bytes. */
+/** A stored payload of the current shape, whatever plays and offset it was built through. In the
+ *  budget's economy and freeze a landing marks such a payload stale instead of rebuilding it (lane
+ *  71738 row 5, sync/history.ts); homePayloadCurrent is false right after a landing, so it cannot
+ *  tell "stored, behind" from "absent". One indexed meta row. */
 async function hasHomePayload(u: UserDb): Promise<boolean> {
   const client = await u.client();
   const res = await client.execute({
@@ -2475,6 +2733,39 @@ async function hasHomePayload(u: UserDb): Promise<boolean> {
     args: [HOME_PAYLOAD_KEY],
   });
   return !!res.rows[0] && String(res.rows[0].shape) === HOME_PAYLOAD_SHAPE;
+}
+
+/** Whether a payload of the current shape exists, was built over the newest stored play, AND
+ *  was bucketed with the offset a rebuild would use now.
+ *  Separate from getHomePayload() because the steady-state sync tick asks this every ~2 minutes
+ *  and has no use for the body (~20KB over the funnel); json_extract answers it with the same one
+ *  indexed meta row and a few bytes, and MAX(id) on the rowid is one b-tree edge row. The
+ *  newest-play half is what repairs a sync cut off after its plays landed (finding 7994-2): its
+ *  rerun inserts nothing, so only this sees the payload is behind. The offset half (finding
+ *  70115-3) is what moves the day buckets after /api/sync stores a new browser offset (a trip)
+ *  or the zone's DST changes, when no play lands; the stored offset and zone are two more meta
+ *  rows by key, read in the same statement. The zone is the user's (`user_tz`, New York until a
+ *  browser publishes one), as rebuildHomePayload reads it: against New York's offset a friend in
+ *  Chicago (-360 to -300) was never current and rebuilt on every harvest (lane 71738 row 8). */
+async function homePayloadCurrent(u: UserDb): Promise<boolean> {
+  const client = await u.client();
+  const res = await client.execute({
+    sql: `SELECT json_extract(value, '$.shape') AS shape,
+                 json_extract(value, '$.maxPlayId') AS built,
+                 json_extract(value, '$.tzOffsetMinutes') AS builtOffset,
+                 (SELECT MAX(id) FROM plays) AS newest,
+                 (SELECT value FROM meta WHERE key = 'user_tz_offset') AS storedOffset,
+                 (SELECT value FROM meta WHERE key = 'user_tz') AS zone
+          FROM meta WHERE key = ?`,
+    args: [HOME_PAYLOAD_KEY],
+  });
+  const row = res.rows[0];
+  if (!row || String(row.shape) !== HOME_PAYLOAD_SHAPE) return false;
+  const stored = parseTzOffset(row.storedOffset === null ? null : String(row.storedOffset));
+  const zone = row.zone === null ? null : String(row.zone);
+  const want = payloadTzOffset(stored, zoneOffsetMinutes(zone && isZone(zone) ? zone : HOME_TZ));
+  if (row.builtOffset === null || Number(row.builtOffset) !== want) return false;
+  return row.newest === null || (row.built !== null && Number(row.newest) <= Number(row.built));
 }
 
 // ── The client-side search payloads ─────────────────────────────────────────────────────
@@ -2502,7 +2793,8 @@ async function hasHomePayload(u: UserDb): Promise<boolean> {
 // the derivation has to fall back to the server for the one column it lacks.
 //
 // They are SPLIT because they change at completely different rates. The library changes when a
-// playlist does (a sync, at most every 15 min); the history changes every time a song finishes.
+// playlist does (a library rescan, at most every 30 min in normal mode, src/lib/budget/modes.ts);
+// the history changes every time a song finishes.
 // One payload would re-download the library — the big half — after every listen, which is
 // exactly what the version key on the old single index was contorted to avoid.
 //
@@ -2623,15 +2915,18 @@ export type HistoryIndex = {
  *  Defined in search-shape.ts, which the browser can import. */
 export { LIBRARY_INDEX_SHAPE, HISTORY_INDEX_SHAPE };
 
-/** The library payload's version: `meta.library_seq`, bumped by the writes that change which
- *  tracks are in the library and by nothing else (see the marker's note). NOT write_seq —
+/** The library payload's version: `meta.library_seq`, bumped by the library writes (membership,
+ *  order, a re-page's field refresh) and by nothing else (see the marker's note). NOT write_seq —
  *  that moves on every play, and this payload is the half that must survive a listening
  *  session in the browser cache.
  *
- *  STALENESS BOUND: it does not move for an in-place edit of a track's name, artist, album or
- *  art (a re-tag by Spotify, or a play sync refreshing a track's fields). Those are bounded to
- *  ~24h by the cache entry's own `revalidate` (the ETag's daily bucket only re-validates the
- *  browser; the body it re-validates against is this entry).
+ *  STALENESS BOUND: it does not move for an in-place edit of a track's name, artist, album or art (a
+ *  re-tag by Spotify, or a play sync refreshing a track's fields). Those are bounded to ~72h for a
+ *  visitor who comes every UTC day, plus 24 h for each day away, by the cache entry's own `revalidate`
+ *  (24 h), the stale body unstable_cache serves once (again at each later read until a refresh succeeds)
+ *  after it lapses (the refresh lands after the answer; next 16.2.6 unstable-cache.js:193-201), and the
+ *  ETag's daily bucket, which holds that body in the browser to the end of the UTC day (the bucket only
+ *  re-validates the browser; the body it re-validates against is this entry).
  *
  *  Returns null when the store can't be read — the caller must serve uncached rather than
  *  mint cache entries under a guessed version (audit 2026-08-19, T2.4: a transient failure
@@ -2787,11 +3082,17 @@ async function readLibraryIndex(u: UserDb): Promise<LibraryIndex> {
     const pl = named.get(String(r.pid));
     // The same song can sit in a playlist under two ids (Spotify's re-issues), and in several
     // playlists — both collapse here, so a playlist is listed once per song.
-    if (pl !== undefined && !membership.includes(pl)) membership.push(pl);
+    if (pl !== undefined && pl >= 0 && !membership.includes(pl)) membership.push(pl);
   }
   for (const r of savedRes.rows) add(r);
-  // Membership rows are what this scan is driven from, so they size its cost directly.
-  void ledgerAdd("library_payload", libraryPayloadRebuildRows(memberRes.rows.length));
+  // The three reads' rows size their cost directly: each membership and each saved track with
+  // its tracks probe, and the playlists list.
+  afterResponse(() =>
+    ledgerAdd(
+      "library_payload",
+      libraryPayloadRebuildRows(memberRes.rows.length, savedRes.rows.length, listRes.rows.length),
+    ),
+  );
   return {
     images: images.values,
     albums: albums.values,
@@ -2838,8 +3139,13 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
     if (Number(r.catalog) === 1) play.push(1);
     return play;
   });
-  // One row per play came back, so this is the scanned count rather than a modeled one.
-  void ledgerAdd("history_payload", historyPayloadRebuildRows(res.rows.length));
+  // The scan reads every plays row; only the rows NOT_SKIPPED keeps came back and were probed,
+  // so the size is the store's row count and the probes are the returned rows (70146-1). A
+  // count from before an import can be below what came back; the scan read at least that.
+  const returned = res.rows.length;
+  ledgerAddLinear(u, "history_payload", (plays) =>
+    historyPayloadRebuildRows(Math.max(plays, returned), returned),
+  );
   return {
     images: images.values,
     albums: albums.values,
@@ -2941,9 +3247,17 @@ async function readHistorySegment(u: UserDb, segment: string): Promise<HistorySe
   // it) and probes tracks and contexts per returned row; the catalog reads its n rows through
   // idx_plays_catalog (finding 71525-1).
   const returned = res.rows.length;
-  void ledgerAdd("history_segment", historySegmentRebuildRows(Math.max(seq.n, returned), returned));
+  afterResponse(() => ledgerAdd("history_segment", historySegmentRebuildRows(Math.max(seq.n, returned), returned)));
   return { v: `${epoch}.${seq.v}`, u: u.uid, seg: segment, n: seq.n, images: images.values, albums: albums.values, sources: sources.values, tracks, plays };
 }
+
+// The body a rebuild read when the store had moved past the version it was asked for, keyed by
+// the error that rebuild throws, so getHistorySegment's catch answers it. Not on the error (lane
+// 71771, finding 71761 F2): on a stale entry Next rebuilds in the background and logs what the
+// callback throws (next 16.2.6 unstable-cache.js, `revalidating cache with key: ...`, err), and
+// Node prints an Error's own properties, which put the user's album, art and context names in the
+// function log. An entry goes with its error.
+const movedSegments = new WeakMap<Error, HistorySegment | null>();
 
 // Keyed by uid and epoch (userCache's key parts), the segment, its version and the shape token
 // (key parts and arguments, as getLibraryIndex's note says). The epoch is an argument too: the
@@ -2953,7 +3267,11 @@ const historySegmentCached = userCache(
   async (uid: Uid, dbName: string, epoch: string, segment: string, version: number, _shape: string) => {
     const body = await readHistorySegment(userDb(uid, dbName), segment);
     // Thrown, not returned: unstable_cache keeps whatever the callback returns.
-    if (body?.v !== `${epoch}.${version}`) throw Object.assign(new Error("history segment moved"), { segmentMoved: true, body });
+    if (body?.v !== `${epoch}.${version}`) {
+      const moved = new Error("history segment moved");
+      movedSegments.set(moved, body);
+      throw moved;
+    }
     return body;
   },
   [HISTORY_SEGMENT_SHAPE],
@@ -2970,8 +3288,7 @@ async function getHistorySegment(u: UserDb, segment: string, version: number): P
   try {
     return await historySegmentCached(u.uid, epoch, u.dbName, epoch, segment, version, HISTORY_SEGMENT_SHAPE);
   } catch (e) {
-    const moved = e as { segmentMoved?: boolean; body?: HistorySegment | null };
-    if (moved.segmentMoved) return moved.body ?? null;
+    if (e instanceof Error && movedSegments.has(e)) return movedSegments.get(e) ?? null;
     throw e;
   }
 }
@@ -2984,10 +3301,12 @@ async function getLastSync(u: UserDb): Promise<string | null> {
 // last Turso pace verdict the daily chores recorded (`quota_pace`, {at, ahead}). Meta only: no
 // marker bump. Which isolation events a check has reported is the app database's
 // `events.alarmed` (Phase 2); when the chores last finished is `app_meta.daily_at` (Phase 3),
-// which a cron tick reads too.
-export type HealthMark = "quota_pace";
+// which a cron tick reads too. Also the daily convention check's last result
+// (`played_at_convention`, checkPlayedAtConvention), which the check turns red (lane 71784 F5).
+export type HealthMark = "quota_pace" | "played_at_convention";
 async function getHealthMarks(u: UserDb): Promise<Record<HealthMark, string | null>> {
-  return { quota_pace: await getMeta(u, "quota_pace") };
+  const [quota_pace, played_at_convention] = await Promise.all([getMeta(u, "quota_pace"), getMeta(u, "played_at_convention")]);
+  return { quota_pace, played_at_convention };
 }
 async function setHealthMark(u: UserDb, key: HealthMark, value: string): Promise<void> {
   await setMeta(u, key, value);
@@ -3010,10 +3329,23 @@ export type StoredPlaylist = {
   ownerId: string | null;
   image: string | null;
   trackCount: number;
+  /** Spotify's `public` flag (schema 4): true public, false not, null unknown. Only true counts as
+   *  public: a linked friend sees only playlists the user owns that are public (docs/FRIENDS.md §4). */
+  isPublic?: boolean | null;
+  /** Spotify's `collaborative` flag (schema 4), same encoding; a friend never sees a collaborative
+   *  playlist, even one marked public. */
+  collaborative?: boolean | null;
 };
+const publicCol = (v: boolean | null | undefined): number | null => (v === true ? 1 : v === false ? 0 : null);
+const publicOf = (v: unknown): boolean | null => (v === null || v === undefined ? null : Number(v) === 1);
 
 /** Replace the stored library with a fresh full scan (kept in native order). */
-async function storePlaylists(u: UserDb, rows: StoredPlaylist[], meId: string | null): Promise<void> {
+async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: string | null): Promise<void> {
+  // /me/playlists is paged by offset, so a playlist created or followed mid-scan repeats an
+  // entry on the next page; its second INSERT below would hit `id TEXT PRIMARY KEY` and abort
+  // the whole sync. Keep the first copy of each id (finding 70116-1).
+  const seen = new Set<string>();
+  const rows = incoming.filter((r) => !seen.has(r.id) && !!seen.add(r.id));
   const client = await u.client();
   const now = new Date().toISOString();
 
@@ -3029,7 +3361,7 @@ async function storePlaylists(u: UserDb, rows: StoredPlaylist[], meId: string | 
   const cached = plainRows(
     (
       await client.execute(
-        "SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount FROM playlists ORDER BY position",
+        "SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount, is_public AS isPublic, is_collab AS collaborative FROM playlists ORDER BY position",
       )
     ).rows,
   ) as unknown as PlaylistListRow[];
@@ -3040,11 +3372,15 @@ async function storePlaylists(u: UserDb, rows: StoredPlaylist[], meId: string | 
   // claim honest in production is to have the probe say so every time it fires: Vercel
   // captures stdout (`vercel logs`, about an hour of history). First differing field only — a dump
   // of 180 rows an hour is not a diagnostic.
+  // A name or owner id change logs the field only: its values are a playlist's name and a
+  // Spotify user id, which /privacy does not list among Vercel's logs (70532-2). The other
+  // fields keep their values, so the artwork claim stays checkable.
   if (diff.firstDiff) {
+    const { playlistId, field } = diff.firstDiff;
     console.log(
       JSON.stringify({
         tag: "storePlaylists-diff",
-        firstDiff: diff.firstDiff,
+        firstDiff: field === "name" || field === "ownerId" ? { playlistId, field } : diff.firstDiff,
         idSetChanged: diff.idSetChanged,
         count: rows.length,
       }),
@@ -3079,10 +3415,11 @@ async function storePlaylists(u: UserDb, rows: StoredPlaylist[], meId: string | 
     // Same playlists, same names, same owners, same counts, same order — only artwork URLs
     // rotated. That is not a structural change and must not be treated as one: no delete-all,
     // no reinsert, no purge, no full orphan pass. Just the rows whose image moved.
-    //   • NO library_seq. The library search payload reads `SELECT id, name FROM playlists`
-    //     and takes its art from `tracks` — playlist artwork is not in it — so this cannot
-    //     make it stale, and its ETag carries a daily date bucket that bounds an in-place
-    //     re-tag to ~24h regardless (src/app/api/search/library/route.ts).
+    //   • NO library_seq. The library search payload reads `SELECT id, name FROM playlists` and
+    //     takes its art from `tracks` — playlist artwork is not in it — so this cannot make it
+    //     stale, and its ETag carries a daily date bucket that bounds an in-place re-tag to ~72h
+    //     for a daily visitor, 24 h more per day away, longer while the lapsed body is served again
+    //     at each later read until a refresh succeeds (src/app/api/search/library/route.ts:42-47).
     //   • YES write_seq. The grid's cache entry (getStoredPlaylists) is keyed on the marker,
     //     and the rule at the top of this file is that any write to a table a cached read
     //     serves announces itself. An unannounced image update serves the old art until the
@@ -3101,8 +3438,8 @@ async function storePlaylists(u: UserDb, rows: StoredPlaylist[], meId: string | 
   const stmts: InStatement[] = [{ sql: "DELETE FROM playlists", args: [] }];
   rows.forEach((r, i) =>
     stmts.push({
-      sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position)
-            VALUES (:id, :name, :ownerId, :image, :trackCount, :position)`,
+      sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position, is_public, is_collab)
+            VALUES (:id, :name, :ownerId, :image, :trackCount, :position, :isPublic, :collab)`,
       args: {
         id: r.id,
         name: r.name,
@@ -3110,6 +3447,8 @@ async function storePlaylists(u: UserDb, rows: StoredPlaylist[], meId: string | 
         image: r.image,
         trackCount: r.trackCount,
         position: i,
+        isPublic: publicCol(r.isPublic),
+        collab: publicCol(r.collaborative),
       },
     }),
   );
@@ -3143,9 +3482,13 @@ async function storePlaylists(u: UserDb, rows: StoredPlaylist[], meId: string | 
   // before this), so both bumps are unconditional here.
   stmts.push(writeSeqStmt(), librarySeqStmt());
   const results = await client.batch(stmts, "write");
-  // ~640 rows_written and ~31K rows_read per rewrite; the ledger accounts reads, so that is
-  // what the modeled figure carries (read-costs.ts states the write half).
-  void ledgerAdd("playlist_rewrite", playlistRewriteRows());
+  // ~640 rows_written and ~31K rows_read per rewrite at the calibration store; the ledger
+  // accounts reads, so that is what the modeled figure carries (read-costs.ts states the write
+  // half). Priced at this user's store, from the probe's rows already in hand: the probe read
+  // `cached`, and the purge walks the memberships, estimated as the cached playlists' track
+  // counts (finding 70146-3).
+  const cachedMembers = cached.reduce((sum, p) => sum + (Number(p.trackCount) || 0), 0);
+  afterResponse(() => ledgerAdd("playlist_rewrite", playlistRewriteRows(cachedMembers, cached.length)));
   // The verdict reads memberships and never `playlists`, and the purge is the only membership
   // write in this branch, so the plays that can flip are exactly those from a playlist it
   // deleted rows of. Nothing purged (a rename, a reorder, an added playlist, a removed one that
@@ -3183,10 +3526,14 @@ async function getStoredPlaylists(u: UserDb): Promise<StoredPlaylist[]> {
 async function readStoredPlaylists(u: UserDb): Promise<StoredPlaylist[]> {
   const client = await u.client();
   const res = await client.execute(
-    `SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount
+    `SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount, is_public AS isPublic, is_collab AS collaborative
      FROM playlists ORDER BY position`,
   );
-  return plainRows(res.rows) as unknown as StoredPlaylist[];
+  return (plainRows(res.rows) as unknown as StoredPlaylist[]).map((p) => ({
+    ...p,
+    isPublic: publicOf(p.isPublic),
+    collaborative: publicOf(p.collaborative),
+  }));
 }
 
 /** Count of DISTINCT songs (by case-insensitive artist+title) across all cached playlist
@@ -3200,19 +3547,26 @@ async function readStoredPlaylists(u: UserDb): Promise<StoredPlaylist[]> {
 async function getUniqueSongCount(u: UserDb): Promise<number> {
   const v = await getMeta(u, "unique_song_count");
   if (!v) return 0;
-  // Stored as {n, seq} where seq is library_seq at compute time. The old trigger — "end of
+  // Stored as {n, seq} where seq is library_seq at compute time (plus `members`, the scan's
+  // membership count, since lane 70200; only getLibraryTracks' charge reads it). The old trigger — "end of
   // each library sync" — missed every other writer of playlist_tracks (playlist deletes,
   // single-track removes, out-of-band stores that also suppress the next sync's snapshot
   // diff; audit 2026-08-19, T2.3). Now: serve the cached number instantly, and when the
   // library marker has moved since it was computed, kick a background recompute so the next
   // render is right. Never blocks a render.
   try {
-    const parsed = JSON.parse(v) as { n: number; seq: string | null };
+    const parsed = JSON.parse(v) as { n: number; seq: string | null } | number;
+    if (typeof parsed === "number") {
+      // Legacy plain-number value: adopt it and refresh in the background. JSON.parse("3") is 3,
+      // not a throw, so it lands here, not in the catch (finding 71284-1, lane 71323).
+      kickUniqueRecompute(u);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
     const cur = await getMeta(u, LIBRARY_SEQ_KEY).catch(() => null);
     if (parsed.seq !== cur) kickUniqueRecompute(u);
     return Number(parsed.n) || 0;
   } catch {
-    // Legacy plain-number value: adopt it and refresh in the background.
+    // Not JSON: adopt what Number() reads of it and refresh in the background.
     kickUniqueRecompute(u);
     return Number(v) || 0;
   }
@@ -3229,7 +3583,9 @@ function kickUniqueRecompute(u: UserDb): void {
   const key = openKey(u.uid, u.dbName);
   if (Date.now() - (uniqueRecomputeKickedAt.get(key) ?? 0) < 60_000) return;
   uniqueRecomputeKickedAt.set(key, Date.now());
-  void recomputeUniqueSongCount(u).catch(() => {});
+  // In after(), not `void`: a detached recount's ledger row (afterResponse, after the scan) came
+  // once the reply was out and no after() queue held it, so it was lost (lane 71726).
+  afterResponse(() => recomputeUniqueSongCount(u));
 }
 
 /** Run the expensive distinct-song scan once and cache it in meta. Called at the end of a
@@ -3243,18 +3599,41 @@ async function recomputeUniqueSongCount(u: UserDb): Promise<number> {
   // data and the next read re-kicks — the safe direction. Read after, a mid-scan bump
   // would label a pre-bump count as current.
   const seq = await getMeta(u, LIBRARY_SEQ_KEY).catch(() => null);
+  // GROUP BY with a per-song count, not DISTINCT: SQLite plans a DISTINCT as this GROUP BY, so
+  // the join and the rows it reads are the same, and the sum of `k` is the membership count
+  // the cost is modeled from, learned without a second read (finding 70146-3).
   const res = await client.execute(
-    `SELECT COUNT(*) AS n FROM (
-       SELECT DISTINCT lower(t.artist) AS a, lower(t.name) AS m
+    `SELECT COUNT(*) AS n, coalesce(sum(k), 0) AS members FROM (
+       SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(*) AS k
        FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+       GROUP BY a, m
      )`,
   );
   const n = res.rows[0] ? Number(res.rows[0].n) : 0;
-  // The DISTINCT count returns one row, so the scan is modeled from the library's size, not
-  // from what came back.
-  void ledgerAdd("unique_song_count", uniqueSongCountRows());
-  await setMeta(u, "unique_song_count", JSON.stringify({ n, seq }));
+  const members = res.rows[0] ? Number(res.rows[0].members) : 0;
+  // The count returns one row, so the scan is modeled from the library's size, not from what
+  // came back: this store's memberships, never the calibration's.
+  afterResponse(() => ledgerAdd("unique_song_count", uniqueSongCountRows(members)));
+  // `members` rides along for getLibraryTracks' charge (modeledLibraryMembers): the size of
+  // the membership walk, recorded at no added read.
+  await setMeta(u, "unique_song_count", JSON.stringify({ n, seq, members }));
   return n;
+}
+
+/** The membership count the last unique-song scan recorded, for a modeled cost only: one meta
+ *  row, read off the awaited path. The calibration size until a scan has recorded it. */
+async function modeledLibraryMembers(u: UserDb): Promise<number> {
+  try {
+    const v = await getMeta(u, "unique_song_count");
+    const members = v ? (JSON.parse(v) as { members?: unknown }).members : undefined;
+    // A recorded count wins even at 0: a library with no playlist memberships walks none. Only
+    // a missing or non-numeric `members` (no scan yet, or a row from before lane 70200) falls
+    // back (finding 70643-1).
+    if (typeof members === "number" && Number.isFinite(members) && members >= 0) return members;
+  } catch {
+    /* keep the calibration default */
+  }
+  return CALIBRATION.libraryMembers;
 }
 
 /** One playlist's cached header row (name/owner/image/count) — used by the detail page so
@@ -3280,11 +3659,11 @@ async function upsertStoredPlaylist(u: UserDb, p: StoredPlaylist): Promise<void>
   await client.batch(
     [
       {
-        sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position)
-              VALUES (:id, :name, :ownerId, :image, :trackCount, -1)
+        sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position, is_public, is_collab)
+              VALUES (:id, :name, :ownerId, :image, :trackCount, -1, :isPublic, :collab)
               ON CONFLICT(id) DO UPDATE SET name = excluded.name,
                 track_count = excluded.track_count`,
-        args: { id: p.id, name: p.name, ownerId: p.ownerId, image: p.image, trackCount: p.trackCount },
+        args: { id: p.id, name: p.name, ownerId: p.ownerId, image: p.image, trackCount: p.trackCount, isPublic: publicCol(p.isPublic), collab: publicCol(p.collaborative) },
       },
       writeSeqStmt(),
       librarySeqStmt(),
@@ -3295,22 +3674,21 @@ async function upsertStoredPlaylist(u: UserDb, p: StoredPlaylist): Promise<void>
   dropWriteSeqCache(u);
 }
 
-async function getPlaylistsSyncedAt(u: UserDb): Promise<string | null> {
-  return getMeta(u, "playlists_synced_at");
-}
-
 async function getMeId(u: UserDb): Promise<string | null> {
   return getMeta(u, "me_id");
 }
 
 // ---- playlist tracks (cached per playlist so detail pages load instantly) ----
 /** Replace a playlist's cached track list (kept in playlist order). `snapshot` is the
- *  playlist's Spotify snapshot_id, stored so we can skip re-fetching when unchanged. */
+ *  playlist's Spotify snapshot_id, stored so we can skip re-fetching when unchanged.
+ *  Returns whether a song's duration arrived; `deferRefresh` leaves the totals refresh that
+ *  follows an arrival to the caller (the library sync, which runs it once). */
 async function storePlaylistTracks(u: UserDb, 
   playlistId: string,
   tracks: Track[],
   snapshot?: string,
-): Promise<void> {
+  opts: { deferRefresh?: boolean } = {},
+): Promise<boolean> {
   const client = await u.client();
   // Diff against the cache instead of delete-all + reinsert: the old full rewrite billed
   // ~3N row writes (N deletes + N track upserts + N inserts) every time a snapshot
@@ -3341,7 +3719,6 @@ async function storePlaylistTracks(u: UserDb,
   // The segments that already hold plays of a written track (P3, PLAN §9.1).
   stmts.push(...trackSegBumpStmts(toWrite.map((t) => t.id)));
   const renamed = identityChanges(incoming, cachedTracks);
-  // A song's duration that landed re-opens its plays' verdicts in this batch (P2, lane 71600).
   const arrived = durationArrivals(incoming, cachedTracks);
   stmts.push(...reopenVerdictStmts(arrived));
   const { changed, deleteFrom } = diffPositions(
@@ -3366,7 +3743,18 @@ async function storePlaylistTracks(u: UserDb,
   }
   // Everything queued so far is playlist_tracks/tracks; nothing cached is derived from the two
   // meta stamps below, so a call that diffed to no changes announces nothing.
-  if (stmts.length > 0) stmts.push(writeSeqStmt(), librarySeqStmt());
+  const announced = stmts.length > 0;
+  if (announced) stmts.push(writeSeqStmt(), librarySeqStmt());
+  // Membership for THIS playlist changed, so plays from it may flip orphan either way. The
+  // re-judgment rides the batch with the snapshot below: if it fails, the snapshot is not
+  // stored either and the next snapshot-gated sync redoes this playlist (finding 7994-4).
+  const orphanAt = stmts.length;
+  const orphanStmts = playlistOrphanStmts([playlistId]);
+  stmts.push(...orphanStmts);
+  // A renamed song can flip plays from any playlist. In the batch, after the `tracks` rows it
+  // reads, so a cut-off call never commits the rename without it (70116-2). A rename is a
+  // `tracks` write, so the batch already carries the write_seq bump that announces its flips.
+  stmts.push(...identityOrphanStmts(renamed));
   stmts.push({
     sql: `INSERT INTO meta (key, value) VALUES (:k, :v)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -3379,20 +3767,21 @@ async function storePlaylistTracks(u: UserDb,
       args: { k: `plsnap:${playlistId}`, v: snapshot },
     });
   }
-  await client.batch(stmts, "write");
-  // Membership for THIS playlist changed, so plays from it may flip orphan either way; a
-  // renamed song can flip plays from any playlist.
-  await recomputeOrphanFlags(u, { playlistIds: [playlistId] });
-  if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });
-  // The re-opened verdicts are ruled now, and the totals they move are recomputed (their
-  // alltime_dirty), so a duration change moves the All-time totals in this call (lane 71492, Codex
-  // review item 4; main's refreshAfterDurationArrivals, without its Home payload rebuild).
+  const results = await client.batch(stmts, "write");
+  // A verdict flipped with no membership write (one left stale earlier): the batch stamped no
+  // write_seq, so announce it as recomputeOrphanFlags would; a steady re-store writes nothing.
+  const flipped = results
+    .slice(orphanAt, orphanAt + orphanStmts.length)
+    .reduce((n, r) => n + r.rows.length, 0);
+  if (flipped > 0 && !announced) await bumpWriteSeq(u);
+  // A song's duration landed: re-rule the verdicts the batch re-opened.
   if (arrived.length > 0) {
     await recomputeSkipFlags(u);
-    await maybeRecomputeAllTimeStats(u);
+    if (!opts.deferRefresh) await refreshAfterDurationArrivals(u);
   }
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   dropWriteSeqCache(u);
+  return arrived.length > 0;
 }
 
 /** The Spotify snapshot_id of the cached tracks, if known. */
@@ -3479,28 +3868,40 @@ async function removeCachedPlaylistTrack(u: UserDb,
   dropWriteSeqCache(u);
 }
 
-/** Remove a playlist and all its cached tracks/snapshot from the store (after the
- *  user deletes/unfollows it on Spotify). */
-async function deletePlaylistFromDb(u: UserDb, playlistId: string): Promise<void> {
-  const client = await u.client();
-  await client.batch(
-    [
-      { sql: "DELETE FROM playlists WHERE id = :id", args: { id: playlistId } },
-      { sql: "DELETE FROM playlist_tracks WHERE playlist_id = :id", args: { id: playlistId } },
-      { sql: "DELETE FROM meta WHERE key IN (:a, :b)", args: { a: `plsnap:${playlistId}`, b: `pltracks_at:${playlistId}` } },
-      writeSeqStmt(),
-      librarySeqStmt(),
-    ],
-    "write",
+// ---- saved tracks (Liked Songs index; the other half of "the library") ----
+/** Replace the stored Liked Songs with a fresh full list, in liked order, and stamp
+ *  the cheap change-signals (count + newest added_at) used to skip future re-fetches.
+ *  `signals`: Spotify's raw total and item 0's added_at in the probe's terms (savedTracksHead), taken
+ *  by syncLibrary from the page-through's own first raw page, stamped as-is so the next probe
+ *  compares like with like. Stamped from `tracks` instead, an item normTrack drops (a local file, an
+ *  episode) made the two differ forever and every sync paged all of Liked Songs (finding 71012-1).
+ *  Stamped from the earlier probe instead, a like landing between the probe and the page-through
+ *  and undone before the next sync left the unliked song stored until the daily re-read (finding
+ *  71051-1); from the first page, the stamp and the stored list describe the same moment when
+ *  Liked fits one page (50 or fewer). For a longer list, pages 2..N are later reads than the
+ *  stamped first page, each read by offset: a like or unlike made after page k is read, at a row
+ *  on pages 1..k (above the next page to be read), shifts the pages after k, so a song can be
+ *  skipped or read twice (stored once), an unchanged one included, and the list is stored as
+ *  read. The next probe catches it only when the total or the top moves (finding 71053-2);
+ *  otherwise the daily re-read does (finding 71058-1).
+ *  Keyed by track and diffed without `position` (liked-diff.ts likedDiff): Spotify lists Liked
+ *  newest first, so one like used to move every row's position and rewrite all N of them, though
+ *  nothing reads `position` (multi-user PLAN §7.7, scale 3). Returns the saved_tracks rows written. */
+async function storeSavedTracks(
+  u: UserDb,
+  tracks: Track[],
+  opts: { signals?: { total: number; topAddedAt: string | null } } = {},
+): Promise<number> {
+  const { upserts, deletes } = likedDiff(
+    tracks.map((t) => ({ trackId: t.id, addedAt: t.addedAt ?? null })),
+    await readSavedRows(u),
   );
-  // Its cached tracks are gone, so plays from it are no longer verifiable and stop being
-  // blanked — the same fallback an unsynced playlist gets.
-  await recomputeOrphanFlags(u, { playlistIds: [playlistId] });
-  // The write moved the marker; drop this request's copy so the read that follows re-keys.
-  dropWriteSeqCache(u);
+  const changed = new Set(upserts.map((r) => r.trackId));
+  const sig = opts.signals ?? { total: tracks.length, topAddedAt: tracks[0]?.addedAt ?? null };
+  // Every track read refreshes its fields (only the changed ones are written, tracksNeedingWrite).
+  return storeSavedDiff(u, tracks.filter((t) => changed.has(t.id)), deletes, sig.total, sig.topAddedAt, tracks);
 }
 
-// ---- saved tracks (Liked Songs index; the other half of "the library") ----
 /** The stored Liked Songs as (track, added_at) pairs: what the scan's head read compares the
  *  newest page against (liked-diff.ts likedHead). */
 async function readSavedRows(u: UserDb): Promise<LikedRow[]> {
@@ -3509,32 +3910,74 @@ async function readSavedRows(u: UserDb): Promise<LikedRow[]> {
   return plainRows(r.rows) as unknown as LikedRow[];
 }
 
-/** Replace the stored Liked Songs with a fresh full list, newest first, and stamp the cheap
- *  change-signals (count + newest added_at) used to skip future re-fetches. Keyed by track and
- *  diffed without `position` (liked-diff.ts likedDiff): Spotify lists Liked newest first, so
- *  one like used to move every row's position and rewrite all N of them, though nothing reads
- *  `position` (multi-user PLAN §7.7, scale 3). Returns the saved_tracks rows written. */
-async function storeSavedTracks(u: UserDb, tracks: Track[]): Promise<number> {
-  const { upserts, deletes } = likedDiff(
-    tracks.map((t) => ({ trackId: t.id, addedAt: t.addedAt ?? null })),
-    await readSavedRows(u),
-  );
-  const changed = new Set(upserts.map((r) => r.trackId));
-  return storeSavedDiff(u, tracks.filter((t) => changed.has(t.id)), deletes, tracks.length, tracks[0]?.addedAt ?? null);
-}
-
 /** Write a Liked Songs diff the scan already worked out: `upserts` (new likes, or a moved
  *  added_at) and `deletes` (unliked track ids), with the list's count and newest added_at as
- *  Spotify reported them. Returns the saved_tracks rows written. */
+ *  Spotify reported them. `fields`: the tracks whose name, artist, album, art and duration this
+ *  write refreshes (default `upserts`); a full list passes every track it read, so a rename on a
+ *  like whose (track, added_at) did not move still lands, with its identity pass (70116-2).
+ *  Returns the saved_tracks rows written. */
 async function storeSavedDiff(
   u: UserDb,
   upserts: Track[],
   deletes: string[],
   total: number,
   topAddedAt: string | null,
+  fields: Track[] = upserts,
+): Promise<number> {
+  return writeSavedRows(u, upserts, deletes, [
+    metaStmt("liked_total", String(total)),
+    metaStmt("liked_top_added_at", topAddedAt ?? ""),
+    metaStmt("saved_synced_at", new Date().toISOString()),
+  ], fields);
+}
+
+/** One page of a Liked read that spans rescans (lane 71812, 71740 A5; liked-diff.ts LikedFill):
+ *  its rows and deletes with the read's progress, in one batch, so a rescan cut after it resumes
+ *  from here. At the list's end (`done`) the read's count and newest `added_at` are stamped as
+ *  storeSavedDiff stamps them, and the progress goes. `fields`: as storeSavedDiff's, the page's
+ *  every track, so a rename on a like that did not move still lands (70116-2). Returns the
+ *  saved_tracks rows written. */
+async function storeLikedFillPage(
+  u: UserDb,
+  upserts: Track[],
+  deletes: string[],
+  fill: LikedFill,
+  done: boolean,
+  fields: Track[] = upserts,
+): Promise<number> {
+  const meta: InStatement[] = done
+    ? [
+        metaStmt("liked_total", String(fill.total)),
+        metaStmt("liked_top_added_at", fill.top ?? ""),
+        metaStmt("saved_synced_at", new Date().toISOString()),
+        { sql: "DELETE FROM meta WHERE key = 'liked_fill'", args: [] },
+      ]
+    : [metaStmt("liked_fill", JSON.stringify(fill))];
+  return writeSavedRows(u, upserts, deletes, meta, fields);
+}
+
+/** The open Liked read, or null when none is open. A value that does not parse is no read: the
+ *  next one starts from the top rather than every rescan throwing on it. */
+async function getLikedFill(u: UserDb): Promise<LikedFill | null> {
+  const v = await getMeta(u, "liked_fill");
+  if (!v) return null;
+  try {
+    const f = JSON.parse(v) as LikedFill;
+    return Number.isInteger(f.offset) && Array.isArray(f.tie) ? f : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeSavedRows(
+  u: UserDb,
+  upserts: Track[],
+  deletes: string[],
+  meta: InStatement[],
+  fields: Track[] = upserts,
 ): Promise<number> {
   const client = await u.client();
-  const incoming: TrackFields[] = upserts.map((t) => ({
+  const incoming: TrackFields[] = fields.map((t) => ({
     id: t.id,
     name: t.title,
     artist: t.artist,
@@ -3549,7 +3992,6 @@ async function storeSavedDiff(
   // The segments that already hold plays of a written track (P3, PLAN §9.1).
   stmts.push(...trackSegBumpStmts(toWrite.map((t) => t.id)));
   const renamed = identityChanges(incoming, cachedTracks);
-  // A song's duration that landed re-opens its plays' verdicts in this batch (P2, lane 71600).
   const arrived = durationArrivals(incoming, cachedTracks);
   stmts.push(...reopenVerdictStmts(arrived));
   // `position` keeps its column and nothing reads it: a new row takes its index among this
@@ -3569,20 +4011,19 @@ async function storeSavedDiff(
     });
   }
   // As in storePlaylistTracks: only the saved_tracks/tracks writes above feed a cached read,
-  // so a diff that came back empty writes the three stamps below and announces nothing.
+  // so a diff that came back empty writes the meta statements below and announces nothing.
   if (stmts.length > 0) stmts.push(writeSeqStmt(), librarySeqStmt());
-  stmts.push(metaStmt("liked_total", String(total)));
-  stmts.push(metaStmt("liked_top_added_at", topAddedAt ?? ""));
-  stmts.push(metaStmt("saved_synced_at", new Date().toISOString()));
+  // saved_tracks is not read by the orphan verdict, but a renamed song is. In the batch, as in
+  // storePlaylistTracks, so the rename never commits without its re-judgment (70116-2).
+  stmts.push(...identityOrphanStmts(renamed));
+  stmts.push(...meta);
   await client.batch(stmts, "write");
-  // saved_tracks is not read by the orphan verdict, but a renamed song is.
-  if (renamed.length > 0) await recomputeOrphanFlags(u, { identities: renamed });
-  // The re-opened verdicts are ruled now, and the totals they move are recomputed (their
-  // alltime_dirty), so a duration change moves the All-time totals in this call (lane 71492, Codex
-  // review item 4; main's refreshAfterDurationArrivals, without its Home payload rebuild).
+  // A song's duration landed: re-rule the verdicts the batch re-opened. Not deferred to the
+  // library sync's one refresh (storePlaylistTracks' `deferRefresh`): the Liked write returns its
+  // row count, so it refreshes here, once per sync at most.
   if (arrived.length > 0) {
     await recomputeSkipFlags(u);
-    await maybeRecomputeAllTimeStats(u);
+    await refreshAfterDurationArrivals(u);
   }
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   dropWriteSeqCache(u);
@@ -3636,19 +4077,29 @@ async function getLibraryTracks(u: UserDb,
         JOIN tracks t ON t.id = pt.track_id
         JOIN playlists p ON p.id = pt.playlist_id
       WHERE p.owner_id = :meId AND pt.playlist_id NOT IN (${ex.map((_, i) => `:ex${i}`).join(", ")})
-        AND p.name <> :ownCleaned
+        AND (:ownCleaned IS NULL OR p.name <> :ownCleaned)
         AND p.name NOT LIKE :backupLike`,
     args: {
       meId,
       ...Object.fromEntries(ex.map((id, i) => [`ex${i}`, id])),
       // The target's own cleaned output, excluded by exact name — the Phase-1 fallback for
       // the run where the cleaned playlist doesn't exist yet. With no target name there's
-      // nothing to exclude → a sentinel no real playlist matches.
+      // nothing to exclude → NULL, which turns the test off (a "" sentinel matched a playlist
+      // named "", and a target named "" lost its own `Cleaned: ` exclusion; finding 70974-1).
       // Derived through cleanedName so the clamp matches what Spotify stores (wave-3, P1).
-      ownCleaned: exceptName ? cleanedName(exceptName) : "",
+      ownCleaned: exceptName !== undefined ? cleanedName(exceptName) : null,
       backupLike: BACKUP_PREFIX + "%",
     },
   });
+  // Charged inside the read (finding 70146-6): every membership row with its two probes, at
+  // the count the last unique-song scan recorded, and the returned rows standing in for the
+  // saved half (at least the saved count).
+  const returned = res.rows.length;
+  afterResponse(() =>
+    modeledLibraryMembers(u).then((members) =>
+      ledgerAdd("library_tracks", libraryTracksRows(members, returned)),
+    ),
+  );
   return plainRows(res.rows) as unknown as Track[];
 }
 
@@ -3658,11 +4109,49 @@ async function getLibrarySyncedAt(u: UserDb): Promise<string | null> {
 async function setLibrarySyncedAt(u: UserDb): Promise<void> {
   await setMeta(u, "library_synced_at", new Date().toISOString());
 }
+
+// The library scan's lease (multi-user PLAN §7.7, lane 71812, 71740 A6): `<epoch ms>:<holder>` in
+// `library_scan_attempt_at`. The client's kick and the cron's rescan each take it before a scan and
+// renew it as they go, so the two never scan one user at once, in one instance or two. A holder that
+// stops renewing (its instance died) loses it `holdMs` after its last renewal.
+const SCAN_LEASE_HOLDER = "substr(value, instr(value, ':') + 1)";
+async function claimLibraryScan(u: UserDb, holder: string, now: number, holdMs: number): Promise<boolean> {
+  const client = await u.client();
+  const r = await client.execute({
+    sql: `INSERT INTO meta (key, value) VALUES ('library_scan_attempt_at', :v)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value
+          WHERE CAST(meta.value AS INTEGER) <= :stale`,
+    args: { v: `${now}:${holder}`, stale: now - holdMs },
+  });
+  return r.rowsAffected === 1;
+}
+/** True while `holder` still holds the lease, now renewed to `now`. */
+async function renewLibraryScan(u: UserDb, holder: string, now: number): Promise<boolean> {
+  const client = await u.client();
+  const r = await client.execute({
+    sql: `UPDATE meta SET value = :v WHERE key = 'library_scan_attempt_at' AND ${SCAN_LEASE_HOLDER} = :h`,
+    args: { v: `${now}:${holder}`, h: holder },
+  });
+  return r.rowsAffected === 1;
+}
+async function releaseLibraryScan(u: UserDb, holder: string): Promise<void> {
+  const client = await u.client();
+  await client.execute({
+    sql: `DELETE FROM meta WHERE key = 'library_scan_attempt_at' AND ${SCAN_LEASE_HOLDER} = :h`,
+    args: { h: holder },
+  });
+}
 /** The browser's last-published tz offset (minutes to add to UTC), written through from the
  *  tzoffset cookie by /api/sync. Read by tzOffsetMinutes() as the no-cookie fallback and by
  *  rebuildHomePayload so write-path day buckets match the reader's. */
 async function getUserTzOffset(u: UserDb): Promise<number | null> {
   const v = await getMeta(u, "user_tz_offset").catch(() => null);
+  return parseTzOffset(v);
+}
+/** The stored `user_tz_offset` text as minutes, clamped to real zones; null when absent or not
+ *  a number. Shared by getUserTzOffset and homePayloadCurrent, so the payload's staleness check
+ *  reads the offset exactly as the rebuild does. */
+function parseTzOffset(v: string | null): number | null {
   const n = v === null ? NaN : Number(v);
   return Number.isFinite(n) ? Math.max(-720, Math.min(840, Math.round(n))) : null;
 }
@@ -3720,7 +4209,8 @@ const BUDGET_MODE_KEY = "budget_mode";
 const BUDGET_MODE_MEMO_MS = 10 * 60_000;
 
 /** null = never written (or not a mode). `maxAgeMs` 0 reads the store (the health check). A
- *  failed read answers the memo's value for another 10 minutes if there is one, else throws. */
+ *  failed read answers the memo's value for another 10 minutes if there is one, renewed by each
+ *  failed read, so a process keeps it through an outage of any length, else throws. */
 export async function getBudgetMode(maxAgeMs = BUDGET_MODE_MEMO_MS): Promise<Mode | null> {
   const memo = g.__lbBudgetMode;
   if (memo && maxAgeMs > 0 && Date.now() - memo.at < maxAgeMs) return memo.mode;
@@ -3730,9 +4220,10 @@ export async function getBudgetMode(maxAgeMs = BUDGET_MODE_MEMO_MS): Promise<Mod
     g.__lbBudgetMode = { at: Date.now(), mode };
     return mode;
   } catch (e) {
-    if (!memo || maxAgeMs === 0) throw e;
-    g.__lbBudgetMode = { at: Date.now(), mode: memo.mode };
-    return memo.mode;
+    const cur = g.__lbBudgetMode;
+    if (!cur || maxAgeMs === 0) throw e;
+    g.__lbBudgetMode = { at: Date.now(), mode: cur.mode };
+    return cur.mode;
   }
 }
 export async function setBudgetMode(mode: Mode): Promise<void> {
@@ -3791,7 +4282,7 @@ async function findTrackWithPlaylists(u: UserDb,
     albumImage: string | null;
     durationMs: number | null;
   } | null;
-  playlists: { id: string; name: string }[];
+  playlists: { id: string; name: string; uri: string }[];
 }> {
   const client = await u.client();
   // INNER JOIN convention from the file header: equality on the identity index.
@@ -3813,17 +4304,22 @@ async function findTrackWithPlaylists(u: UserDb,
   }[];
   if (rows.length === 0) return { track: null, playlists: [] };
   const ids = rows.map((r) => r.id);
+  // Each playlist with the variant it holds (its first, by position): a relinked song's ids
+  // differ between places, and "Play from" starts the playlist at this uri, which must be one
+  // the playlist holds (finding 71785-6). SQLite takes the bare track_id from the MIN row.
   const plRes = await client.execute({
-    sql: `SELECT DISTINCT p.id, p.name, p.position
+    sql: `SELECT p.id, p.name, p.position, pt.track_id AS trackId, MIN(pt.position) AS at
           FROM playlist_tracks pt JOIN playlists p ON p.id = pt.playlist_id
           WHERE pt.track_id IN (${ids.map(() => "?").join(",")})
+          GROUP BY p.id
           ORDER BY p.position`,
     args: ids,
   });
+  const uriOf = new Map(rows.map((r) => [r.id, r.uri]));
   return {
     track: rows[0],
-    playlists: (plainRows(plRes.rows) as unknown as { id: string; name: string }[]).map(
-      ({ id, name: n }) => ({ id, name: n }),
+    playlists: (plainRows(plRes.rows) as unknown as { id: string; name: string; trackId: string }[]).map(
+      ({ id, name: n, trackId }) => ({ id, name: n, uri: uriOf.get(trackId) ?? rows[0].uri }),
     ),
   };
 }
@@ -3860,8 +4356,28 @@ export type SpotifyTokens = { accessToken: string; refreshToken: string; expires
 const SPOTIFY_TOKENS_KEY =
   process.env.NODE_ENV === "production" ? "spotify_tokens" : "spotify_tokens_dev";
 
-async function setSpotifyTokens(u: UserDb, t: SpotifyTokens): Promise<void> {
-  await setMeta(u, SPOTIFY_TOKENS_KEY, JSON.stringify(t));
+/** Without `fromRefreshToken`, a plain upsert (sign-in). With it, the refresh's write: a
+ *  compare-and-set that lands only while the row still holds the refresh token the refresh
+ *  started from, so a logout's delete in between stays deleted and a new grant is kept (70117-2).
+ *  With `null`, an insert that lands only while there is no row: the cookie-token migration's
+ *  write after it read none, so a grant another request wrote in between is kept (70190-1). */
+async function setSpotifyTokens(u: UserDb, t: SpotifyTokens, fromRefreshToken?: string | null): Promise<void> {
+  if (fromRefreshToken === undefined) {
+    await setMeta(u, SPOTIFY_TOKENS_KEY, JSON.stringify(t));
+    return;
+  }
+  const client = await u.client();
+  if (fromRefreshToken === null) {
+    await client.execute({
+      sql: "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
+      args: [SPOTIFY_TOKENS_KEY, JSON.stringify(t)],
+    });
+    return;
+  }
+  await client.execute({
+    sql: "UPDATE meta SET value = ? WHERE key = ? AND json_extract(value, '$.refreshToken') = ?",
+    args: [JSON.stringify(t), SPOTIFY_TOKENS_KEY, fromRefreshToken],
+  });
 }
 
 async function getSpotifyTokens(u: UserDb): Promise<SpotifyTokens | null> {
@@ -3874,19 +4390,29 @@ async function getSpotifyTokens(u: UserDb): Promise<SpotifyTokens | null> {
   }
 }
 
-async function clearSpotifyTokens(u: UserDb): Promise<void> {
+/** Without `ifRefreshToken`, a bare delete (logout). With it, clearTokensIfStale's delete: it
+ *  lands only while the row still holds that refresh token and is not fresh (`expiresAt` at or
+ *  before `freshAfterS`), so a sign-in or refresh written after its read is kept (70967-1). */
+async function clearSpotifyTokens(u: UserDb, ifRefreshToken?: string, freshAfterS?: number): Promise<void> {
   const client = await u.client();
-  await client.execute({ sql: "DELETE FROM meta WHERE key = ?", args: [SPOTIFY_TOKENS_KEY] });
+  if (ifRefreshToken === undefined) {
+    await client.execute({ sql: "DELETE FROM meta WHERE key = ?", args: [SPOTIFY_TOKENS_KEY] });
+    return;
+  }
+  await client.execute({
+    sql: "DELETE FROM meta WHERE key = ? AND json_extract(value, '$.refreshToken') = ? AND json_extract(value, '$.expiresAt') <= ?",
+    args: [SPOTIFY_TOKENS_KEY, ifRefreshToken, freshAfterS ?? 0],
+  });
 }
 
 // ---- cross-instance lock (meta-table mutex with TTL) ----
 // Serverless has no shared process memory, so an in-process lock can't coordinate
 // refreshes across instances. This is a best-effort distributed lock: an atomic
 // compare-and-set on a `lock:<name>` row that only an expired/absent lock can win.
-/** Try to acquire `name` for `ttlMs`. Returns true iff acquired. */
 /** Try to take a short-lived cross-instance lock. Returns an owner token (pass it to
  *  releaseLock) on success, null if the lock is held. The owner check stops a holder
- *  that overran its TTL from releasing the lock someone else has since acquired. */
+ *  that overran its TTL from releasing the lock someone else has since acquired. A
+ *  re-sent acquire that finds the row already holding this call's token answers the owner. */
 async function acquireLock(u: UserDb, name: string, ttlMs: number): Promise<string | null> {
   const client = await u.client();
   const now = Date.now();
@@ -3902,7 +4428,13 @@ async function acquireLock(u: UserDb, name: string, ttlMs: number): Promise<stri
           WHERE CAST(meta.value AS INTEGER) < :now`,
     args: { k: `lock:${name}`, owner, now },
   });
-  return res.rowsAffected > 0 ? owner : null;
+  if (res.rowsAffected > 0) return owner;
+  // No row changed: either someone else holds the lock, or this is store-fetch's re-send of an
+  // acquire that already ran and lost its answer, which finds this call's own unexpired owner.
+  // Read the row back (one single-key meta read, this path only) and keep the lock if it is ours
+  // (finding 70117-1).
+  const held = await client.execute({ sql: "SELECT value FROM meta WHERE key = ?", args: [`lock:${name}`] });
+  return held.rows.length > 0 && String(held.rows[0].value) === owner ? owner : null;
 }
 
 async function releaseLock(u: UserDb, name: string, owner: string): Promise<void> {
@@ -3948,6 +4480,34 @@ async function getMeta(u: UserDb, key: string): Promise<string | null> {
   return res.rows[0] ? String(res.rows[0].value) : null;
 }
 
+// ---- the Home payload's stale mark (lane 71738 row 5) ----
+// In economy and freeze (budget/modes.ts HOME_PAYLOAD_ON_READ) a harvest that lands plays writes
+// this mark instead of rebuilding the payload, and Home's load rebuilds it before it paints. The
+// mark's value is unique per write, so the load clears only the mark it rebuilt for: a harvest
+// that marks again during that rebuild leaves its own mark for the next load.
+const HOME_PAYLOAD_STALE_KEY = "home_payload_stale";
+
+async function markHomePayloadStale(u: UserDb): Promise<void> {
+  await setMeta(u, HOME_PAYLOAD_STALE_KEY, `${Date.now()}.${crypto.randomUUID()}`);
+}
+
+/** Home's payload, current: the stored one, rebuilt first when a harvest marked it stale. A
+ *  failed rebuild answers the stored payload, which is what Home showed before the mark. Null
+ *  as getHomePayload is null (Home then reads inline). */
+async function getCurrentHomePayload(u: UserDb): Promise<HomePayload | null> {
+  const [payload, mark] = await Promise.all([getHomePayload(u), getMeta(u, HOME_PAYLOAD_STALE_KEY)]);
+  if (payload === null || mark === null) return payload;
+  try {
+    const fresh = await rebuildHomePayload(u);
+    const client = await u.client();
+    await client.execute({ sql: "DELETE FROM meta WHERE key = ? AND value = ?", args: [HOME_PAYLOAD_STALE_KEY, mark] });
+    return fresh;
+  } catch (e) {
+    console.error("[home-payload] rebuild on read failed", e);
+    return payload;
+  }
+}
+
 // ---- Spotify API request log ----------------------------------------------------------
 // Every outgoing Spotify call is recorded here (fire-and-forget from the HTTP client, so
 // it never slows a request), so a 429 can be analysed after the fact: how many calls we
@@ -3955,7 +4515,7 @@ async function getMeta(u: UserDb, key: string): Promise<string | null> {
 // are kept: the quota-window table exists to compare a new ban against every PAST
 // exhaustion point, and a 7-day TTL was quietly deleting that history (audit 2026-08-19,
 // T2.17). Store is self-hosted — rows cost nothing. Retention is enforced by the daily
-// cron tick (cron/sync route), not just the best-effort write-path counter below, which
+// chores (/api/cron/daily), not just the best-effort write-path counter below, which
 // resets with every serverless instance.
 const API_LOG_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 let apiLogWrites = 0;
@@ -3971,7 +4531,6 @@ export async function logSpotifyRequest(entry: {
   /** A 429's `reason` (QUOTA_EXCEEDED); null otherwise. */
   reason?: string | null;
 }): Promise<void> {
-  const client = await getTelemetryClient();
   // Store just the endpoint path (no host, no query string) — enough to see which calls
   // dominate, without bloating rows or storing query params.
   let p = entry.path;
@@ -3983,14 +4542,22 @@ export async function logSpotifyRequest(entry: {
   // Successful now-playing polls ARE logged now (they used to be skipped to save Turso
   // row-writes): they are the app's dominant Spotify traffic, and a rate-limit analysis
   // that can't see the dominant source is blind (Rem, 2026-08-16). Self-hosted store —
-  // the writes cost nothing.
-  await client.execute({
+  // the writes cost nothing in rows; each round trip costs Vercel CPU, so inside a metered
+  // request the row rides the meter's flush (budget/telemetry-queue.ts, lane 71734 R2).
+  const stmt: InStatement = {
     sql: `INSERT INTO api_log (ts, method, path, status, retry_after, source, user_id, reason)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [Date.now(), entry.method, p, entry.status, entry.retryAfter, entry.source ?? null, entry.uid ?? null, entry.reason ?? null],
-  });
+  };
   // Prune occasionally rather than on every write.
-  if (++apiLogWrites % 256 === 0) await pruneApiLog();
+  const prune = ++apiLogWrites % 256 === 0;
+  if (deferTelemetry(stmt)) {
+    if (prune) deferTelemetry(pruneApiLogStatement());
+    return;
+  }
+  const client = await getTelemetryClient();
+  await client.execute(stmt);
+  if (prune) await pruneApiLog();
 }
 
 /** Per-source Spotify traffic over the trailing window — the interpretable rollup /usage
@@ -4013,6 +4580,17 @@ export async function getSpotifyCallBreakdown(hours = 24): Promise<SpotifyCallSo
     args: [Date.now() - hours * 3600_000],
   });
   return plainRows(res.rows) as unknown as SpotifyCallSource[];
+}
+
+/** One window of api_log for the daily player reading (player-day.ts), exact re-sends counted
+ *  once (the same time, method, path, status and user), as PLAN §7.1's measurements were. */
+export async function readApiLogWindow(from: number, to: number): Promise<{ ts: number; path: string; status: number }[]> {
+  const client = await getTelemetryClient();
+  const res = await client.execute({
+    sql: `SELECT DISTINCT ts, method, path, status, user_id FROM api_log WHERE ts >= ? AND ts < ?`,
+    args: [from, to],
+  });
+  return res.rows.map((r) => ({ ts: Number(r.ts), path: String(r.path), status: Number(r.status) }));
 }
 
 // ── The recently-played daily quota ──────────────────────────────────────────────────────
@@ -4048,10 +4626,17 @@ export async function getRecentlyPlayedQuotaWindows(): Promise<QuotaWindow[]> {
   const client = await getTelemetryClient();
   // Bounded to the retention window and served by idx_api_log_path_ts — this used to be an
   // unbounded scan on an unindexed predicate, on the page whose subject is read cost.
+  // The read starts at the first quota-day start inside the retention, so the day the cutoff
+  // falls in is left out rather than listed with only its later calls (a low "banned at N";
+  // finding 70117-3). Reading that day from its start would not make it whole: a prune at any
+  // hour has deleted rows up to 30 days before it, which can be past that day's start.
+  const cutoff = Date.now() - API_LOG_TTL_MS;
+  const firstWholeDay =
+    RP_QUOTA_ANCHOR_MS + Math.ceil((cutoff - RP_QUOTA_ANCHOR_MS) / RP_QUOTA_DAY_MS) * RP_QUOTA_DAY_MS;
   const res = await client.execute({
     sql: `SELECT ts, status, retry_after, COALESCE(source, 'untagged') AS source
-          FROM api_log WHERE path = ? AND ts > ? ORDER BY ts`,
-    args: [RP_QUOTA_PATH, Date.now() - API_LOG_TTL_MS],
+          FROM api_log WHERE path = ? AND ts >= ? ORDER BY ts`,
+    args: [RP_QUOTA_PATH, firstWholeDay],
   });
   const rows = plainRows(res.rows) as {
     ts: number;
@@ -4098,12 +4683,14 @@ export async function getRecentlyPlayedQuotaWindows(): Promise<QuotaWindow[]> {
     }));
 }
 
+const pruneApiLogStatement = (): InStatement => ({
+  sql: `DELETE FROM api_log WHERE ts < ?`,
+  args: [Date.now() - API_LOG_TTL_MS],
+});
+
 export async function pruneApiLog(): Promise<void> {
   const client = await getTelemetryClient();
-  await client.execute({
-    sql: `DELETE FROM api_log WHERE ts < ?`,
-    args: [Date.now() - API_LOG_TTL_MS],
-  });
+  await client.execute(pruneApiLogStatement());
 }
 
 /** client_metrics had NO prune at all — unbounded growth with only the last 7 days ever
@@ -4144,10 +4731,11 @@ export async function getApiLogSummary(): Promise<{
 // ── The read-cost ledger (`usage_ledger`) ───────────────────────────────────────────────
 // Continuous attribution for read cost. It was built against a metered quota — Turso reports
 // ONE counter per organization and cannot say which read path spent it, which is how a month of
-// burn went unattributed (docs/READ_QUOTA.md). The self-hosted store meters nothing, so the
-// ledger is now an efficiency instrument rather than a quota defence: it is the only thing that
-// says which path a regression came from, and it is what the Turso fallback would need on day
-// one. So every named read path records what it MODELS itself
+// burn went unattributed (docs/READ_QUOTA.md). While the store was self-hosted (2026-08-08 to
+// 2026-10-16) it metered nothing, so the ledger was an efficiency instrument rather than a
+// quota defence: it is the only thing that says which path a regression came from, and it is
+// what the Turso fallback would need on day one. Since the 2026-10-16 move to Turso `lazyboy`
+// it is a quota defence again as well. So every named read path records what it MODELS itself
 // to cost as it runs — src/lib/read-costs.ts owns the model — and /api/cron/usage-check
 // diffs a day's total against the platform counter, writing the platform number and the
 // unexplained residual back into this same table.
@@ -4158,8 +4746,9 @@ export async function getApiLogSummary(): Promise<{
 // continuously, which is the exact cost the marker exists to avoid.
 //
 // IT MUST NEVER BREAK OR SLOW THE THING IT MEASURES. ledgerAdd swallows every error and
-// every call site fires it with `void`, off the awaited path (the same contract as
-// logSpotifyRequest). A missing attribution row is a hole in a diagnostic; an attribution
+// every call site runs it after the response, `afterResponse(() => ledgerAdd(...))`, off the
+// awaited path (the same contract as logSpotifyRequest; a bare `void` insert is lost when
+// Vercel suspends the function, src/lib/after-response.ts). A missing attribution row is a hole in a diagnostic; an attribution
 // row that throws, or that adds a round trip to a render, is an outage caused by the
 // instrument. Where a call site already runs a `client.batch` write the ledger deliberately
 // stays OUT of that batch: saving one round trip is not worth a ledger failure being able
@@ -4179,11 +4768,10 @@ function utcDay(at: number = Date.now()): string {
 }
 
 /** Charge one call of `reader` its modeled row cost against today (UTC). Fire-and-forget:
- *  callers use `void ledgerAdd(...)`, and this never rejects. */
+ *  callers use `afterResponse(() => ledgerAdd(...))`, and this never rejects. */
 export async function ledgerAdd(reader: string, modeledRows: number): Promise<void> {
   try {
-    const client = await getTelemetryClient();
-    await client.execute({
+    const stmt: InStatement = {
       sql: `INSERT INTO usage_ledger (day, reader, calls, modeled_rows)
             VALUES (:day, :reader, 1, :rows)
             ON CONFLICT(day, reader) DO UPDATE SET
@@ -4192,7 +4780,11 @@ export async function ledgerAdd(reader: string, modeledRows: number): Promise<vo
       // `|| 0` also normalises a NaN cost — a broken model term must not write a NULL-ish
       // row that then poisons the day's SUM.
       args: { day: utcDay(), reader, rows: Math.round(modeledRows) || 0 },
-    });
+    };
+    // Inside a metered request the row rides the meter's flush (lane 71734 R2).
+    if (deferTelemetry(stmt)) return;
+    const client = await getTelemetryClient();
+    await client.execute(stmt);
   } catch {
     /* attribution must never break its caller */
   }
@@ -4249,22 +4841,41 @@ export async function ledgerDayModeledTotal(day: string): Promise<number> {
 // after() (request-meter.ts) and REJECTS on failure, so the meter keeps the counts for its
 // next flush; the reads are the daily chores', /usage's and the health check's.
 
-/** One flush: every pending (day, route, user) added to what is stored, in one batch. */
-export async function meterFlush(rows: MeterSample[]): Promise<void> {
+/** One flush: every pending (day, route, user) added to what is stored, and `queued`, the
+ *  telemetry rows that rode this flush (budget/telemetry-queue.ts), in one batch. */
+export async function meterFlush(rows: MeterSample[], queued: InStatement[] = []): Promise<void> {
   const client = await getTelemetryClient();
   const at = Date.now();
   await client.batch(
-    rows.map((r) => ({
-      sql: `INSERT INTO cpu_meter (day, route, user_id, invocations, cpu_us, wall_ms, bytes, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(day, route, user_id) DO UPDATE SET
-              invocations = invocations + excluded.invocations,
-              cpu_us = cpu_us + excluded.cpu_us,
-              wall_ms = wall_ms + excluded.wall_ms,
-              bytes = bytes + excluded.bytes,
-              updated_at = excluded.updated_at`,
-      args: [r.day, r.route, r.uid, r.invocations, Math.round(r.cpuUs), Math.round(r.wallMs), Math.round(r.bytes), at],
-    })),
+    [
+      ...rows.map((r) => ({
+        sql: `INSERT INTO cpu_meter (day, route, user_id, invocations, cpu_us, wall_ms, bytes, updated_at, steps, harvests, rescans)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(day, route, user_id) DO UPDATE SET
+                invocations = invocations + excluded.invocations,
+                cpu_us = cpu_us + excluded.cpu_us,
+                wall_ms = wall_ms + excluded.wall_ms,
+                bytes = bytes + excluded.bytes,
+                updated_at = excluded.updated_at,
+                steps = steps + excluded.steps,
+                harvests = harvests + excluded.harvests,
+                rescans = rescans + excluded.rescans`,
+        args: [
+          r.day,
+          r.route,
+          r.uid,
+          r.invocations,
+          Math.round(r.cpuUs),
+          Math.round(r.wallMs),
+          Math.round(r.bytes),
+          at,
+          r.steps ?? 0,
+          r.harvests ?? 0,
+          r.rescans ?? 0,
+        ],
+      })),
+      ...queued,
+    ],
     "write",
   );
 }
@@ -4322,13 +4933,50 @@ export async function readBudgetDay(): Promise<BudgetDayRow[]> {
   return plainRows(res.rows) as unknown as BudgetDayRow[];
 }
 
-// The linear terms in the cost model need the store's size. It comes from the cached
-// all-time stats (one indexed meta key), memoized briefly so attribution doesn't add a round
-// trip to every instrumented call, and falling back to read-costs.ts's calibration size when
-// the cache is cold — a modeled cost must never block on a scan to learn how big a table is.
+/** One day's per-database readings (budget/db-usage.ts), replacing an earlier run's. */
+export async function recordDbReadings(rows: (DbReading & { at: number })[]): Promise<void> {
+  if (rows.length === 0) return;
+  const client = await getTelemetryClient();
+  await client.batch(
+    rows.map((r) => ({
+      sql: `INSERT OR REPLACE INTO budget_db_days (day, db, user_id, rows_read, rows_written, at)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      args: [r.day, r.db, r.uid, r.rows_read, r.rows_written, r.at],
+    })),
+    "write",
+  );
+}
+
+/** The per-database readings of the UTC days `fromDay` through `toDay`. */
+export async function readDbReadings(fromDay: string, toDay: string): Promise<DbReading[]> {
+  const client = await getTelemetryClient();
+  const res = await client.execute({
+    sql: `SELECT day, db, user_id, rows_read, rows_written FROM budget_db_days
+          WHERE day >= ? AND day <= ? ORDER BY day, db`,
+    args: [fromDay, toDay],
+  });
+  return res.rows.map((r) => ({
+    day: String(r.day),
+    db: String(r.db),
+    uid: r.user_id == null ? null : String(r.user_id),
+    rows_read: Number(r.rows_read),
+    rows_written: Number(r.rows_written),
+  }));
+}
+
+// The linear terms in the cost model need the store's size: the plays table's ROW count,
+// skipped and backfill rows included, because every scan they model reads those rows too
+// (finding 70146-1). The once-a-day context pass counts it into meta `plays_rows`
+// (countPlaysRows); the lookup reads that key and the cached all-time stats in one indexed
+// statement (two meta rows), memoized briefly so attribution doesn't add a round trip to
+// every instrumented call. Before the first daily count it falls back to the all-time play
+// count (which leaves out skips and backfill, so it reads low), then to read-costs.ts's
+// calibration size — a modeled cost must never block on a scan to learn how big a table is.
 const STORE_SIZE_MEMO_MS = 60_000;
+const PLAYS_ROWS_KEY = "plays_rows";
 // Per (uid, db_name): each user's history has its own size.
-const storeSizeMemo = new Map<string, { at: number; plays: number }>();
+// `tracks` is the all-time stats' unique tracks when the lookup read them (modeledPlaysPerTrack).
+const storeSizeMemo = new Map<string, { at: number; plays: number; tracks?: number }>();
 
 async function modeledPlaysCount(u: UserDb): Promise<number> {
   const key = openKey(u.uid, u.dbName);
@@ -4337,37 +4985,83 @@ async function modeledPlaysCount(u: UserDb): Promise<number> {
     return memo.plays;
   }
   let plays: number = CALIBRATION.plays;
+  let tracks: number | undefined;
   try {
-    const v = await getMeta(u, "alltime_stats");
-    if (v) {
-      const n = Number((JSON.parse(v) as AllTimeStats).plays);
-      if (n > 0) plays = n;
-    }
+    const client = await u.client();
+    const res = await client.execute({
+      sql: "SELECT key, value FROM meta WHERE key IN (?, 'alltime_stats')",
+      args: [PLAYS_ROWS_KEY],
+    });
+    const value = (k: string) => res.rows.find((r) => String(r.key) === k)?.value;
+    const counts = value(PLAYS_ROWS_KEY);
+    const stats = value("alltime_stats");
+    const parsed = stats ? (JSON.parse(String(stats)) as AllTimeStats) : null;
+    const counted = parsed ? Number(parsed.plays) : 0;
+    tracks = parsed ? Number(parsed.uniqueTracks) : undefined;
+    // A counted size wins even at 0; only a store never counted falls back (finding 70201-2).
+    if (counts != null) plays = Number(counts);
+    else if (counted > 0) plays = counted;
+    else return plays;
   } catch {
-    /* keep the calibration default */
+    return plays; /* keep the calibration default */
   }
-  storeSizeMemo.set(key, { at: Date.now(), plays });
+  // Only a size the store gave is memoized: the calibration fallback is not one, and the
+  // all-time recompute's own charge looks the size up while that recompute is still writing
+  // `alltime_stats` (lane 70200), so memoizing the fallback would size every linear charge of
+  // the next minute off the calibration store.
+  storeSizeMemo.set(key, { at: Date.now(), plays, tracks });
   return plays;
 }
 
+/** Plays rows per unique track, for the day read's `source` term (finding 70146-4): each
+ *  song's subquery reads all of that song's plays, modeled at the store's average. 1 (one play
+ *  a song, the old "once per output row") when the all-time stats were not read. */
+async function modeledPlaysPerTrack(u: UserDb): Promise<number> {
+  const plays = await modeledPlaysCount(u);
+  const tracks = storeSizeMemo.get(openKey(u.uid, u.dbName))?.tracks ?? 0;
+  return tracks > 0 ? plays / tracks : 1;
+}
+
 /** Share of plays carrying a playback context, from the calibration store (6,951 / 7,194).
- *  Used to size the `contexts` probe half of the daily full pass. */
+ *  Sizes the `contexts` probe half of the daily full pass only when its row count failed. */
 const CONTEXTED_PLAY_FRACTION = CALIBRATION.contextedPlays / CALIBRATION.plays;
+
+/** The daily pass's row count: every plays row and the ones carrying a context, in one
+ *  statement. Stores the count for modeledPlaysCount and charges the pass (its scan, its
+ *  contexts probes, the count's own rows) at the exact sizes; a failed count charges the pass
+ *  at the modeled size instead. Never rejects. */
+async function countPlaysRows(u: UserDb): Promise<void> {
+  let charge: number;
+  try {
+    const client = await u.client();
+    const res = await client.execute(
+      "SELECT COUNT(*) AS n, COUNT(context_uri) AS contexted FROM plays",
+    );
+    const n = Number(res.rows[0]?.n ?? 0);
+    const contexted = Number(res.rows[0]?.contexted ?? 0);
+    charge = contextsFullPassRows(n, contexted) + playsRowCountRows(n);
+    // 0 too: an empty store's size is 0, not the calibration's (finding 70201-2).
+    const k = openKey(u.uid, u.dbName);
+    storeSizeMemo.set(k, { at: Date.now(), plays: n, tracks: storeSizeMemo.get(k)?.tracks });
+    await setMeta(u, PLAYS_ROWS_KEY, String(n)).catch(() => {});
+  } catch {
+    const plays = await modeledPlaysCount(u);
+    charge = contextsFullPassRows(plays, Math.round(plays * CONTEXTED_PLAY_FRACTION));
+  }
+  await ledgerAdd("contexts_full_pass", charge);
+}
 
 /** Ledger a cost that is LINEAR in history size, resolving the size off the awaited path so
  *  the caller pays nothing for it. Not async on purpose: the whole chain, including the
  *  size lookup, hangs off the returned-and-discarded promise. */
 function ledgerAddLinear(u: UserDb, reader: string, cost: (plays: number) => number): void {
-  void modeledPlaysCount(u)
-    .then((plays) => ledgerAdd(reader, cost(plays)))
-    .catch(() => {
-      /* attribution must never break its caller */
-    });
+  afterResponse(() => modeledPlaysCount(u).then((plays) => ledgerAdd(reader, cost(plays))));
 }
 
 /** Ledger one whole sync call under `reader`, picking the steady or landed-play cost from
- *  what the sync actually inserted. Async only because the landed cost is linear in history
- *  size; every call site fires it with `void`, and it never rejects.
+ *  what the sync actually inserted. Async so every call site can hand it to afterResponse()
+ *  (the landed cost was linear in history size until the all-time recompute's term moved into
+ *  its own read, lane 70200), and it never rejects.
  *
  *  `extraRows` is for a caller that does bounded reads of its own on top of the sync
  *  (refreshHistoryAction's head/delta check). Reads that have their OWN reader — the strip,
@@ -4378,8 +5072,7 @@ async function ledgerSyncCall(u: UserDb,
   extraRows = 0,
 ): Promise<void> {
   try {
-    const rows =
-      added > 0 ? landedSyncTickRows() : STEADY_SYNC_TICK_ROWS;
+    const rows = added > 0 ? landedSyncTickRows() : STEADY_SYNC_TICK_ROWS;
     await ledgerAdd(reader, rows + extraRows);
   } catch {
     /* attribution must never break its caller */
@@ -4435,8 +5128,9 @@ export type ClientMetricsPage = {
  *  usage page reads across — a row per open, a column per part. */
 export type PageOpen = {
   page: string;
-  /** The beacon's arrival, so within ~10s of the open itself (metrics-client.ts flushes on a
-   *  timer and on pagehide). Exact enough to find "the slow one at 3:41pm", which is its job. */
+  /** The ts of the open's first row: the browser's observation time of its pageview since T1.8
+   *  (metrics-client.ts stamps each event's `at`); an old client's row carries the beacon's
+   *  arrival instead. Exact enough to find "the slow one at 3:41pm", which is its job. */
   at: string;
   /** `load` = the browser fetched the document; `nav` = an in-app link. Decided by whether the
    *  web vitals filed against it, which only happens for the view the document loaded. */
@@ -4450,8 +5144,11 @@ export type PageOpen = {
 };
 
 /** One thrown error, verbatim: what the browser said, where, when. An error count alone is
- *  not interpretable — the message is the whole diagnosis. */
-export type ClientError = { at: string; page: string; message: string };
+ *  not interpretable — the message is the whole diagnosis. `kind` is who wrote the row:
+ *  `server` = instrumentation.ts's `server-error`, `client` = a browser's `js-error`. A client
+ *  can send any page and message, so the event name is the only thing that tells a server
+ *  path's js-error from the server's own row (finding 8136-1). */
+export type ClientError = { at: string; page: string; message: string; kind: "client" | "server" };
 
 export type ClientLoadSpeed = { pages: ClientMetricsPage[]; opens: PageOpen[]; errors: ClientError[] };
 
@@ -4542,8 +5239,9 @@ export async function getClientLoadSpeed(adminUid: string): Promise<ClientLoadSp
     { views: number; errors: number; visits: number[]; samples: Map<string, number[]> }
   >();
   // One entry per view, keyed by session + the view id metrics-client.ts stamped on every row
-  // of that view. `seq` is the row id it was last seen at — the only reliable ordering, since
-  // every row of one beacon shares a `ts`.
+  // of that view. The list is ordered by `at`, the open's first row's observation time; `seq`,
+  // the row id it was last seen at, breaks ties (an old client's beacon gave every row one
+  // arrival `ts`). Ordering by `seq` alone listed a long-held tab by when it closed.
   const opens = new Map<string, PageOpen & { seq: number }>();
   const errors: ClientError[] = [];
   for (const row of res.rows) {
@@ -4555,11 +5253,17 @@ export async function getClientLoadSpeed(adminUid: string): Promise<ClientLoadSp
     if (!friend && (event === "js-error" || event === "server-error") && meta) {
       // server-error rows (instrumentation.ts) were written and surfaced NOWHERE — the
       // digest-decoding they exist for never reached /usage (audit 2026-08-19, T2.16).
-      errors.push({ at: String(row.ts ?? ""), page, message: meta });
+      errors.push({
+        at: String(row.ts ?? ""),
+        page,
+        message: meta,
+        kind: event === "server-error" ? "server" : "client",
+      });
     }
     // Server rows carry raw request paths and no view id; letting them fall through minted
-    // blank all-dashes page rows in the per-page table. They exist for the errors list only.
-    if (event === "server-error") continue;
+    // blank all-dashes page rows in the per-page table. server-error rows exist for the errors
+    // list only; isolation rows (page "server") are the health check's (finding 70118-1).
+    if (SERVER_ONLY_EVENTS.has(event)) continue;
     const value = row.value === null ? null : Number(row.value);
     const finite = value !== null && Number.isFinite(value);
 
@@ -4618,7 +5322,9 @@ export async function getClientLoadSpeed(adminUid: string): Promise<ClientLoadSp
   // Playlists off the list entirely on a day spent on Home.
   const perPage = new Map<string, number>();
   const recent: PageOpen[] = [];
-  for (const open of [...opens.values()].sort((a, b) => b.seq - a.seq)) {
+  for (const open of [...opens.values()].sort(
+    (a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : b.seq - a.seq),
+  )) {
     if (!open.page) continue;
     const n = perPage.get(open.page) ?? 0;
     if (n >= OPENS_PER_PAGE) continue;
@@ -4696,7 +5402,7 @@ async function benchStore(u: UserDb, store: "core" | "telemetry"): Promise<Bench
   if (store === "telemetry") {
     return {
       store,
-      host: storeHost(separateTelemetry ? telemetryUrl! : url),
+      host: storeHost(separateTelemetry ? telemetryUrl : url),
       probes: {
         // Each under the telemetry fetch's own 4 s single attempt.
         select1: await benchProbe(10, async () => (await getTelemetryClient()).execute("SELECT 1")),
@@ -4730,8 +5436,8 @@ const USER_FNS = {
   acquireLock,
   benchStore,
   checkPlayedAtConvention,
+  claimLibraryScan,
   clearSpotifyTokens,
-  deletePlaylistFromDb,
   findTrackWithPlaylists,
   getAllTimePlays,
   getAllTimeStats,
@@ -4739,6 +5445,7 @@ const USER_FNS = {
   getCleanBackupPref,
   getContextName,
   getContextsFullCheckAt,
+  getCurrentHomePayload,
   getDailyStats,
   getHistoryIndex,
   getHistoryIndexVersion,
@@ -4750,11 +5457,11 @@ const USER_FNS = {
   getLibraryIndexVersion,
   getLibrarySyncedAt,
   getLibraryTracks,
+  getLikedFill,
   getLikedSignals,
   getMeId,
   getPlaylistSnapshot,
   getPlaylistSnapshots,
-  getPlaylistsSyncedAt,
   getPlaylistTrackOrder,
   getPlaylistTracks,
   getPlaysByDay,
@@ -4765,9 +5472,11 @@ const USER_FNS = {
   getUniqueSongCount,
   getUserTz,
   getUserTzOffset,
-  hasHomePayload,
   hasPlaysBeforeDay,
+  hasHomePayload,
+  homePayloadCurrent,
   ledgerSyncCall,
+  markHomePayloadStale,
   maybeRecomputeAllTimeStats,
   playedTracksInContext,
   readHistorySegment,
@@ -4778,7 +5487,10 @@ const USER_FNS = {
   recomputeUniqueSongCount,
   recordContexts,
   recordPlays,
+  refreshAfterDurationArrivals,
+  releaseLibraryScan,
   releaseLock,
+  renewLibraryScan,
   removeCachedPlaylistTrack,
   searchHistory,
   setContextsFullCheckAt,
@@ -4789,6 +5501,7 @@ const USER_FNS = {
   setUserTzOffset,
   storePlaylists,
   storePlaylistTracks,
+  storeLikedFillPage,
   storeSavedDiff,
   storeSavedTracks,
   unresolvedContextUris,

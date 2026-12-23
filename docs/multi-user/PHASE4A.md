@@ -45,6 +45,9 @@ Numbered as the brief's items.
    as the rulings change it and the form; with a request cookie it shows only where that request stands; under
    `SIGNUPS=owner` it shows the closed notice and no form. `POST /api/join` stores and sets the request cookie;
    `GET /api/join/link?t=` is the join link. `src/lib/terms.ts` holds the terms version both legal pages show.
+   [Lane 72094, Dec 21, 2026, not deployed: `/join` redirects to `/`, which holds the form (a name and the
+   account's e-mail, no terms box) and the request's state after Spotify's 403 (`/?from=spotify`) or with a
+   request cookie; `src/lib/pending-request.ts`, SECURITY.md's note of the same date.]
 2. **`scripts/invite.mjs`** `--list` (refuses inside a Claude Code session, since it prints e-mails), `--approve
    <request>` (refuses at five places held; reserves the uid as `provisioning` in one transaction with the
    request's link; creates `lb-u-<uid>` in group `default`, applies `src/lib/user-schema.ts` and the four meta keys,
@@ -52,6 +55,14 @@ Numbered as the brief's items.
    Management reminder; on an approved request, a new link), `--revoke <uid>`, `--decline <request>`. A crash
    leaves a `provisioning` row that `--approve` resumes and `--revoke` removes. Platform token from the Keychain
    item `lazyboy-turso-platform` (`scripts/turso-mac.mjs`), never printed. The 14-day expiry is a daily chore.
+   [Lane 71770, Dec 19, 2026: `invite.mjs` no longer imports `turso-mac.mjs` or anything in `src/`. It carries
+   copies of the user schema, the join-token hash and the withdrawal's statements, which
+   `tests/lane71770-invite-standalone.test.ts` holds equal to `src/lib/user-schema.ts`, `request-cookie.ts` and `deletion.ts`,
+   and it refuses an app database whose `schema_version` is not the one its SQL is written for (2; 5 from land/71758, whose app schema steps 3-5 it follows). Its
+   `--revoke` runs deletion.ts's guard and hold, restores included (land/71758). It talks
+   to Turso through `@libsql/client` when the checkout has it and through its own Hrana HTTP client when it does
+   not. `--env <file>` takes the platform token from a `vercel env pull --environment=production` file outside
+   the repo, the Keychain's when the file has none; `--dry-run` writes nothing.]
 3. **The claim.** `app-db.ts claimInvite`: PLAN §5.1's compare-and-set, keyed on the request the signed cookie
    names: `invited`, no `account_id`, not the admin, under 14 days, request `approved`; binds `account_id` and the
    real Spotify id, copies the terms accepted, marks the request `claimed`, in one transaction.
@@ -71,9 +82,24 @@ Numbered as the brief's items.
 6. **The deletion job.** `src/lib/deletion.ts` holds the steps and their statements as data, so the runtime
    (`deletion-runtime.ts`: `app-db.ts execDeletionStatements`, which runs only those statements;
    `turso-platform.ts`, the one reader of `TURSO_PLATFORM_TOKEN` in `src/`; `telemetry-lifecycle.ts`) and
-   `user.mjs` run the same SQL. Refusals first: the admin, a row not naming `lb-u-<uid>`, a database whose
-   `owner_uid` is not that uid (an empty one included). Step 1 is a compare-and-set to `deleting` with epoch + 1,
-   and the queue, token, lock and request rows deleted only once that landed; 2 destroys; 3 deletes the uid's
+   `user.mjs` run the same SQL. Refusals first: the admin, a row not naming `lb-u-<uid>` or a restore's
+   `lb-u-<uid>-r<N>`, the named database unless its `owner_uid` is that uid (an empty one included), another of
+   the uid's whose `owner_uid` names someone else. Both runners look a database up alike: only a 404 is no
+   database, and any other answer without the database throws (`turso-mac.mjs` `database()` as
+   `turso-platform.ts` `userDatabaseOwner`). Both read an owner with `readOwner`: none (no row, NULL, no `meta`
+   table) is empty, any other failed read throws. A failed list or owner read on a row step 1 has not
+   moved answers `pending: check`, changes nothing and records a `deletion-stalled` event for the health check
+   (cleared by step 1 if not yet reported); Disconnect then tells the person to try again (`account.ts`
+   `disconnectError`), and `user.mjs` says nothing changed. Step 1 is a compare-and-set to `deleting` with epoch + 1,
+   and the queue, token, lock and request rows deleted only once that landed; 2 destroys every database of the
+   uid's: it and `lb-u-<uid>` (the original a restore left included; PLAN §12.5) looked up by name whatever the
+   list says, any other found in Turso's list, where both clients throw on an entry
+   without a `Name` and a list leaving out the row's own database or the original while Turso has it fails the
+   check, as a failed list does, the next run of a deletion stopped after the row's own and before the
+   original included; the others go first and the row's own and the original last, so a run stopped on any
+   DELETE, a copy's included, leaves one of those two and the next run waits the same way (a 200 list naming
+   those two is believed about any other copy, which is then left, and so is a later 200 list without it once
+   a run that believed one has destroyed those two, PLAN §12.3 step 2); 3 deletes the uid's
    telemetry rows and appends one lifecycle line, once (`app_meta deleted_telemetry:<uid>`); 4 is nothing to wait
    for (friends are never backed up); 5 waits out the 50-s lease window, deletes again, asserts nothing remains,
    and leaves `deleted` with uid, account_id, status and status_at. Every step resumes; a retry never resets the
@@ -229,6 +255,13 @@ the hour after is green again.
   `deleted`), one open request per address, and no cookie for a duplicate (a known address must not hand out a
   capability). A stranger can fill the 8 waiting places in about two hours; `--decline` clears them and pending
   requests expire after 14 days.
+  Dec 19, lane 71760 (71724 F2, F3): one waiting request per client network as well (`requests.client_key`,
+  app schema step 3 on its branch, step 5 on converge), so filling the 8 places takes 8 networks. A duplicate
+  still gets no cookie for its request, but it now gets a decoy cookie that names no request, so its answer
+  matches a new address's and the form no longer tells a stranger who has asked; the decoy is no capability
+  (the claim finds nothing). A spent limit (places, waiting, the hour's five) answers before `duplicate`, so
+  once it is spent every address gets the same answer (lane 71766, finding 71723-1); each address probed while
+  no limit is spent that has no open request is stored and counts against the limits.
 - **The request cookie lasts two days**; the join link 14 (the invite's life) and can be opened again.
 - **Disconnect's word is "disconnect"**, not the display name PLAN §5.4 suggests: display names can hold
   characters a keyboard does not type easily, and the word's job is to make the act deliberate.

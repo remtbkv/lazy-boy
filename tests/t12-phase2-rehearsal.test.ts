@@ -35,8 +35,9 @@ import { readIdentity } from "@/lib/identity-read";
 import { createTokenCore } from "@/lib/token-core";
 import { appTokenStore } from "@/lib/token-store-app";
 import { withAdminTokenMove, type Plaintext } from "@/lib/token-move";
-// @ts-expect-error -- a plain-Node script with no type declarations
-import { main } from "../scripts/phase2-app-db.mjs";
+import { main as phase2Main } from "../scripts/phase2-app-db.mjs";
+// Loosened: the script's inferred parameter types (env: ProcessEnv) reject these tests' partial fakes.
+const main = phase2Main as (...args: unknown[]) => ReturnType<typeof phase2Main>;
 import { play, rawClient } from "./adversarial/helpers";
 import { ownerStore } from "./owner-store";
 import { scriptedSpotify } from "./isolation/harness";

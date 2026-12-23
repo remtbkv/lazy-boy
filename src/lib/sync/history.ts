@@ -1,4 +1,6 @@
 import "server-only";
+import { currentMode } from "@/lib/budget/mode";
+import { HOME_PAYLOAD_ON_READ } from "@/lib/budget/modes";
 import { spotifyClient } from "@/lib/spotify";
 import { type PlayRecord, type ContextRecord, type UserStore } from "@/lib/db";
 
@@ -15,7 +17,8 @@ type RecentPlay = Awaited<ReturnType<Spotify["recentlyPlayed"]>>[number];
  *  user's store, after its Spotify call, which the cron's step makes (multi-user PLAN §7.2
  *  step 3; sync/tick-deps.ts). The plays have natural keys and are safe to repeat; their
  *  playback contexts (playlist/album names) are resolved with the user's own client; the Home
- *  payload is rebuilt. recordPlays() stamps `last_sync`. The step honours the bucket's
+ *  payload is rebuilt (in economy and freeze, marked stale for Home's load to rebuild).
+ *  recordPlays() stamps `last_sync`. The step honours the bucket's
  *  cooldown before it calls (step.ts), so nothing here reads one. Returns the plays added. */
 export async function recordRecentPlays(sp: Spotify, store: UserStore, recent: RecentPlay[]): Promise<number> {
   const rows: PlayRecord[] = recent.map((r) => ({
@@ -80,13 +83,27 @@ export async function recordRecentPlays(sp: Spotify, store: UserStore, recent: R
   // would mean two places to keep in step and one of them eventually missed.
   // Rebuilt when plays landed (the stored payload is now wrong) and when the row is simply
   // absent — a store nothing has synced into yet, or the first tick after a deploy that moved
-  // the payload's shape. A steady tick (nothing new, row present) pays one indexed meta read
-  // and no writes. AFTER recordContexts so newly resolved names are in the payload's "From".
+  // the payload's shape — and when it is older than the newest stored play: a call cut off
+  // after recordPlays committed (a store error below it, or a failed rebuild) leaves plays the
+  // payload lacks, and its rerun inserts nothing (finding 7994-2). Also rebuilt when this tick
+  // resolved a context name (a name that failed transiently on its play's own tick and resolves
+  // on one that lands nothing, finding 70114-4; a null name changes nothing shown), and when the
+  // payload was bucketed with another offset than a rebuild would use (finding 70115-3, inside
+  // homePayloadCurrent). A steady tick (nothing new, payload current) pays one statement (the
+  // meta row, MAX(plays.id) and the stored offset's meta row) and no writes.
+  // AFTER recordContexts so newly resolved names are in the payload's "From".
   // Never fatal: the payload is a cache Home computes inline when it's missing, and a
   // scheduler that gets a 500 here would eventually disable itself over a failure that cost
   // nothing.
+  // In economy and freeze (modes.ts HOME_PAYLOAD_ON_READ) a landing only marks a stored payload
+  // stale, one meta write, and Home's next load rebuilds it (db.ts getCurrentHomePayload): a
+  // rebuild per visit after listening instead of one per harvest (lane 71738 row 5). An absent
+  // payload is still built here.
   try {
-    if (added > 0 || !(await store.hasHomePayload())) await store.rebuildHomePayload();
+    const onRead = added > 0 && HOME_PAYLOAD_ON_READ[await currentMode()];
+    if (onRead && (await store.hasHomePayload())) await store.markHomePayloadStale();
+    else if (added > 0 || resolved.some((r) => r.name !== null) || !(await store.homePayloadCurrent()))
+      await store.rebuildHomePayload();
   } catch (e) {
     console.error("[home-payload] rebuild after sync failed", e);
   }

@@ -5,12 +5,14 @@
 //
 // `v1.<request id>.<expires, epoch s>.<mac>`, the mac an HMAC-SHA256 under a key derived from
 // AUTH_SECRET for this purpose alone, so a cookie cannot be made, re-pointed at another request or
-// extended without the deployment's secret. It is a bearer of one request for two days; the claim
-// it enables is single-use (app-db.ts claimInvite's compare-and-set).
-import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
+// extended without the deployment's secret. It is a bearer of one request for 14 days, the life of
+// a waiting request and of an unclaimed invite (app-db.ts INVITE_TTL_MS), so the waiting page works
+// for the request's whole life (lane 71715 §5 item 5); the claim it enables is single-use (app-db.ts
+// claimInvite's compare-and-set), and only for an account Rem added in User Management.
+import { createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const REQUEST_COOKIE = "lb-request";
-export const REQUEST_COOKIE_TTL_S = 2 * 86_400;
+export const REQUEST_COOKIE_TTL_S = 14 * 86_400;
 const ID_RE = /^[a-z2-7]{12}$/;
 
 function mac(secret: string, body: string): string {
@@ -18,11 +20,43 @@ function mac(secret: string, body: string): string {
   return createHmac("sha256", key).update(body).digest("base64url");
 }
 
+const expiresS = (nowMs: number) => Math.floor(nowMs / 1000) + REQUEST_COOKIE_TTL_S;
+
 export function signRequestCookie(requestId: string, nowMs: number, secret = process.env.AUTH_SECRET): string {
   if (!secret) throw new Error("request cookie: AUTH_SECRET is unset");
   if (!ID_RE.test(requestId)) throw new Error("request cookie: not a request id");
-  const body = `v1.${requestId}.${Math.floor(nowMs / 1000) + REQUEST_COOKIE_TTL_S}`;
+  const body = `v1.${requestId}.${expiresS(nowMs)}`;
   return `${body}.${mac(secret, body)}`;
+}
+
+// The decoy (71724 F3): the form answers an address that already has an open request as it answers
+// a new one, a cookie included, so it tells no stranger who has asked to join. A decoy's id is six
+// random characters and six of an HMAC of them and the expiry, under a key of its own: it names no
+// request (claimInvite finds nothing, as for a pending request), two decoys differ as two requests'
+// ids do, and only the deployment's secret tells it from a real id, which /join uses to show it as a
+// request that is in. A real id passes that check by chance once in 2^30.
+const B32 = "abcdefghijklmnopqrstuvwxyz234567";
+function decoyTag(nonce: string, exp: string, secret: string): string {
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "lazyboy:request-decoy:v1", 32));
+  const d = createHmac("sha256", key).update(`${nonce}.${exp}`).digest();
+  let tag = "";
+  for (let i = 0; i < 6; i++) tag += B32[d[i] & 31];
+  return tag;
+}
+
+/** The Set-Cookie value of a decoy, for the form's answer to an address already asked for. */
+export function decoyRequestCookieHeader(nowMs: number, secure: boolean): string {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error("request cookie: AUTH_SECRET is unset");
+  let nonce = "";
+  for (const b of randomBytes(6)) nonce += B32[b & 31];
+  return requestCookieHeader(nonce + decoyTag(nonce, String(expiresS(nowMs)), secret), nowMs, secure);
+}
+
+/** Whether a cookie verifyRequestCookie accepted is a decoy. */
+export function isDecoyRequestCookie(value: string, secret = process.env.AUTH_SECRET): boolean {
+  const [, id, exp] = value.split(".");
+  return Boolean(secret && id && exp) && id.slice(6) === decoyTag(id.slice(0, 6), exp, secret!);
 }
 
 /** The request id a cookie names, or null if it is unsigned, altered, expired or not ours. */

@@ -46,6 +46,12 @@ export function intersect(tracks: Track[], others: Track[]): Track[] {
   return dedupeByKey(tracks).filter((t) => otherKeys.has(keyOf(t)));
 }
 
+/** Two people's songs split three ways (Friends' compare, docs/FRIENDS.md §4): only in `mine`,
+ *  only in `theirs`, and in both (my copy). Each side deduped by key, in its own order. */
+export function diffTracks(mine: Track[], theirs: Track[]): { onlyMine: Track[]; onlyTheirs: Track[]; shared: Track[] } {
+  return { onlyMine: subtract(mine, theirs), onlyTheirs: subtract(theirs, mine), shared: intersect(mine, theirs) };
+}
+
 /**
  * Duplicate occurrences within a single list: every track after the first that shares
  * an (artist, title) with an earlier one.

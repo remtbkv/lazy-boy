@@ -349,7 +349,7 @@ check, for fidelity.
 Spotify allows five accounts on this app (§1, 01f §1.2), so 25 and 250 exist only on a
 grandfathered list or a changed policy; past five the plan sends people to their own copies, which
 share nothing and scale without limit (01f §5.2 option E, which holds). The columns below answer the
-brief anyway, because they show what binds first if the cap ever moves. Every cell is an
+brief anyway, because they show what binds first if the cap ever moves. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.] Every cell is an
 [estimate]. Users are Rem-like and app-heavy (~125 plays and ~9 hours of playback a day, Home
 visible ~3 hours), the upper bound; the plan's levers through P4 and this review's fixes to findings
 2 and 3 are applied unless a row says otherwise; the scarce bucket is read as shared, as the plan

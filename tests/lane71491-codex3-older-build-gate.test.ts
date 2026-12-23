@@ -15,6 +15,7 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { processEnv } from "./child-env";
 import { allTimeStats, isSkip, listenedMs } from "@/lib/skip-rule";
 import { ownerStore, ownerUid } from "./owner-store";
 import { play, rawClient, resetStore } from "./adversarial/helpers";
@@ -151,17 +152,14 @@ describe("71491, Codex item 3: a rollback inside the older build's all-time gate
     await olderBuildGapInsert();
     await rollForward();
     expect(stored(await chain())["tA@2026-11-10T10:05:00.000Z"], "the cut-off older build's stale value").toBe(200_000);
-    const env = { PATH: process.env.PATH!, HOME: process.env.TMPDIR ?? "/nonexistent", OWNER_UID: ownerUid(), TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL!, VERIFY_RECHECK_MS: "0" };
+    const env = processEnv({ PATH: process.env.PATH!, HOME: process.env.TMPDIR ?? "/nonexistent", OWNER_UID: ownerUid(), TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL!, VERIFY_RECHECK_MS: "0" });
     const run = (script: string) => {
       const r = spawnSync(process.execPath, [path.join(root, "scripts", script), "--user", ownerUid()], { cwd: root, encoding: "utf8", env });
       return `${r.stdout}${r.stderr}`;
     };
     const before = run("verify-derived.mjs");
     const fill = run("fill-listened-ms.mjs");
-    // [Lane 71601's port onto mu/deploy-p4a: an empty recordPlays sends no statement on this line
-    // (tests/isolation/open.test.ts T8), so the tick here is an unchanged harvest, the last play sent again,
-    // which reads alltime_dirty as main's empty tick does.]
-    await store.recordPlays([play("tW", "2026-11-10T11:00:00.000Z", 200_000)]);
+    await store.recordPlays([]);
     const after = run("verify-derived.mjs");
     if (process.env.LANE71491_OUT) {
       writeFileSync(process.env.LANE71491_OUT, `--- verify-derived before\n${before}\n--- fill-listened-ms\n${fill}\n--- verify-derived after one tick\n${after}\n`);

@@ -2,18 +2,33 @@
 // planted bug is an entry point broken the way a real one could be; observe() must call it
 // "allow" for a principal whose cell says deny or isolated, which is what makes those cells
 // fail. If a planted bug ever reads as deny, the oracle has lost its teeth.
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", async () => (await import("./authz-context")).nextHeadersMock());
 vi.mock("next/server", async (orig) => (await import("./authz-context")).nextServerMock(await orig()));
 
 import { cookies } from "next/headers";
 import { decode } from "next-auth/jwt";
-import { OWNER_UID, SECRETS, installSpotify, observe, request, type Principal } from "./authz-harness";
+import { OWNER_UID, SECRETS, dump, installSpotify, observe, request, seedRem, spotifyCalls, type Principal } from "./authz-harness";
 import { expectedObservations } from "./authz-cells";
 import { ENTRIES } from "./authz-registry";
 
 installSpotify();
+
+// 70475-6: load db.ts, make the store's first open and seed it once under this hook's own timeout, and load the
+// modules the cron-gate case imports, so no case's 15 s is spent on the cold start. Lane 70572 alone before this
+// hook (load 44-69): case 1 9.4-17.3 s, the cron-gate case 12.6-15.0 s. With it (load 105-139): the hook
+// 17.0-30.0 s, case 1 1.2-6.1 s, the cron-gate case 1.3-5.5 s. observe() reseeds per case.
+// The cron-gate case no longer sees an import-time effect, so the hook checks for one itself (70421-6).
+beforeAll(async () => {
+  await seedRem();
+  const before = await dump();
+  const calls = spotifyCalls.length;
+  await import("@/lib/auth");
+  await import("@/lib/spotify");
+  expect(await dump(), "auth or the Spotify layer wrote the store at import time").toBe(before);
+  expect(spotifyCalls.slice(calls), "auth or the Spotify layer called Spotify at import time").toEqual([]);
+}, 120_000);
 
 // Rem's store, reached the way a bug would reach it: by naming the owner with no gate.
 async function remStore() {

@@ -30,8 +30,10 @@ export interface StepStore {
   /** One harvest's plays into the user's store (natural keys, safe to repeat), their contexts
    *  resolved with the user's own client; today's syncRecentPlays after its Spotify call. */
   recordHarvest(plays: RecentPlay[], sp: Spotify): Promise<{ added: number }>;
-  /** One resumable library rescan (§7.7), committing per playlist; today's syncLibrary. */
-  rescanLibrary(sp: Spotify, deadline: number): Promise<void>;
+  /** One resumable library rescan (§7.7), committing per playlist and per Liked page; today's
+   *  syncLibrary under the user's scan lease. "done": it reached the end; "cut": the deadline
+   *  stopped it, and the next carries on; "busy": another scan held the lease, no call made. */
+  rescanLibrary(sp: Spotify, deadline: number): Promise<"done" | "cut" | "busy">;
 }
 
 /** The step's own row of the due queue: what the claim read, and the brake's counter bound to
@@ -40,11 +42,15 @@ export type StepQueue = {
   lastHarvestAt: number | null;
   quotaDay: string | null;
   rpCalls: number;
+  /** When the user's tab last pinged /api/sync (`sync_state.tab_at`); null or absent when never. */
+  tabAt?: number | null;
   countRpCall(day: string): Promise<number>;
 };
 
 export type StepContext = {
   uid: Uid;
+  /** Whether a log line may name the uid (storeFailed): the admin's only. */
+  isAdmin: boolean;
   store: StepStore;
   /** A currently valid access token for this uid, naming it (the client checks); throws
    *  NoTokenError, RefreshError, DecryptError… */
@@ -52,6 +58,11 @@ export type StepContext = {
   /** Epoch ms: no Spotify call starts after it. */
   deadline: number;
   queue: StepQueue;
+  /** No sign-in for 30 days (harvest-policy.ts dormant): no probe, the backstop alone. */
+  dormant?: boolean;
+  /** Songs friends queued for this user (docs/FRIENDS.md §6 step 3), sent with this user's own
+   *  client when the probe saw a player. Absent: none (SIGNUPS=owner, or a caller without friends). */
+  deliverHeld?: (add: (uri: string) => Promise<void>, deadline: number) => Promise<unknown>;
 };
 
 /** The tick's view, the same for every step: app-wide scalars, no user's data. */
@@ -66,7 +77,22 @@ export type StepView = {
   cooldowns: Record<string, number>;
   /** A load or a return to the tab (§7.6). */
   openApp: boolean;
+  /** Null: every step may harvest. Otherwise the tick's one harvest after a recently-played
+   *  refusal (Claim.rpProbation): true for the first step that asks, false for the rest, whose
+   *  triggers stay pending for a later tick. */
+  takeHarvest: (() => boolean) | null;
+  /** The tick's turns at a bucket whose stored cooldown lapsed lately (tick.ts reprobeTurns);
+   *  absent, every step calls when it likes. */
+  turn?: (bucket: TurnBucket) => Promise<Turn>;
 };
+
+export type TurnBucket = "player" | "recently-played";
+/** A step's turn at a bucket. `go` false: the tick's first call to it drew a 429, so this step
+ *  leaves the bucket alone, as it would a cooling one. `run` sends the call; `pass` is for a step
+ *  that took the first turn and sends nothing, so the others need not wait for it. */
+export type Turn = { go: boolean; run<T>(call: () => Promise<T>): Promise<T>; pass(): void };
+export const OPEN_TURN: Turn = { go: true, run: (call) => call(), pass: () => {} };
+const turnAt = (view: StepView, bucket: TurnBucket): Promise<Turn> => (view.turn ? view.turn(bucket) : Promise.resolve(OPEN_TURN));
 
 export class NoTokenError extends Error {
   constructor() {
@@ -134,6 +160,15 @@ function spotifyFailure(e: unknown): StepCode | null {
   return null;
 }
 
+/** What a store failure leaves in the server log (lane 71784 F4): the stage and the store's own
+ *  message, the one fact that says why a database refuses (sync_state keeps only the code). The
+ *  uid for the admin's step alone, and masked out of a friend's message (a database host holds
+ *  it): a friend's failed harvest would say when they listened (tick.ts zenbookSteps). */
+export function logStoreFailure(stage: string, uid: Uid, isAdmin: boolean, e: unknown): void {
+  const message = isAdmin ? String(e) : String(e).split(uid).join("<uid>");
+  console.error(`[step] ${stage}${isAdmin ? ` ${uid}` : ""}: ${message.slice(0, 500)}`);
+}
+
 function tokenFailure(e: unknown): StepCode {
   if (e instanceof NoTokenError) return "no-token";
   if (e instanceof RefreshError && e.terminal) return "invalid-grant";
@@ -152,7 +187,8 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   let prev: ProbeState | null;
   try {
     prev = await ctx.store.readProbe();
-  } catch {
+  } catch (e) {
+    logStoreFailure("probe read", ctx.uid, ctx.isAdmin, e);
     return outcome("store-error");
   }
 
@@ -164,10 +200,21 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   let probeFailed: StepCode | null = null;
   let obs: PlayerObservation = null;
   let cooldown: StepOutcome["cooldown"] = null;
-  if (now >= (view.cooldowns.player ?? 0)) {
+  const playerTurn = !ctx.dormant && now >= (view.cooldowns.player ?? 0) ? await turnAt(view, "player") : null;
+  if (playerTurn?.go) {
     try {
-      obs = await spotifyClient(ctx.uid, ctx.token, false, "cron-probe").resources.playerState();
+      const seen = await playerTurn.run(() =>
+        spotifyClient(ctx.uid, ctx.token, "tick", "cron-probe").resources.playerState(),
+      );
+      // Spotify lists no private-session plays (GOTCHAS "Player simulation"), so a private
+      // session reads as no active device: its first probe is a stop, whose tail harvest takes
+      // the plays before it, and its track changes fire nothing (lane 71784 F1).
+      obs = seen && !seen.privateSession ? { trackId: seen.trackId, isPlaying: seen.isPlaying, progressMs: seen.progressMs } : null;
       probeOk = true;
+      if (seen && ctx.deliverHeld) {
+        const sp = spotifyClient(ctx.uid, ctx.token, "tick", "friend-queue");
+        await ctx.deliverHeld((uri) => sp.addToQueue(uri), ctx.deadline).catch(() => {});
+      }
     } catch (e) {
       const code = spotifyFailure(e) ?? tokenFailure(e);
       if (code === "quota") cooldown = { bucket: "player", until: quotaCooldownUntil(now) };
@@ -177,14 +224,22 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   }
   const settled = (): StepCode => probeFailed ?? (cooldown ? "quota" : "ok");
 
+  // The probe write is a blind overwrite. Past the deadline the tick has released this step, and
+  // a later one may have written a newer state, so none is written then (71739 finding 2). The
+  // plays still land: they are safe to repeat.
+  const writeProbe = async (p: ProbeState) => {
+    if (Date.now() < ctx.deadline) await ctx.store.writeProbe(p);
+  };
+
   let probe = prev;
   if (probeOk) {
     const o = observe(prev, obs, now);
     probe = o.next;
     if (o.write) {
       try {
-        await ctx.store.writeProbe(probe);
-      } catch {
+        await writeProbe(probe);
+      } catch (e) {
+        logStoreFailure("probe write", ctx.uid, ctx.isAdmin, e);
         return outcome("store-error", { probe: prev, cooldown });
       }
     }
@@ -202,19 +257,33 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
     backstopMs: view.backstopMs,
     cooldownUntil: view.cooldowns["recently-played"] ?? 0,
     openApp: view.openApp,
+    tabAt: ctx.queue.tabAt,
+    dormant: ctx.dormant,
   });
   if (!trigger || Date.now() >= ctx.deadline) return outcome(settled(), { probe, cooldown });
+  // A step the probation tick does not give its one harvest leaves the bucket alone and takes no turn.
+  if (view.takeHarvest && !view.takeHarvest()) return outcome(settled(), { probe, cooldown });
+  // Before the count, so a step that waits and then leaves the bucket alone counts no call.
+  const rpTurn = await turnAt(view, "recently-played");
+  if (!rpTurn.go || Date.now() >= ctx.deadline) {
+    rpTurn.pass();
+    return outcome(settled(), { probe, cooldown });
+  }
 
   // The count first, awaited, so a lost write cannot undercount (§7.5 item 1).
   try {
     await ctx.queue.countRpCall(day);
-  } catch {
+  } catch (e) {
+    logStoreFailure("count", ctx.uid, ctx.isAdmin, e);
+    rpTurn.pass();
     return outcome("store-error", { probe, cooldown });
   }
-  const sp = spotifyClient(ctx.uid, ctx.token, false, `harvest:${trigger}`);
+  // "tick": a short rate limit answers at once as "rate-limited" (nobody's failure; the trigger
+  // stays pending for the next tick) instead of sleeping past the step's deadline (71784 F2).
+  const sp = spotifyClient(ctx.uid, ctx.token, "tick", `harvest:${trigger}`);
   let plays: RecentPlay[];
   try {
-    plays = await sp.recentlyPlayed(50);
+    plays = await rpTurn.run(() => sp.recentlyPlayed(50));
   } catch (e) {
     const code = spotifyFailure(e) ?? tokenFailure(e);
     if (code === "quota") {
@@ -226,11 +295,17 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
   try {
     ({ added } = await ctx.store.recordHarvest(plays, sp));
     if (probe) {
-      const after = afterHarvest(probe, trigger, now);
-      if (JSON.stringify(after) !== JSON.stringify(probe)) await ctx.store.writeProbe(after);
+      let after = afterHarvest(probe, trigger, now);
+      // Blind (§7.8): a harvest that landed a play shows the person listening, which the probe
+      // cannot. The blind 30-minute rule then counts its 3 hours from now, not from the last stop
+      // the probe saw, so a friend who starts listening during a ban is not left to the 2-hour
+      // backstop and its 50-play window (71739 finding 3).
+      if (!probeOk && added > 0 && after.stoppedAt !== null) after = { ...after, stoppedAt: now };
+      if (JSON.stringify(after) !== JSON.stringify(probe)) await writeProbe(after);
       probe = after;
     }
-  } catch {
+  } catch (e) {
+    logStoreFailure("harvest", ctx.uid, ctx.isAdmin, e);
     return outcome("store-error", { probe, trigger, cooldown });
   }
   return outcome(settled(), { trigger, added, harvestedAt: now, probe, cooldown });

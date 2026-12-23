@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
+import { normalizePage } from "@/lib/metrics-client";
 
 // The (app) error boundary. Three jobs beyond showing the message:
 //   • REPORT: production RSC errors reach the browser as a generic line plus a digest —
@@ -13,7 +14,7 @@ import { buttonVariants } from "@/components/ui/button";
 //   • SELF-HEAL: one guarded reload. The known transient classes both recover on retry —
 //     a stale-build server-action id after a deploy, and a first-query-of-the-morning
 //     timeout against the store over the funnel (Rem's stale-tab refresh, 2026-08-15).
-//     The 10s timestamp guard means a genuinely persistent failure reloads once, comes
+//     The 10-minute timestamp guard means a genuinely persistent failure reloads once, comes
 //     back here, and shows the real error page instead of looping.
 //   • The sign-in link, for the auth case where a reload can't help.
 export default function AppError({
@@ -29,7 +30,8 @@ export default function AppError({
       const meta = `rsc-error ${error.digest ?? "no-digest"} ${error.message}`.slice(0, 200);
       const body = JSON.stringify({
         session: "",
-        events: [{ page: location.pathname, event: "js-error", value: 1, meta }],
+        // Keyed as metrics-client keys every other row (/playlists/<id> → /playlists/[id]).
+        events: [{ page: normalizePage(location.pathname), event: "js-error", value: 1, meta }],
       });
       navigator.sendBeacon?.("/api/metrics", new Blob([body], { type: "application/json" }));
     } catch {
@@ -69,15 +71,22 @@ export default function AppError({
       <div className="mx-auto max-w-md space-y-4 py-16 text-center">
         <h2 className="text-xl font-semibold">Something went wrong</h2>
         <p className="text-sm text-muted-foreground">
+          {/* A digest means a server error, whose message production replaces with React's
+            redacted sentence about "Server Components" (70155-9): show the app's own copy
+            ("Couldn't load ... right now", playlists/[id]/page.tsx; "Try again in a moment.",
+            session.ts) and keep the digest line below. A client error has no digest and keeps
+            its message. */}
           {isAuthError
             ? "Your Spotify session expired. Please sign in again."
-            : error.message}
+            : error.digest
+              ? "Couldn't load this page right now. Try again in a moment."
+              : error.message}
         </p>
         {error.digest ? (
           <p className="font-mono text-xs text-muted-foreground/60">{error.digest}</p>
         ) : null}
-        {/* Neutral outline, matching the in-app buttons (quick-action pills) — not the green
-          primary, which we reserve for the Spotify-brand login CTA. */}
+        {/* Neutral outline, matching the in-app buttons (quick-action pills) — not the amber
+          primary, which we reserve for the login CTA. */}
         <div className="flex items-center justify-center gap-2">
           <button
             type="button"

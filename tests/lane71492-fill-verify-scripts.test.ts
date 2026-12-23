@@ -21,6 +21,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
 import { afterAll, describe, expect, it } from "vitest";
+import { processEnv } from "./child-env";
 
 const root = path.resolve(__dirname, "..");
 const scratch = mkdtempSync(path.join(tmpdir(), "lb71492-"));
@@ -88,7 +89,7 @@ function run(url: string, script: string, args: string[] = [], nodeArgs: string[
   const r = spawnSync(process.execPath, [...nodeArgs, path.join(root, "scripts", script), ...args, "--user", U], {
     cwd: root,
     encoding: "utf8",
-    env: { PATH: process.env.PATH!, HOME: scratch, OWNER_UID: U, TURSO_DATABASE_URL: url, VERIFY_RECHECK_MS: "0" },
+    env: processEnv({ PATH: process.env.PATH!, HOME: scratch, OWNER_UID: U, TURSO_DATABASE_URL: url, VERIFY_RECHECK_MS: "0" }),
   });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 }

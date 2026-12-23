@@ -295,7 +295,8 @@ describe("Home's fold gets playingAt()", () => {
       n.forEachChild(visit);
     };
     visit(sf);
-    expect(folds).toEqual([["lastPlayingRef.current", "playing", "Date.now()", "lastChangeAtRef.current", "playingAt()"]]);
+    // main's sixth argument, held (handoff.ts), rides along since the converge (lane 71710)
+    expect(folds).toEqual([["lastPlayingRef.current", "playing", "Date.now()", "lastChangeAtRef.current", "playingAt()", "held"]]);
     expect(fromContext.some((names) => names.includes("playingAt"))).toBe(true);
   });
 });

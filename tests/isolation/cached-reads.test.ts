@@ -7,6 +7,13 @@ import { createClient } from "@libsql/client";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/cache", async () => await import("../stubs/next-cache-faithful"));
+// The cache-stamp row rides afterResponse() (finding 70128-6): after() collects its callbacks the
+// way Next holds them until the response is out, and the forged-entry cases drain them first.
+const pending = vi.hoisted(() => ({ tasks: [] as (() => unknown)[] }));
+vi.mock("next/server", () => ({ after: (task: () => unknown) => void pending.tasks.push(task) }));
+async function drainAfter() {
+  while (pending.tasks.length) await Promise.all(pending.tasks.splice(0).map((t) => t()));
+}
 
 import { __cache } from "../stubs/next-cache-faithful";
 import { forUserAt, type UserStore } from "@/lib/db";
@@ -76,7 +83,8 @@ beforeAll(async () => {
   await seed(b, "B");
   await equalCounters("c-a");
   await equalCounters("c-b");
-});
+  // 70427-3: two databases seeded plus a live play each; 23-31 s alone at load 33-51 (70489), so 120 s, not search-payloads' 60 s.
+}, 120_000);
 
 describe("T2: the cached reads with equal counters", () => {
   it("the two users' versions are equal, so only the user separates their entries", async () => {
@@ -110,11 +118,13 @@ describe("T2: the cached reads with equal counters", () => {
       const bKey = __cache.keys().find((k) => k.includes(`u,${name},${B},`));
       expect(bKey).toBeTruthy();
       __cache.forge(bKey!, { o: A, v: aValue });
-      const before = (await isolationEvents()).filter((m) => m === `cache-stamp|${B}`).length;
+      // The row carries the code only, no uid (lane 71551).
+      const before = (await isolationEvents()).filter((m) => m === "cache-stamp").length;
       const served = JSON.stringify(await read(b));
       expect(served).toBe(honest);
       expect(served).not.toContain("A-only");
-      expect((await isolationEvents()).filter((m) => m === `cache-stamp|${B}`).length).toBe(before + 1);
+      await drainAfter();
+      expect((await isolationEvents()).filter((m) => m === "cache-stamp").length).toBe(before + 1);
     });
   }
 });

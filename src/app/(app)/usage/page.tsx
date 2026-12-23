@@ -166,7 +166,7 @@ function LoadStory({
               </span>
             )}
             <span className="block max-w-[11rem]">
-              <span className="block text-[11px] leading-tight text-muted-foreground">
+              <span className="block text-[11px] sm:text-[0.6875rem] leading-tight text-muted-foreground">
                 {part.label}
               </span>
               <span className="mt-0.5 block tabular-nums">
@@ -275,7 +275,7 @@ export default async function UsagePage() {
       {capture && !capture.ok && (
         <div className="mt-6 rounded-xl border border-amber-400/40 bg-amber-400/[0.06] px-4 py-3">
           <h2 className="font-mono text-sm">history capture</h2>
-          <p className="mt-1 text-sm text-amber-400/90">{captureHealthMessage(capture)}</p>
+          <p className="mt-1 text-sm text-amber-400/90">{captureHealthMessage(capture, true)}</p>
         </div>
       )}
 
@@ -360,6 +360,9 @@ export default async function UsagePage() {
               {client.errors.map((e, i) => (
                 <li key={i} className="text-xs leading-relaxed text-muted-foreground">
                   <span className="tabular-nums">{openTime(e.at, tz)}</span>
+                  {/* Only the server's own recorder writes these; a browser's js-error on a
+                      server path stays unlabeled (finding 8136-1). */}
+                  {e.kind === "server" && <span className="font-mono"> server</span>}
                   <span className="font-mono"> {e.page} </span>
                   <span className="text-destructive/80">{e.message}</span>
                 </li>
@@ -372,7 +375,7 @@ export default async function UsagePage() {
       {/* ── Spotify traffic, by source ──────────────────────────────────────────────────── */}
       {/* Who talks to Spotify and how much — the view a rate limit gets analysed from.
           Every call is tagged with its caller (api_log.source); errors = anything ≥400
-          or a network failure, 429s broken out. A week of raw rows sits in api_log for
+          or a network failure, 429s broken out. Thirty days of raw rows sit in api_log for
           deeper digging. */}
       <section className="mt-12">
         <div className="flex items-baseline justify-between border-b border-border/60 pb-1">

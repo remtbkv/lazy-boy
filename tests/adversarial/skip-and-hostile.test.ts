@@ -7,10 +7,10 @@
 //     this play's end, capped at song length" (played_at is an END stamp, C1).
 //   db.ts recomputeSkipFlags — "No predecessor, unknown duration or a clock-weird negative
 //     gap counts as not-skipped (be permissive). A play is ruled the moment it lands."
-//   db.ts:768-774 — backfill rows "are EXCLUDED from every listening counter — all-time
+//   db.ts:1313-1316 — backfill rows "are EXCLUDED from every listening counter — all-time
 //     totals, the day strip, day rows — and INCLUDED wherever a song's history/existence is
 //     the point (the search payloads, per-play history, source labels, the all-time list)."
-//   docs/LOGIC_AUDIT_2026-08-19.md:49-53 (T1.5) — `since` must not read as the sentinel.
+//   docs/LOGIC_AUDIT_2026-08-19.md:51-55 (T1.5) — `since` must not read as the sentinel.
 import { beforeEach, describe, expect, it } from "vitest";
 import { ownerStore } from "../owner-store";
 import { DAY_MS, iso, play, resetStore, verdicts } from "./helpers";
@@ -30,7 +30,8 @@ async function verdictOf(gapMs: number, durationMs: number | null): Promise<numb
 }
 
 describe("the 40% skip boundary", () => {
-  beforeEach(resetStore);
+  // 70475-15: the file's first store open, 1.7-3.8 s alone at load 76-138 (lane 70571), past the 10 s hook default in full runs.
+  beforeEach(resetStore, 60_000);
 
   it("listened exactly 40% of the song is NOT a skip (the rule is strictly <)", async () => {
     expect(await verdictOf(40_000, DUR)).toBe(0);
@@ -80,8 +81,8 @@ describe("the 40% skip boundary", () => {
   // Reading chosen for the two tests below: with two plays at the same instant the rule's
   // "previous play" is ambiguous, so the store may rule either one the zero-length listen. What
   // it may NOT do is let the answer depend on which one was handed to recordPlays first —
-  // db.ts:556-563 exists precisely so a verdict is a fact about the timeline rather than an
-  // arrival artifact, and db.ts:786-790 states the rule in terms of the timeline only.
+  // db.ts:1336-1339 and :1359 exist precisely so a verdict is a fact about the timeline rather
+  // than an arrival artifact, and db.ts:1327-1328 states the rule in terms of the timeline only.
   const tiedPair = async (first: "A" | "B") => {
     const at = iso(BASE);
     const A = play("A", at, DUR);

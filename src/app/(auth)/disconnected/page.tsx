@@ -1,8 +1,13 @@
+import { redirect } from "next/navigation";
 import { ClearUserStorage } from "@/components/clear-user-storage";
+import { auth } from "@/lib/auth";
+import { gateFromSession } from "@/lib/session-gate";
 
 // The page after Disconnect (PLAN.md §12.3 step 6): the app cannot revoke a Spotify grant, so the
-// person is told where to. No session, no reads.
-export default function DisconnectedPage() {
+// person is told where to. No reads of user data. A browser that is signed in goes to /home first,
+// as /login sends it, so its stores are not cleared (lane 71786 F8).
+export default async function DisconnectedPage() {
+  if (gateFromSession(await auth()).kind === "allowed") redirect("/home");
   return (
     <main className="flex flex-1 items-center justify-center p-6">
       <ClearUserStorage />

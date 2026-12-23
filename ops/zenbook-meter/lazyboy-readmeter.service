@@ -1,5 +1,5 @@
 [Unit]
-Description=lazyboy sqld exact rows-read/written sample (hourly, for quota sizing)
+Description=lazyboy sqld exact rows-read/written sample (every 15 minutes, for quota sizing)
 
 [Service]
 Type=oneshot

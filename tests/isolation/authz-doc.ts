@@ -18,8 +18,24 @@ function walk(dir: string): string[] {
   });
 }
 
+/** The actions the installed Auth.js dispatches, per method: the `case`s of the two switches in
+ *  @auth/core's AuthInternal (lib/index.js), GET's first. Throws when that shape changes, so an
+ *  Auth.js upgrade cannot hide an action from the census. */
+export function authActions(): Record<"GET" | "POST", string[]> {
+  const src = read("node_modules/@auth/core/lib/index.js");
+  const switches = [...src.matchAll(/switch \(action\) \{([\s\S]*?)default:/g)].map((m) =>
+    [...m[1].matchAll(/case "([\w-]+)":/g)].map((c) => c[1]),
+  );
+  if (switches.length !== 2 || src.indexOf('if (method === "GET")') > src.indexOf("switch (action)")) {
+    throw new Error("@auth/core/lib/index.js no longer has AuthInternal's GET then POST action switches: update authActions()");
+  }
+  return { GET: switches[0], POST: switches[1] };
+}
+
 /** Every entry point the code has: [id, file]. Route handlers per exported method, pages and
- *  layouts per file, server actions per exported async function of a "use server" module. */
+ *  layouts per file, server actions per exported async function of a "use server" module. The
+ *  Auth.js catch-all is one entry point per action it dispatches (`GET /api/auth/signin`), and one
+ *  entry for the file for a method Auth.js has no action list for (`PUT /api/auth/[...nextauth]`). */
 export function censusFromCode(): { id: string; file: string }[] {
   const out: { id: string; file: string }[] = [];
   for (const abs of walk(path.join(ROOT, "src/app"))) {
@@ -34,7 +50,12 @@ export function censusFromCode(): { id: string; file: string }[] {
       .join("/");
     if (base === "route.ts") {
       for (const m of src.matchAll(/^export (?:async )?function (GET|POST|PUT|PATCH|DELETE)\b/gm)) {
-        out.push({ id: `${m[1]} /${urlDir}`, file: rel });
+        if (rel.includes("[...nextauth]")) {
+          // A method Auth.js has no action list for is one entry for the file, so it needs its own row.
+          const actions = authActions()[m[1] as "GET" | "POST"];
+          if (!actions) out.push({ id: `${m[1]} /${urlDir}`, file: rel });
+          else for (const a of actions) out.push({ id: `${m[1]} /api/auth/${a}`, file: rel });
+        } else out.push({ id: `${m[1]} /${urlDir}`, file: rel });
       }
     } else if (base === "page.tsx") {
       out.push({ id: `page /${urlDir}`, file: rel });
@@ -48,21 +69,104 @@ export function censusFromCode(): { id: string; file: string }[] {
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-/** The registry entry that accounts for a code entry point (the Auth.js catch-all maps to its
- *  sub-paths by method). */
+/** The registry entry that accounts for a code entry point (an Auth.js action maps to its row,
+ *  with the provider id after it where it takes one: `GET /api/auth/callback/spotify`). */
 export function registryFor(code: { id: string; file: string }): Entry[] {
   if (code.file.includes("[...nextauth]")) {
-    const method = code.id.split(" ")[0];
-    return ENTRIES.filter((e) => e.file === code.file && e.id.startsWith(`${method} /api/auth/`));
+    return ENTRIES.filter((e) => e.file === code.file && (e.id === code.id || e.id.startsWith(`${code.id}/`)));
   }
   return ENTRIES.filter((e) => e.id === code.id);
 }
 
+/** `src` with its `//` and `/* *\/` comments blanked (newlines kept), so a call a comment names is
+ *  not read as a call (70552-3: fail()'s comment named getSpotify). Strings, template literals and
+ *  regex literals are skipped whole. */
+function stripComments(src: string): string {
+  let out = "";
+  let i = 0;
+  const blank = (s: string) => s.replace(/[^\n]/g, " ");
+  const skipQuoted = (q: string) => {
+    let j = i + 1;
+    while (j < src.length && src[j] !== q && src[j] !== "\n") j += src[j] === "\\" ? 2 : 1;
+    return j + 1;
+  };
+  const skipTemplate = (from: number): number => {
+    let j = from + 1;
+    while (j < src.length && src[j] !== "`") {
+      if (src[j] === "\\") j += 2;
+      else if (src[j] === "$" && src[j + 1] === "{") {
+        let depth = 1;
+        j += 2;
+        while (j < src.length && depth) {
+          if (src[j] === "`") j = skipTemplate(j);
+          else {
+            if (src[j] === "{") depth++;
+            else if (src[j] === "}") depth--;
+            j++;
+          }
+        }
+      } else j++;
+    }
+    return j + 1;
+  };
+  while (i < src.length) {
+    const c = src[i];
+    const two = src.slice(i, i + 2);
+    let end = i + 1;
+    if (two === "//") end = src.indexOf("\n", i) === -1 ? src.length : src.indexOf("\n", i);
+    else if (two === "/*") end = src.indexOf("*/", i + 2) === -1 ? src.length : src.indexOf("*/", i + 2) + 2;
+    else if (c === '"' || c === "'") end = skipQuoted(c);
+    else if (c === "`") end = skipTemplate(i);
+    else if (c === "/" && /(?:^|[(,=:[!&|?{};+\-*%<>~^]|\breturn)$/.test(src.slice(0, i).trimEnd())) {
+      let j = i + 1;
+      let cls = false;
+      while (j < src.length && src[j] !== "\n" && (cls || src[j] !== "/")) {
+        if (src[j] === "\\") j++;
+        else if (src[j] === "[") cls = true;
+        else if (src[j] === "]") cls = false;
+        j++;
+      }
+      end = j + 1;
+    }
+    end = Math.min(end, src.length);
+    out += two === "//" || two === "/*" ? blank(src.slice(i, end)) : src.slice(i, end);
+    i = end;
+  }
+  return out;
+}
+
+/** An action's own body, then the bodies of the local helpers it calls, each with its offset in
+ *  `src` (-1 for a function not found). */
+function actionBodies(src: string, e: Entry): { at: number; text: string }[] {
+  const name = e.id.replace(/^action /, "");
+  const body = (fn: string) => {
+    const start = src.search(new RegExp(`^(?:export )?(?:async )?function ${fn}\\b`, "m"));
+    if (start === -1) return { at: -1, text: "" };
+    const rest = src.slice(start + 1);
+    const end = rest.search(/^(?:export )?(?:async )?function |^export /m);
+    return { at: start, text: src.slice(start, end === -1 ? undefined : start + 1 + end) };
+  };
+  const own = body(name);
+  const helpers = [...stripComments(own.text).matchAll(/\b([a-z]\w+)\(/g)]
+    .map((m) => m[1])
+    .filter((h) => h !== name && new RegExp(`^(?:async )?function ${h}\\b`, "m").test(src));
+  return [own, ...[...new Set(helpers)].map(body)];
+}
+
+/** The line of an entry's gate: for an action with no gateFile, the first in its own body or a
+ *  local helper it calls (the first in the file would be another action's, 70124-12); otherwise
+ *  the first in its gate file. */
 export function gateLine(e: Entry): number | null {
   if (!e.gate) return null;
   const file = e.gateFile ?? e.file;
-  const i = read(file).split("\n").findIndex((l) => l.includes(e.gate!));
-  return i === -1 ? null : i + 1;
+  const src = read(file);
+  const scopes = e.kind === "action" && !e.gateFile ? actionBodies(src, e) : [{ at: 0, text: src }];
+  for (const { at, text } of scopes) {
+    if (at === -1) continue;
+    const i = text.split("\n").findIndex((l) => l.includes(e.gate!));
+    if (i !== -1) return src.slice(0, at).split("\n").length + i;
+  }
+  return null;
 }
 
 /** The source an entry runs: a route or page file whole; an action's own body plus the bodies of
@@ -70,19 +174,9 @@ export function gateLine(e: Entry): number | null {
 function sourceOf(e: Entry): string {
   const src = read(e.file);
   if (e.kind !== "action") return src;
-  const name = e.id.replace(/^action /, "");
-  const body = (fn: string) => {
-    const start = src.search(new RegExp(`^(?:export )?(?:async )?function ${fn}\\b`, "m"));
-    if (start === -1) return "";
-    const rest = src.slice(start + 1);
-    const end = rest.search(/^(?:export )?(?:async )?function |^export /m);
-    return src.slice(start, end === -1 ? undefined : start + 1 + end);
-  };
-  const own = body(name);
-  const helpers = [...own.matchAll(/\b([a-z]\w+)\(/g)]
-    .map((m) => m[1])
-    .filter((h) => h !== name && new RegExp(`^(?:async )?function ${h}\\b`, "m").test(src));
-  return [own, ...new Set(helpers)].map((h, i) => (i === 0 ? h : body(h))).join("\n");
+  return actionBodies(src, e)
+    .map((b) => b.text)
+    .join("\n");
 }
 
 const WRITE = /^(set|record|store|upsert|delete|remove|clear|rebuild|recompute|prune|ledger|acquire|release|log)/;
@@ -90,7 +184,7 @@ const WRITE = /^(set|record|store|upsert|delete|remove|clear|rebuild|recompute|p
 export function callsOf(e: Entry): { store: string[]; spotify: string[]; via: string[] } {
   if (e.kind === "auth") return { store: [], spotify: [], via: ["Auth.js"] };
   const file = read(e.file);
-  const src = sourceOf(e);
+  const src = stripComments(sourceOf(e));
   const imported = (mod: RegExp) =>
     [...file.matchAll(/import\s*\{([^}]*)\}\s*from\s*"([^"]+)"/g)]
       .filter((m) => mod.test(m[2]))

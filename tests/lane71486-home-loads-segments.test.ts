@@ -8,12 +8,8 @@
 // (CODEX_REVIEW_0835.md) items 10, 11 and 12, each as a test: an all-hit visit reaches history-ready, an empty
 // manifest, one failed segment retried alone, a response newer than the manifest, validation before storage or merge,
 // an older fetch never replacing a newer body.
-// [Lane 71601's port onto mu/deploy-p4a: this line has no SearchPair (den-home.tsx keeps the request pair inline),
-// so main's describe "history-ready no longer waits for the library half (SearchPair)" is not here. The
-// history-first settle it pinned is ported into den-home.tsx's loadIndex, which no test here drives. writeStored
-// takes no ETag argument on this line.]
 import { describe, expect, it } from "vitest";
-import { SegmentHistory } from "@/lib/search-pair";
+import { SearchPair, SegmentHistory, type PairSettle } from "@/lib/search-pair";
 import { mergeSegments, type HistoryManifest, type HistorySegment } from "@/lib/history-segments";
 import { slotFor, writeStored, type SearchKV } from "@/lib/search-cache";
 import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
@@ -89,7 +85,7 @@ function idleQueue() {
 }
 
 async function storeSegments(kv: SearchKV, bodies: HistorySegment[], epoch = EPOCH) {
-  for (const b of bodies) await writeStored(kv, slotFor(UID, "history", b.seg, epoch), b.v, JSON.stringify(b), b.n);
+  for (const b of bodies) await writeStored(kv, slotFor(UID, "history", b.seg, epoch), b.v, JSON.stringify(b), null, b.n);
 }
 
 function loader(kv = memoryKV(), manifest: HistoryManifest = MANIFEST) {
@@ -305,5 +301,108 @@ describe("71486: the stored copy feeds search only (read)", () => {
       [[EPOCH, "history", "2026-10", HISTORY_SEGMENT_SHAPE], ["0", "library", "all", LIBRARY_INDEX_SHAPE]].sort(),
     );
     expect(left.some((k) => k[5] === HISTORY_INDEX_SHAPE)).toBe(false);
+  });
+});
+
+describe("71486: history-ready no longer waits for the library half (SearchPair)", () => {
+  type L = { tracks: string[] };
+  function pair(fetchHist: () => Promise<HistoryPayload | null>, storedLib: L | null = null) {
+    const libs: ReturnType<typeof deferred<L | null>>[] = [];
+    const settles: { s: PairSettle<L, HistoryPayload>; h: HistoryPayload | null }[] = [];
+    let t = 1_000;
+    const p = new SearchPair<L, HistoryPayload>({
+      fetchLib: () => {
+        const d = deferred<L | null>();
+        libs.push(d);
+        return d.promise;
+      },
+      fetchHist,
+      stored: () => ({ lib: storedLib, hist: null }),
+      onSettle: (s, h) => settles.push({ s, h }),
+      retryMs: 30_000,
+      now: () => t,
+    });
+    return { p, libs, settles, advance: (ms: number) => (t += ms) };
+  }
+
+  it("with the library request held open, the history half settles: lib null, playsKnown true", async () => {
+    const hist = F1_MERGED();
+    const { p, libs, settles } = pair(async () => hist);
+    p.load();
+    await flush();
+    expect(settles).toHaveLength(1);
+    expect(settles[0].s.lib).toBeNull();
+    expect(settles[0].s.playsKnown).toBe(true);
+    expect(settles[0].s.build).toBe(true);
+    expect(settles[0].h).toBe(hist);
+    // The held library request is neither dropped nor retried.
+    expect(settles[0].s.clearLib).toBe(false);
+    expect(settles[0].s.armRetry).toBe(false);
+    expect(p.lib).not.toBeNull();
+    // The library lands: the pair settles again with both halves.
+    const lib: L = { tracks: ["l"] };
+    libs[0].resolve(lib);
+    await flush();
+    expect(settles).toHaveLength(2);
+    expect(settles[1].s.lib).toBe(lib);
+    expect(settles[1].h).toBe(hist);
+  });
+
+  it("an all-hit visit (no history request) reaches history-ready with the library held open", async () => {
+    const kv = memoryKV();
+    await storeSegments(kv, ALL.map((s) => seg(s)));
+    const l = loader(kv);
+    const { p, settles } = pair(() => l.h.fetch());
+    p.load();
+    for (let k = 0; k < 10 && !settles.length; k++) {
+      await flush();
+      l.run();
+    }
+    expect(l.calls).toHaveLength(0);
+    expect(settles).toHaveLength(1);
+    expect(settles[0].h).toEqual(F1_MERGED());
+    expect(settles[0].s.playsKnown).toBe(true);
+  });
+
+  it("the library first, then the history: one settle, with both", async () => {
+    const h = deferred<HistoryPayload | null>();
+    const { p, libs, settles } = pair(() => h.promise);
+    p.load();
+    libs[0].resolve({ tracks: ["l"] });
+    await flush();
+    expect(settles).toHaveLength(0);
+    h.resolve(F1_MERGED());
+    await flush();
+    expect(settles).toHaveLength(1);
+    expect(settles[0].s.lib).toEqual({ tracks: ["l"] });
+  });
+
+  it("a failed history half does not settle early: it waits for the pair, which drops it and arms the retry", async () => {
+    const { p, libs, settles } = pair(async () => null);
+    p.load();
+    await flush();
+    expect(settles).toHaveLength(0);
+    libs[0].resolve({ tracks: ["l"] });
+    await flush();
+    expect(settles).toHaveLength(1);
+    expect(settles[0].s.clearHist).toBe(true);
+    expect(settles[0].s.playsKnown).toBe(false);
+  });
+
+  it("a library retry alone does not settle the held history again", async () => {
+    const { p, libs, settles, advance } = pair(async () => F1_MERGED());
+    p.load();
+    await flush();
+    libs[0].resolve(null);
+    await flush();
+    expect(settles).toHaveLength(2);
+    advance(30_001);
+    p.load();
+    await flush();
+    expect(libs).toHaveLength(2);
+    expect(settles).toHaveLength(2);
+    libs[1].resolve({ tracks: ["l"] });
+    await flush();
+    expect(settles).toHaveLength(3);
   });
 });

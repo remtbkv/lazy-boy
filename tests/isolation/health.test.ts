@@ -87,10 +87,13 @@ describe("/api/cron/health", () => {
   beforeEach(async () => {
     process.env.CRON_SECRET = "zen-secret";
     process.env.CRON_SECRET_EXT = "ext-secret";
+    // The first key names the owner's `v1.x` blob, so the token-key count (71736 F5) is measured and green.
+    process.env.TOKEN_KEYS = `v1:${Buffer.alloc(32).toString("base64")}`;
     await resetStore();
     await getAppMeta("schema_version"); // the first open creates the app database
     await ownerApp({ token: false, okAgoMs: null });
-  });
+    // 70475-9, lane 70570: the first call pays the file's first store open (resetStore); 0.6-3.8 s alone at load 61-133, past the 10 s hook default in full runs.
+  }, 60_000);
 
   it("refuses no secret and a wrong one; accepts either pinger's", async () => {
     expect((await call()).status).toBe(401);
@@ -138,8 +141,16 @@ describe("/api/cron/health", () => {
     await ownerApp({ token: true, okAgoMs: 2 * 60_000 });
     await setAppMeta("daily_at", String(Date.now() - 3_600_000));
     await ownerStore().setHealthMark("quota_pace", JSON.stringify({ at: Date.now() - 3_600_000, ahead: false }));
+    // The daily convention check's last result (lane 71789, 71784 F5).
+    await ownerStore().setHealthMark(
+      "played_at_convention",
+      JSON.stringify({ pairs: 30, later: 20, earlier: 1, inverted: false, at: new Date(Date.now() - 3_600_000).toISOString() }),
+    );
     await setBudgetMode("normal");
     await meterFlush([{ day: new Date().toISOString().slice(0, 10), route: "/api/cron/sync", uid: "-", invocations: 1, cpuUs: 1, wallMs: 1, bytes: 0 }]);
+    // Both pingers called the tick a minute ago (lane 71789, 71784 F6).
+    await setAppMeta("tick_at:zenbook", String(Date.now() - 60_000));
+    await setAppMeta("tick_at:ext", String(Date.now() - 60_000));
   }
 
   it("with every input measurable it checks them all: green, nothing unchecked", async () => {

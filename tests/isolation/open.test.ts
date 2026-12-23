@@ -32,15 +32,24 @@ vi.mock("@libsql/client", async (orig) => {
   };
 });
 
+// The isolation row rides afterResponse() (finding 70113-4): after() collects its callbacks the way
+// Next holds them until the response is out, and T8 drains them before it reads the event.
+const pending = vi.hoisted(() => ({ tasks: [] as (() => unknown)[] }));
+vi.mock("next/server", () => ({ after: (task: () => unknown) => void pending.tasks.push(task) }));
+async function drainAfter() {
+  while (pending.tasks.length) await Promise.all(pending.tasks.splice(0).map((t) => t()));
+}
+
 import { forUser, forUserAt, mayApplySchema, openVerdict, StoreRefusedError, USER_SCHEMA_VERSION } from "@/lib/db";
 import { mintUid } from "@/lib/identity";
 import { adminStore } from "@/lib/identity-read";
 import { A, B, dumpDb, nameDb, seedUser, signedIn, useUserFiles } from "./user-dbs";
 
 let dir = "";
-beforeAll(() => {
+beforeAll(async () => {
   dir = useUserFiles();
-});
+  await seedUser(forUserAt(A, "rt-src"), "A");
+}, 60_000);
 
 const fileOf = (db: string) => path.join(dir, `${db}.db`);
 const sentTo = (db: string) => sent.calls.filter((c) => c.url === `file:${fileOf(db)}`);
@@ -108,10 +117,12 @@ describe("T8: a users row pointing B at A's database", () => {
     expect(asB.dbName).toBe("t8");
     await expect(asB.searchHistory("")).rejects.toBeInstanceOf(StoreRefusedError);
     await expect(asB.setUserTzOffset(60)).rejects.toMatchObject({ code: "owner-mismatch" });
-    await expect(asB.recordPlays([])).resolves.toBe(0); // no statement at all: nothing to refuse
+    // An empty harvest still writes the last_sync stamp (lane 7650), so the open refuses it too.
+    await expect(asB.recordPlays([])).rejects.toMatchObject({ code: "owner-mismatch" });
     expect(await dumpDb("t8")).toBe(before);
+    await drainAfter();
     expect(await appEvents()).toContain(`owner-mismatch|${B}`);
-    expect(await isolationEvents()).toContain(`owner-mismatch|${B}/${B}`);
+    expect(await isolationEvents()).toContain("owner-mismatch/null"); // filed without the uid (lane 71551)
     // A's next request reaches the restored database: the entry was rebuilt under the new
     // name, and the new database's own epoch is what the open read.
     const a2 = await signedIn(A);
@@ -158,7 +169,6 @@ describe("the identity read names the database (PLAN §4.2)", () => {
 
 describe("the open's round trips", () => {
   it("a first read carries the open in the same batch; the verdict is cached per (uid, db_name)", async () => {
-    await seedUser(forUserAt(A, "rt-src"), "A");
     copyAs("rt-src", "rt");
     sent.calls.length = 0;
     const s = forUserAt(A, "rt");

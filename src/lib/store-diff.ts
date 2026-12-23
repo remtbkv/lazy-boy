@@ -74,7 +74,6 @@ export function identityChanges(
  *  duration (the extended-history import writes such rows), so db.ts re-opens those verdicts
  *  (finding 8095-1). A row with no cached version is not listed: its plays land in the same
  *  batch, still pending. Dedupes by id, like tracksNeedingWrite.
- *  [Lane 71600: ported from main with P2, which this line had none of.]
  *  Since lane 71492 (Codex review item 4) it lists every duration change the write makes, the same
  *  comparison tracksNeedingWrite uses: a known duration corrected to another (a 100 s run is a play
  *  of a 200 s song and a skip of a 300 s one) or dropped to unknown moves the verdict and
@@ -134,9 +133,13 @@ export type PlaylistListRow = {
   ownerId: string | null;
   image: string | null;
   trackCount: number;
+  /** Spotify's public flag; a flip to or from public is structural (only `true` counts). */
+  isPublic?: boolean | number | null;
+  /** Spotify's collaborative flag, structural the same way. */
+  collaborative?: boolean | number | null;
 };
 
-export type PlaylistField = "id" | "name" | "ownerId" | "image" | "trackCount" | "count";
+export type PlaylistField = "id" | "name" | "ownerId" | "image" | "trackCount" | "isPublic" | "collaborative" | "count";
 
 /** The FIRST field that differs, for the one diagnostic line storePlaylists logs. Values are
  *  truncated: this exists to name the volatile field, not to dump the list. */
@@ -192,7 +195,14 @@ export function diffPlaylistList(
   incoming: PlaylistListRow[],
   cached: PlaylistListRow[],
 ): PlaylistListDiff {
+  // Keyed by id, not slot: a reorder or a replaced row is structural, not an image move (70981-1).
   const imageChanges: { id: string; image: string | null }[] = [];
+  const cachedImage = new Map(cached.map((c) => [c.id, c.image ?? null]));
+  for (const r of incoming) {
+    if (cachedImage.has(r.id) && cachedImage.get(r.id) !== (r.image ?? null)) {
+      imageChanges.push({ id: r.id, image: r.image ?? null });
+    }
+  }
   let firstDiff: PlaylistFieldDiff | null = null;
   let structural = false;
 
@@ -218,12 +228,13 @@ export function diffPlaylistList(
       ["ownerId", c.ownerId ?? null, r.ownerId ?? null],
       ["image", c.image ?? null, r.image ?? null],
       ["trackCount", String(Number(c.trackCount)), String(r.trackCount)],
+      ["isPublic", String(c.isPublic === true || c.isPublic === 1), String(r.isPublic === true || r.isPublic === 1)],
+      ["collaborative", String(c.collaborative === false || c.collaborative === 0), String(r.collaborative === false || r.collaborative === 0)],
     ];
     for (const [field, a, b] of fields) {
       if (a === b) continue;
       firstDiff ??= { playlistId: r.id, field, cached: diffValue(a), incoming: diffValue(b) };
-      if (field === "image") imageChanges.push({ id: r.id, image: r.image ?? null });
-      else structural = true;
+      if (field !== "image") structural = true;
     }
   }
 
@@ -238,14 +249,19 @@ export function diffPlaylistList(
 export type KeyedRow = { trackId: string; addedAt: string | null; position: number };
 
 /** Diff for an id-keyed list (saved_tracks, PK track_id): rows whose added_at/position
- *  changed or that are new → upserts; cached ids no longer present → deletes. */
+ *  changed or that are new → upserts; cached ids no longer present → deletes. Dedupes by id,
+ *  first copy wins, like tracksNeedingWrite: a paged /me/tracks answer can repeat an entry,
+ *  and upserting each copy writes one row twice and flips it on every later sync (70881-1). */
 export function diffKeyed(
   incoming: KeyedRow[],
   cached: KeyedRow[],
 ): { upserts: KeyedRow[]; deletes: string[] } {
   const cachedById = new Map(cached.map((r) => [r.trackId, r]));
   const incomingIds = new Set(incoming.map((r) => r.trackId));
+  const seen = new Set<string>();
   const upserts = incoming.filter((r) => {
+    if (seen.has(r.trackId)) return false;
+    seen.add(r.trackId);
     const c = cachedById.get(r.trackId);
     return !c || (c.addedAt ?? null) !== (r.addedAt ?? null) || c.position !== r.position;
   });

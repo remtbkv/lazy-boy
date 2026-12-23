@@ -20,7 +20,10 @@
 // Phase 4a adds: a claim without its compare-and-set; a Log out that leaves capture on; a deletion
 // with no admin refusal; a now-playing memo keyed by nobody. Its turn adds a /usage read that takes
 // the viewer for the admin (friends' telemetry only by page template). Lane 1970's review adds a
-// /join that counts the places held under SIGNUPS=owner.
+// /join that counts the places held under SIGNUPS=owner. Lane 0515 adds a destroy and a deletion
+// whose name checks take any name holding lb-u-<uid>, and a list of databases that answers [] when
+// Turso fails. Lane 0517 adds an owner read that takes a failed look up of the database for "no such
+// database". Lane 0519 adds a destroy that takes any answer from Turso for destroyed.
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -32,10 +35,12 @@ import { appIdentityLookup, readIdentity } from "@/lib/identity-read";
 import { createTokenCore, type TokenStore } from "@/lib/token-core";
 import { claimInvite, endSessionsAndCapture, execDeletionStatements, getAppMeta, releaseLease, setAppMetaIfAbsent } from "@/lib/app-db";
 import { runDeletion, type DeletionDeps } from "@/lib/deletion";
+import { destroyUserDatabase, listDatabaseNames, userDatabaseOwner } from "@/lib/turso-platform";
 import { clearNowPlayingMemo, memoizedNowPlaying, rememberNowPlaying } from "@/lib/now-playing-memo";
 import { decryptTokens, encryptTokens, open, parseTokenKeys, seal, tokenAad, type TokenKey } from "@/lib/token-crypto";
 import { tokenKeysReady } from "@/lib/token-keys";
 import { appTokenStore } from "@/lib/token-store-app";
+import { macDeletionDeps, platform } from "../../scripts/turso-mac.mjs";
 import { rawClient, resetStore } from "../adversarial/helpers";
 import * as faithful from "../stubs/next-cache-faithful";
 import * as passthrough from "../stubs/next-cache";
@@ -46,7 +51,12 @@ import {
   expectCiphertextBoundToUser,
   expectConcurrentRefreshIsolated,
   expectDeletionRefusesAdmin,
+  expectDeletionRefusesOtherNames,
+  expectDestroyFailsLoudly,
+  expectDestroyRefusesOtherNames,
   expectInviteClaimedOnce,
+  expectListFailsLoudly,
+  expectOwnerOfFailsLoudly,
   expectLogOutStopsCapture,
   expectMemoPerUser,
   expectFreshIvPerWrite,
@@ -64,6 +74,13 @@ import {
 import { expectReleaseNeedsItsLease, expectStepsKeepToTheirStore } from "./tick-harness";
 import { expectOwnDatabases, useUserFiles } from "./user-dbs";
 
+// The cache-stamp row rides afterResponse() (finding 70128-6): after() collects its callbacks the
+// way Next holds them until the response is out, and the forged-entry check drains them first.
+const pending = vi.hoisted(() => ({ tasks: [] as (() => unknown)[] }));
+vi.mock("next/server", () => ({ after: (task: () => unknown) => void pending.tasks.push(task) }));
+async function drainAfter() {
+  while (pending.tasks.length) await Promise.all(pending.tasks.splice(0).map((t) => t()));
+}
 // The /join page entry renders the real page, which reads cookies and imports the sign-in action.
 vi.mock("next/headers", async () => (await import("./authz-context")).nextHeadersMock());
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
@@ -86,13 +103,14 @@ async function expectForgedEntryRefused(
   const key = cache?.keys().find((k) => k.includes(B));
   if (key) cache!.forge(key, { o: A, v: "A-only-history" });
   expect(await read(B, "e")).toBe("B-only-history");
+  await drainAfter();
   const c = await rawClient();
   const r = await c.execute("SELECT meta FROM client_metrics WHERE event = 'isolation'");
-  expect(r.rows.map((x) => String(x.meta))).toEqual([`cache-stamp|${B}`]);
+  expect(r.rows.map((x) => String(x.meta))).toEqual(["cache-stamp"]); // no uid (lane 71551)
 }
 
 /** userCache built over a given next/cache implementation (a fresh module graph each time). */
-async function userCacheOver(impl: unknown) {
+async function userCacheOver(impl: object) {
   vi.resetModules();
   vi.doMock("next/cache", () => impl);
   return (await import("@/lib/user-cache")).userCache;
@@ -100,11 +118,13 @@ async function userCacheOver(impl: unknown) {
 
 beforeEach(async () => {
   faithful.__cache.clear();
+  pending.tasks.length = 0;
   await resetStore();
   vi.spyOn(console, "error").mockImplementation(() => {});
   process.env.SPOTIFY_CLIENT_ID = "cid";
   process.env.SPOTIFY_CLIENT_SECRET = "cs";
-});
+  // 70577: resetStore() 0.01-1.9 s alone (3.3 s with the first case) at load 65-90, timed out at the 10 s hook default in full runs (70475-10).
+}, 60_000);
 afterEach(() => {
   vi.doUnmock("next/cache");
   vi.unstubAllGlobals();
@@ -177,7 +197,8 @@ describe("planted: a URL template that ignores the uid", () => {
   it("and passes over the real template", async () => {
     useUserFiles();
     await expectOwnDatabases("qa", "qb");
-  });
+    // 70577: two databases provisioned and seeded; 0.4-7.5 s alone at load 65-90, timed out at the 15 s test limit in full runs (70475-10).
+  }, 60_000);
 });
 
 // ── Phase 2 (PLAN.md §5.2-5.3): the cipher ─────────────────────────────────────────────────
@@ -400,7 +421,7 @@ describe("planted: a claim without its compare-and-set", () => {
           sql: "UPDATE users SET account_id = ?, spotify_id = ?, status = 'active' WHERE uid = (SELECT uid FROM requests WHERE id = ?) RETURNING uid",
           args: [aid, sid, rid],
         })
-      ).rows[0] as { uid: string } | undefined) ?? null;
+      ).rows[0] as unknown as { uid: string } | undefined) ?? null;
     await expect(expectInviteClaimedOnce(db.raw(), buggy)).rejects.toThrow();
   });
   it("and passes over the real claim", async () => {
@@ -437,6 +458,7 @@ describe("planted: a deletion with no admin refusal", () => {
   }
   const deps = (): DeletionDeps => ({
     exec: execDeletionStatements,
+    databases: async () => [],
     ownerOf: async () => null,
     destroy: async () => {},
     telemetry: { deleteUser: async () => {}, appendLifecycle: async () => {} },
@@ -454,6 +476,106 @@ describe("planted: a deletion with no admin refusal", () => {
   it("and passes over the real job", async () => {
     const db = await admin();
     await expectDeletionRefusesAdmin(db.raw(), (uid) => runDeletion(uid, deps()));
+  });
+});
+
+// The Mac's Platform API client over the global fetch, which the shared checks stub.
+const macPlatform = () => platform({ env: {}, platformToken: () => "platform-test", fetch: (u: string, i: RequestInit) => fetch(u, i) });
+
+describe("planted: a destroy that takes any name holding lb-u-<uid>", () => {
+  const loose = async (name: string) => {
+    if (!/lb-u-[a-z2-7]{12}/.test(name)) throw new Error("platform: only a friend's lb-u-<uid> database is ever destroyed");
+    await fetch(`https://api.turso.tech/v1/organizations/remtbkv/databases/${name}`, { method: "DELETE" });
+  };
+  it("the other-names check catches it", async () => {
+    await expect(expectDestroyRefusesOtherNames(loose)).rejects.toThrow();
+  });
+  it("and passes over both real clients", async () => {
+    await expectDestroyRefusesOtherNames(destroyUserDatabase);
+    await expectDestroyRefusesOtherNames((name) => macPlatform().destroy(name));
+  });
+});
+
+describe("planted: a deletion whose name check takes any name holding lb-u-<uid>", () => {
+  async function friend() {
+    const db = freshAppDb();
+    await getAppMeta("schema_version");
+    await seedUser(db.raw(), { uid: B, status: "active" });
+    return db;
+  }
+  it("the other-names check catches it", async () => {
+    const db = await friend();
+    const loose = async (uid: string) => {
+      const [row] = (await db.raw().execute({ sql: "SELECT db_name FROM users WHERE uid = ?", args: [uid] })).rows;
+      if (!String(row.db_name).includes(`lb-u-${uid}`)) return { kind: "refused", reason: "name" };
+      await db.raw().execute({ sql: "UPDATE users SET status = 'deleting', session_epoch = session_epoch + 1 WHERE uid = ?", args: [uid] });
+      return { kind: "pending" };
+    };
+    await expect(expectDeletionRefusesOtherNames(db.raw(), loose)).rejects.toThrow();
+  });
+  it("and passes over the real job", async () => {
+    const db = await friend();
+    const deps: DeletionDeps = {
+      exec: execDeletionStatements,
+      databases: async () => [],
+      ownerOf: async () => null,
+      destroy: async () => {},
+      telemetry: { deleteUser: async () => {}, appendLifecycle: async () => {} },
+      now: Date.now,
+      by: "test",
+    };
+    await expectDeletionRefusesOtherNames(db.raw(), (uid) => runDeletion(uid, deps));
+  });
+});
+
+describe("planted: a list of databases that answers [] when Turso fails", () => {
+  const forgiving = async (): Promise<string[]> => {
+    const r = await fetch("https://api.turso.tech/v1/organizations/remtbkv/databases");
+    const j = (await r.json().catch(() => ({}))) as { databases?: { Name: string }[] };
+    return Array.isArray(j.databases) ? j.databases.map((d) => String(d.Name)) : [];
+  };
+  it("the fails-loudly check catches it", async () => {
+    await expect(expectListFailsLoudly(forgiving)).rejects.toThrow();
+  });
+  it("and passes over both real clients", async () => {
+    vi.stubEnv("TURSO_PLATFORM_TOKEN", "platform-test");
+    await expectListFailsLoudly(listDatabaseNames);
+    await expectListFailsLoudly(() => macPlatform().names());
+  });
+});
+
+describe("planted: an owner read that takes a failed look up of the database for no database", () => {
+  const forgiving = async (name: string): Promise<string | null> => {
+    const r = await fetch(`https://api.turso.tech/v1/organizations/remtbkv/databases/${name}`);
+    const j = (await r.json().catch(() => ({}))) as { database?: { Hostname?: string } };
+    if (r.status !== 200 || !j.database?.Hostname) return null;
+    return "";
+  };
+  const macOwnerOf = (name: string) => {
+    const deps = { env: {}, platformToken: () => "platform-test", fetch: (u: string, i: RequestInit) => fetch(u, i) };
+    return macDeletionDeps(deps, platform(deps), null, null, "test").ownerOf(name);
+  };
+  it("the fails-loudly check catches it", async () => {
+    await expect(expectOwnerOfFailsLoudly(forgiving)).rejects.toThrow();
+  });
+  it("and passes over both real clients", async () => {
+    vi.stubEnv("TURSO_PLATFORM_TOKEN", "platform-test");
+    await expectOwnerOfFailsLoudly(userDatabaseOwner);
+    await expectOwnerOfFailsLoudly(macOwnerOf);
+  });
+});
+
+describe("planted: a destroy that takes any answer from Turso for destroyed", () => {
+  const forgiving = async (name: string): Promise<void> => {
+    await fetch(`https://api.turso.tech/v1/organizations/remtbkv/databases/${name}`, { method: "DELETE" });
+  };
+  it("the fails-loudly check catches it", async () => {
+    await expect(expectDestroyFailsLoudly(forgiving)).rejects.toThrow();
+  });
+  it("and passes over both real clients", async () => {
+    vi.stubEnv("TURSO_PLATFORM_TOKEN", "platform-test");
+    await expectDestroyFailsLoudly(destroyUserDatabase);
+    await expectDestroyFailsLoudly((name) => macPlatform().destroy(name));
   });
 });
 
@@ -491,8 +613,16 @@ describe("planted: a /join that counts the places whatever SIGNUPS says", () => 
     const { seatsHeld } = await import("@/lib/app-db");
     await expect(expectShutJoinReadsNothing(() => seatsHeld().catch(() => null))).rejects.toThrow();
   });
-  it("and passes over the real page", async () => {
-    const page = (await import("@/app/(auth)/join/page")).default;
-    await expectShutJoinReadsNothing(() => page({ searchParams: Promise.resolve({}) }));
+  // Lane 72094: /join is a redirect to "/", which holds the request's screens; both are checked, "/"
+  // as a browser back from Spotify's 403 would reach it.
+  it("and passes over the real pages", async () => {
+    const redirected = (p: Promise<unknown>) =>
+      p.catch((e: unknown) => {
+        if (!String((e as { digest?: unknown })?.digest).startsWith("NEXT_REDIRECT")) throw e;
+      });
+    const join = (await import("@/app/(auth)/join/page")).default;
+    await expectShutJoinReadsNothing(() => redirected(join({ searchParams: Promise.resolve({}) })));
+    const root = (await import("@/app/page")).default;
+    await expectShutJoinReadsNothing(() => redirected(root({ searchParams: Promise.resolve({ from: "spotify" }) })));
   });
 });

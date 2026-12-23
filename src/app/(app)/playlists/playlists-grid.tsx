@@ -2,12 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { ExternalLink } from "lucide-react";
 import { SortMenu } from "@/components/sort-menu";
 import { PlaylistThumb } from "@/components/playlist-thumb";
 import { SearchIsland } from "../search-island";
 import type { StoredPlaylist } from "@/lib/db";
 import { fuzzyFilter } from "@/lib/filter";
 import { useTabReset } from "@/lib/tab-reset";
+import { spotifyPlaylistUrl } from "@/lib/spotify-brand";
 
 type Sort = "recents" | "name" | "songs";
 const SORTS: { key: Sort; label: string }[] = [
@@ -77,35 +79,29 @@ export function PlaylistsGrid({
       {/* No "Playlists" title — the active nav tab already names the page. The stats line is
           the header (numbers foreground, labels muted); the sort sits inline at its right.
           Search moved to the bottom island. */}
-      {/* items-end on the phone: the stats wrap to two lines there, and a top-hung sort
-          control next to a two-line block read as floating (Rem, 2026-08-13). */}
+      {/* items-end on the phone: the stats stack there, and a top-hung sort control next to a
+          multi-line block read as floating (Rem, 2026-08-13). */}
       <div className="flex items-end justify-between gap-3 sm:items-center">
         {/* Locale pinned, not the runtime default: this line is server-rendered and then
             hydrated, and a bare toLocaleString() groups by whatever locale the runtime is in
             (en-US "13,464" on Vercel's Node vs de-DE "13.464" in the browser) — a hydration
             mismatch for anyone outside en-US. */}
-        {/* Phone: the line breaks BEFORE "unique songs" (block span) — deliberate split, no
-            separator dot left hanging at the end of the first line. Same 15px as desktop:
-            17px here read oversized against Home's text (Rem, 2026-08-13). */}
-        <h1 className="text-[15px] text-muted-foreground">
-          <span className="whitespace-nowrap">
-            <span className="font-medium text-foreground">
-              {playlists.length.toLocaleString("en-US")}
-            </span>{" "}
-            playlists
-          </span>
-          {" · "}
-          <span className="whitespace-nowrap">
-            <span className="font-medium text-foreground">{owned.toLocaleString("en-US")}</span>{" "}
-            created by you
-          </span>
-          <span className="hidden sm:inline">{" · "}</span>
-          <span className="block whitespace-nowrap sm:inline">
-            <span className="font-medium text-foreground">
-              {songCount.toLocaleString("en-US")}
-            </span>{" "}
-            unique songs
-          </span>
+        {/* Phone: one stat per row, a small list (Rem, Dec 22: the desktop line wrapped mid-list
+            there). Desktop: one row, the stats set apart by space, no separator dots (Rem dislikes
+            them). Same 15px as desktop: 17px here read oversized against Home's text (Rem,
+            2026-08-13). */}
+        <h1 className="flex flex-col gap-0.5 text-[15px] text-muted-foreground sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-1 sm:text-[0.9375rem]">
+          {(
+            [
+              [playlists.length, "playlists"],
+              [owned, "created by you"],
+              [songCount, "unique songs"],
+            ] as const
+          ).map(([n, label]) => (
+            <span key={label} className="whitespace-nowrap">
+              <span className="font-medium text-foreground">{n.toLocaleString("en-US")}</span>{` ${label}`}
+            </span>
+          ))}
         </h1>
         <div className="shrink-0">
           <SortMenu
@@ -125,21 +121,35 @@ export function PlaylistsGrid({
             : `Nothing matches “${query.trim()}”.`}
         </p>
       ) : (
-        // Same grid + boxed card as the live library: 4 columns on desktop, art in a
-        // bordered box. Copied wholesale so the squares match the original view.
-        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+        // Same grid + boxed card as the live library: 4 columns on desktop, 5 on the 24" column
+        // (den.css, Rem, Dec 22), art in a bordered box.
+        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 min-[118.75rem]:grid-cols-5">
           {shown.map((p, i) => (
-            <li key={p.id}>
+            <li key={p.id} className="relative">
               <Link
                 href={`/playlists/${p.id}`}
                 className="group block rounded-lg border border-border bg-card p-3 transition-colors hover:border-white/25 hover:bg-accent/40"
               >
                 <PlaylistThumb src={p.image} name={p.name} priority={i < 8} />
                 <p className="mt-3 truncate text-sm font-medium select-text">{p.name}</p>
-                <p className="truncate text-xs tabular-nums text-muted-foreground">
+                <p className="truncate pr-7 text-xs tabular-nums text-muted-foreground">
                   {p.trackCount} songs
                 </p>
               </Link>
+              {/* The tile's link back to Spotify (Developer Policy II.4; 71779 C2): a sibling of
+                  the tile's Link, since a link cannot hold one, set in the text row beside the
+                  song count, never over the cover. */}
+              <a
+                href={spotifyPlaylistUrl(p.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Listen on Spotify"
+                title="Listen on Spotify"
+                data-listen-on-spotify
+                className="absolute right-2 bottom-2 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <ExternalLink className="size-4" />
+              </a>
             </li>
           ))}
         </ul>

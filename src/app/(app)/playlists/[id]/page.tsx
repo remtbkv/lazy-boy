@@ -8,10 +8,12 @@ import { forUser, type UserStore } from "@/lib/db";
 import { duplicatePositions } from "@/lib/spotify/domain";
 import { formatListenTime } from "@/lib/format";
 import { SpotifyError, type Track, type Playlist } from "@/lib/spotify";
+import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { PlaylistThumb } from "@/components/playlist-thumb";
 import { PlaylistTracksSync } from "@/components/playlist-tracks-sync";
 import { TrackList } from "@/components/track-list";
 import { Skeleton } from "@/components/ui/skeleton";
+import { spotifyPlaylistUrl } from "@/lib/spotify-brand";
 
 export default async function PlaylistDetailPage({
   params,
@@ -24,8 +26,8 @@ export default async function PlaylistDetailPage({
   // so the layout's redirect does not stop this page from reading the store and flushing the
   // result into the redirect's body (see the same note on ../page.tsx). The cached path below
   // never calls getSpotify(), so without this there is no session check on it at all.
-  // requirePageUser: refused → /login; identity check down → a retryable error, never a read.
-  // A dead Spotify grant still goes to /login (multi-user PLAN.md §5.4, decision 20).
+  // requirePageUser: no session or uid → /login; a dead Spotify grant → /reconnect (multi-user
+  // PLAN.md §5.4, decision 20); identity check down → a retryable error, never a read.
   const store = forUser((await requirePageUser()).uid);
 
   // Render entirely from the local store — no Spotify call on the critical path. A live
@@ -46,7 +48,7 @@ export default async function PlaylistDetailPage({
 
   // Only when we have nothing cached at all (unknown id — e.g. a stale link to a deleted
   // playlist) do we have to ask Spotify, both for the header and to surface a real 404.
-  if (!cached && cachedTracks.length === 0) {
+  if (!cached && cachedTracks.length === 0 && cachedSnapshot === null) {
     const sp = await getSpotify(store.uid, "playlist-detail");
     try {
       const live = await sp.playlist(id);
@@ -60,22 +62,32 @@ export default async function PlaylistDetailPage({
       };
     } catch (e) {
       if (e instanceof SpotifyError && e.status === 404) notFound();
-      // Rate-limited or another transient blip and nothing cached to fall back on —
-      // show a friendly note instead of a 500 error page.
+      // Nothing cached to fall back on — show a note naming the cause instead of a 500
+      // error page: another account's playlist (403), a rate limit (429), or anything else. In the
+      // page container every other return uses: the layout has no <main>, so without it the note ran
+      // edge to edge under the header (lane 71787, finding 8).
+      const status = e instanceof SpotifyError ? e.status : 0;
+      const message =
+        status === 403
+          ? FORBIDDEN_PLAYLIST
+          : status === 429
+            ? "Couldn't load this playlist right now — Spotify rate-limited the request. Refresh to try again."
+            : "Couldn't load this playlist right now. Refresh to try again.";
       return (
-        <div className="space-y-6">
-          <Link
-            href="/playlists"
-            className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
-          >
-            <ArrowLeft className="size-4" />
-            All playlists
-          </Link>
-          <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-            Couldn&apos;t load this playlist right now — Spotify rate-limited
-            the request. Refresh to try again.
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-20 sm:pt-6">
+          <div className="space-y-6">
+            <Link
+              href="/playlists"
+              className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
+            >
+              <ArrowLeft className="size-4" />
+              All playlists
+            </Link>
+            <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+              {message}
+            </div>
           </div>
-        </div>
+        </main>
       );
     }
   }
@@ -86,8 +98,10 @@ export default async function PlaylistDetailPage({
   const trackCount = cached?.trackCount ?? cachedTracks.length;
   const isMine = !!meId && ownerId === meId;
   const totalMs = cachedTracks.reduce((sum, t) => sum + (t.durationMs ?? 0), 0);
-  // Cold cache: start the live fetch here, behind the gate; <Tracks> only awaits it.
-  const coldLoad = cachedTracks.length === 0 ? loadColdTracks(store, id, coldLive) : null;
+  // Cold cache: start the live fetch here, behind the gate; <Tracks> only awaits it. Cold means
+  // no tracks AND no snapshot: an empty playlist's [] stored with its snapshot is cached (70173-1).
+  const coldLoad =
+    cachedTracks.length === 0 && cachedSnapshot === null ? loadColdTracks(store, id, coldLive) : null;
 
   // The (app) layout no longer wraps children in a <main> — each page owns its own, because
   // Home needs a viewport lock and the others don't. This is the standard page container.
@@ -103,24 +117,36 @@ export default async function PlaylistDetailPage({
         </Link>
 
         <div className="flex flex-col gap-6 sm:flex-row sm:items-end">
-          <div className="w-40 shrink-0">
+          {/* The cover links the playlist on Spotify (Developer Policy II.4; Design guidelines
+              "Linking to Spotify"; 71779 C2), in place of the Listen on Spotify button Rem had
+              removed (Dec 22): the link back stays, with nothing added to the header. */}
+          <a
+            href={spotifyPlaylistUrl(id)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Listen on Spotify"
+            className="block w-40 shrink-0"
+          >
             <PlaylistThumb src={image} name={name} priority />
-          </div>
+          </a>
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-3xl font-bold tracking-tight select-text">
               {name}
             </h1>
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              {isMine || !ownerId ? null : <>{ownerId} · </>}
-              {trackCount} tracks
-              {totalMs > 0 ? ` · ${formatListenTime(totalMs)}` : null}
-            </p>
+            {/* The track count, and the total length on its own line under it: no owner id (a
+                Spotify user id read as noise) and no separator dot (Rem, Dec 22). The Listen on
+                Spotify button went too; the cover above carries the link back. */}
+            <p className="mt-1.5 text-sm text-muted-foreground">{trackCount} tracks</p>
+            {totalMs > 0 ? (
+              <p className="text-sm text-muted-foreground">{formatListenTime(totalMs)}</p>
+            ) : null}
           </div>
         </div>
 
         {/* Serve the cached track list instantly (no Spotify pagination on render); a
           background check refreshes it only when the playlist's snapshot_id changed.
-          First ever visit (cold cache) streams a live fetch that also fills the cache. */}
+          First ever visit (cold cache: no tracks and no snapshot stored) streams a live fetch
+          that also fills the cache. */}
         {coldLoad === null ? (
           <>
             <TrackList
@@ -165,12 +191,13 @@ async function loadColdTracks(
       snapshot = live.snapshot;
       tracks = await sp.playlistTracks(id);
     } else {
-      const [pl, tr] = await Promise.all([
-        sp.playlist(id),
-        sp.playlistTracks(id),
-      ]);
-      snapshot = pl.snapshot;
-      tracks = tr;
+      // Header first, then the tracks, as the tracks route does: a change mid-read then leaves
+      // the stored snapshot older than the tracks, which the next check re-fetches. Read in
+      // parallel, the header could answer after an edit the items page missed, and the old
+      // tracks would sit under the new snapshot, which no check re-fetches (finding 70116-4).
+      // Costs one round trip on this path; the same two Spotify calls.
+      snapshot = (await sp.playlist(id)).snapshot;
+      tracks = await sp.playlistTracks(id);
     }
   } catch (e) {
     status = e instanceof SpotifyError ? e.status : 0;
@@ -191,11 +218,15 @@ async function Tracks({
 }) {
   const { tracks, status } = await load;
   if (!tracks) {
+    // The same pick as the page's cold header read: another account's playlist (403), a rate
+    // limit (429), or anything else (a 5xx, a network error: status 0).
     return (
       <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
         {status === 403
-          ? "This playlist belongs to another account, so Spotify won't let this app read its tracks. Sorry, the API update is bad."
-          : "Couldn't load this playlist's tracks — Spotify rate-limited the request. Refresh to try again."}
+          ? FORBIDDEN_PLAYLIST
+          : status === 429
+            ? "Couldn't load this playlist's tracks — Spotify rate-limited the request. Refresh to try again."
+            : "Couldn't load this playlist's tracks right now. Refresh to try again."}
       </div>
     );
   }

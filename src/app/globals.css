@@ -48,7 +48,7 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Spotify-flavored dark theme. The app is dark-only; :root and .dark match.
+/* Dark theme with an amber accent (not Spotify green: Developer Policy, Visual Differentiation). The app is dark-only; :root and .dark match.
    See docs/CONVENTIONS.md for the palette rationale. */
 :root,
 .dark {
@@ -58,7 +58,7 @@
   --card-foreground: #ededed;
   --popover: #1c1c22;
   --popover-foreground: #ededed;
-  --primary: #1db954;
+  --primary: #f0a63c;
   --primary-foreground: #0a0a0c;
   --secondary: #26262d;
   --secondary-foreground: #ededed;
@@ -69,21 +69,21 @@
   --destructive: #ef4444;
   --border: #26262d;
   --input: #2a2a31;
-  --ring: #1db954;
-  --chart-1: #1db954;
-  --chart-2: #1ed760;
-  --chart-3: #15833c;
+  --ring: #f0a63c;
+  --chart-1: #f0a63c;
+  --chart-2: #f6c27a;
+  --chart-3: #b9781f;
   --chart-4: #a1a1aa;
   --chart-5: #52525b;
   --radius: 0.75rem;
   --sidebar: #16161a;
   --sidebar-foreground: #ededed;
-  --sidebar-primary: #1db954;
+  --sidebar-primary: #f0a63c;
   --sidebar-primary-foreground: #0a0a0c;
   --sidebar-accent: #2a2a31;
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: #26262d;
-  --sidebar-ring: #1db954;
+  --sidebar-ring: #f0a63c;
 }
 
 /* Now-playing equalizer bars. */
@@ -135,11 +135,38 @@
   [role="slider"] {
     cursor: pointer;
   }
+  /* No word left alone on a text block's last line (Rem, Dec 22). Running text wraps "pretty",
+     which moves a word down so the last line is never one word; headings and centered text wrap
+     "balanced", lines of near-equal length, so a short centered block reads as an even box. */
+  p, li, dd, dt, blockquote, figcaption, label, td, th {
+    text-wrap: pretty;
+  }
+  h1, h2, h3, h4, h5, h6,
+  .text-center, .text-center p, .text-center li, .text-center label {
+    text-wrap: balance;
+  }
 }
 
 /* iOS Safari zooms the whole page when you focus an input whose font-size is < 16px — and
    stays zoomed after you leave the field. Force ≥16px on phone-width screens so focusing any
    search/text field never triggers that zoom. Desktop keeps the components' smaller text. */
+/* Bigger screens show the sign-in, sign-up and legal pages bigger (Rem, Dec 22: "the same size from
+   phone to laptop ... really doesn't make sense"). The root font-size scales every rem-derived size
+   together (type, paddings, control heights, the column's max-width), as den.css's phone 85% does
+   the other way. Phones stay at 100%; a 13" laptop (about 1470 px wide) gets 112.5%; from a 15"
+   laptop (about 1710 px) up it is 125% and stops there (Rem: "cap it at a particular size"). The
+   signed-in app (#den-root) has its own steps in den.css: Rem liked its size on laptops. */
+@media (min-width: 1280px) {
+  html:not(:has(#den-root)) {
+    font-size: 112.5%;
+  }
+}
+@media (min-width: 1600px) {
+  html:not(:has(#den-root)) {
+    font-size: 125%;
+  }
+}
+
 @media (max-width: 639px) {
   input:not([type="checkbox"]):not([type="radio"]),
   textarea,

@@ -68,7 +68,8 @@ generate one). Nothing else changes for a single user.
   of this branch and the previous build coordinate during a deploy. `auth.ts` exports
   `spotifyAccessTokenFor(uid)` and `getValidAccessTokenFor(uid)`; `spotifyAccessToken()` and
   `getValidAccessToken()` remain as owner-bound shims for the callers in queued files, which
-  Phase 1's mechanical edit moves onto the uid forms.
+  Phase 1's mechanical edit moves onto the uid forms. (Both shims are gone at main: every caller uses
+  `spotifyAccessTokenFor(uid)` or `getValidAccessTokenFor(uid)`.)
 - **Process state** (§6.2 layer 4): the 60-second process-wide playlist-list cache in
   `src/lib/spotify/resources.ts` is deleted; the running library sync is a `Map<Uid, task id>`
   and `startLibrarySync` takes the gated user as an argument; tasks record their owner
@@ -82,7 +83,9 @@ generate one). Nothing else changes for a single user.
   data uncached. No caller yet: db.ts's seven cached reads move onto it in Phase 1's turn.
 - **Isolation events** (§6.5): `src/lib/isolation.ts`. Phase 1 has no app database, so an event is
   a log line with a fixed prefix and a telemetry row (`client_metrics`, event `isolation`, meta
-  `<code>|<uid>`).
+  `<code>`). Neither carries the uid, nor does db.ts's `[store] refused` line, since /privacy says
+  server errors are logged "with no account's ID" (lane 71551, DECIDED.md Q14; until then the meta
+  was `<code>|<uid>` and the row's `user_id` the uid).
 - **Browser storage per user** (§6.2 layer 6): `src/lib/user-storage.ts`. `userStorageName` puts the
   uid in every storage, channel and lock name that holds user data; `clearUserStorage` removes
   every user's entries, prefixed or legacy, and keeps device-level keys; `isSignedOutResponse`
@@ -228,15 +231,18 @@ What landed, by PLAN section:
   to `lazyboy` and throws for anything else. `forUserAt(uid, db_name)` is what Phase 2's identity read
   calls; nothing in `src` imports it (S2). The app-wide cooldown stays module-level, in the admin's
   database until Phase 2's `app_meta`. The telemetry functions stay module-level; their rows carry
-  `user_id`.
+  `user_id`. (At main, the `api_log`, `client_metrics` and `cpu_meter` rows do; `usage_ledger` rows
+  (`ledgerAdd`, `ledgerSet`) and `budget_days` rows (`recordBudgetDay`) carry no user.)
 - **The versioned open** (§4.5). The first use of (uid, db_name) in a process reads the four keys in
   one statement: batched with a first plain read (whose result is used only once the owner matches),
   or on its own round trip before a first write. Refusals: another owner (an `owner-mismatch` event),
   `min_reader` above the code ("updating"), a schema behind that this process may not bring up to date
-  (only `VERCEL_ENV=production` or a local file may), a remote database without the keys. A local file
+  (only `VERCEL_ENV=production` or a local file may; a rebuild step only a local file, which raises
+  `min_reader` with it; a remote one waits for the migrate script, lane 8594), a remote database without the keys. A local file
   without them is provisioned for its first opener (dev, the tests). Schema version 1 is
   `CORE_SCHEMA` plus `migrateCore`, so a database at the current version pays none of `init()`'s eight
-  serial round trips. `scripts/phase1-meta-keys.mjs` writes the keys (lane 14, §4).
+  serial round trips. (`init()` is gone at main; schema 1 is `USER_SCHEMA`'s one additive step in
+  db.ts.) `scripts/phase1-meta-keys.mjs` writes the keys (lane 14, §4).
 - **Caches and state** (§6.2 layer 4). The seven cached reads ride `userCache` (the uid and the store
   epoch in every key, the owner stamped on every entry; S1's pending entry closed); the two `cache()`
   boxes and the two module memos are keyed by (uid, db_name) (S4's pending list closed).
@@ -300,10 +306,12 @@ Choices where PLAN or the brief left one open, and why:
   the four open keys.
 - `src/app/(app)/layout.tsx`: lane 1905 renders a constant user key; this branch renders
   `<UserProvider uid>`. Use the uid (`useUid()`).
-- `src/app/(app)/chrome.tsx`, the sign-out form: this branch's `onSubmit={() => clearThisBrowser()}`;
+- `src/app/(app)/chrome.tsx`, the sign-out form: this branch's `onSubmit={() => clearThisBrowser()}`
+  (at main `clearThisBrowser(uid)`);
   lane 1905 adds its IndexedDB clear to the same form. Both run.
 - `src/app/(app)/home/den-home.tsx`: `fetchPayload(url, uid, ok)` drops a body whose `u` is not the
-  page's and clears on the signed-out 401. Lane 1905's stored copy is checked the same way
+  page's and clears on the signed-out 401. (At main `fetchPayload(url, uid, ok, held, keep)` lives in
+  `src/lib/search-cache.ts`, behind `PayloadCopy`.) Lane 1905's stored copy is checked the same way
   (`bodyIsFor`) and keyed `(uid, epoch, kind, segment, version, shape)`; the store epoch is in both
   ETags (`"lib-<shape>-<uid>-<epoch>-<version>-<day>"`), not yet in the body, so lane 33 either reads
   it from the ETag or adds it to the body as `e`.
@@ -376,7 +384,9 @@ and usage-check routes) on top of `cronCaller()` (both secrets: `/api/cron/sync`
   now-playing poll answer for the new user, so it showed their data under the old user's chrome,
   cached and relayed their player under the old user's names, and kept their day rows in its
   sessionStorage. `/api/now-playing` now names its user (`u`); a reply naming someone else clears
-  this browser's user storage and reloads the page (`user-storage.ts` `leaveForAnotherUser`).
+  this browser's user storage, drops the metrics collector's buffer (`metrics-client.ts`
+  `discardMetrics`, so the reload's pagehide sends none of the previous user's breadcrumbs under
+  the new user's cookie; finding 70155-11) and reloads the page (`user-storage.ts` `leaveForAnotherUser`).
   Until the next poll the stale tab can still show the new user's answers to the person using it.
 - **The IndexedDB clear** deletes the page user's own database by name, so a browser without
   `indexedDB.databases()` loses it on the signed-out 401 too.
@@ -389,3 +399,5 @@ and usage-check routes) on top of `cronCaller()` (both secrets: `/api/cron/sync`
 For lane 14: production has no `SPOTIFY_OWNER_ID` (`vercel env ls`, names only), so the sign-in's
 owner guard (`src/lib/owner.ts`) rests on the stored `me_id`, and on an empty store it lets the
 first sign-in through. Setting `SPOTIFY_OWNER_ID` beside `OWNER_UID` in step 1 removes that.
+Since finding 70429-12 (Dec 18, 2026) the guard fails closed instead: with neither
+`SPOTIFY_OWNER_ID` nor a stored `me_id`, every sign-in is refused.

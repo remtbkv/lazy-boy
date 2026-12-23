@@ -1,5 +1,6 @@
 import "server-only";
-import { spotifyClient } from "@/lib/spotify";
+import { spotifyClient, SpotifyError } from "@/lib/spotify";
+import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { intersect, subtract } from "@/lib/spotify/domain";
 import type { Track } from "@/lib/spotify/types";
 import { type UserStore } from "@/lib/db";
@@ -7,6 +8,31 @@ import { syncLibrary } from "@/lib/sync/library";
 import { cleanedName, backupName as makeBackupName } from "@/lib/clean/names";
 
 type Spotify = ReturnType<typeof spotifyClient>;
+
+/** Create one playlist and fill it. A fill that fails unfollows the new playlist and its error goes on, so a failed
+ *  clean leaves no playlist the store does not know (finding 71785-4, lane 71790). */
+async function createFilled(sp: Spotify, name: string, uris: string[]): Promise<string> {
+  const id = await sp.createPlaylist(name);
+  try {
+    await sp.addItems(id, uris);
+  } catch (e) {
+    await unfollow(sp, id);
+    throw e;
+  }
+  return id;
+}
+
+/** Best effort: the clean's own error is the answer. */
+async function unfollow(sp: Spotify, id: string): Promise<void> {
+  try {
+    await sp.unfollowPlaylist(id);
+  } catch {
+    /* the playlist stays; the error that brought us here is reported */
+  }
+}
+
+/** What Clean answers before the library's first full scan has finished (cleanPhase1). */
+export const LIBRARY_NOT_READY = "Your library is still loading. Try Clean again in a few minutes.";
 
 // Everything Phase 2 needs to reconcile the playlists Phase 1 created.
 export type CleanContext = {
@@ -29,6 +55,9 @@ export type CleanResult = {
    *  stays). Surfaced so the user isn't told "0 removed" when a track count dropped
    *  (wave-3 adversarial review, K2). */
   deduped?: number;
+  /** The target's local files and podcast episodes, which "Cleaned: X" cannot hold; absent when
+   *  the stored copy is of another snapshot (71740 For Rem 6). */
+  leftOut?: number;
   backupId?: string;
   // True when nothing was a duplicate — no "Cleaned: …" playlist was created.
   unique?: boolean;
@@ -50,15 +79,30 @@ export async function cleanPhase1(
   targetId: string,
   backup: boolean,
 ): Promise<{ result: CleanResult; ctx: CleanContext | null }> {
-  // Cold start only: with no index yet we'd clean against an empty library and remove
-  // nothing, so build it once here. Normally the hourly cron keeps it warm.
-  if (!(await store.getLibrarySyncedAt())) await syncLibrary(sp, store);
+  // Before the first full scan has finished there is no index to clean against, and building
+  // one here was a second, unpaced full scan inside the action beside the paced first one (the
+  // client kick's or the cron's), which the person waited on (lane 71740 A7). Refuse instead;
+  // the first scan stamps library_synced_at when it reaches the end.
+  if (!(await store.getLibrarySyncedAt())) throw new Error(LIBRARY_NOT_READY);
 
-  const target = await sp.playlist(targetId);
+  // The target's reads only: a 403 there is another account's playlist in development mode (the
+  // dock's picker lists followed ones, whose tracks the scan never caches), and the toast was
+  // Spotify's raw body (finding 71785-8). The writes below keep their own errors.
+  const forbidden = (e: unknown) => {
+    throw e instanceof SpotifyError && e.status === 403 ? new SpotifyError(403, FORBIDDEN_PLAYLIST) : e;
+  };
+  const target = await sp.playlist(targetId).catch(forbidden);
   let targetTracks = await store.getPlaylistTracks(targetId);
+  // The entries the copy cannot hold (71740 For Rem 6): counted on a fresh read; from a stored
+  // copy of the same snapshot, every entry Spotify lists that the copy lacks; unknown otherwise.
+  let leftOut: number | undefined;
   if (targetTracks.length === 0) {
-    targetTracks = await sp.playlistTracks(targetId);
+    const read = await sp.playlistTracksCounted(targetId).catch(forbidden);
+    targetTracks = read.tracks;
+    leftOut = read.leftOut;
     if (targetTracks.length) await store.storePlaylistTracks(targetId, targetTracks, target.snapshot);
+  } else if (target.snapshot && (await store.getPlaylistSnapshot(targetId)) === target.snapshot) {
+    leftOut = Math.max(0, target.trackCount - targetTracks.length);
   }
 
   // Other cleaned playlists count as library (so a song kept in an earlier clean is purged
@@ -82,13 +126,18 @@ export async function cleanPhase1(
     };
   }
 
-  const cleanedId = await sp.createPlaylist(name);
-  await sp.addItems(cleanedId, kept.map((t) => t.uri));
+  // A fill that fails unfollows what this clean created, so a failed clean leaves no playlist
+  // the store does not know (finding 71785-4). The target is never written, so nothing is lost.
+  const cleanedId = await createFilled(sp, name, kept.map((t) => t.uri));
 
   let backupId: string | null = null;
   if (backup && removed.length > 0) {
-    backupId = await sp.createPlaylist(backupName);
-    await sp.addItems(backupId, removed.map((t) => t.uri));
+    try {
+      backupId = await createFilled(sp, backupName, removed.map((t) => t.uri));
+    } catch (e) {
+      await unfollow(sp, cleanedId);
+      throw e;
+    }
   }
 
   const deduped = targetTracks.length - kept.length - removed.length;
@@ -99,6 +148,7 @@ export async function cleanPhase1(
       kept: kept.length,
       removed: removed.length,
       deduped: deduped > 0 ? deduped : undefined,
+      leftOut: leftOut ? leftOut : undefined,
       backupId: backupId ?? undefined,
     },
     ctx: { targetId, name, cleanedId, backupId, backup, backupName, kept, removed },
@@ -117,7 +167,11 @@ export async function reconcileClean(
   await syncLibrary(sp, store);
   const target = await sp.playlist(ctx.targetId);
   const targetFresh = await sp.playlistTracks(ctx.targetId);
-  if (targetFresh.length) await store.storePlaylistTracks(ctx.targetId, targetFresh, target.snapshot);
+  // An empty target (emptied on Spotify in the seconds this runs) would mirror into taking
+  // every kept song out of "Cleaned: X" and replacing the backup with nothing; both stay as
+  // Phase 1 wrote them (finding 71785-9).
+  if (targetFresh.length === 0) return { changed: false, name: ctx.name, added: 0, removed: 0 };
+  await store.storePlaylistTracks(ctx.targetId, targetFresh, target.snapshot);
 
   // Exclude this clean's own output by ID, not just name: a rename between phases or a
   // name clamp made the name-based exclusion miss, and the reconcile then counted the
@@ -158,6 +212,15 @@ export async function reconcileClean(
       // Phase 1 found no dupes (no backup made), but the refresh did — create it now.
       const id = await sp.createPlaylist(ctx.backupName);
       await sp.addItems(id, removedFresh.map((t) => t.uri));
+      // The scan above ran before this create, so write the grid's row now, as
+      // recordNewPlaylist (actions.ts) does for Phase 1's two. Best-effort: the backup
+      // exists on Spotify either way and the next scan records it (finding 70170-1).
+      try {
+        const me = await store.getMeId();
+        await store.upsertStoredPlaylist({ id, name: ctx.backupName, ownerId: me, image: null, trackCount: removedFresh.length });
+      } catch {
+        /* next sync picks it up */
+      }
     }
   }
 

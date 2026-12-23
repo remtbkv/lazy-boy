@@ -35,6 +35,7 @@ describe("spotify client (scripted fetch)", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.doUnmock("@/lib/db");
   });
 
   it("empty Retry-After reads as 'no answer' (1s wait), not retry-in-250ms", async () => {
@@ -44,6 +45,7 @@ describe("spotify client (scripted fetch)", () => {
     ]);
     const { sp } = await fresh();
     const req = sp.resources.me();
+    req.catch(() => {});
     await vi.advanceTimersByTimeAsync(5_000);
     await req;
     expect(calls.length).toBe(2);
@@ -114,6 +116,7 @@ describe("spotify client (scripted fetch)", () => {
     });
     const { sp } = await fresh();
     const req = sp.resources.replaceItems("x", []);
+    req.catch(() => {});
     await vi.advanceTimersByTimeAsync(10_000);
     await req;
     expect(attempts).toBe(2);
@@ -128,12 +131,21 @@ describe("spotify client (scripted fetch)", () => {
   });
 
   it("pagination refuses a self-referencing next link instead of spinning forever", async () => {
-    scriptFetch([
-      {
-        status: 200,
-        body: JSON.stringify({ items: [], total: 1, next: "https://api.spotify.com/v1/loop" }),
-      },
-    ]);
+    // The 500 api_log inserts were this case's whole cost: each runs on the synchronous local
+    // SQLite file, 48 s on a loaded Mac against the 15 s timeout (finding 70170-7, lane 70216).
+    // Logging is not what this case checks, so it is stubbed here.
+    vi.doMock("@/lib/db", async (orig) => ({
+      ...(await orig<typeof import("@/lib/db")>()),
+      logSpotifyRequest: async () => {},
+    }));
+    // The loop ends on its own after 1,000 pages, so a client without the page cap resolves
+    // (and fails the assertion) instead of spinning the worker forever.
+    const loop: Scripted = {
+      status: 200,
+      body: JSON.stringify({ items: [], total: 1, next: "https://api.spotify.com/v1/loop" }),
+    };
+    const last: Scripted = { status: 200, body: JSON.stringify({ items: [], total: 1, next: null }) };
+    scriptFetch([...Array<Scripted>(1000).fill(loop), last]);
     const { sp, SpotifyError } = await fresh();
     const req = sp.resources.playlistTracks("x").catch((e: Error) => e);
     await vi.advanceTimersByTimeAsync(120_000);

@@ -4,6 +4,10 @@
 // (the sign-in link, PLAN §5.1) with the smaller set: Phase 4a's turn sets DROP_PROFILE_SCOPES
 // from Rem's probe (~/.claude/broke/scratch/lazyboy_mu/probe/me_keys_reduced.json), true only if
 // it shows `has_account_id`. It takes effect at each user's next consent.
+// `user-read-playback-position` is not asked for (Spotify-terms lane 71779, C9; Developer Terms V.3,
+// "only request the data you need"): Spotify's scopes page lists no endpoint that requires it, and
+// the one field it adds, `resume_point` on episode objects, is read nowhere (the app reads no
+// episodes). A grant made before this keeps it until the person's next consent.
 export const DROP_PROFILE_SCOPES = false;
 
 const PROFILE_SCOPES = ["user-read-private", "user-read-email"];
@@ -19,7 +23,6 @@ const APP_SCOPES = [
   "user-read-currently-playing",
   "user-modify-playback-state",
   "user-read-recently-played",
-  "user-read-playback-position",
 ];
 
 export function spotifyScopes(dropProfile = DROP_PROFILE_SCOPES): string {

@@ -74,9 +74,22 @@ describe("71486: the refresh delta and the patched play", () => {
     expect(asked.manifest?.segments.map(([s, , n]) => [s, n])).toEqual([["2026-11", 3]]);
   });
 
-  // [Lane 71601's port onto mu/deploy-p4a: main's case "historyBehind brings the manifest without being asked"
-  // is not here. This line's refresh has no historyBehind (main's lane 8057), so the manifest comes back only
-  // when asked for (the case above).]
+  it("historyBehind brings the manifest without being asked", async () => {
+    await resetStore();
+    await setBudgetMode("freeze");
+    const store = ownerStore();
+    const rec = (i: number, playedAt: string) => ({
+      trackId: `t${i}`, name: `Song ${i}`, artist: "Artist", uri: `spotify:track:t${i}`, album: null, albumImage: null,
+      durationMs: 60_000, playedAt, contextType: null, contextUri: null,
+    });
+    const plays = Array.from({ length: 1001 }, (_, k) =>
+      rec(k, new Date(Date.parse("2026-12-01T01:00:00.000Z") + k * 60_000).toISOString()),
+    );
+    await store.recordPlays(plays);
+    const r = await refreshHistoryAction(null, 14, MIN("2026-12-01T00:00:00Z"));
+    expect(r.historyBehind).toBe(true);
+    expect(r.manifest).toEqual(await store.getHistoryManifest());
+  });
 });
 
 describe("71486: the widened patch", () => {

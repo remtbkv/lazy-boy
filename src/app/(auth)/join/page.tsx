@@ -1,25 +1,14 @@
-import { cookies } from "next/headers";
-import { requestState, seatsHeld, type RequestState } from "@/lib/app-db";
-import { signupsMode } from "@/lib/identity";
-import { REQUEST_COOKIE, verifyRequestCookie } from "@/lib/request-cookie";
-import { JoinView } from "./join-view";
+import { redirect } from "next/navigation";
+import { isSignupError } from "@/lib/signup-copy";
 
 export const dynamic = "force-dynamic";
 
-// /join: a friend's first visit (RULINGS Oct 15 12:46 PM; PLAN.md §12.1, §12.6). No session.
-// With a request cookie it shows where that request stands, and only that; without one, what a
-// friend gets and the request form.
-async function cookieRequestState(): Promise<RequestState> {
-  const rid = verifyRequestCookie((await cookies()).get(REQUEST_COOKIE)?.value, Date.now());
-  return rid ? requestState(rid).catch(() => null) : null;
-}
-
+// /join: "/" holds the request form and the request's state since lane 72094 (Rem, Dec 21), so this
+// sends every visitor there, reading nothing. POST /api/join and the join link still answer here;
+// their refusal (?error=, when "/" has a line for it) goes along, and the request cookie they set is
+// what "/" reads.
 export default async function JoinPage({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {
   const { error } = await searchParams;
-  const state = await cookieRequestState();
-  // SIGNUPS=owner: the door is shut, so the form is not offered at all (the POST refuses too).
-  const closed = signupsMode() !== "invite";
-  // The counter beside the form; a store error just leaves it out.
-  const held = !closed && state === null ? await seatsHeld().catch(() => null) : null;
-  return <JoinView state={state} closed={closed} held={held} error={Array.isArray(error) ? error[0] : error} />;
+  const code = Array.isArray(error) ? error[0] : error;
+  redirect(isSignupError(code) ? `/?error=${code}` : "/");
 }

@@ -57,7 +57,8 @@ const rec = (id: string, hhmm: string, ctx?: string): RecentItem => ({
   contextUri: ctx ?? null,
 });
 
-describe("recordRecentPlays (fake Spotify, real store)", () => {
+// The cases keep file order: a later case reads what an earlier one stored (70793-2).
+describe("recordRecentPlays (fake Spotify, real store)", { shuffle: false }, () => {
   it("harvests, resolves context names, negative-caches dead ones, rebuilds the payload", async () => {
     const sp = fakeSp({
       recent: [rec("s2", "10:10", "spotify:playlist:good"), rec("s1", "10:00", "spotify:playlist:dead")],
@@ -90,7 +91,16 @@ describe("recordRecentPlays (fake Spotify, real store)", () => {
   it("a second run with the same window adds nothing and skips the rebuild", async () => {
     const sp = fakeSp({ recent: [rec("s2", "10:10", "spotify:playlist:good")], contexts: {} });
     const before = (await store.getHomePayload())!.builtAt;
-    const { added } = await syncRecentPlays(sp, store);
+    // Pinned to the first test's season: on the real clock New York's offset can differ from the
+    // one the payload was built with, and homePayloadCurrent rebuilds on that (finding 70115-3).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-13T12:02:00Z"));
+    let added: number;
+    try {
+      ({ added } = await syncRecentPlays(sp, store));
+    } finally {
+      vi.useRealTimers();
+    }
     expect(added).toBe(0);
     expect((await store.getHomePayload())!.builtAt).toBe(before); // unchanged
   });

@@ -1,0 +1,6 @@
+[Unit]
+Description=Lazy Boy nightly store snapshot to OneDrive
+
+[Service]
+Type=oneshot
+ExecStart=%h/lazyboy-backup/backup.py

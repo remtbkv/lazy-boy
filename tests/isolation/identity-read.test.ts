@@ -49,13 +49,16 @@ describe("T5: the identity read's three outcomes", () => {
     expect(await readIdentity(cookie(B, 2))).toEqual({ kind: "allowed", uid: B, admin: false });
   });
 
-  it("refused: every status but active and needs_reconnect", async () => {
+  it("refused: every status but active, needs_reconnect and revoked", async () => {
     vi.stubEnv("SIGNUPS", "invite");
-    for (const status of ["disabled", "deleting", "deleted", "revoked", "removed", "invited", "provisioning"]) {
+    for (const status of ["disabled", "deleting", "deleted", "removed", "invited", "provisioning"]) {
       await q("UPDATE users SET status = :s WHERE uid = :u", { s: status, u: B });
       expect(await readIdentity(cookie(B, 2)), status).toEqual({ kind: "refused", reason: "status" });
     }
     await q("UPDATE users SET status = 'needs_reconnect' WHERE uid = :u", { u: B });
+    expect((await readIdentity(cookie(B, 2))).kind).toBe("allowed");
+    // A revoked friend is let through to the gates' dead-grant answer, /reconnect (71762-1).
+    await q("UPDATE users SET status = 'revoked' WHERE uid = :u", { u: B });
     expect((await readIdentity(cookie(B, 2))).kind).toBe("allowed");
   });
 

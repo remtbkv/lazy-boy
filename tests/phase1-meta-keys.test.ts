@@ -4,11 +4,11 @@
 // database as written (no provisioning of its own); a second run writes nothing; a database
 // that names another owner, or is not at schema 1, is refused untouched.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { forUserAt, USER_SCHEMA_VERSION } from "@/lib/db";
 import { SCHEMA_VERSION } from "../scripts/phase1-meta-keys.mjs";
 import { ownerUid } from "./owner-store";
@@ -53,6 +53,10 @@ async function prePhase1(db: string): Promise<void> {
 
 beforeAll(() => {
   dir = mkdtempSync(path.join(tmpdir(), "lazyboy-keys-"));
+});
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => {
+  if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
 describe("phase1-meta-keys.mjs", () => {

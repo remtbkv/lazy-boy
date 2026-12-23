@@ -6,7 +6,6 @@ import { Service } from "@/lib/spotify/service";
 
 const SENTINEL = "spotify:track:6sVK7RXMHRGxAefiqEGEbP";
 const uri = (id: string) => `spotify:track:${id}`;
-const track = (u: string) => ({ id: u.split(":")[2], uri: u, name: u });
 
 function scriptedPlayer(current: string, queue: string[], context: string[]) {
   const p = {
@@ -19,13 +18,11 @@ function scriptedPlayer(current: string, queue: string[], context: string[]) {
   };
   const svc = new Service(async () => "t");
   Object.assign(svc.resources, {
-    playbackState: async () => ({
-      isPlaying: true,
-      progressMs: 42_000,
-      trackId: current.split(":")[2],
-      trackUri: current,
-      volumePercent: 50,
-    }),
+    // The moving player, as /me/player reports it (the walk follows it since lane 8315).
+    playbackState: async () =>
+      p.playing
+        ? { isPlaying: true, progressMs: 42_000, trackId: p.playing.split(":")[2], trackUri: p.playing, volumePercent: 50 }
+        : null,
     resumePlayback: async () => {},
     setVolume: async (v: number) => {
       p.volume = v;
@@ -36,11 +33,17 @@ function scriptedPlayer(current: string, queue: string[], context: string[]) {
     nextTrack: async () => {
       p.playing = p.queue.shift() ?? p.context.shift() ?? null;
     },
-    currentlyPlaying: async () => (p.playing ? { track: track(p.playing) } : null),
     seek: async (ms: number) => {
       p.seeks.push({ uri: p.playing, ms });
     },
-    createPlaylist: async () => "pl1",
+  });
+  // The playlist write after the walk runs on the patient client (finding 7898-1), and so
+  // does the volume restore (finding 7909-2).
+  Object.assign(svc.patientResources, {
+    setVolume: async (v: number) => {
+      p.volume = v;
+    },
+    createPlaylist: async (name: string) => ({ id: "pl1", name }),
     addItems: async (_id: string, uris: string[]) => {
       p.saved.push(...uris);
     },

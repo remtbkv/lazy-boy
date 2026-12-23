@@ -24,6 +24,8 @@ const events = async () => (await q("SELECT uid, code, at FROM events ORDER BY i
 function deps(over: Partial<DeletionDeps> = {}): DeletionDeps {
   return {
     exec: execDeletionStatements,
+    // converge/final's guard (restore8) also lists the organization's databases.
+    databases: async () => [...owners.keys()],
     ownerOf: async (name) => owners.get(name) ?? null,
     destroy: async (name) => void destroyed.push(name),
     telemetry: { deleteUser: async () => {}, appendLifecycle: async () => {} },
@@ -66,14 +68,17 @@ describe("71712-5: a refused deletion leaves a record the health check reports",
     expect(v.reasons).toEqual(["event"]);
   });
 
-  it("name (the row names a database other than lb-u-<uid>) records it too", async () => {
+  it("name (the row names a database that is not one of the uid's) records it too", async () => {
     await q("UPDATE users SET db_name = 'lb-u-dddddddddddd' WHERE uid = :u", { u: B });
     expect(await runDeletion(B, deps())).toEqual({ kind: "refused", reason: "name" });
     expect(await events()).toEqual([{ uid: B, code: "deletion-refused", at: T0 }]);
   });
 
-  it("a status refusal (signed in since the day-4 list) and the admin refusal record nothing", async () => {
-    expect(await runDeletion(B, deps(), { status: "revoked", statusAt: T0 - 3 * 86_400_000 })).toEqual({ kind: "refused", reason: "status" });
+  it("a status refusal and the admin refusal record nothing", async () => {
+    // converge/final: a row no deletion starts from (an unclaimed invite) is the status refusal here;
+    // the day-4 status check is lane 71720's, with its own test.
+    await q("UPDATE users SET status = 'invited' WHERE uid = :u", { u: B });
+    expect(await runDeletion(B, deps())).toEqual({ kind: "refused", reason: "status" });
     expect(await runDeletion(A, deps())).toEqual({ kind: "refused", reason: "admin" });
     expect(await events()).toEqual([]);
   });

@@ -11,6 +11,7 @@ import { SortMenu } from "@/components/sort-menu";
 import { TrackContextMenu } from "@/components/track-context-menu";
 import { Badge } from "@/components/ui/badge";
 import { formatDuration } from "@/lib/format";
+import { settleAction } from "@/lib/home-recovery";
 import { playThenShow } from "@/lib/np-change";
 import type { Track } from "@/lib/spotify";
 
@@ -92,8 +93,9 @@ export function TrackList({
     window.getSelection?.()?.removeAllRanges();
     // On success, show the now-playing highlight on this row right away; the poll confirms.
     // playThenShow stamps when the action went out, for the np-change beacon's click → render.
+    // settleAction turns a transport failure into {ok:false}, so it is a toast, not a rejection.
     void playThenShow(
-      () => playPlaylistTrackAction(playlistId, t.uri),
+      () => settleAction(playPlaylistTrackAction(playlistId, t.uri)),
       (startedAt) =>
         playOptimistic(
           { id: t.id, title: t.title, artist: t.artist, albumImage: t.albumImage ?? null },
@@ -182,17 +184,28 @@ export function TrackList({
             <li key={`${t.id}-${i}`} id={`t-${t.id}`} className="scroll-mt-24">
               <div
                 className={
-                  "den-rowstate relative grid cursor-default grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 transition-colors md:grid-cols-[1.5rem_2fr_1.4fr_auto]" +
+                  "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:bg-white/[0.06] md:grid-cols-[1.5rem_2fr_1.4fr_auto]" +
                   (selRow === `${t.id}-${i}` ? " den-rowsel" : "") +
                   (isCurrent ? " bg-white/5" : "")
                 }
                 onClick={() => selectRow(`${t.id}-${i}`)}
                 onDoubleClick={() => play(t)}
+                // The keyboard path (lane 71787, finding 7): a row takes focus, Enter plays it as a
+                // double-click does, and the menu key or Shift+F10 (the browser's keyboard
+                // contextmenu, which may carry no pointer position) opens the menu at the row.
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.target !== e.currentTarget) return;
+                  e.preventDefault();
+                  selectRow(`${t.id}-${i}`);
+                  play(t);
+                }}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation(); // don't let the menu's own outside-click closer fire
                   selectRow(`${t.id}-${i}`);
-                  setMenu({ x: e.clientX, y: e.clientY, track: t, pos });
+                  const r = e.clientX === 0 && e.clientY === 0 ? e.currentTarget.getBoundingClientRect() : null;
+                  setMenu({ x: r ? r.left + 16 : e.clientX, y: r ? r.bottom : e.clientY, track: t, pos });
                 }}
               >
                 <span className="flex items-center justify-end text-right text-xs tabular-nums text-muted-foreground">
@@ -210,7 +223,7 @@ export function TrackList({
                           });
                         }}
                         onDoubleClick={(e) => e.stopPropagation()}
-                        className="flex size-5 items-center justify-center text-[#1db954]"
+                        className="flex size-5 items-center justify-center text-primary"
                       >
                         {isPlayingNow ? (
                           <Pause className="size-3.5" fill="currentColor" />
@@ -229,24 +242,24 @@ export function TrackList({
                     <div className="flex items-center gap-2">
                       <span
                         className={
-                          "truncate text-sm select-text" +
-                          (isCurrent ? " text-[#1db954]" : "")
+                          "truncate text-sm select-none sm:select-text" +
+                          (isCurrent ? " text-primary" : "")
                         }
                       >
                         {t.title}
                       </span>
                       {dupes.has(pos) ? (
-                        <Badge variant="secondary" className="shrink-0 text-[10px]">
+                        <Badge variant="secondary" className="shrink-0 text-[10px] sm:text-[0.625rem]">
                           duplicate
                         </Badge>
                       ) : null}
                     </div>
-                    <span className="block truncate text-xs text-muted-foreground select-text">
+                    <span className="block truncate text-xs text-muted-foreground select-none sm:select-text">
                       {t.artist}
                     </span>
                   </div>
                 </div>
-                <span className="hidden truncate text-sm text-muted-foreground select-text md:block">
+                <span className="hidden truncate text-sm text-muted-foreground select-none sm:select-text md:block">
                   {t.album ?? "—"}
                 </span>
                 <span className="pr-1 text-right text-sm tabular-nums text-muted-foreground">
@@ -265,7 +278,17 @@ export function TrackList({
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
-          removeFrom={canRemove && playlistId ? { playlistId, position: menu.pos } : undefined}
+          removeFrom={
+            canRemove && playlistId
+              ? {
+                  playlistId,
+                  position: menu.pos,
+                  // The copies this list shows; the action refuses when the store holds another
+                  // count (finding 71785-3).
+                  copies: tracks.filter((t, i) => t.uri === menu.track.uri && !removed.has(i)).length,
+                }
+              : undefined
+          }
           onRemoved={() => setRemoved((prev) => new Set(prev).add(menu.pos))}
         />
       ) : null}

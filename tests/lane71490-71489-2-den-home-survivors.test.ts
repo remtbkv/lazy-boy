@@ -7,10 +7,6 @@
 //  - survivor 21, the result sentinel's `return () => io.disconnect();` deleted: each re-made IntersectionObserver
 //    would stay live, so one sentinel in view grows the window once per stale observer.
 //
-// [Lane 71601's port onto mu/deploy-p4a: this line's den-home keeps the payload pair inline and has no PayloadCopy,
-// so the harness mocks this line's search-cache exports and SegmentHistory alone, counts a refetch as one more
-// SegmentHistory.fetch() after the mount's, and answers the page's own library and history requests through a
-// stubbed global fetch. The cases and their expectations are main's.]
 // Harness: lane 70174's, as tests/lane71504-den-home-search-effect.test.ts uses it. The repo has no DOM test
 // environment, so DenHome is called as a function under a small hook-slot renderer (useState with live setters,
 // useRef, useMemo, deps-aware useEffect with cleanups, one slot per call in call order), re-rendered until no
@@ -39,15 +35,10 @@ const H = vi.hoisted(() => {
     i: 0,
     effects: [] as (() => void)[],
     dirty: false,
-    segFetches: 0,
-    segBody: null as unknown,
-    libBody: null as unknown,
-    histBody: null as unknown,
+    pair: null as null | { d: { onSettle: (s: unknown, h: unknown) => void } },
     refreshes: [] as unknown[][],
     answer: (() => null) as () => unknown,
-    get refetches() {
-      return Math.max(0, this.segFetches - 1);
-    },
+    refetches: 0,
     setManifestCalls: [] as unknown[],
     setManifestSays: false,
     listeners: new Map<string, (() => void)[]>(),
@@ -115,13 +106,35 @@ vi.mock("@/lib/metrics-client", () => ({ recordAppEvent: () => {}, discardMetric
 vi.mock("@/lib/search-perf", () => ({ searchPerfEnabled: () => false, startSearchProbe: () => () => {} }));
 vi.mock("@/lib/search-cache", () => ({
   idbKV: () => ({}),
+  // Land 71758: lane 71793 C4's set record (none stored here) and its write.
+  readStoredCopy: async () => null,
+  writeStored: async () => {},
   slotFor: () => "slot",
   historyOk: () => true,
   libraryOk: () => true,
-  readStored: async () => null,
-  writeStored: async () => {},
+  PayloadCopy: class {
+    read = async () => null;
+    fetch = () => new Promise(() => {});
+  },
 }));
 vi.mock("@/lib/search-pair", () => ({
+  SearchPair: class {
+    d: unknown;
+    constructor(d: unknown) {
+      this.d = d;
+      H.pair = this as never;
+    }
+    load() {}
+    async held() {
+      return null;
+    }
+    async patchHistory() {
+      return null;
+    }
+    refetchHistory() {
+      H.refetches++;
+    }
+  },
   SegmentHistory: class {
     constructor(public d: unknown) {}
     setManifest(m: unknown) {
@@ -132,8 +145,7 @@ vi.mock("@/lib/search-pair", () => ({
       return null;
     }
     fetch() {
-      H.segFetches++;
-      return Promise.resolve(H.segBody);
+      return new Promise(() => {});
     }
   },
 }));
@@ -249,18 +261,8 @@ beforeEach(() => {
   vi.setSystemTime(T0);
   vi.resetModules();
   Object.assign(H, {
-    slots: [], i: 0, effects: [], dirty: false, refreshes: [], answer: () => answer(), segFetches: 0,
-    segBody: null, libBody: null, histBody: null, setManifestCalls: [], setManifestSays: false,
-    listeners: new Map(), observers: [],
-  });
-  vi.stubGlobal("fetch", async (url: string) => {
-    const body = url.includes("/api/search/library") ? H.libBody : url.includes("/api/search/history") ? H.histBody : null;
-    return {
-      ok: body !== null,
-      status: body !== null ? 200 : 500,
-      headers: { get: () => null },
-      text: async () => JSON.stringify({ ...(body as object), u: "ownerownerow" }),
-    };
+    slots: [], i: 0, effects: [], dirty: false, pair: null, refreshes: [], answer: () => answer(), refetches: 0,
+    setManifestCalls: [], setManifestSays: false, listeners: new Map(), observers: [],
   });
   const store = new Map<string, string>();
   vi.stubGlobal("sessionStorage", {
@@ -357,9 +359,8 @@ describe("71489-2 survivor 22: a refresh refetches the history half only when a 
 
 describe("71489-2 survivor 21: the result sentinel's observer is disconnected when the next page is painted", () => {
   it("one page grows per sentinel sighting, and only the newest observer stays live", async () => {
-    H.libBody = LIB;
-    H.histBody = HIST;
     await mount(null);
+    H.pair!.d.onSettle({ status: "memory", build: true, playsKnown: true, lib: LIB, hist: HIST }, HIST);
     render();
     await flush();
     await type("song");

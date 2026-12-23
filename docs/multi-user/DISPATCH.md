@@ -1,5 +1,95 @@
 # Multi-user Lazy Boy: the lanes to the first friend
 
+## Remaining, Oct 25
+
+Lane 0500_lb_mu_director wrote this on Oct 25, 2026, at about 1 AM. It answers Rem's 12:22 AM ask: Lazy Boy fully set up
+and deployed for use across multiple accounts, with friends on their own Spotify accounts and Rem adding each one to
+Spotify's User Management by hand. The sign-up page's UI waits until he asks (`.claude/QUEUE.md`, "Rem: later").
+
+Production (`origin/main` 9e120c3) runs Phase 1, the meter, Phase 2 and Phase 3 for Rem alone under `SIGNUPS=owner`.
+[Dec 11, 2026: lane 24 deployed Phase 4a (`mu/deploy-p4a` f2c8937, rebased onto 9e120c3) for Rem alone under
+`SIGNUPS=owner` early on Oct 25 (QUEUE.md, "Backups keep only Rem's rows"), and the last fetched `origin/main` ref
+reads 2bc2688 (Oct 26), which contains it. Local `main` holds Phase 1 and the meter but not Phase 2, 3 or 4a:
+it split from production's line at 9e90a88.]
+Every date below is an estimate; each lane's gate is what moves it. `rem_x` is `markers/rem_x.done`, and the markers
+live in `~/.claude/broke/scratch/lazyboy_mu/markers/`.
+
+[Dec 11, 2026 (lane 70507): the table and dates below are the Oct 25 plan, and no friend has connected. Lane 24
+deployed Phase 4a and installed its `backup.py`, then stopped at §13.2's deletion-and-restore gate
+(`markers/1945_lb_mu_24_p4a_deploy.blocked_1025`): a friend restored as `lb-u-<uid>-r<N>` could not be deleted. Fix
+lanes 0513-0524, 0527-0528 and 0619, with their reviews, followed on `mu/i-p4a-restore` to `mu/i-p4a-restore8`
+(3c17811, Oct 29), not pushed or deployed; review 0620 left no marker. Lanes 0510 and 0511 finished (0511: one
+finding, no `np_l3_ship.ok`), then 0525 and 0526 on `np/l3-i` (30361d1, again no ship). Lanes 24b, 29, 30, 0512,
+0631, 0632 and cap03-cap05 have been held in `~/.claude/broke/wavequeue/held_for_dmodel_20261030/` since Oct 30, for
+Rem's Oct 29, 9:20 PM "pause other work". No `rem_friend_email`, `rem_np_sitting` or `rem_dashboard_reads_2` marker
+exists, `freeze.sh` was never written and `cap/shares` was never made. Every date below has passed; nothing moves
+until the held lanes are restored.]
+
+| # | lane | does | waits on | rough date |
+|---|---|---|---|---|
+| 1 | 1945_lb_mu_24_p4a_deploy | §13.2's gates, then Phase 4a (`mu/h-p4a`) under `SIGNUPS=owner`. It also installs 4a's `backup.py` on the Zenbook, proves deletion and restore on a throwaway user, re-runs the fault injection and fires the planted probe | running since 12:35 AM; V4's evidence is in (189 plays since Phase 3) | Oct 25, 1-5 AM |
+| 2 | 1945_lb_mu_29_open | V5 (the probe's alarm red then green, ≥5 of Rem's plays after lane 24, the backup prune, the budget record normal), then `freeze.sh`, then `SIGNUPS=invite`: the door opens | 24, 37; Rem's plays | Oct 25, late morning to afternoon |
+| 3 | `rem_friend_email` (Rem) | Rem's step 3 below | lane 29's NEEDS_REM line | Oct 25 afternoon, or when Rem chooses |
+| 4 | 1945_lb_mu_30_first_hour | the first friend's first hour, from aggregates only; `freeze.sh` if a check fails | 29, `rem_friend_email`, then 1 hour | Oct 25 evening |
+| 5 | 0510_lb_np_l3_fix7 | now-playing L3, round 7. First L3 is rebased from `mu/g-p4a` onto `mu/h-p4a` as `np/l3-h` (a trial merge conflicts in `deletion.ts` on lane 40's args rule) and its statements are run on a real sqld. Then review 0253's two findings are fixed as a class | 0253 (present) | Oct 25, 1-5 AM |
+| 6 | 0511_lb_np_l3_fix7_review | a fresh-context review with a stop rule: findings that only cost latency after a request fails become follow-ups. On `ship` it writes `np_l3_ship.ok` | 0510 | Oct 25, 5-8 AM |
+| 7 | 0512_lb_np_l3_deploy | L4: L3 deployed onto 4a. L3_DECISION §5.3's off and mute run while Rem has a focused tab; then Rem's sitting line | `np_l3_ship.ok`, 0511, 24, 29 (V5 is 4a's verification, RULES 10); step 0 keeps it out of lane 30's hour | Oct 25 evening or Oct 26 |
+| 8 | 1946_lb_capacity_03_shares_build | per-user shares of Turso reads and Spotify player calls, and the background pacer, on `cap/shares` | 24, 37 | Oct 25 morning |
+| 9 | 1946_lb_capacity_04_shares_review_deploy | review and deploy of `cap/shares` | cap03, 30 | Oct 25 night or Oct 26 |
+| 10 | 1946_lb_capacity_05_remeasure | the five-user projection from measured use: `room`, `offload` or the limit that must change first. Lane 0500 restored it from `wavequeue/parked_ci1_1024/`, where `release_parked.py` had kept it | 37 + 72 h, 30, `rem_friend_email` + 72 h, `rem_dashboard_reads_2` | Oct 28 at the earliest |
+| – | PLAN §11.4 step 6 | delete the plaintext token and moved `meta` keys from `lazyboy` (`.claude/QUEUE.md`) | Oct 29 | Oct 29 |
+| – | L5, not queued | the now-playing 7-day proof (L3_DECISION §5.2) | 7 days after lane 0512, and `rem_np_sitting` | about Nov 2 |
+
+**The first friend can connect on Sunday, Oct 25, in the afternoon** if three things hold: lane 24 finishes tonight,
+Rem plays five songs in the morning, and he approves the friend's request once lane 29 opens the door.
+
+**Rem's steps, in the order he meets them** (NEEDS_REM item 7 says the same):
+1. Any time now: add the first friend's Spotify e-mail in the Spotify Developer Dashboard's User Management for
+   the app. Development mode allows 5 accounts, Rem's included, and the Oct 17 read found 1 in use. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; 01f §1.2 has the source.]
+2. Sunday morning: listen as usual. Lane 29 needs at least 5 of his plays after lane 24's deploy. One cron-job.org
+   failure e-mail will arrive; it is lane 24's planted probe and is expected.
+3. `rem_friend_email`, once lane 29's line appears in NEEDS_REM:
+   - send the friend https://lazy-spotify.vercel.app/join;
+   - when their request arrives, run `node scripts/invite.mjs --list`, then `node scripts/invite.mjs --approve <id>`,
+     from a checkout of production's code (`mu/deploy-p4a` f2c8937 or a later 4a branch). [Dec 11, 2026: the shared
+     checkout's `main` has no `scripts/invite.mjs`; it lacks Phase 4a.]
+   - the friend connects from the same browser, or with the join link the script prints;
+   - the lane manager then touches `rem_friend_email`.
+4. After lane 0512: one sitting of about 30 minutes for the now-playing proof. Lane 0512 writes the exact line, with
+   the marker `rem_np_sitting`.
+5. About 72 hours into the first friend's use (Oct 28 at the earliest): one screenshot of vercel.com → remtbkvs-projects
+   → Usage, last 30 days (Fluid Active CPU for the team, plus lazy-boy's share if the page shows it). The lane manager
+   writes it into `rem_dashboard_reads_2`. Rem's Oct 21 reading predates the meter (live 10:47 PM that night), so only
+   a second reading can calibrate it, and cap05 waits for one.
+6. Friends two to four: steps 1 and 3 again, one at a time, when the waits below allow.
+
+**The 72-hour waits.**
+- Lane cap05 starts 72 hours after lane 37's marker (Oct 25, 1:05 PM) and 72 hours into the first friend's use
+  (FASTPATH §5: two or three days of measured spend before the next friend). That is Oct 28 at the earliest.
+- Each later friend waits about 72 hours after the one before, with cap04 deployed and cap05 reading `room`. The
+  fourth also waits for P4 (unbuilt and unqueued), unless cap05's measured read projection is under half the free plan.
+- Earliest dates: the second friend Oct 28-29, the third about Nov 1, the fourth about Nov 4.
+
+**Open, and no lane carries it:**
+- The telemetry `after()` fix (b07bd6f on local `main`, 7134de4 on `fix/2964_after_on_p2`) was never re-cut onto
+  Phase 3. Lane 23b left it open, and its fault injection lost one tick's `api_log` row. It needs a code lane on production's line
+  (`mu/deploy-p4a` and the `mu/i-p4a-restore*` branches after it), after lane 24. [Dec 11, 2026: local `main` has
+  b07bd6f but none of Phase 2-4a, so QUEUE.md's tick for this fix ("done b07bd6f on local main") covers local `main`
+  only.]
+- QUEUE.md's "Backups keep only Rem's rows" item: lane 24's step 2 installs 4a's `backup.py`, which never dumps a
+  friend's database and keeps only Rem's rows in every copy, telemetry included. That supersedes ab94d7e's filter, which was written for the
+  single-database layout, so Rem need not deploy ab94d7e. Lane 24 ticks the item.
+- After the first friend (§8): P2, P3 (before mid-December) and P4, the 122-play replay, and friends' history imports.
+  [Dec 18, 2026, lane 71491: Rem decided on Dec 18 at 7:12 AM to build P3 now ("yeah go ahaed P3"), with P2 first as
+  PLAN §8.3 and §13.3 order it, ahead of the first friend and in place of the O2 stopgap. Lanes 71480-71488, 71490
+  and 71492 landed P2 and P3 on local `main`, 0a4fbdb1 through 7d0bc05e, and lane 71491 added b89eb3c8 (the
+  roll-forward repair, Codex review item 3); lane 71489's review landed nothing. Production's line (`mu/deploy-p4a`,
+  f2c8937) has none of it: no `listened_ms`, no `seg_seq` key, no `/api/search/h` route. The port to that line, the
+  122-play replay, P2's fill and the deploy are Rem's (PLAN §11.3, the runbook in lane 71491's REPORT.md). P4 and
+  friends' history imports are not built.]
+
+## The Oct 16 plan
+
 Lane 2015_lb_mu_director wrote this on Oct 15, 2026, at about 9:30 PM, after Rem's 6:21 PM approval of the fast
 path; lane 1949_lb_mu_replan changed it at about 10:15 PM for Rem's 9:27 PM ruling (no canary account). Lane
 1944_lb_mu_speed replanned it on Oct 16 at about 2 AM for Rem's 1:19 AM instruction:

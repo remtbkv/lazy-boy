@@ -1,8 +1,8 @@
 // The open app's sync (docs/multi-user/PLAN.md §7.6): POST /api/sync runs the cron's own step
 // under the cron's own lease. A load or a return to the tab (`x-sync: load`) harvests once when
 // the probe has seen a track change since the last harvest, at least 60 s apart; the tab's
-// 2-minute timer runs a step only when no tick has stamped `tick_at` in 5 minutes. The browser's
-// zone is written only when it changes, and the Home payload buckets days in the user's own zone
+// 2-minute timer runs a step only when no tick's claim has answered in 5 minutes
+// (`claim_at`). The browser's zone is written only when it changes, and the Home payload buckets days in the user's own zone
 // (`user_tz`, design C §3.3). The real route, the real app database, the owner's store (the
 // throwaway file), the real Spotify client against a scripted fetch.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -153,7 +153,7 @@ describe("POST /api/sync, the open app (PLAN §7.6)", () => {
 
   it("the tab's 2-minute timer does nothing while ticks run, and stands in after 5 minutes without one", async () => {
     w.player = { id: "a", progress: 10_000, playing: true };
-    await appDb.setAppMeta("tick_at", String(base - 4 * MIN));
+    await appDb.setAppMeta("claim_at", String(base - 4 * MIN));
     expect(await sync(false)).toMatchObject({ ok: true, ran: false, reason: "cron" });
     expect(w.paths).toEqual([]);
     // No tick for over 5 minutes: the user is due (their next probe was 10 minutes out; the
@@ -164,12 +164,21 @@ describe("POST /api/sync, the open app (PLAN §7.6)", () => {
     expect(probes()).toBe(1);
   });
 
+  it("the timer's reply asks for its next post 10 minutes out while ticks run, and the interval once it stands in (lane 71734 R6)", async () => {
+    w.player = { id: "a", progress: 10_000, playing: true };
+    await appDb.setAppMeta("claim_at", String(base - 4 * MIN)); // the key the timer reads since 71773
+    expect(await sync(false)).toMatchObject({ ran: false, reason: "cron", intervalMs: 2 * MIN, timerMs: 10 * MIN });
+    expect(await sync(true)).toMatchObject({ ran: true, intervalMs: 2 * MIN, timerMs: 2 * MIN });
+    at(11 * MIN);
+    expect(await sync(false)).toMatchObject({ ran: true, intervalMs: 2 * MIN, timerMs: 2 * MIN });
+  });
+
   it("a stuck tab's loads take ten a minute per user; past that a load waits like the timer (PLAN §6.6)", async () => {
     // Each load probes /me/player, the player bucket every user shares, and its lease is released
     // when the step ends, so nothing else spaced them: a tab flipping visibility in a loop probed
     // Spotify once per flip.
     w.player = { id: "a", progress: 10_000, playing: true };
-    await appDb.setAppMeta("tick_at", String(base)); // the pingers are ticking
+    await appDb.setAppMeta("claim_at", String(base)); // the pingers are ticking
     const replies = [];
     for (let i = 0; i < 12; i++) {
       at(i * 1_000);
@@ -179,7 +188,7 @@ describe("POST /api/sync, the open app (PLAN §7.6)", () => {
     for (const r of replies.slice(10)) expect(r).toMatchObject({ ok: true, ran: false, reason: "cron" });
     // A minute after the first, a load runs again.
     at(61_000);
-    await appDb.setAppMeta("tick_at", String(base + 60_000));
+    await appDb.setAppMeta("claim_at", String(base + 60_000));
     expect(await sync(true)).toMatchObject({ ok: true, ran: true });
     expect(probes()).toBe(11);
   });
@@ -213,5 +222,23 @@ describe("POST /api/sync, the open app (PLAN §7.6)", () => {
     // The check still works in the user's zone: a stale offset an hour off follows the zone.
     await owner.setUserTzOffset(-240);
     expect((await owner.rebuildHomePayload()).tzOffsetMinutes).toBe(-300);
+  });
+
+  // Lane 71769, finding 71740 A10 (first bullet): a payload built before the browser published
+  // its zone (the first harvest, from a tick or from a first POST that ran before TimezoneCookie
+  // wrote its cookies) kept New York's days until the next play landed. The POST that stores a
+  // new zone or offset now rebuilds the payload in it; one that changes neither rebuilds nothing.
+  it("the POST that first stores the browser's zone rebuilds the Home payload in it; an unchanged zone rebuilds nothing", async () => {
+    const before = await owner.rebuildHomePayload(); // no zone yet: New York
+    expect(before.tzOffsetMinutes).not.toBe(540);
+    w.cookies.set("tzoffset", "540");
+    w.cookies.set("tzname", "Asia/Tokyo");
+    at(60_000);
+    await sync(false);
+    const after = await owner.getHomePayload();
+    expect(after?.tzOffsetMinutes).toBe(540);
+    at(120_000);
+    await sync(false);
+    expect((await owner.getHomePayload())?.builtAt).toBe(after?.builtAt);
   });
 });

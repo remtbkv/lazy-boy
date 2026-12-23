@@ -1,0 +1,303 @@
+// Lane 71754, lane 71738 row 4: Home fetches the whole day strip (dailyStatsAction, a read of every
+// play) on the first chevron or "See all" press, not at mount. The mount prefetch paid that read on
+// every Home open, 22,130 rows on a 7,376-play store by sqld's count (this lane's REPORT.md).
+//
+// Harness: lane 71490's (tests/lane71490-71489-2-den-home-survivors.test.ts), copied unchanged
+// apart from dailyStatsAction, which records its calls and answers a 30-day strip: DenHome called
+// as a function under a hook-slot renderer, fake timers, the history actions stubbed.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Slot = {
+  kind: string;
+  init?: unknown;
+  v?: unknown;
+  set?: (u: unknown) => void;
+  ref?: { current: unknown };
+  deps?: unknown[];
+  cleanup?: void | (() => void);
+};
+type FakeIO = { cb: (seen: { isIntersecting: boolean }[]) => void; observed: unknown[]; disconnected: boolean };
+
+const H = vi.hoisted(() => {
+  process.env.TZ = "America/New_York";
+  return {
+    slots: [] as Slot[],
+    i: 0,
+    effects: [] as (() => void)[],
+    dirty: false,
+    segFetches: 0,
+    segBody: null as unknown,
+    libBody: null as unknown,
+    histBody: null as unknown,
+    refreshes: [] as unknown[][],
+    answer: (() => null) as () => unknown,
+    get refetches() {
+      return Math.max(0, this.segFetches - 1);
+    },
+    setManifestCalls: [] as unknown[],
+    setManifestSays: false,
+    listeners: new Map<string, (() => void)[]>(),
+    observers: [] as FakeIO[],
+    stripCalls: [] as unknown[][],
+  };
+});
+
+vi.mock("react", async (orig) => {
+  const real = await orig<typeof import("react")>();
+  const same = (a?: unknown[], b?: unknown[]) =>
+    !!a && !!b && a.length === b.length && a.every((x, k) => Object.is(x, b[k]));
+  return {
+    ...real,
+    useState: (init: unknown) => {
+      const k = H.i++;
+      if (!H.slots[k]) {
+        const v = typeof init === "function" ? (init as () => unknown)() : init;
+        const s: Slot = { kind: "state", init: v, v };
+        s.set = (u: unknown) => {
+          const nv = typeof u === "function" ? (u as (p: unknown) => unknown)(s.v) : u;
+          if (!Object.is(nv, s.v)) {
+            s.v = nv;
+            H.dirty = true;
+          }
+        };
+        H.slots[k] = s;
+      }
+      return [H.slots[k].v, H.slots[k].set];
+    },
+    useRef: (init: unknown) => {
+      const k = H.i++;
+      H.slots[k] ??= { kind: "ref", ref: { current: init } };
+      return H.slots[k].ref;
+    },
+    useMemo: (fn: () => unknown, deps: unknown[]) => {
+      const k = H.i++;
+      const s = H.slots[k];
+      if (s && same(s.deps, deps)) return s.v;
+      const v = fn();
+      H.slots[k] = { kind: "memo", v, deps };
+      return v;
+    },
+    useEffect: (fn: () => void | (() => void), deps?: unknown[]) => {
+      const k = H.i++;
+      const s = H.slots[k];
+      if (s && deps && same(s.deps, deps)) return;
+      H.slots[k] = { kind: "effect", deps, cleanup: s?.cleanup };
+      H.effects.push(() => {
+        const slot = H.slots[k];
+        if (typeof slot.cleanup === "function") slot.cleanup();
+        slot.cleanup = fn();
+      });
+    },
+  };
+});
+
+vi.mock("@/components/user-context", () => ({ useUid: () => "ownerownerow" }));
+vi.mock("@/components/now-playing-context", () => ({
+  useNowPlaying: () => ({ playing: null, playingAt: () => 0 }),
+}));
+vi.mock("@/app/(app)/use-search-mode", () => ({ usePhone: () => false, useSearchMode: () => {} }));
+vi.mock("@/lib/tab-reset", () => ({ useTabReset: () => {} }));
+vi.mock("@/lib/toast", () => ({ toast: { error: () => {}, success: () => {} } }));
+vi.mock("@/lib/metrics-client", () => ({ recordAppEvent: () => {}, discardMetrics: () => {} }));
+vi.mock("@/lib/search-perf", () => ({ searchPerfEnabled: () => false, startSearchProbe: () => () => {} }));
+// Lane 71758: converge/final's Home loads both payloads through search-cache.ts PayloadCopy and
+// search-pair.ts SearchPair, which call home-recovery.ts settlePayloads. Both stay real here over
+// an empty in-memory store, so the fetches below are the ones Home makes.
+vi.mock("@/lib/search-cache", async (orig) => ({
+  ...(await orig<typeof import("@/lib/search-cache")>()),
+  idbKV: () => ({
+    keys: async () => [],
+    get: async () => undefined,
+    replace: async () => {},
+    del: async () => {},
+    clear: async () => {},
+  }),
+  historyOk: () => true,
+  libraryOk: () => true,
+}));
+vi.mock("@/lib/search-pair", async (orig) => ({
+  ...(await orig<typeof import("@/lib/search-pair")>()),
+  SegmentHistory: class {
+    constructor(public d: unknown) {}
+    setManifest(m: unknown) {
+      H.setManifestCalls.push(m);
+      return H.setManifestSays;
+    }
+    async read() {
+      return null;
+    }
+    fetch() {
+      H.segFetches++;
+      return Promise.resolve(H.segBody);
+    }
+  },
+}));
+vi.mock("@/app/(app)/history-actions", () => ({
+  refreshHistoryAction: (...args: unknown[]) => {
+    H.refreshes.push(args);
+    return Promise.resolve(H.answer());
+  },
+  dayTracksAction: () => Promise.reject(new Error("store down")),
+  allTimePlaysAction: () => Promise.reject(new Error("store down")),
+  dailyStatsAction: (...args: unknown[]) => {
+    H.stripCalls.push(args);
+    return Promise.resolve(LONG_STRIP);
+  },
+  searchPlaysAction: () => Promise.resolve([]),
+}));
+vi.mock("@/app/(app)/home/day-cards", () => ({ DayCards: function DayCards() { return null; } }));
+vi.mock("@/app/(app)/search-island", () => ({ SearchIsland: function SearchIsland() { return null; } }));
+vi.mock("@/components/identity-track-menu", () => ({ IdentityTrackMenu: () => null }));
+
+// ---- the world ----------------------------------------------------------------------------
+const T0 = Date.parse("2026-12-10T17:00:00Z"); // noon Dec 10 in New York
+const T = "2026-12-10";
+const row = (id: string, name: string) => ({
+  id, name, artist: "Artist", uri: `spotify:track:${id}`, album: null, albumImage: null,
+  durationMs: 200_000, plays: 1, lastPlayed: "2026-12-10T15:00:00.000Z",
+  firstPlayed: "2026-12-10T15:00:00.000Z", source: "Mix",
+});
+const STRIP = [{ day: T, plays: 1, uniqueTracks: 1, durationMs: 200_000 }];
+// What the whole-strip read answers: thirty days, newest first.
+const LONG_STRIP = Array.from({ length: 30 }, (_, i) => ({
+  day: new Date(Date.parse(`${T}T12:00:00Z`) - i * 86_400_000).toISOString().slice(0, 10),
+  plays: 1, uniqueTracks: 1, durationMs: 200_000,
+}));
+const ALL = { plays: 1, durationMs: 200_000, since: "2026-01-01T00:00:00.000Z" };
+const MANIFEST = { epoch: "0", segments: [["2026-12", 3, 1], ["2026-11", 2, 4]] };
+const answer = (extra: Record<string, unknown> = {}) => ({
+  ok: true, added: 0, daily: STRIP, allTime: ALL, day: null, tracks: null, newPlays: null, historyBehind: false,
+  ...extra,
+});
+
+// ---- the renderer (lane 70174's) ----------------------------------------------------------
+type El = { type: unknown; props: Record<string, unknown> };
+function walk(node: unknown, out: El[]) {
+  if (Array.isArray(node)) {
+    for (const n of node) walk(n, out);
+    return;
+  }
+  if (node && typeof node === "object" && "props" in node) {
+    out.push(node as El);
+    walk((node as El).props.children, out);
+  }
+}
+const all = (tree: unknown) => {
+  const out: El[] = [];
+  walk(tree, out);
+  return out;
+};
+const named = (tree: unknown, name: string) =>
+  all(tree).filter((e) => typeof e.type === "function" && (e.type as { name: string }).name === name);
+
+let DenHome: (p: unknown) => unknown;
+let props: unknown;
+let tree: unknown;
+
+function render() {
+  for (let n = 0; n < 50; n++) {
+    H.i = 0;
+    H.dirty = false;
+    H.effects = [];
+    tree = DenHome(props);
+    const effs = H.effects;
+    H.effects = [];
+    for (const e of effs) e();
+    if (!H.dirty) return;
+  }
+  throw new Error("render loop");
+}
+async function flush(ms = 0) {
+  for (let k = 0; k < 5; k++) await vi.advanceTimersByTimeAsync(k === 0 ? ms : 0);
+  render();
+}
+async function mount(manifest: unknown) {
+  props = { daily: STRIP, allTime: ALL, initialDay: T, initialTracks: [row("t1", "Song T")], manifest };
+  DenHome = (await import("@/app/(app)/home/den-home")).DenHome as never;
+  render();
+  await flush();
+}
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+  vi.resetModules();
+  Object.assign(H, {
+    slots: [], i: 0, effects: [], dirty: false, refreshes: [], answer: () => answer(), segFetches: 0,
+    segBody: null, libBody: null, histBody: null, setManifestCalls: [], setManifestSays: false,
+    listeners: new Map(), observers: [], stripCalls: [],
+  });
+  vi.stubGlobal("fetch", async (url: string) => {
+    const body = url.includes("/api/search/library") ? H.libBody : url.includes("/api/search/history") ? H.histBody : null;
+    return {
+      ok: body !== null,
+      status: body !== null ? 200 : 500,
+      headers: { get: () => null },
+      text: async () => JSON.stringify({ ...(body as object), u: "ownerownerow" }),
+    };
+  });
+  const store = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  });
+  vi.stubGlobal("window", { matchMedia: () => ({ matches: false }) });
+  vi.stubGlobal("document", {
+    visibilityState: "visible",
+    activeElement: null,
+    addEventListener: (type: string, f: () => void) => {
+      H.listeners.set(type, [...(H.listeners.get(type) ?? []), f]);
+    },
+    removeEventListener: (type: string, f: () => void) => {
+      H.listeners.set(type, (H.listeners.get(type) ?? []).filter((g) => g !== f));
+    },
+  });
+  vi.stubGlobal("requestAnimationFrame", (cb: () => void) => setTimeout(cb, 16));
+  vi.stubGlobal("cancelAnimationFrame", (h: ReturnType<typeof setTimeout>) => clearTimeout(h));
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      io: FakeIO;
+      constructor(cb: FakeIO["cb"]) {
+        this.io = { cb, observed: [], disconnected: false };
+        H.observers.push(this.io);
+      }
+      observe(el: unknown) {
+        this.io.observed.push(el);
+      }
+      disconnect() {
+        this.io.disconnected = true;
+      }
+    },
+  );
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const cards = () => named(tree, "DayCards")[0].props as { daily: { day: string }[]; onExtend: (days: number) => Promise<boolean | void> };
+
+describe("71738 row 4: the whole day strip is read on the first extend, not at mount", () => {
+  it("a mount, its refreshes and two minutes on the page read no whole strip", async () => {
+    await mount(MANIFEST);
+    await flush(120_000);
+    expect(H.refreshes.length).toBeGreaterThan(0);
+    expect(H.stripCalls).toEqual([]);
+    expect(cards().daily).toHaveLength(1);
+  });
+
+  it("the first chevron press reads it once and shows the older days; a second press within a minute reads nothing", async () => {
+    await mount(MANIFEST);
+    await flush(5_000);
+    const ok = await cards().onExtend(28);
+    await flush();
+    expect(ok).toBe(true);
+    expect(H.stripCalls).toHaveLength(1);
+    expect(cards().daily).toHaveLength(28);
+    await cards().onExtend(30);
+    await flush();
+    expect(H.stripCalls).toHaveLength(1);
+    expect(cards().daily).toHaveLength(30);
+  });
+});

@@ -3,7 +3,7 @@
 // writeStored body: `const others = (await kv.keys()).filter(...)`, `if (others.length) await kv.del(others);`,
 // `await kv.put(key, ...)`), so two writes to one slot whose calls interleaved (keys, keys, del, del, put, put)
 // each missed the other's record and the slot kept both versions, against :27 "One record per (userKey, epoch,
-// kind, segment): a write deletes that slot's other versions." readStored then answers whichever keys()
+// kind, segment): a write deletes that slot's other versions." readStoredCopy then answers whichever keys()
 // lists first. Two such writes: refetchHistory starting a new history request while the old one still
 // downloads, or two Home tabs of one user. Decided by lane 71590 under Rem's Dec 18, 2:31 PM rule: do keys,
 // del and put in one readwrite IndexedDB transaction (SearchKV.replace).
@@ -15,18 +15,13 @@
 // order made, a request made in a success handler joining the same transaction; one transaction's requests
 // all run before the next transaction's. It does not model a failed request aborting and rolling back its
 // transaction, readonly transactions running together, version changes, a blocked open, or durability.
-//
-// [Lane 71603's port onto mu/deploy-p4a: this line stores no ETag (lane 7659 is main-only), so writeStored
-// takes no etag argument and the read is readStored, which answers the body where main's readStoredCopy
-// answers { body, etag }. Before the port this line's writeStored put first and deleted the other versions
-// after, three transactions all the same.]
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { historyOk, idbKV, readStored, slotFor, writeStored, type SearchKV } from "@/lib/search-cache";
+import { historyOk, idbKV, readStoredCopy, slotFor, writeStored, type SearchKV } from "@/lib/search-cache";
 
 const C = "cccccccccccc";
 const hist = (v: string) =>
   `{"u":"${C}","v":"${v}","images":[],"albums":[],"sources":["s"],"tracks":[["t${v}","ar",-1,-1,200000]],"plays":[[0,${v},0]]}`;
-const copy = (v: string) => JSON.parse(hist(v));
+const copy = (v: string, e: string | null) => ({ body: JSON.parse(hist(v)), etag: e });
 const versionsIn = (keys: Iterable<string>) =>
   [...keys].filter((k) => {
     const t = JSON.parse(k);
@@ -111,16 +106,16 @@ afterEach(() => vi.unstubAllGlobals());
 describe("70990-1: two overlapping writes to one slot leave one version", () => {
   it("P-g: two writes started together through a Map store leave one record, and the read answers it", async () => {
     const kv = loggedKV();
-    await writeStored(kv, slotFor(C, "history"), "40", hist("40"));
+    await writeStored(kv, slotFor(C, "history"), "40", hist("40"), '"E40"');
     kv.log.length = 0;
     await Promise.all([
-      writeStored(kv, slotFor(C, "history"), "41", hist("41")),
-      writeStored(kv, slotFor(C, "history"), "42", hist("42")),
+      writeStored(kv, slotFor(C, "history"), "41", hist("41"), '"E41"'),
+      writeStored(kv, slotFor(C, "history"), "42", hist("42"), '"E42"'),
     ]);
     const left = versionsIn(kv.map.keys());
     expect(left).toHaveLength(1); // :27
-    expect([copy("41"), copy("42")]).toContainEqual(
-      await readStored(kv, slotFor(C, "history"), historyOk),
+    expect([copy("41", '"E41"'), copy("42", '"E42"')]).toContainEqual(
+      await readStoredCopy(kv, slotFor(C, "history"), historyOk),
     );
   });
 
@@ -128,23 +123,23 @@ describe("70990-1: two overlapping writes to one slot leave one version", () => 
     const idb = serialIDB();
     vi.stubGlobal("indexedDB", idb);
     const kv = idbKV(C);
-    await writeStored(kv, slotFor(C, "history"), "40", hist("40"));
+    await writeStored(kv, slotFor(C, "history"), "40", hist("40"), '"E40"');
     await Promise.all([
-      writeStored(kv, slotFor(C, "history"), "41", hist("41")),
-      writeStored(kv, slotFor(C, "history"), "42", hist("42")),
+      writeStored(kv, slotFor(C, "history"), "41", hist("41"), '"E41"'),
+      writeStored(kv, slotFor(C, "history"), "42", hist("42"), '"E42"'),
     ]);
     const left = versionsIn(idb.data.keys());
     expect(left).toHaveLength(1); // :27
-    expect(await readStored(kv, slotFor(C, "history"), historyOk)).toEqual(copy(left[0]));
+    expect(await readStoredCopy(kv, slotFor(C, "history"), historyOk)).toEqual(copy(left[0], `"E${left[0]}"`));
   });
 
   it("idbKV: a write over an older version lists, deletes and puts in one transaction", async () => {
     const idb = serialIDB();
     vi.stubGlobal("indexedDB", idb);
     const kv = idbKV(C);
-    await writeStored(kv, slotFor(C, "history"), "40", hist("40"));
+    await writeStored(kv, slotFor(C, "history"), "40", hist("40"), '"E40"');
     idb.txs.length = 0;
-    await writeStored(kv, slotFor(C, "history"), "41", hist("41"));
+    await writeStored(kv, slotFor(C, "history"), "41", hist("41"), '"E41"');
     expect(idb.txs).toEqual([["getAllKeys", "delete", "put"]]);
     expect(versionsIn(idb.data.keys())).toEqual(["41"]);
   });

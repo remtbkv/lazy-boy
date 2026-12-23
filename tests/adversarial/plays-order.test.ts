@@ -7,7 +7,7 @@
 //     not-skipped (be permissive). A play is ruled the moment it lands."
 //   db.ts recordPlays — an out-of-order insert "makes the row immediately AFTER it wrong …
 //     Re-open the successor of each such insert" (played_at is an END stamp, C1).
-//   docs/LOGIC_AUDIT_2026-08-19.md:55-61 (T1.6) — the bug this machinery fixes.
+//   docs/LOGIC_AUDIT_2026-08-19.md:57-63 (T1.6) — the bug this machinery fixes.
 // Together those say a verdict is a fact about the TIMELINE. So the same set of plays,
 // delivered in any arrival order, must converge to the same verdicts and the same reader
 // answers. That is the property below.
@@ -67,13 +67,16 @@ async function feed(order: Order): Promise<void> {
 }
 
 describe("recordPlays — arrival order must not change the timeline's verdicts", () => {
-  beforeEach(resetStore);
+  // 70475-4: the file's first store open; 0.7-4.3 s alone at load 51-80 (70575), so 60 s, not the 10 s default.
+  beforeEach(resetStore, 60_000);
 
+  // 70475-4: the singles rows (ten sequential recordPlays) took 0.2-9.2 s alone at load 51-80 (70575), so 60 s, not the 15 s default; it.each gives every row the same timeout.
   it.each(ORDERS)("$name → the documented per-play verdicts", async (order) => {
     await feed(order);
     expect(await verdicts()).toEqual(EXPECTED_VERDICTS);
-  });
+  }, 60_000);
 
+  // 70475-4: the singles rows (ten sequential recordPlays) took 0.2-9.2 s alone at load 51-80 (70575), so 60 s, not the 15 s default; it.each gives every row the same timeout.
   it.each(ORDERS)("$name → the same all-time totals", async (order) => {
     await feed(order);
     const stats = await store.recomputeAllTimeStats();
@@ -81,8 +84,9 @@ describe("recordPlays — arrival order must not change the timeline's verdicts"
     expect(stats.uniqueTracks).toBe(COUNTED);
     expect(stats.durationMs).toBe(LISTENED_MS);
     expect(stats.since).toBe(SINCE);
-  });
+  }, 60_000);
 
+  // 70475-4: the singles rows (ten sequential recordPlays) took 0.2-9.2 s alone at load 51-80 (70575), so 60 s, not the 15 s default; it.each gives every row the same timeout.
   it.each(ORDERS)("$name → the same day strip and the same all-time list", async (order) => {
     await feed(order);
     const daily = await store.getDailyStats(0, 400);
@@ -91,7 +95,7 @@ describe("recordPlays — arrival order must not change the timeline's verdicts"
     ]);
     const list = await store.getAllTimePlays(500);
     expect(list.reduce((n, t) => n + t.plays, 0)).toBe(COUNTED);
-  });
+  }, 60_000);
 });
 
 describe("recordPlays — idempotency", () => {
@@ -126,7 +130,7 @@ describe("recordPlays — idempotency", () => {
 describe("cross-reader invariants", () => {
   beforeEach(resetStore);
 
-  it("every day card's play count equals its day view's rows (db.ts:768-784)", async () => {
+  it("every day card's play count equals its day view's rows (db.ts:1310-1325)", async () => {
     // Plays scattered over four local days, with null durations so nothing is ruled a skip
     // (the skip filter is exercised elsewhere; here the subject is bucketing).
     const rows = [];

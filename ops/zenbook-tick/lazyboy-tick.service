@@ -1,0 +1,37 @@
+[Unit]
+Description=Lazy Boy tick worker: probes, harvests and rescans for every user, on leased credentials (ops/zenbook-tick)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/lazyboy-tick
+# Settings only, no secret: the URLs, SIGNUPS, the cadence (tick.env.example).
+EnvironmentFile=%h/lazyboy-tick/tick.env
+# The one secret, TICK_SECRET, in its own file, mode 600. The worker deletes it from its
+# environment at start and refuses to start beside any Vercel-only secret.
+EnvironmentFile=%h/lazyboy-tick/secret.env
+Environment=LB_TICK_WORKER=1
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node %h/lazyboy-tick/worker.mjs
+Restart=on-failure
+RestartSec=30
+# A tick and its after() work finish within 60 s; leases left by a stop lapse in 50 s.
+TimeoutStopSec=75
+# The Zenbook records the pool cameras: the worker stays small, low and capped.
+MemoryMax=600M
+CPUQuota=30%
+Nice=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadOnlyPaths=%h/lazyboy-tick
+# WSL: /mnt/c is 0777 to every account, so /mnt is an empty read-only tmpfs here. On the Zenbook
+# /etc/resolv.conf links to /mnt/wsl/resolv.conf, so that one file is bound back: with /mnt
+# inaccessible every lookup failed EAI_AGAIN and no lease ever answered (lane 71774).
+TemporaryFileSystem=/mnt:ro
+BindReadOnlyPaths=-/mnt/wsl/resolv.conf
+InaccessiblePaths=-/run/WSL
+
+[Install]
+WantedBy=default.target

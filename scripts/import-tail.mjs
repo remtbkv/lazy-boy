@@ -79,9 +79,11 @@ export function segCountStmts() {
  *  write_seq (the marker every cached read and the client history payload key on), and drop
  *  Home's materialized payload so the next load computes it inline and rebuilds it — the
  *  payload is built in TypeScript on the write path (db.ts rebuildHomePayload), which a node
- *  script cannot call. meta.alltime_dirty is set as well (P2, PLAN §8.3; the same SQL as db.ts
- *  ALLTIME_DIRTY_STMT), so the recompute from the stored columns runs once the next pass has ruled
- *  the new plays.
+ *  script cannot call. The cached all-time totals (meta.alltime_stats) are dropped for the
+ *  same reason: db.ts getAllTimeStats recomputes and caches them on the next read, so the
+ *  All-time card and verify-derived count the imported plays at once (finding 8095-2).
+ *  meta.alltime_dirty is set as well (P2, PLAN §8.3; the same SQL as db.ts ALLTIME_DIRTY_STMT),
+ *  so the recompute from the stored columns runs once the next pass has ruled the new plays.
  *  The history segments (P3, PLAN §9.1): each run's re-opened edge rows bump their segment's
  *  version before the re-open, and the batch ends with the count step (segCountStmts), which
  *  counts the inserted rows and bumps their segments.
@@ -111,6 +113,7 @@ export function importTailStmts(runs) {
       args: [],
     },
     { sql: "DELETE FROM meta WHERE key = 'home_payload'", args: [] },
+    { sql: "DELETE FROM meta WHERE key = 'alltime_stats'", args: [] },
     {
       sql: `INSERT INTO meta (key, value) VALUES ('alltime_dirty', '1')
             ON CONFLICT(key) DO UPDATE SET value = '1'`,

@@ -314,6 +314,263 @@ export async function expectDeletionRefusesAdmin(raw: Client, run: (uid: string)
   expect(a).toEqual({ status: "active", session_epoch: 0 });
 }
 
+// The names the deletion job takes (PLAN.md §12.3, §12.5): a uid's `lb-u-<uid>` and a restore's
+// `lb-u-<uid>-r<N>`, N of one to three digits, the uid twelve of a-z and 2-7.
+export const USERS_DB_NAMES = [`lb-u-${B}`, `lb-u-${B}-r1`, `lb-u-${B}-r42`, `lb-u-${B}-r999`];
+/** Names no destroy takes: every other shape, a uid outside the alphabet (0, 1, 8, 9) included. */
+export const NOT_USERS_DB_NAMES = [
+  "lazyboy",
+  "lazyboy-app",
+  "lazy-boy",
+  "lazyboy-r1",
+  `lb-u-${B}-r1000`,
+  `lb-u-${B}-r`,
+  `lb-u-${B}-rx`,
+  `lb-u-${B}-r1-old`,
+  `lb-u-${B}-r1\n`,
+  `lb-u-${B}x`,
+  "lb-u-bbbbbbbbbbb",
+  "lb-u-BBBBBBBBBBBB",
+  `x-lb-u-${B}`,
+  `x-lb-u-${B}-r1`,
+  "lb-u-bbbbbbbbbbb1",
+  "lb-u-0bbbbbbbbbbb",
+  "lb-u-bbbbbbbbbb89-r1",
+];
+
+/** Both Platform API clients' destroy (turso-platform.ts, scripts/turso-mac.mjs): every name but a
+ *  uid's database refused before any call to Turso. The global fetch is stubbed here and records. */
+export async function expectDestroyRefusesOtherNames(destroy: (name: string) => Promise<void>): Promise<void> {
+  const calls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${String(url)}`);
+    return Response.json({});
+  });
+  for (const name of NOT_USERS_DB_NAMES) await expect(destroy(name), JSON.stringify(name)).rejects.toThrow(/only a friend's/);
+  expect(calls).toEqual([]);
+}
+
+/** Both clients' list of the organization's databases: any answer but a 200 with a `databases` array
+ *  whose every entry carries its `Name` as a string throws, never an empty or partial list, so the
+ *  deletion job waits rather than miss one of the uid's databases (a user marked `deleted` is never
+ *  looked at again). An entry without one named no database, and the job passed over the stripped
+ *  original (lane 0522). */
+export async function expectListFailsLoudly(list: () => Promise<string[]>): Promise<void> {
+  const answers: [number, unknown][] = [
+    [500, { error: "internal" }],
+    [503, { databases: [{ Name: `lb-u-${B}` }] }],
+    [401, { databases: [] }],
+    [502, "bad gateway"],
+    [200, { error: "no list" }],
+    [200, { databases: null }],
+    [200, { databases: [{ name: "lazyboy" }, { name: `lb-u-${B}` }] }],
+    [200, { databases: [{ Name: "lazyboy" }, { group: "default" }] }],
+    [200, { databases: [{ Name: "lazyboy" }, { Name: 7 }] }],
+    [200, { databases: [{ Name: "lazyboy" }, null] }],
+  ];
+  for (const [status, body] of answers) {
+    vi.stubGlobal("fetch", async () => (typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status })));
+    await expect(list(), `${status} ${JSON.stringify(body)}`).rejects.toThrow();
+  }
+  vi.stubGlobal("fetch", async () => Response.json({ databases: [{ Name: "lazyboy" }, { Name: `lb-u-${B}-r1` }] }));
+  expect(await list()).toEqual(["lazyboy", `lb-u-${B}-r1`]);
+}
+
+/** Both runners' owner read, at its look up of the database (GET database): only a 404 is "no such
+ *  database", which the deletion job passes over; any other answer that is not a 200 carrying the
+ *  database throws, whatever its body and for a restore's name as for the original's, so the job
+ *  waits rather than finish and leave that database (lanes 0516, 0522). A body is JSON, sent as text
+ *  (a gateway's page), or none (null). */
+export async function expectOwnerOfFailsLoudly(ownerOf: (name: string) => Promise<string | null>): Promise<void> {
+  const names = [`lb-u-${B}`, `lb-u-${B}-r1`];
+  const answers = (name: string): [number, unknown, "throws" | "null"][] => [
+    [500, { error: "internal" }, "throws"],
+    [503, { error: "unavailable" }, "throws"],
+    [503, "<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", "throws"],
+    [502, "bad gateway", "throws"],
+    [401, { error: "unauthorized" }, "throws"],
+    [403, { error: "forbidden" }, "throws"],
+    [403, null, "throws"],
+    [429, { error: "rate limited" }, "throws"],
+    [429, null, "throws"],
+    [400, { error: "bad request" }, "throws"],
+    [409, { error: "conflict" }, "throws"],
+    [200, "<html>gateway</html>", "throws"],
+    [200, {}, "throws"],
+    [200, { database: { Name: name } }, "throws"],
+    [404, { error: "not found" }, "null"],
+  ];
+  const calls: string[] = [];
+  const got: Record<string, string> = {};
+  const want: Record<string, string> = {};
+  for (const name of names) {
+    for (const [status, body, outcome] of answers(name)) {
+      vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+        calls.push(`${init?.method ?? "GET"} ${String(url).replace(/^.*\/databases\//, "")}`);
+        return body === null || typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status });
+      });
+      const row = `${name} ${status} ${JSON.stringify(body)}`;
+      want[row] = outcome;
+      got[row] = await ownerOf(name).then(
+        (owner) => (owner === null ? "null" : `reads ${JSON.stringify(owner)}`),
+        () => "throws",
+      );
+    }
+  }
+  expect(got).toEqual(want);
+  expect(calls).toEqual(names.flatMap((name) => answers(name).map(() => `GET ${name}`)));
+}
+
+/** Both runners' destroy, at Turso's answer to the DELETE: a 200, or a 404 for a database already
+ *  gone, resolves; any other answer throws, whatever its body and for a restore's name as for the
+ *  original's, so the deletion job waits rather than finish with the database left, which nothing
+ *  reaches again once the row is `deleted` (lanes 0518, 0520). Another 2xx throws too: Turso
+ *  documents a 200, and a 202 is accepted, not done (lane 0522). A body is JSON, sent as text (a
+ *  gateway's page), or none (null). */
+export async function expectDestroyFailsLoudly(destroy: (name: string) => Promise<void>): Promise<void> {
+  const names = [`lb-u-${B}`, `lb-u-${B}-r1`];
+  const answers = (name: string): [number, unknown, "throws" | "resolves"][] => [
+    [500, { error: "internal" }, "throws"],
+    [503, { error: "unavailable" }, "throws"],
+    [503, "<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", "throws"],
+    [502, "bad gateway", "throws"],
+    [401, { error: "unauthorized" }, "throws"],
+    [403, { error: "forbidden" }, "throws"],
+    [403, null, "throws"],
+    [429, { error: "rate limited" }, "throws"],
+    [429, null, "throws"],
+    [400, { error: "bad request" }, "throws"],
+    [409, { error: "conflict" }, "throws"],
+    [201, { database: name }, "throws"],
+    [202, { database: name }, "throws"],
+    [204, null, "throws"],
+    [200, { database: name }, "resolves"],
+    [404, { error: "not found" }, "resolves"],
+  ];
+  const calls: string[] = [];
+  const got: Record<string, string> = {};
+  const want: Record<string, string> = {};
+  for (const name of names) {
+    for (const [status, body, outcome] of answers(name)) {
+      vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+        calls.push(`${init?.method ?? "GET"} ${String(url).replace(/^.*\/databases\//, "")}`);
+        return body === null || typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status });
+      });
+      const row = `${name} ${status} ${JSON.stringify(body)}`;
+      want[row] = outcome;
+      got[row] = await destroy(name).then(
+        () => "resolves",
+        () => "throws",
+      );
+    }
+  }
+  expect(got).toEqual(want);
+  expect(calls).toEqual(names.flatMap((name) => answers(name).map(() => `DELETE ${name}`)));
+}
+
+/** Every look up (GET) and DELETE of a restored uid's two databases, `lb-u-<uid>` and the row's own
+ *  `lb-u-<uid>-r1` (PLAN.md §12.5), failed a few ways: a gateway's page or text, a 429, a 403 with no
+ *  body, and for a look up a 200 page. The entry points' tables run every one, in the runtime
+ *  (deletion-entry-points) and on the Mac (invite-user-scripts), so a catch keyed on a restore's name
+ *  or on the answer is seen there (lane 0522). `kept` is what a run stopped there leaves: both for a
+ *  look up, which comes before any destroy, and for the row's own -r1, destroyed first; the original
+ *  alone for its own DELETE. */
+export function failingLookUpsAndDeletes(uid: string): { call: string; what: string; answer: () => Response; kept: string[] }[] {
+  const [orig, copy] = [`lb-u-${uid}`, `lb-u-${uid}-r1`];
+  const answers: [string, () => Response][] = [
+    ["a 503 page", () => new Response("<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", { status: 503 })],
+    ["a 502 text", () => new Response("bad gateway", { status: 502 })],
+    ["a 429", () => Response.json({ error: "rate limited" }, { status: 429 })],
+    ["a 403 with no body", () => new Response(null, { status: 403 })],
+  ];
+  const page200: [string, () => Response] = ["a 200 page", () => new Response("<html><body>gateway</body></html>", { status: 200 })];
+  return [orig, copy].flatMap((name) => [
+    ...[...answers, page200].map(([what, answer]) => ({ call: `GET ${name}`, what, answer, kept: [orig, copy] })),
+    ...answers.map(([what, answer]) => ({ call: `DELETE ${name}`, what, answer, kept: name === copy ? [orig, copy] : [orig] })),
+  ]);
+}
+
+/** Lists Turso answers with a 200 that name none of a uid's databases (lane 0522's G4): entries keyed
+ *  `name`, entries without a name, an empty array, and a list cut to the other databases. `names` is
+ *  what Turso holds, read when the list is asked for. The deletion job waits on each: the clients
+ *  throw on the first two, and the job on a list that leaves out the row's own database (or, since
+ *  lane 0524, the original `lb-u-<uid>`) while Turso has it. */
+export function listsWithoutTheUid(names: () => string[], uid: string): [string, () => Response][] {
+  return [
+    ["entries keyed `name`", () => Response.json({ databases: names().map((name) => ({ name, group: "default" })) })],
+    ["entries without a name", () => Response.json({ databases: names().map(() => ({ group: "default" })) })],
+    ["an empty array", () => Response.json({ databases: [] })],
+    ["the other databases only", () => Response.json({ databases: names().filter((n) => !n.includes(uid)).map((Name) => ({ Name, group: "default" })) })],
+  ];
+}
+
+/** Lists Turso answers after a stopped run of a restored uid's deletion or withdrawal destroyed the
+ *  row's own `lb-u-<uid>-r1` and left its original (lane 0524): the list fails (a 503 page, a 429,
+ *  entries without a name), or answers a 200 without the original (an empty array, the other
+ *  databases only, the gone `-r1` alone). `fails` marks the first three. The job waits on each while
+ *  Turso has the original, which it looks up by name whatever the list says. `names` is what Turso
+ *  holds, read when the list is asked for; more than one uid builds the lists for each at once. */
+export function listsAfterAStoppedRun(names: () => string[], ...uids: string[]): { what: string; answer: () => Response; fails: boolean }[] {
+  const theUids = (n: string) => uids.some((uid) => n.includes(uid));
+  return [
+    { what: "a 503 page", answer: () => new Response("<html><body><h1>503 Service Temporarily Unavailable</h1></body></html>", { status: 503 }), fails: true },
+    { what: "a 429", answer: () => Response.json({ error: "rate limited" }, { status: 429 }), fails: true },
+    { what: "entries without a name", answer: () => Response.json({ databases: names().map(() => ({ group: "default" })) }), fails: true },
+    { what: "an empty array", answer: () => Response.json({ databases: [] }), fails: false },
+    {
+      what: "the other databases only",
+      answer: () => Response.json({ databases: names().filter((n) => !theUids(n)).map((Name) => ({ Name, group: "default" })) }),
+      fails: false,
+    },
+    { what: "the gone -r1 alone", answer: () => Response.json({ databases: uids.map((uid) => ({ Name: `lb-u-${uid}-r1`, group: "default" })) }), fails: false },
+  ];
+}
+
+/** Lists Turso answers with a 200 after a run failed on the DELETE of a copy only the list finds
+ *  (lane 0528): a uid restored twice (the first restore's stripped `-r1`) or a §12.5 restore in
+ *  flight (its copy made, `db_name` not yet moved). Step 2 destroys such copies before the row's own
+ *  database and the original, so that run left every database of the uid's, and each list leaves out
+ *  one of the two the job looks up by name: an empty array, the other databases only, the row's own
+ *  database alone (`rows`: each uid's `db_name`). The job waits on each. `names` is what Turso holds,
+ *  read when the list is asked for; more than one uid builds the lists for each at once. */
+export function listsAfterACopysDeleteFailed(names: () => string[], rows: Record<string, string>): { what: string; answer: () => Response }[] {
+  const theUids = (n: string) => Object.keys(rows).some((uid) => n.includes(uid));
+  return [
+    { what: "an empty array", answer: () => Response.json({ databases: [] }) },
+    { what: "the other databases only", answer: () => Response.json({ databases: names().filter((n) => !theUids(n)).map((Name) => ({ Name, group: "default" })) }) },
+    { what: "the row's own database alone", answer: () => Response.json({ databases: Object.values(rows).map((Name) => ({ Name, group: "default" })) }) },
+  ];
+}
+
+/** Row names no deletion of B's takes (`users.db_name` is UNIQUE, so not the admin's `lazyboy`). */
+export const NOT_B_ROW_NAMES = [
+  ...NOT_USERS_DB_NAMES.filter((n) => n !== "lazyboy"),
+  "lazyboy-copy",
+  "lb-u-dddddddddddd",
+  "lb-u-cccccccccccc-r1",
+  `lb-u-${B}-r1x`,
+];
+
+/** The deletion job's name refusal (PLAN.md §12.3): B's row naming anything but `lb-u-B` or a
+ *  restore's `lb-u-B-r<N>` is refused, and so is a uid outside the alphabet naming its own
+ *  `lb-u-<uid>`, each before anything changes. B is seeded `active` at epoch 0; its name is put back. */
+export async function expectDeletionRefusesOtherNames(raw: Client, run: (uid: string) => Promise<{ kind: string; reason?: string }>): Promise<void> {
+  const refused = async (uid: string, name: string) => {
+    expect(await run(uid), JSON.stringify(name)).toEqual({ kind: "refused", reason: "name" });
+    const [u] = (await raw.execute({ sql: "SELECT status, session_epoch FROM users WHERE uid = ?", args: [uid] })).rows;
+    expect(u, JSON.stringify(name)).toEqual({ status: "active", session_epoch: 0 });
+  };
+  for (const name of NOT_B_ROW_NAMES) {
+    await raw.execute({ sql: "UPDATE users SET db_name = ? WHERE uid = ?", args: [name, B] });
+    await refused(B, name);
+  }
+  await raw.execute({ sql: "UPDATE users SET db_name = ? WHERE uid = ?", args: [`lb-u-${B}`, B] });
+  const odd = "bbbbbbbbbbb1";
+  await seedUser(raw, { uid: odd, status: "active" });
+  await refused(odd, `lb-u-${odd}`);
+  await raw.execute({ sql: "DELETE FROM users WHERE uid = ?", args: [odd] });
+}
+
 /** /usage, the admin's page (PLAN.md §6.2 layer 7): a friend's telemetry counts in the per-page
  *  numbers, but none of their opens or error messages is listed; the admin's are. `admin` is the
  *  admin's uid, `friend` another's; `read` is the page's client-timings read for the admin. */

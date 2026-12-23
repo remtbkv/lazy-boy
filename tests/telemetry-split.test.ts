@@ -2,7 +2,9 @@
 // tables (api_log, client_metrics, usage_ledger) on the telemetry client. Here both are local
 // files, so every row can be looked up where it should — and should not — have landed.
 import { createClient } from "@libsql/client";
-import { describe, expect, it, vi } from "vitest";
+import { rmSync } from "node:fs";
+import path from "node:path";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 const telemetryUrl = await vi.hoisted(async () => {
   // setup.ts already pointed TURSO_DATABASE_URL at this process's core file; the telemetry
@@ -14,6 +16,8 @@ const telemetryUrl = await vi.hoisted(async () => {
   process.env.TELEMETRY_DATABASE_URL = u;
   return u;
 });
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => rmSync(path.dirname(telemetryUrl.slice("file:".length)), { recursive: true, force: true }));
 
 import {
   getApiLogSummary,
@@ -40,7 +44,8 @@ async function tablesIn(url: string): Promise<{ names: Set<string>; count: (t: s
   };
 }
 
-describe("two stores: core and telemetry", () => {
+// The api_log.source case reads the telemetry schema the first case's writes create, so the cases keep file order (70793-2).
+describe("two stores: core and telemetry", { shuffle: false }, () => {
   it("telemetry rows land in the telemetry file and core rows in the core file", async () => {
     const coreUrl = process.env.TURSO_DATABASE_URL!;
     expect(coreUrl).not.toBe(telemetryUrl);
@@ -63,7 +68,8 @@ describe("two stores: core and telemetry", () => {
     await store.rebuildHomePayload();
     await logSpotifyRequest({ method: "GET", path: "/me/player", status: 200, retryAfter: null, source: "test" });
     await ledgerAdd("day_strip", 12);
-    await ledgerSet("2026-10-01", "_platform_total", 99);
+    // Today's UTC day, so readLedger(30)'s now-relative window below still holds it.
+    await ledgerSet(new Date().toISOString().slice(0, 10), "_platform_total", 99);
     await recordClientMetrics([{ session: "s", page: "/home", event: "pageview" }]);
 
     const core = await tablesIn(coreUrl);

@@ -3,7 +3,7 @@
 Lane 1946_lb_capacity wrote this on Oct 15, 2026, 9:55-10:10 PM, for Rem's 9:27 PM ruling: "make sure it's
 bounded for [V]ercel so we can have up to like five accounts, you know, at maximum ... realistic usage, make sure
 that still doesn't flip over and we have [a] way enough room to spare." Five accounts is the ceiling Spotify's
-development mode allows (PLAN §1, target U). Every number is **[measured]** with its source or **[estimate]** with
+development mode allows (PLAN §1, target U). [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, so Rem is not one of the five; 01f §1.2 has the source.] Every number is **[measured]** with its source or **[estimate]** with
 its arithmetic. Nothing here wrote to Vercel, Turso, Spotify or the Zenbook; §8 lists what ran.
 
 "Enough room" in this file means one rule, applied to every limit: **at five app-heavy users, the projected month
@@ -223,7 +223,9 @@ documentation's reading, one budget for the developer account (PLAN §7.1).
 
 A 429 on the 30-second window costs seconds of app-wide cooldown and no data. A player-bucket refusal blinds every
 probe, so harvests fall back to every ~30 minutes for active users (PLAN §7.8): freshness, not completeness, while
-30 minutes of listening stays under 50 plays. A recently-played ban stops harvests until ~10:50 AM and loses plays
+30 minutes of listening stays under 50 plays. [Dec 11, 2026, main 06dbee8: PLAN §7.8's 30-minute fallback is not
+built. A refused probe reads as not playing (cron/sync/route.ts `.catch(() => null)`), so harvests fall to the
+session's tail and then the hourly backstop (harvest-gate.ts `HARVEST_BACKSTOP_MS`).] A recently-played ban stops harvests until ~10:50 AM and loses plays
 only for someone who passes 50 plays inside it.
 
 ## 5. The Zenbook (recorder, telemetry store, backups, pinger)
@@ -242,14 +244,16 @@ and the health check turning red below 10 GB free on the Zenbook (lane 05).
 
 ## 6. The changes, the guard, and the lanes
 
-The guard is one module with one rule per dimension. For each limit it projects the month from month-to-date usage
-and compares it with half the hard limit (the "room" rule above):
+The guard is one module with one rule per dimension. For each of six limits (Vercel Active CPU, invocations, Fast
+Origin Transfer and CDN requests; Turso rows read and written: `DIMENSIONS` in src/lib/budget/budget.ts) it projects
+the month from month-to-date usage and compares it with half the hard limit (the "room" rule above). The others in §0
+have room enough that the guard leaves them out.
 
 - **normal** while the projection is at or under 50%;
 - **economy** past 60%, and for any single user whose own day passes 1.5× their fair share (the share is the
   budget ÷ N, as the brake's is) while the app's total runs ahead of pace;
 - **freeze** past 80%: the app keeps capture and pages and drops everything optional;
-- back to normal only under 50% (no flapping at a boundary).
+- back to normal only at or under 50% (no flapping at a boundary).
 
 What each mode does, all switched by one stored key so no deploy is needed:
 
@@ -258,7 +262,17 @@ What each mode does, all switched by one stored key so no deploy is needed:
 | economy | now-playing told to poll every 30 s (the reply carries the interval); on-load sync and open-tab refresh every 5 minutes; library rescans every 2 hours | the all-time recompute gated to 30 minutes instead of 10 (until P2); search payloads served from the cached copy up to an hour old | idle probes every 5 minutes; player calls past a user's share answered from the memo for 30 s |
 | freeze | now-playing at 60 s; no rescans; on-load sync off (the tick still captures) | payload rebuilds once an hour | probes every 10 minutes, still inside the 50-play window (~2.5 hours of nonstop listening) |
 
-Reporting: a daily `budget` record per dimension on `/usage`, and the hourly health check (PLAN §7.10, lane 12)
+[Dec 11, 2026, main 06dbee8: lane 01 built the app-wide cells only (src/lib/budget/modes.ts): now-playing's floor,
+the open tab's sync and refresh interval, on-load sync, library rescans and the all-time gate. Not built: the per-user
+economy trigger (1.5× a fair share) and §3.2's per-database read and heaviest-user step, both lane 03's; economy's
+hour-old search payloads; freeze's hourly payload rebuild; and the whole Spotify column (probe intervals, the
+30-second memo). Until they exist, the guard is app-wide (budget.ts `budgetReport`): one mode from the worst
+dimension's projection, or, for a dimension the chore could not measure, the mode it kept (budget.ts:153); the daily
+chore (budget/daily.ts) writes it, and when the stored mode also cannot be read it leaves out an unmeasured dimension
+with no record and, with none measured or recorded, writes no mode and fails (finding 70533-1, 74bd296f).]
+
+Reporting: a daily `budget` record per dimension on `/usage` (less any unmeasured dimension with no earlier record on
+a day the stored mode cannot be read, daily.ts:38), and the hourly health check (PLAN §7.10, lane 12)
 answering 500, which e-mails Rem through cron-job.org, whenever a dimension is in economy or freeze or the meter
 itself has gone quiet for six hours. The meter records each invocation's process CPU (`process.cpuUsage()`), wall
 time and response bytes by route and user; under Fluid compute two requests on one instance both count the CPU they

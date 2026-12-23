@@ -106,7 +106,8 @@ path inside the extracted `package/` directory.
 
 `signIn` (`auth.ts:344-347`) sends the not-registered sentinel to `/login?error=SpotifyNotRegistered`
 and otherwise returns `isOwnerSignIn(profile.id)` (`src/lib/owner.ts:10-14`). The owner is
-`SPOTIFY_OWNER_ID`, else the stored `me_id`; with neither, the first sign-in on an empty store passes.
+`SPOTIFY_OWNER_ID`, else the stored `me_id`; with neither, every sign-in is refused (finding 70429-12,
+Dec 18, 2026; before it, the first sign-in on an empty store passed).
 A store error throws, and Auth.js turns a throw or `false` into AccessDenied
 (`@auth/core lib/actions/callback/index.js:393-405`), which `/login` words as "single-user for now"
 (`src/lib/login-error.ts:11-13`). Five cases pin the decision (`tests/owner-signin.test.ts`). Auth.js
@@ -563,7 +564,7 @@ subscription. If the owner's Premium subscription lapses, the app will stop work
 "Users per app 5"; and "Existing apps are grandfathered: If you already have multiple Client IDs or
 more than 5 users, you will retain them. These limits only restrict what you can create or add going
 forward." So in development mode the allowlist can grow to five users at most (the page does not say
-whether the owner counts). **This program's design brief targets 25 users under development mode,
+whether the owner counts). [Dec 8, 2026: settled, the owner is not one of the five; 01f §1.2 has the source.] **This program's design brief targets 25 users under development mode,
 which exceeds what Spotify allows today.** Designs should take five as the
 development-mode ceiling and treat 25 as an extended-quota question for 01f. docs/SECURITY.md:70-71
 ("caps to 25 allowlisted users") is out of date.
@@ -793,7 +794,7 @@ out of the Vercel runtime when the second user arrives; it serves `/usage` and a
    no KMS (§5.3).
 8. **Who may sign up:** recommend an app-side invite list next to Spotify's allowlist, capped at what
    development mode allows (five, §5.4). Whether to seek extended quota for more is 01f's question and
-   Rem's.
+   Rem's. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.]
 9. **Dev against the production store:** recommend moving dev to a local or separate store once a
    second user exists (§5.9).
 10. **`TURSO_PLATFORM_TOKEN` in the runtime:** recommend removing it with the second user (§6).

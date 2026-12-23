@@ -2,7 +2,7 @@
 // connect. GET /v1/me answered 403 with a plain-text body, Auth.js JSON-parsed it, and the
 // SyntaxError surfaced as the generic "server configuration" page. spotifyUserinfo reads the
 // profile itself; a refusal becomes the SPOTIFY_NOT_REGISTERED profile, which the signIn
-// callback sends to /login?error=SpotifyNotRegistered.
+// callback sends to /login?error=SpotifyNotRegistered (/join?error=spotify with a request cookie).
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SPOTIFY_NOT_REGISTERED, SPOTIFY_UNAVAILABLE, spotifyUserinfo } from "@/lib/spotify/userinfo";
 import { loginErrorMessage } from "@/lib/login-error";
@@ -48,13 +48,14 @@ describe("spotifyUserinfo", () => {
 });
 
 describe("loginErrorMessage", () => {
-  it("names the dev-mode allowlist, the invite rule, and falls back with the code", () => {
+  it("names the invite-only rule, the missing invite, and falls back without the code (lane 71732)", () => {
     expect(loginErrorMessage(undefined)).toBeNull();
-    expect(loginErrorMessage("SpotifyNotRegistered")).toMatch(/development mode/);
-    // Phase 4a: no single-user rule any more; an account with no invite is pointed at the form.
-    expect(loginErrorMessage("AccessDenied")).toMatch(/\/join/);
+    expect(loginErrorMessage("SpotifyNotRegistered")).toMatch(/invite-only/);
+    // Phase 4a: no single-user rule any more; an account with no invite in this browser is sent
+    // back to Rem's link (the form refuses an address that already asked).
+    expect(loginErrorMessage("AccessDenied")).toMatch(/link Rem sent you/);
     expect(loginErrorMessage("AccessDenied")).not.toMatch(/single-user/);
-    expect(loginErrorMessage("Configuration")).toBe("Sign-in didn't complete (Configuration). Try again.");
+    expect(loginErrorMessage("Configuration")).toBe("Sign-in didn't finish. Try again.");
   });
 
   it("says Spotify didn't answer for SpotifyUnavailable, and names each refusal the sign-in makes", () => {
@@ -67,11 +68,12 @@ describe("loginErrorMessage", () => {
 });
 
 describe("the scopes (PLAN.md §12.1)", () => {
-  it("ask for today's thirteen until the probe says account_id survives without the two profile scopes", async () => {
+  // Twelve since lane 71794 dropped user-read-playback-position (71779 C9).
+  it("ask for today's twelve until the probe says account_id survives without the two profile scopes", async () => {
     const { DROP_PROFILE_SCOPES, spotifyScopes } = await import("@/lib/scopes");
     expect(DROP_PROFILE_SCOPES).toBe(false);
     const today = spotifyScopes().split(" ");
-    expect(today).toHaveLength(13);
+    expect(today).toHaveLength(12);
     expect(today.slice(0, 2)).toEqual(["user-read-private", "user-read-email"]);
     const dropped = spotifyScopes(true).split(" ");
     expect(dropped).toEqual(today.filter((s) => s !== "user-read-private" && s !== "user-read-email"));

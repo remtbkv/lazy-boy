@@ -4,11 +4,13 @@
 //
 // A provisional play is created client-side from the bar's own state (the client watched
 // the song play; nothing about that needs a server). It is reconciled against server rows
-// when a refresh lands: confirmed (a server row for the same song, played at/after the
-// provisional time minus a grace window) → the server row wins; unconfirmed → the
+// when a refresh lands: confirmed (the song's today count rose above basePlays (see
+// Provisional)) → the server row wins; unconfirmed → the
 // provisional is RE-APPLIED until it expires, so a sync that hasn't caught the play yet
-// can't make the row flicker out. Spotify only records plays that ran ≥30s, so callers
-// gate on observed progress — an early skip never gets a provisional row at all.
+// can't make the row flicker out. Callers mint only what handoff.ts judgeHandoff passes: the
+// song CURRENT for at least 40% of its length (the store's skip rule; 30 s when the length is
+// unknown), so a skip never gets a provisional row. A run within 1.5 s of that bar mints a
+// PENDING row the store may rule a skip and never list; the TTL below retracts it.
 
 export type PlayRow = {
   id: string;
@@ -35,8 +37,11 @@ export type PlayRow = {
  *  It replaced a timestamp grace window (wave-3 independent suite, A1/A2), which leaned on
  *  Spotify's played_at convention. That reasoning assumed a START stamp; real data says
  *  played_at is the play's END (burn lazyboy-review 2026-10-03, C1), and Spotify has
- *  flipped the convention before (web-api#1083). A count baseline holds under either. */
-export type Provisional = { row: PlayRow; at: number; day: string; basePlays: number };
+ *  flipped the convention before (web-api#1083). A count baseline holds under either.
+ *  `runMs` = how long the song was current (handoff.ts handoffRun), the listened time the mint
+ *  added to the day's card; a refresh that re-applies the provisional adds it back with the
+ *  count (bumpToday; finding 70144-4). */
+export type Provisional = { row: PlayRow; at: number; day: string; basePlays: number; runMs: number };
 
 /** How long an unconfirmed provisional keeps being re-applied before it is presumed a
  *  play Spotify never recorded. Sync attempts run every ~4s–2min while the tab is open,
@@ -45,6 +50,20 @@ export const PROVISIONAL_TTL_MS = 5 * 60 * 1000;
 
 const identity = (name: string, artist: string) =>
   `${artist.toLowerCase()}\n${name.toLowerCase()}`;
+
+/** The song's count in a day's rows: the sum over every row with its identity. Day rows are
+ *  grouped per track id, so one song can be two rows (a single and its album version), and a
+ *  play can land on either (8040-2). Both `basePlays` at mint and the confirmation read this. */
+export function songPlays(
+  rows: Pick<PlayRow, "name" | "artist" | "plays">[],
+  name: string,
+  artist: string,
+): number {
+  const key = identity(name, artist);
+  let n = 0;
+  for (const r of rows) if (identity(r.name, r.artist) === key) n += r.plays;
+  return n;
+}
 
 /** Fold one provisional play into a day's (per-song grouped) rows: an existing row for
  *  the song gains a play and the new timestamp; a new song gets a fresh row. Pure —
@@ -73,26 +92,81 @@ export function addPlay(rows: PlayRow[], prov: PlayRow): PlayRow[] {
 
 /** Merge server truth with the still-unconfirmed provisionals, and prune the confirmed
  *  or expired ones from `provs` (returned second — the caller keeps that list). A
- *  provisional is confirmed when the server's TODAY row for the song shows MORE plays
+ *  provisional is confirmed when the server's TODAY rows for the song (songPlays) show MORE plays
  *  than it had when the provisional was minted (`basePlays`) — the count going up is
  *  the direct signal "the sync recorded my play". A repeat play can't be swallowed by
  *  the previous play (that one was already in basePlays), and no timestamp arithmetic
- *  is involved (see the Provisional docstring for why time windows were unsound). */
+ *  is involved (see the Provisional docstring for why time windows were unsound).
+ *  A PENDING provisional is the one play the store may never list (:12-13), which the count
+ *  alone cannot tell from the song's other plays: two rules below keep it from holding the
+ *  song's count one play high after its TTL (finding 70912-2). The returned provisionals carry
+ *  the baselines those rules set, so the caller's next reconcile starts from them. */
 export function reconcilePlays(
   serverRows: PlayRow[],
   provs: Provisional[],
   now: number,
 ): { rows: PlayRow[]; remaining: Provisional[] } {
-  const remaining: Provisional[] = [];
-  let rows = serverRows;
+  // Rule 1. An expired PENDING provisional is presumed a play Spotify never recorded (the TTL's
+  // premise, PROVISIONAL_TTL_MS at :46-48), yet every provisional of the song minted on top of it
+  // counted it in its basePlays: lower each of those by one per such expiry. Only pending ones:
+  // an expired real play is often one the store listed while no refresh ran (a hidden tab), and
+  // lowering the next play's baseline for it confirmed that play before the store listed it.
+  const expiredPending = new Map<string, number[]>();
+  for (const p of provs) {
+    if (now - p.at <= PROVISIONAL_TTL_MS || !p.row.pending) continue;
+    const key = identity(p.row.name, p.row.artist);
+    expiredPending.set(key, [...(expiredPending.get(key) ?? []), p.basePlays]);
+  }
+  const live: { p: Provisional; key: string; base: number; keep: boolean }[] = [];
   for (const p of provs) {
     if (now - p.at > PROVISIONAL_TTL_MS) continue; // expired: presumed never recorded
     const key = identity(p.row.name, p.row.artist);
-    const server = serverRows.find((r) => identity(r.name, r.artist) === key);
-    const confirmed = (server?.plays ?? 0) > p.basePlays;
-    if (confirmed) continue;
-    rows = addPlay(rows, p.row);
-    remaining.push(p);
+    // "Minted on top of it" is a higher baseline, not a later place in `provs`: rule 2 moves a
+    // pending provisional's baseline past the ones after it.
+    const below = (expiredPending.get(key) ?? []).filter((b) => b < p.basePlays).length;
+    const base = p.basePlays - below;
+    live.push({ p, key, base, keep: songPlays(serverRows, p.row.name, p.row.artist) <= base });
+  }
+  // Rule 2. A count rise confirms a real provisional of the song before a pending one: a pending
+  // provisional the count confirms while a real one stays unconfirmed is kept instead of that
+  // real one, and takes its baseline. Otherwise the real play's listing confirmed the pending
+  // row, the real row stayed on screen until its own TTL, and the TTL never retracted the
+  // pending row the store did not list.
+  for (const a of live) {
+    if (a.keep || !a.p.row.pending) continue;
+    let real: (typeof live)[number] | undefined;
+    for (const b of live)
+      if (b.key === a.key && b.keep && !b.p.row.pending && (!real || b.base < real.base)) real = b;
+    if (!real) continue;
+    real.keep = false;
+    a.keep = true;
+    a.base = real.base;
+  }
+  const remaining: Provisional[] = [];
+  let rows = serverRows;
+  for (const s of live) {
+    if (!s.keep) continue;
+    const q = s.base === s.p.basePlays ? s.p : { ...s.p, basePlays: s.base };
+    rows = addPlay(rows, q.row);
+    remaining.push(q);
   }
   return { rows, remaining };
+}
+
+/** The day strip with the unconfirmed provisionals on its first card (the provisionals' day):
+ *  one play and the provisional's run each, the amounts the mint added. The mint and the
+ *  reconciling refresh both go through here, so a refresh that lands before the store lists a
+ *  play keeps its listened time as well as its count; the refresh used to re-add the count
+ *  alone (finding 70144-4). No cards or no provisionals → the strip as given. Pure. */
+export function bumpToday<C extends { plays: number; durationMs: number }>(
+  daily: C[],
+  provs: Pick<Provisional, "runMs">[],
+): C[] {
+  if (!daily.length || !provs.length) return daily;
+  let runMs = 0;
+  for (const p of provs) runMs += p.runMs;
+  return [
+    { ...daily[0], plays: daily[0].plays + provs.length, durationMs: daily[0].durationMs + runMs },
+    ...daily.slice(1),
+  ];
 }

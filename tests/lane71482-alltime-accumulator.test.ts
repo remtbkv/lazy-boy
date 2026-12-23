@@ -309,19 +309,19 @@ describe("71482 (6): the recompute reads plays only", () => {
     expect(plan.some((d) => /^SCAN plays\b/.test(d))).toBe(true);
     expect(plan.some((d) => /tracks/.test(d))).toBe(false);
 
-    // [Lane 71600, port to mu/deploy-p4a: main sizes the ledger's charges by the daily pass's exact
-    // row count (countPlaysRows, lane 70198), which this line lacks. Its store size is the counted
-    // plays (alltime_stats.plays, 5 on F1), and the recompute charges one row per counted play
-    // of the totals it wrote, once: 5 (10 under the old chain scan's two rows a play).]
+    // The daily pass's exact row count sizes the ledger's charges (countPlaysRows, lane 70198).
+    await store.unresolvedContextUris();
+    for (let i = 0; i < 100 && (await meta("plays_rows")) !== "8"; i++) await new Promise((r) => setTimeout(r, 20));
     const playsRows = Number((await sql("SELECT COUNT(*) AS n FROM plays"))[0].n);
     expect(playsRows).toBe(8);
+    expect(await meta("plays_rows")).toBe("8");
     await settle();
     const from = await ledger("alltime_recompute");
     const stats = await store.recomputeAllTimeStats();
     await settle();
     const now = await ledger("alltime_recompute");
     console.log(`71482 (6) charged ${now.rows - from.rows} rows in ${now.calls - from.calls} call(s); plays rows ${playsRows}`);
-    expect({ calls: now.calls - from.calls, rows: now.rows - from.rows }).toEqual({ calls: 1, rows: F1_ALLTIME.plays });
+    expect({ calls: now.calls - from.calls, rows: now.rows - from.rows }).toEqual({ calls: 1, rows: playsRows });
     expect(stats).toEqual(F1_ALLTIME);
   });
 });

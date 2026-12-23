@@ -110,29 +110,9 @@ describe("T4: two users, one tick", () => {
     expect(stores[B].plays.size).toBe(2);
   });
 
-  it("…and 10 minutes on, one confirming refresh brings A back when the grant works again", async () => {
-    install({ [`at-${A}`]: healthy(A), [`at-${B}`]: healthy(B) });
-    let grant: "dead" | "alive" = "dead";
-    const tokenFor = tokenSource({
-      [A]: () => {
-        if (grant === "dead") throw new RefreshError(true, "invalid_grant");
-        return { uid: A, accessToken: `at-${A}`, refreshToken: "rt", expiresAt: 4_000_000_000 };
-      },
-    });
-    let t = NOW;
-    const { deps } = tickDeps({ now: () => t, stores, tokenFor });
-    await runTick(deps, ZEN);
-    t = NOW + 5 * MIN;
-    await runTick(deps, ZEN);
-    expect((await q("SELECT status FROM users WHERE uid = :u", { u: A }))[0].status).toBe("needs_reconnect");
-    grant = "alive";
-    t = NOW + 11 * MIN;
-    await runTick(deps, ZEN);
-    expect((await q("SELECT status FROM users WHERE uid = :u", { u: A }))[0].status).toBe("active");
-    expect(await row(A)).toMatchObject({ last_error: null, next_probe_at: NOW + 11 * MIN });
-  });
-
-  it("…a confirmation that fails again is recorded once and not repeated", async () => {
+  // Lane 71808 removed the case "…and 10 minutes on, one confirming refresh brings A back when the
+  // grant works again": there is no confirming refresh (Rem, Dec 19, 2:58 AM); a sign-in brings A back.
+  it("…and no later tick asks for A's token again: no confirming refresh (lane 71808)", async () => {
     install({ [`at-${A}`]: healthy(A), [`at-${B}`]: healthy(B) });
     let refreshes = 0;
     const tokenFor = tokenSource({
@@ -148,8 +128,8 @@ describe("T4: two users, one tick", () => {
       t = NOW + m * MIN;
       await runTick(deps, ZEN);
     }
-    expect(refreshes).toBe(2);
-    expect(await row(A)).toMatchObject({ last_error: "invalid_grant:confirmed" });
+    expect(refreshes).toBe(1);
+    expect(await row(A)).toMatchObject({ last_error: "invalid_grant" });
   });
 
   it("A and the admin both hit within 24 hours: an app-wide event, data kept", async () => {
@@ -329,7 +309,8 @@ describe("T4: two users, one tick", () => {
       const steps = r.detail!.steps as { uid: string; outcome: string }[];
       expect(steps.find((s) => s.uid === A)?.outcome).toBe("timeout");
       expect(steps.find((s) => s.uid === B)?.outcome).toBe("ok");
-      expect(await row(A)).toMatchObject({ state: "backoff", last_error: "timeout", lease_owner: null });
+      // The abandoned step may still be running: its lease runs out on its own (71739 finding 2).
+      expect(await row(A)).toMatchObject({ state: "backoff", last_error: "timeout", lease_owner: expect.any(String), lease_until: NOW + 50_000 });
       expect(stores[B].plays.size).toBe(2);
     },
     40_000,
@@ -345,7 +326,7 @@ describe("T4: two users, one tick", () => {
     expect((r.detail!.steps as { uid: string; outcome: string }[]).find((s) => s.uid === A)?.outcome).toBe("pending");
     expect(afters.length).toBeGreaterThanOrEqual(1);
     await Promise.all(afters);
-    expect(await row(A)).toMatchObject({ last_error: "timeout", lease_owner: null });
+    expect(await row(A)).toMatchObject({ last_error: "timeout", lease_owner: expect.any(String), lease_until: NOW + 50_000 });
   });
 });
 
@@ -374,32 +355,31 @@ describe("T4: the lease and the brake's counter, through the tick", () => {
     expect(await row(A)).toMatchObject({ lease_owner: null, last_ok_at: NOW + 51_000 });
   });
 
-  it("a dead grant met by a slow store still gets its confirmation 10 minutes on (§5.4 step 2)", async () => {
+  // Lane 71808: this case went on to a confirming refresh 10 minutes on (§5.4 step 2, removed);
+  // what stays is that the stop lands although the store is slow.
+  it("a dead grant met by a slow store still stops the user", async () => {
     install({ [`at-${A}`]: healthy(A), [`at-${B}`]: healthy(B) });
-    let grant: "dead" | "alive" = "dead";
     const tokenFor = tokenSource({
       [A]: () => {
-        if (grant === "dead") throw new RefreshError(true, "invalid_grant");
-        return { uid: A, accessToken: `at-${A}`, refreshToken: "rt", expiresAt: 4_000_000_000 };
+        throw new RefreshError(true, "invalid_grant");
       },
     });
-    // The status write takes longer than what is left of the 50-s lease.
+    // The status write takes longer than what is left of the 50-s lease. The tick stops the user
+    // through markGrantDead's one batch (71736 F6).
     const first = tickDeps({ now: () => NOW, stores, tokenFor });
-    const moveStatus = first.deps.queue.moveStatus;
+    const markGrantDead = first.deps.queue.markGrantDead;
     first.deps.queue = {
       ...first.deps.queue,
-      moveStatus: async (...args) => {
+      markGrantDead: async (...args) => {
         const real = Date.now.bind(Date);
         vi.spyOn(Date, "now").mockImplementation(() => real() + 60_000);
-        return moveStatus(...args);
+        return markGrantDead(...args);
       },
     };
     await runTick(first.deps, ZEN);
     vi.mocked(Date.now).mockRestore();
     expect((await q("SELECT status FROM users WHERE uid = :u", { u: A }))[0].status).toBe("needs_reconnect");
-    grant = "alive";
-    await runTick(tickDeps({ now: () => NOW + 11 * MIN, stores, tokenFor }).deps, ZEN);
-    expect((await q("SELECT status FROM users WHERE uid = :u", { u: A }))[0].status).toBe("active");
+    expect(await row(A)).toMatchObject({ last_error: "invalid_grant" });
   });
 
   it("the brake counts a harvest before it is made, and counts one Spotify refuses (§7.5 item 1)", async () => {
@@ -468,6 +448,34 @@ describe("T4: the rest of the tick", () => {
     expect(stores[A].rescans + stores[B].rescans).toBe(0);
   });
 
+  // Lane 71812 (71740 A5): a rescan its deadline cut (a long Liked read) carries on 2 minutes on, not
+  // 30; one the client's scan held off (A6) keeps the claim's 10-minute retry.
+  it("a cut rescan books the next one 2 minutes on", async () => {
+    install({ [`at-${A}`]: healthy(A), [`at-${B}`]: healthy(B) });
+    stores[A].rescanOutcome = "cut";
+    stores[B].rescanOutcome = "cut";
+    const r = await runTick(tickDeps({ now: () => NOW, stores }).deps, ZEN);
+    expect(Number((await row(r.detail!.rescan as string)).next_rescan_at)).toBe(NOW + 2 * MIN);
+  });
+
+  it("a rescan the client's scan held off keeps the claim's 10-minute retry", async () => {
+    install({ [`at-${A}`]: healthy(A), [`at-${B}`]: healthy(B) });
+    stores[A].rescanOutcome = "busy";
+    stores[B].rescanOutcome = "busy";
+    const r = await runTick(tickDeps({ now: () => NOW, stores }).deps, ZEN);
+    expect(r.detail!.rescan).toBeUndefined();
+    const due = (await q("SELECT next_rescan_at FROM sync_state WHERE next_rescan_at IS NOT NULL")).map((x) => Number(x.next_rescan_at));
+    expect(due).toEqual([NOW + 10 * MIN]);
+  });
+
+  it("economy: a cut rescan still waits the 2-hour floor", async () => {
+    install({ [`at-${A}`]: healthy(A), [`at-${B}`]: healthy(B) });
+    stores[A].rescanOutcome = "cut";
+    stores[B].rescanOutcome = "cut";
+    const r = await runTick(tickDeps({ now: () => NOW, stores, budgetMode: async () => "economy" }).deps, ZEN);
+    expect(Number((await row(r.detail!.rescan as string)).next_rescan_at)).toBe(NOW + 120 * MIN);
+  });
+
   // The budget's app-wide mode (src/lib/budget/, CAPACITY §6): rescans every 30 minutes, 2 hours
   // or never. The tick's own cadence (30 minutes active, 2.5 hours idle) is the normal mode's.
   it("economy: a rescan schedules the next one at least 2 hours on", async () => {
@@ -525,8 +533,10 @@ describe("T4: the rest of the tick", () => {
     install({ [`at-${A}`]: { player: playing(`${A}-now`), recent: recent(A) }, [`at-${B}`]: healthy(B) });
     const { deps } = tickDeps({ now: () => NOW, stores, config: { brakeOn: true } });
     await runTick(deps, ZEN);
-    // Brake on, A far past the app's budget: changes now wait 30 minutes, except on opening the app.
-    await q("UPDATE sync_state SET rp_calls = 500, quota_day = '2026-10-16' WHERE uid = :u", { u: A });
+    // Brake on, A past its share (the pool at 400 of 426, A 399 of it): changes now wait 15
+    // minutes, except on opening the app. (Past the app's budget, 426, opening the app waits for
+    // the 30-minute batch too: lane 71750, 71735 row 1.)
+    await q("UPDATE sync_state SET rp_calls = 399, quota_day = '2026-10-16' WHERE uid = :u", { u: A });
     stores[A].probe = { ...stores[A].probe!, changes: 2 };
     const later = tickDeps({ now: () => NOW + 3 * MIN, stores, config: { brakeOn: true } });
     install({ [`at-${A}`]: { player: { trackId: `${A}-now`, isPlaying: true, progressMs: 185_000 }, recent: recent(A) } });

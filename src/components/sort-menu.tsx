@@ -21,7 +21,7 @@ import {
 //    The menu owns the KEY only (plain ink rows, no accent, active = foreground), and
 //    direction becomes its own always-visible ↑/↓ button beside the trigger. Every glyph
 //    then has one job: the arrow IS direction, the chevron IS the menu. No hidden
-//    re-click-to-flip gesture, and no lone green accent in an ink-only skin.
+//    re-click-to-flip gesture, and no lone amber accent in an ink-only skin.
 export function SortMenu<K extends string>({
   value,
   direction,
@@ -202,7 +202,7 @@ export function SortMenu<K extends string>({
                   "justify-between gap-6",
                   split &&
                     cn(
-                      "h-8 rounded-lg px-2.5 text-[13px]",
+                      "h-8 rounded-lg px-2.5 text-[13px] sm:text-[0.8125rem]",
                       // Hover/keyboard highlight is the SAME mechanism as everywhere else in
                       // this skin — the text brightens. No background chip (Base UI's default
                       // is focus:bg-accent, overridden here).

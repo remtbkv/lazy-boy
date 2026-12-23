@@ -100,6 +100,14 @@ const MIN_GAP_MS = 60_000;
 const BLIND_ACTIVE_MS = 3 * 3_600_000;
 const BLIND_EVERY_MS = 30 * 60_000;
 const BATCH_MS: Record<BrakeMode, number> = { normal: 0, share: 15 * 60_000, all: 30 * 60_000 };
+/** A track change waits this long after the last harvest unless the user's tab was seen in the
+ *  last `WATCHED_MS` (lane 71805, audit 71804 F1): three quarters of Rem's scarce calls were
+ *  per-track harvests made while no tab was open. The cap that keeps every play: a harvest returns
+ *  the last 50 plays, and 20 minutes plus one late probe (2 minutes) of the shortest listed plays
+ *  (30 s, audit 71804) is 44. A stop still fires its tail at once, and opening the app catches up. */
+export const UNWATCHED_BATCH_MS = 20 * 60_000;
+/** The tab pings /api/sync every 2 minutes while visible; 5 minutes allows one missed ping. */
+export const WATCHED_MS = 5 * 60_000;
 
 export type HarvestInput = {
   now: number;
@@ -115,7 +123,20 @@ export type HarvestInput = {
   cooldownUntil: number;
   /** A load or a return to the tab (/api/sync, §7.6). */
   openApp: boolean;
+  /** When the user's tab last pinged /api/sync (`sync_state.tab_at`); null or absent when never. */
+  tabAt?: number | null;
+  /** A friend with no sign-in for 30 days (`dormant`): the backstop alone fires. */
+  dormant?: boolean;
 };
+
+/** No sign-in for this long and a friend drops to the 2-hour backstop alone: no probe, no library
+ *  rescan, next step 2 hours on (lane 71769, 71740 For Rem 4, pending Rem). The admin never does,
+ *  nor a user with no stamp, nor a step an open tab runs. */
+export const DORMANT_AFTER_MS = 30 * 86_400_000;
+
+export function dormant(u: { isAdmin: boolean; lastSignIn: number | null }, now: number): boolean {
+  return !u.isAdmin && u.lastSignIn !== null && now - u.lastSignIn >= DORMANT_AFTER_MS;
+}
 
 /** Which trigger fires, or null. Ordered so a harvest the cron would make anyway is tagged as
  *  the cron's, and `open-app` marks only the catch-ups opening the app added. */
@@ -123,16 +144,23 @@ export function decideHarvest(i: HarvestInput): HarvestTrigger | null {
   if (i.now < i.cooldownUntil) return null;
   const since = i.lastHarvestAt === null ? Infinity : i.now - i.lastHarvestAt;
   if (since < MIN_GAP_MS) return null;
+  if (i.dormant) return since >= i.backstopMs ? "backstop" : null;
   const p = i.probe;
-  if (p?.tail) return "tail";
+  // Past the app's budget (`all`) the tail, its retry and opening the app wait for the 30-minute
+  // batch too, or they alone carry a heavy day past the ban line (lane 71750, 71735 row 1).
+  // Held here rather than filtered after, so a held tail does not stand in front of the backstop.
+  // Completeness and the backstop still fire.
+  const held = i.brake === "all" && since < BATCH_MS.all;
+  if (p?.tail && !held) return "tail";
   if (p && p.changes >= COMPLETENESS_CHANGES) return "completeness";
-  if (p && p.changes > 0 && since >= BATCH_MS[i.brake]) return "change";
-  if (p?.retryAt != null && i.now >= p.retryAt - EARLY_MS) return "tail-retry";
+  const watched = i.tabAt != null && i.now - i.tabAt <= WATCHED_MS;
+  if (p && p.changes > 0 && since >= Math.max(BATCH_MS[i.brake], watched ? 0 : UNWATCHED_BATCH_MS)) return "change";
+  if (p?.retryAt != null && i.now >= p.retryAt - EARLY_MS && !held) return "tail-retry";
   if (since >= i.backstopMs) return "backstop";
   if (!i.probeOk && p && (p.stoppedAt === null || i.now - p.stoppedAt <= BLIND_ACTIVE_MS) && since >= BLIND_EVERY_MS) {
     return "backstop";
   }
-  if (i.openApp && p && p.changes > 0) return "open-app";
+  if (i.openApp && p && p.changes > 0 && !held) return "open-app";
   return null;
 }
 
@@ -158,14 +186,21 @@ export function uidPhase(uid: string): number {
   return h % PROBE_EVERY_MS;
 }
 
-/** The next due time after a step claimed at `tickAt`. Two minutes after the due time it served,
- *  so a tick a minute (both pingers) or every two minutes (either alone) probes each user every
- *  two minutes. A user who fell behind (first step, an outage, a backoff) rejoins at their own
- *  phase, more than 90 s out, so the next minute's tick does not take them again. */
-export function nextDue(uid: string, prevDue: number, tickAt: number): number {
-  const next = prevDue + PROBE_EVERY_MS;
+/** An idle user's cadence (`syncStateFor` idle: nothing played in the last 30 minutes): every 5
+ *  minutes, PLAN §7.2's original idle cadence (lane 71750, 71735 row 6). The first song after a
+ *  break is seen up to 5 minutes in; its play is listed only once it ends, so its row lands about
+ *  when it does at 2 minutes. */
+export const IDLE_PROBE_EVERY_MS = 5 * 60_000;
+
+/** The next due time after a step claimed at `tickAt`. `everyMs` (2 minutes, or 5 when idle) after
+ *  the due time it served, so a tick a minute (both pingers) or every two minutes (either alone)
+ *  probes an active user every two minutes. A user who fell behind (first step, an outage, a
+ *  backoff) rejoins at their own phase, more than 90 s out (more than `everyMs` less 30 s when
+ *  idle), so the next minute's tick does not take them again. */
+export function nextDue(uid: string, prevDue: number, tickAt: number, everyMs: number = PROBE_EVERY_MS): number {
+  const next = prevDue + everyMs;
   if (next > tickAt + EARLY_MS) return next;
-  const from = tickAt + 3 * EARLY_MS;
+  const from = tickAt + (everyMs - PROBE_EVERY_MS) + 3 * EARLY_MS;
   const phase = uidPhase(uid);
   const k = Math.floor((from - phase) / PROBE_EVERY_MS) + 1;
   return k * PROBE_EVERY_MS + phase;

@@ -9,6 +9,8 @@
 // "unavailable" or a network error clears nothing, so a store blip does not cost the next visit
 // its cache.
 
+import { discardMetrics } from "@/lib/metrics-client";
+
 /** Names that hold a user's data. Device-level names (the build-skew reload stamp, the perf
  *  flag, the metrics session id, the error-reload stamp) are not user data and stay. */
 export const USER_DATA_NAMES = [
@@ -16,7 +18,7 @@ export const USER_DATA_NAMES = [
   "lb-nowplaying-leader", // the polling leader's Web Lock
   "lb-days", // Home's day list (sessionStorage)
   "clean:active", // a clean in progress (localStorage)
-  "lb-ring:", // the now-playing ring colour per album image (sessionStorage)
+  "lb-ring:", // the account avatar ring color per profile picture URL; only chrome.tsx reads and writes it (sessionStorage)
   "lb-search", // Home's search payloads (an IndexedDB database, search-cache.ts)
 ] as const;
 
@@ -53,6 +55,10 @@ export function clearUserStorage(stores: KeyedStorage[]): string[] {
 
 export const SIGNED_OUT_HEADER = "x-lb-signed-out";
 
+/** Beside the signed-out marker when the session is gone because its Spotify grant died, so the tab
+ *  goes to /reconnect, which explains it, rather than /login (lane 71786 F4). */
+export const RECONNECT_HEADER = "x-lb-reconnect";
+
 /** True only for the app's own 401 that says the session is gone. */
 export function isSignedOutResponse(res: { status: number; headers: { get(name: string): string | null } }): boolean {
   return res.status === 401 && res.headers.get(SIGNED_OUT_HEADER) === "1";
@@ -77,22 +83,47 @@ type Databases = Pick<IDBFactory, "deleteDatabase"> & { databases?: () => Promis
  *  or the bare name written before Phase 1. The bare one and the page user's are deleted by name;
  *  other users' are found with indexedDB.databases(), which a browser without it (Firefox before
  *  126) cannot list, so there theirs stay until their own sign-out. A page with no user (/login,
- *  the pages after Log out and Disconnect) has no name of its own to add. A delete waits for open
- *  connections to close; nothing here waits for it. */
+ *  the pages after Log out and Disconnect) has no name of its own to add. The named ones go before
+ *  the list is asked for, so a databases() that rejects or never settles loses only the others,
+ *  as on a browser without it (finding 7895-1). A delete waits for open connections to close;
+ *  nothing here waits for it. */
 export async function clearUserDatabases(idb: Databases, pageUid?: string): Promise<string[]> {
-  const listed = idb.databases ? (await idb.databases()).map((d) => d.name ?? "") : [];
-  const own = pageUid ? [userStorageName(pageUid, "lb-search")] : [];
-  const names = [...new Set(["lb-search", ...own, ...listed.filter(isUserDataKey)])];
-  for (const n of names) idb.deleteDatabase(n);
-  return names;
+  const known = ["lb-search", ...(pageUid ? [userStorageName(pageUid, "lb-search")] : [])];
+  for (const n of known) idb.deleteDatabase(n);
+  let listed: string[] = [];
+  try {
+    listed = idb.databases ? (await idb.databases()).map((d) => d.name ?? "") : [];
+  } catch {
+    /* no list: other users' stay, as on a browser without databases() */
+  }
+  const others = [...new Set(listed.filter(isUserDataKey))].filter((n) => !known.includes(n));
+  for (const n of others) idb.deleteDatabase(n);
+  return [...known, ...others];
+}
+
+/** Set by clearThisBrowser: the page's user is signed out on this browser for the rest of this
+ *  page load (signing in again is a full navigation), so a poll still in flight at the sign-out
+ *  submit must not put their now-playing copy back (search-cache.ts `ended` is the same guard
+ *  for the search payloads, and search-cache.ts reads this flag beside it, so the signed-out 401
+ *  and leaveForAnotherUser end the search copy too; finding 8349-2). */
+let cleared = false;
+
+/** True once clearThisBrowser ran in this page load. */
+export function browserCleared(): boolean {
+  return cleared;
 }
 
 /** This browser's stores: clearUserStorage over localStorage and sessionStorage, and every
  *  user's IndexedDB database (clearUserDatabases, off the caller's path). Called by the sign-out
  *  form before it submits, by the fetchers on the signed-out 401, and by a tab that finds the
  *  browser signed in as someone else. Storage that is unavailable (private mode, a server render)
- *  clears nothing. */
+ *  clears nothing. The metrics collector's buffer goes too (discardMetrics): Log out's soft
+ *  navigation and the 401 keep the document and its pagehide/hide flush, which would send this
+ *  user's breadcrumbs with whatever cookie the browser holds then, filed under that uid
+ *  (finding 70644-1). */
 export function clearThisBrowser(pageUid?: string): string[] {
+  cleared = true;
+  discardMetrics();
   try {
     if (typeof indexedDB !== "undefined") void clearUserDatabases(indexedDB, pageUid).catch(() => {});
   } catch {
@@ -156,20 +187,37 @@ export function clearOtherUsers(pageUid: string): string[] {
   }
 }
 
+// Until when this tab's own Log out or Disconnect is under way (markLeaving): its redirect is
+// coming, and a 401 that the action's own effect causes must not send the tab to /login first.
+let leavingUntil = 0;
+
+/** Called by the Log out and Disconnect forms as they submit. */
+export function markLeaving(now = Date.now()): void {
+  leavingUntil = now + 30_000;
+}
+
 /** For the app's own fetchers: clear this browser's user data if the response says the
- *  session is gone. Anything else (a 5xx, a 503, a plain 401) clears nothing. */
+ *  session is gone, then leave for sign-in: /reconnect when the grant is what died, /login
+ *  otherwise, so a tab whose session ended elsewhere stops looking alive (lane 71786 F4).
+ *  Anything else (a 5xx, a 503, a plain 401) clears nothing. */
 export function clearIfSignedOut(
   res: { status: number; headers: { get(name: string): string | null } },
   pageUid: string,
 ): void {
-  if (isSignedOutResponse(res)) clearThisBrowser(pageUid);
+  if (!isSignedOutResponse(res)) return;
+  clearThisBrowser(pageUid);
+  if (Date.now() < leavingUntil || typeof location === "undefined") return;
+  location.assign(res.headers.get(RECONNECT_HEADER) === "1" ? "/reconnect" : "/login");
 }
 
 /** For a tab whose server answers name another user (namesAnotherUser): the previous user is
  *  signed out on this browser, so their data goes as at a sign-out, and the page reloads so the
  *  (app) layout renders for whoever the cookie names now. Until then the tab would show, cache
- *  and relay the new user's answers under the old user's names (multi-user PLAN §6.2 layer 6). */
+ *  and relay the new user's answers under the old user's names (multi-user PLAN §6.2 layer 6).
+ *  The metrics buffer goes too: the reload's pagehide would send the previous user's breadcrumbs
+ *  with the new user's cookie, filed under the new uid (finding 70155-11). */
 export function leaveForAnotherUser(pageUid: string): void {
   clearThisBrowser(pageUid);
+  discardMetrics();
   location.reload();
 }

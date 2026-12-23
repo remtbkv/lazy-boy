@@ -22,7 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
   try {
     const { id } = await params;
-    const body = (await req.json().catch(() => ({}))) as { snapshot?: unknown };
+    const body = ((await req.json().catch(() => ({}))) ?? {}) as { snapshot?: unknown };
     const cachedSnapshot = typeof body.snapshot === "string" ? body.snapshot : undefined;
     const sp = spotifyClient(user.uid, accessToken, false, "playlist-resync");
 
@@ -33,7 +33,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     const tracks = await sp.playlistTracks(id);
     await forUser(user.uid).storePlaylistTracks(id, tracks, playlist.snapshot);
-    return Response.json({ ok: true, changed: true, count: tracks.length });
+    // The snapshot just stored: the client stamps its cooldown key before router.refresh(), so
+    // the refreshed page (which renders with this snapshot) does not pay a second header read.
+    return Response.json({
+      ok: true,
+      changed: true,
+      count: tracks.length,
+      snapshot: playlist.snapshot ?? null,
+    });
   } catch (e) {
     // A rate-limited Spotify is not a server error — report it as what it is so the
     // client (and the logs) don't read a routine cooldown as a 500 (Rem, 2026-08-16).

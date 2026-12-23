@@ -16,47 +16,89 @@ replaces PLAN.md section 12.4's four-day copies of friends). So, every night:
    (no free page keeps a deleted row) before it is compressed and uploaded:
    - the admin's database (`users` row with is_admin = 1, so the name is read, not assumed), its
      /dump over HTTPS with a read-only token, checked with integrity_check, against count(*) per
-     table taken on Turso around the dump, and its `meta.owner_uid` against the admin's uid; of the
-     log tables it holds while TELEMETRY_DATABASE_URL is unset, only rows whose uid is the admin's
-     or NULL are kept (a log table there without `user_id` is kept whole: no build that tagged a
-     friend wrote it);
+     table taken on Turso around the dump, and its `meta.owner_uid` against the admin's uid; a
+     table OWN_DB_ROWS does not name fails the copy; of the log tables it holds while
+     TELEMETRY_DATABASE_URL is unset, only rows whose uid is the admin's, NULL or "-" are kept (a
+     log table there without its user column is kept whole: no build that tagged a friend wrote it);
    - `lazyboy-app`, the same way, keeping only the admin's rows: `users`, `user_tokens`,
      `sync_state`, `events` and `requests` by uid, `app_meta` without lock rows and without keys
      that name another uid. A table this file does not know fails the copy (nothing unreviewed
      ships);
    - the Zenbook's sqld file (telemetry, plus the frozen pre-cutover core copy until lane 1909
-     drops it), with SQLite's online backup API, keeping only rows whose uid is the admin's or
-     NULL; `api_log` and `client_metrics` must carry `user_id`, or the copy fails;
-   - ~/lazyboy-recorder/backstop.db, the only copy of the recorder's plays (Rem's own token).
+     drops it), with SQLite's online backup API, keeping only rows whose user column (TELEMETRY_ROWS)
+     is the admin's uid, NULL or cpu_meter's "-"; a table TELEMETRY_ROWS does not name, or a named
+     user column the table lacks (`api_log` and `client_metrics` must carry `user_id`), fails the copy;
+   - ~/lazyboy-recorder/backstop.db, the only copy of the recorder's plays (Rem's own token);
+     a table BACKSTOP_ROWS does not name fails the copy.
    Friends' databases are never dumped. A copy that fails a check is logged and NOT uploaded; the
    other targets still run.
 3. The deletion check: no file here or on OneDrive names a database that is not the admin's
    (`lb-u-`), which is what the deletion job's day-five check reads (PLAN.md section 12.3 step 4).
 
-Exit 1 if any copy or the check failed. Known answers: test_backup.py beside this file.
+A failed upload is tried again, the same file to the same place, after RETRY_WAITS (3 tries over
+45 minutes; Nov 13, 2026: OneDrive answered every 04:40 upload with 401 and the night was lost), so a
+target that succeeded is never redone and no second snapshot is made. Each copy that still fails,
+and a failed admin read or check, logs one line `FINAL_FAIL lazyboy-backup <target> <reason>`.
+Exit 1 if any copy or the check failed. Known answers: the test_*.py files beside this file
+(test_backup_run.py runs the whole script; test_backup.py and the others call its functions).
 Env (the systemd unit's EnvironmentFile): LAZYBOY_TURSO_URL and LAZYBOY_TURSO_RO_TOKEN for the
-admin's database, LAZYBOY_APP_URL and LAZYBOY_APP_RO_TOKEN for `lazyboy-app`.
+admin's database, LAZYBOY_APP_URL and LAZYBOY_APP_RO_TOKEN for `lazyboy-app`. Nothing on the
+Zenbook sets the two knobs below; LAZYBOY_BACKUP_REMOTE=<a name rclone does not have> is the fault
+injection (every upload fails, nothing on OneDrive is touched; README.md).
 """
-import glob, gzip, json, os, re, shutil, sqlite3, subprocess, time, urllib.request
+import glob, gzip, json, os, re, shutil, sqlite3, subprocess, time, urllib.parse, urllib.request
 
 HOME = os.path.expanduser("~/lazyboy-backup")
 KEEP_LOCAL_DAYS = 14
-TURSO_ROOT, TURSO_REMOTE = os.path.join(HOME, "turso"), "onedrive-backup:lazyboy-turso"
+REMOTE = os.environ.get("LAZYBOY_BACKUP_REMOTE", "onedrive-backup")
+# Seconds between the tries of one upload: len + 1 tries.
+RETRY_WAITS = tuple(int(w) for w in os.environ.get("LAZYBOY_BACKUP_RETRY_WAITS", "900,1800").split(","))
+TURSO_ROOT, TURSO_REMOTE = os.path.join(HOME, "turso"), REMOTE + ":lazyboy-turso"
 # Remote retention in days. Every copy holds only the admin's rows, so each keeps the admin's 60
 # (PLAN 12.4's four days existed to age friends' rows out, and no copy holds one now).
 ADMIN_KEEP = 60
 APP_DB, APP_KEEP = "lazyboy-app", 60
 ZENBOOK_SRC = os.path.expanduser("~/lazyboy-sqld/data/dbs/default/data")
-ZENBOOK_REMOTE, ZENBOOK_KEEP = "onedrive-backup:lazyboy-db", 60
+ZENBOOK_REMOTE, ZENBOOK_KEEP = REMOTE + ":lazyboy-db", 60
 BACKSTOP_SRC = os.path.expanduser("~/lazyboy-recorder/backstop.db")
-BACKSTOP_REMOTE, BACKSTOP_KEEP = "onedrive-backup:lazyboy-backstop", 60
+BACKSTOP_REMOTE, BACKSTOP_KEEP = REMOTE + ":lazyboy-backstop", 60
 STRIP = "DELETE FROM meta WHERE key LIKE 'spotify_tokens%' OR key LIKE 'lock:%'"
 FRIEND_DB = "lb-u-"  # every friend's database is lb-u-<uid> (invite.mjs, deletion.ts)
-UID_RE = re.compile(r"^[a-z2-7]{12}$")  # src/lib/identity.ts
+# src/lib/identity.ts's UID_RE. fullmatch, since Python's `$` also matches before a trailing newline.
+UID_RE = re.compile(r"[a-z2-7]{12}")
 # The app database's tables (src/lib/app-schema.ts) and the column that names whose row it is.
 APP_TABLES = {"users": "uid", "user_tokens": "uid", "sync_state": "uid", "events": "uid", "requests": "uid", "app_meta": None}
-# Telemetry tables that hold one user's rows and must say whose.
-TELEMETRY_PER_USER = ("api_log", "client_metrics")
+# The friend tables (docs/FRIENDS.md §7): every row names two people, or one person's choice about
+# others, so the copy keeps none of them, Rem's included.
+APP_DROP_ALL = ("friend_codes", "friend_links", "friend_prefs", "friend_queue", "friend_reads")
+# Whose rows each other copy holds: every table, by name, mapped to its user column, or to None when
+# it has none. A copy keeps the rows whose column is the admin's uid or names no user (NULL, or
+# cpu_meter's "-"); a table not named here fails the copy, so a new per-user table cannot pass a
+# friend's rows, and a named user column the table lacks fails it too. From src/lib/db.ts
+# (test_backup.py re-reads it): core data is a database per user, so the core tables have no user
+# column and the copy must be the admin's own database (meta.owner_uid); the telemetry tables carry
+# user_id where a row belongs to someone.
+CORE_ROWS = {t: None for t in ("contexts", "meta", "playlist_tracks", "playlists", "plays",
+                                "saved_tracks", "tracks")}
+# The Zenbook's sqld file also holds the frozen pre-cutover core copy until lane 1909 drops it
+# (docs/STORE_MIGRATION.md), Rem's alone: its seven tables are named here as None. lifecycle_log is
+# the deletion job's record in the telemetry store (Phase 4a's src/lib/deletion.ts), by `uid`.
+# budget_db_days is the budget's daily reading per database (lane 71767, 71738 row 6), by `user_id`
+# (NULL for lazyboy-app's own row).
+TELEMETRY_ROWS = {"api_log": "user_id", "client_metrics": "user_id", "cpu_meter": "user_id",
+                  "usage_ledger": None, "budget_days": None, "lifecycle_log": "uid",
+                  "budget_db_days": "user_id",
+                  **{t: None for t in ("contexts", "meta", "playlist_tracks", "playlists", "plays",
+                                       "saved_tracks", "tracks")}}
+# The recorder polls with one token chain, Rem's (quota-forensic/BRIDGE.md, "The recorder owns").
+BACKSTOP_ROWS = {"plays": None}
+NO_USER = "-"
+# The admin's own database also holds the log tables while TELEMETRY_DATABASE_URL is unset (db.ts's
+# getTelemetryClient and telemetry-lifecycle.ts fall back to it), friends' rows included (lane 71737
+# F6): they are filtered as in the telemetry copy, and one without its user column ships whole.
+OWN_DB_LOG_TABLES = ("api_log", "budget_db_days", "client_metrics", "cpu_meter", "lifecycle_log")
+OWN_DB_ROWS = {**CORE_ROWS, "usage_ledger": None, "budget_days": None,
+               **{t: TELEMETRY_ROWS[t] for t in OWN_DB_LOG_TABLES}}
 
 
 def now():
@@ -67,8 +109,18 @@ def now():
     return float(v) if v else time.time()
 
 
+def mask(msg):
+    """Credentials out of a log line: the value of any *TOKEN*/*SECRET*/*KEY*/*PASSWORD* variable,
+    URL parameters such as OneDrive's tempauth=, and Bearer/Basic headers."""
+    for k, v in os.environ.items():
+        if re.search(r"TOKEN|SECRET|KEY|PASSWORD", k) and len(v) >= 8:
+            msg = msg.replace(v, "***")
+    msg = re.sub(r"(?i)\b(tempauth|access_token|refresh_token|token|sig|signature|key|password)=[^&\s\"']+", r"\1=***", msg)
+    return re.sub(r"(?i)\b(bearer|basic) [^\s\"']+", r"\1 ***", msg)
+
+
 def log(msg):
-    line = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now())) + " " + msg
+    line = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now())) + " " + mask(msg)
     print(line, flush=True)
     with open(os.path.join(HOME, "backup.log"), "a") as f:
         f.write(line + "\n")
@@ -146,17 +198,34 @@ def drop_raw_leftovers():
 def prune(name, local_dir, remote, keep_days):
     os.makedirs(local_dir, exist_ok=True)
     cutoff, gone = now() - KEEP_LOCAL_DAYS * 86400, 0
-    for p in glob.glob(os.path.join(local_dir, "*.db.gz")):
-        if os.path.getmtime(p) < cutoff:
+    # Age alone would delete the last good copies of a target whose copy has failed for the whole
+    # retention (lane 71802 finding 2): aged copies go only while a copy inside the retention exists.
+    copies = glob.glob(os.path.join(local_dir, "*.db.gz"))
+    fresh = any(os.path.getmtime(p) >= cutoff for p in copies)
+    for p in copies:
+        if fresh and os.path.getmtime(p) < cutoff:
             os.remove(p)
             gone += 1
-    # sqlite leaves -wal/-shm beside a WAL-mode copy opened read-only; none should survive a run
-    for p in glob.glob(os.path.join(local_dir, "*.db-wal")) + glob.glob(os.path.join(local_dir, "*.db-shm")):
+    # sqlite leaves -wal/-shm beside a WAL-mode copy opened read-only; none should survive a run.
+    # A *.db here is a raw copy, unfiltered, that a run stopped mid-copy left (main()'s cleanup never
+    # ran), and a *.check the shipped copy's count left the same way; prune runs before any copy, so
+    # none is live. A *.db-journal is the rollback journal of a strip stopped before its commit: it
+    # holds the pages as they were before the DELETE, friends' rows included.
+    for p in (glob.glob(os.path.join(local_dir, "*.db")) + glob.glob(os.path.join(local_dir, "*.db-wal"))
+              + glob.glob(os.path.join(local_dir, "*.db-shm"))
+              + glob.glob(os.path.join(local_dir, "*.db-journal"))
+              + glob.glob(os.path.join(local_dir, "*.check"))):
         os.remove(p)
         gone += 1
+    held = "" if fresh or not copies else " (local kept: no copy newer than %dd)" % KEEP_LOCAL_DAYS
+    r = rclone("lsf", "--files-only", "--max-age", "%dd" % keep_days, remote)
+    if r.returncode != 0 or not r.stdout.strip():
+        log("prune %s: %d local file(s) removed%s, remote kept: no copy newer than %dd (lsf rc=%d) %s"
+            % (name, gone, held, keep_days, r.returncode, r.stderr.strip()[:200]))
+        return
     r = rclone("delete", remote, "--min-age", "%dd" % keep_days)
-    log("prune %s: %d local file(s) removed, remote --min-age %dd rc=%d %s"
-        % (name, gone, keep_days, r.returncode, r.stderr.strip()[:200]))
+    log("prune %s: %d local file(s) removed%s, remote --min-age %dd rc=%d %s"
+        % (name, gone, held, keep_days, r.returncode, r.stderr.strip()[:200]))
 
 
 def tables(conn):
@@ -177,58 +246,86 @@ def local_counts(path):
 
 
 def keep_admin_app_rows(c, admin_uid):
-    """The `lazyboy-app` copy: only the admin's rows. Unknown tables fail the copy."""
-    unknown = [t for t in tables(c) if t not in APP_TABLES]
+    """The `lazyboy-app` copy: only the admin's rows. Unknown tables fail the copy. Returns the rows
+    deleted as other users' (lock rows not counted)."""
+    unknown = [t for t in tables(c) if t not in APP_TABLES and t not in APP_DROP_ALL]
     if unknown:
         raise RuntimeError("unreviewed app table(s) %s: add each to APP_TABLES with its uid column" % ",".join(unknown))
+    gone = 0
+    for t in APP_DROP_ALL:
+        if t in tables(c):
+            gone += c.execute('DELETE FROM "%s"' % t).rowcount
     for t, col in APP_TABLES.items():
         if col and t in tables(c):
-            c.execute('DELETE FROM "%s" WHERE "%s" IS NULL OR "%s" <> ?' % (t, col, col), (admin_uid,))
+            gone += c.execute('DELETE FROM "%s" WHERE "%s" IS NULL OR "%s" <> ?' % (t, col, col), (admin_uid,)).rowcount
     if "app_meta" in tables(c):
         c.execute("DELETE FROM app_meta WHERE key LIKE 'lock:%'")
         other = [k for (k,) in c.execute("SELECT key FROM app_meta")
-                 if any(UID_RE.match(part) and part != admin_uid for part in k.split(":"))]
+                 if any(UID_RE.fullmatch(part) and part != admin_uid for part in k.split(":"))]
         c.executemany("DELETE FROM app_meta WHERE key = ?", [(k,) for k in other])
+        gone += len(other)
     n = c.execute("SELECT count(*), sum(is_admin = 1) FROM users").fetchone()
     if n != (1, 1):
         raise RuntimeError("app copy: users holds %r after the filter, not the admin alone" % (n,))
+    return gone
 
 
-def keep_admin_telemetry(c, admin_uid, strict=True):
-    """The telemetry copy: rows whose uid is the admin's or NULL (written before Phase 1 tagged them).
-    `strict=False` is the admin's own database, which holds the log tables only while
-    TELEMETRY_DATABASE_URL is unset (lane 71737 F6): a log table there with no user_id was written
-    by a build that tagged no one, before any friend, so it is kept, not failed."""
-    for t in TELEMETRY_PER_USER:
-        if strict and t in tables(c) and "user_id" not in columns(c, t):
-            raise RuntimeError("telemetry %s has no user_id: friends' rows cannot be told apart" % t)
-    for t in tables(c):
-        for col in ("user_id", "uid"):
-            if col in columns(c, t):
-                c.execute('DELETE FROM "%s" WHERE "%s" IS NOT NULL AND "%s" <> ?' % (t, col, col), (admin_uid,))
+def keep_owner_rows(c, rows, owner, own_db=False):
+    """Delete every row that is not the admin's (see CORE_ROWS). `rows`: CORE_ROWS, TELEMETRY_ROWS or
+    BACKSTOP_ROWS. `owner`: the admin's uid, None only where no table has a user column and the
+    copy is not `own_db`. `own_db`: the copy is a user's whole database, which must name the admin in
+    meta.owner_uid. Returns the rows deleted."""
+    unknown = sorted(set(tables(c)) - set(rows))
+    if unknown:
+        raise RuntimeError("unclassified table(s) %s: name each in backup.py's *_ROWS" % json.dumps(unknown))
+    if own_db or any(rows.values()):
+        # A padded or malformed value matches none of the admin's rows, so the filter would delete them all.
+        if not isinstance(owner, str) or not UID_RE.fullmatch(owner):
+            raise RuntimeError("the admin's uid %r is not a uid (%s): no copy can tell Rem's rows from a "
+                               "friend's" % (owner, UID_RE.pattern))
+    if own_db:
+        got = c.execute("SELECT value FROM meta WHERE key = 'owner_uid'").fetchone() if "meta" in tables(c) else None
+        if not got or got[0] != owner:
+            raise RuntimeError("meta.owner_uid is not the admin's uid: not Rem's database")
+    gone = 0
+    for t, col in sorted(rows.items()):
+        if col and t in tables(c):
+            if col not in columns(c, t):
+                if own_db and t in OWN_DB_LOG_TABLES:
+                    continue  # lane 71737 F6: written by a build that tagged no one, before any friend
+                raise RuntimeError("%s has no %s: friends' rows cannot be told apart" % (t, col))
+            gone += c.execute('DELETE FROM "%s" WHERE "%s" IS NOT NULL AND "%s" NOT IN (?, ?)'
+                              % (t, col, col), (owner, NO_USER)).rowcount
+    return gone
 
 
-def strip_and_ship(raw, remote, keep=None):
-    """Keep only what `keep` allows, delete token/lock rows, VACUUM, gzip, upload. Returns the .gz path."""
+def strip_and_ship(raw, remote, keep):
+    """Keep only what `keep` allows (it returns the other users' rows it deleted), delete token/lock
+    rows, VACUUM, gzip, upload. Returns the .gz path, the token/lock rows deleted and the other
+    users' rows deleted."""
     c = sqlite3.connect(raw)
-    if keep:
-        keep(c)
-    if "meta" in tables(c):
-        n = c.execute(STRIP).rowcount
-    else:
-        n = 0
-    c.commit()
-    c.execute("PRAGMA journal_mode=DELETE")
-    c.execute("VACUUM")
-    c.close()
+    try:
+        dropped = keep(c)
+        n = c.execute(STRIP).rowcount if "meta" in tables(c) else 0
+        c.commit()
+        c.execute("PRAGMA journal_mode=DELETE")
+        c.execute("VACUUM")
+    finally:
+        c.close()
     gz = raw + ".gz"
     with open(raw, "rb") as f_in, gzip.open(gz, "wb", compresslevel=6) as f_out:
         shutil.copyfileobj(f_in, f_out)
     os.remove(raw)
-    up = rclone("copy", gz, remote, "--retries", "3")
-    if up.returncode != 0:
-        raise RuntimeError("rclone " + up.stderr.strip()[:200])
-    return gz, n
+    for tries, wait in enumerate(RETRY_WAITS + (None,), 1):
+        up = rclone("copy", gz, remote, "--retries", "3")
+        if up.returncode == 0:
+            return gz, n, dropped
+        why = "rclone " + up.stderr.strip()[:200]
+        if wait is None:
+            raise RuntimeError("%s (try %d of %d)" % (why, tries, tries))
+        log("retry upload %s -> %s: try %d of %d failed, next in %ds: %s"
+            % (os.path.basename(gz), remote, tries, len(RETRY_WAITS) + 1, wait, why))
+        time.sleep(wait)
 
 
 def integrity(raw):
@@ -239,7 +336,7 @@ def integrity(raw):
         c.close()
 
 
-def sqlite_file(name, src, local_dir, remote, slack, keep=None):
+def sqlite_file(name, src, local_dir, remote, slack, keep):
     """Online-backup copy of a live SQLite file. `slack`: rows the live file may gain or lose
     while the copy runs (it keeps taking writes)."""
     raw = os.path.join(local_dir, "%s-%s.db" % (name, time.strftime("%Y%m%d-%H%M", time.gmtime(now()))))
@@ -257,9 +354,9 @@ def sqlite_file(name, src, local_dir, remote, slack, keep=None):
     off = {t: (live[t], copy.get(t)) for t in live if copy.get(t) is None or abs(copy[t] - live[t]) > slack}
     if off:
         raise RuntimeError("counts live vs copy " + json.dumps(off))
-    gz, n = strip_and_ship(raw, remote, keep)
-    return "%s %dKB stripped=%d %s" % (os.path.basename(gz), os.path.getsize(gz) // 1024, n,
-                                       " ".join("%s=%d" % kv for kv in sorted(local_counts_gz(gz).items())))
+    gz, n, dropped = strip_and_ship(raw, remote, keep)
+    return "%s %dKB stripped=%d dropped=%d %s" % (os.path.basename(gz), os.path.getsize(gz) // 1024, n, dropped,
+                                                  " ".join("%s=%d" % kv for kv in sorted(local_counts_gz(gz).items())))
 
 
 def local_counts_gz(gz):
@@ -304,21 +401,27 @@ def admin_identity():
     if len(found) != 1:
         raise RuntimeError("users holds %d admin rows, not one" % len(found))
     uid, db = found[0][0].get("value"), found[0][1].get("value")
-    if not uid or not UID_RE.match(uid) or not db or db.startswith(FRIEND_DB):
+    if not uid or not UID_RE.fullmatch(uid) or not db or db.startswith(FRIEND_DB):
         raise RuntimeError("the admin row names uid %r, database %r" % (uid, db))
     return uid, db
 
 
-def owner_of(path):
-    c = sqlite3.connect(path)
-    try:
-        r = c.execute("SELECT value FROM meta WHERE key = 'owner_uid'").fetchone() if "meta" in tables(c) else None
-        return r[0] if r else None
-    finally:
-        c.close()
+def url_names(url, db):
+    """True when the URL is the database `db`: Turso's host is `<db>-<org>.<region>.turso.io`. The
+    test server on loopback names it in the path instead (`/db/<db>`)."""
+    u = urllib.parse.urlsplit(url)
+    host = u.hostname or ""
+    if host in ("127.0.0.1", "localhost"):
+        return u.path.rstrip("/").split("/")[-1] == db
+    return host.startswith(db + "-")
 
 
-def turso(db, url, token, local_dir, remote, keep=None, owner=None):
+def turso(db, url, token, local_dir, remote, keep):
+    # A restore makes a database under a new name and moves users.db_name to it (PLAN §12.5); an env
+    # file still naming the old one would ship the old database under the new name (71802 finding 3).
+    if not url_names(url, db):
+        raise RuntimeError("the env's URL %s is not database %s: update ~/lazyboy-backup/env after a restore"
+                           % (urllib.parse.urlsplit(url).hostname, db))
     before = turso_counts(url, token)
     req = urllib.request.Request(url + "/dump", headers={"Authorization": "Bearer " + token})
     with urllib.request.urlopen(req, timeout=300) as r:
@@ -335,8 +438,6 @@ def turso(db, url, token, local_dir, remote, keep=None, owner=None):
     v = integrity(raw)
     if v != "ok":
         raise RuntimeError("integrity_check " + str(v))
-    if owner is not None and owner_of(raw) != owner:
-        raise RuntimeError("meta.owner_uid of %s is not the admin's" % db)
     copy = local_counts(raw)
     # Turso keeps taking writes, so a table may move between the two counts; the dump's count
     # must sit between them (inclusive). Outside that range is a lost or invented row.
@@ -345,9 +446,9 @@ def turso(db, url, token, local_dir, remote, keep=None, owner=None):
     extra = sorted(set(copy) - set(after))
     if off or extra:
         raise RuntimeError("counts turso vs dump " + json.dumps(off) + " extra=" + json.dumps(extra))
-    gz, n = strip_and_ship(raw, remote, keep)
-    return "%s %dKB stripped=%d %s" % (os.path.basename(gz), os.path.getsize(gz) // 1024, n,
-                                       " ".join("%s=%d" % kv for kv in sorted(local_counts_gz(gz).items())))
+    gz, n, dropped = strip_and_ship(raw, remote, keep)
+    return "%s %dKB stripped=%d dropped=%d %s" % (os.path.basename(gz), os.path.getsize(gz) // 1024, n, dropped,
+                                                  " ".join("%s=%d" % kv for kv in sorted(local_counts_gz(gz).items())))
 
 
 def check_no_friend_files():
@@ -362,7 +463,7 @@ def check_no_friend_files():
             errors.append("%s rc=%d %s" % (rem, r.returncode, r.stderr.strip()[:200]))
     named = sorted({m.group(0) for p in local + remote for m in [re.search(FRIEND_DB + r"[a-z2-7]*", p)] if m})
     if errors or named:
-        log("FAIL check: backups naming a friend's database %s%s" % (named, (" unreadable " + "; ".join(errors)) if errors else ""))
+        log("FINAL_FAIL lazyboy-backup check backups naming a friend's database %s%s" % (named, (" unreadable " + "; ".join(errors)) if errors else ""))
         return False
     log("check ok: no backup names a friend's database (local %d, remote %d entries)" % (len(local), len(remote)))
     return True
@@ -378,7 +479,7 @@ def main():
     except Exception as e:
         admin = None
         failed += 1
-        log("FAIL admin %s: %s (no copy that needs the admin runs tonight)" % (type(e).__name__, str(e)[:300]))
+        log("FINAL_FAIL lazyboy-backup admin %s: %s (no copy that needs the admin runs tonight)" % (type(e).__name__, str(e)[:300]))
 
     jobs = []
     if admin:
@@ -388,7 +489,7 @@ def main():
         url, token = os.environ["LAZYBOY_TURSO_URL"], os.environ["LAZYBOY_TURSO_RO_TOKEN"]
         jobs.append(("turso:" + db, d, rem, ADMIN_KEEP,
                      lambda db=db, url=url, token=token, d=d, rem=rem, uid=uid:
-                     turso(db, url, token, d, rem, owner=uid, keep=lambda c: keep_admin_telemetry(c, uid, strict=False))))
+                     turso(db, url, token, d, rem, keep=lambda c: keep_owner_rows(c, OWN_DB_ROWS, uid, own_db=True))))
         d = os.path.join(TURSO_ROOT, APP_DB)
         rem = "%s/%s" % (TURSO_REMOTE, APP_DB)
         url, token = os.environ["LAZYBOY_APP_URL"], os.environ["LAZYBOY_APP_RO_TOKEN"]
@@ -398,10 +499,11 @@ def main():
         d = os.path.join(HOME, "snapshots")
         jobs.append(("zenbook", d, ZENBOOK_REMOTE, ZENBOOK_KEEP,
                      lambda d=d, uid=uid: sqlite_file("zenbook", ZENBOOK_SRC, d, ZENBOOK_REMOTE, 50,
-                                                      keep=lambda c: keep_admin_telemetry(c, uid))))
+                                                      keep=lambda c: keep_owner_rows(c, TELEMETRY_ROWS, uid))))
     d = os.path.join(HOME, "backstop")
     jobs.append(("backstop", d, BACKSTOP_REMOTE, BACKSTOP_KEEP,
-                 lambda d=d: sqlite_file("backstop", BACKSTOP_SRC, d, BACKSTOP_REMOTE, 5)))
+                 lambda d=d: sqlite_file("backstop", BACKSTOP_SRC, d, BACKSTOP_REMOTE, 5,
+                                         keep=lambda c: keep_owner_rows(c, BACKSTOP_ROWS, None))))
 
     for name, d, rem, keep, _ in jobs:
         prune(name, d, rem, keep)
@@ -410,7 +512,7 @@ def main():
             log("ok %s %s -> %s" % (name, run(), rem))
         except Exception as e:
             failed += 1
-            log("FAIL %s %s: %s" % (name, type(e).__name__, str(e)[:300]))
+            log("FINAL_FAIL lazyboy-backup %s %s: %s" % (name, type(e).__name__, str(e)[:300]))
             for p in glob.glob(os.path.join(d, "*.db")) + glob.glob(os.path.join(d, "*.check")):
                 os.remove(p)  # never leave an unstripped raw copy
     if not check_no_friend_files():

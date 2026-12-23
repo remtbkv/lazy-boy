@@ -28,7 +28,11 @@
 //
 // The body is stored as the response TEXT, which is what the network path already holds; a read
 // parses it and runs the same validators as that path (fetchPayload), and a body that fails them is
-// deleted. Measured 2026-10-16 in headless Chromium on the M-series Mac with production's bodies
+// deleted. The record also keeps the ETag the route served the body with: it is the copy's
+// validator (PayloadCopy). Both routes answer `private, no-store`, so the browser's HTTP cache holds
+// nothing to revalidate; the next load sends this ETag as If-None-Match by hand and a 304 answers
+// from the copy (lane 7659, audit F2). The body's version alone cannot stand in for it: the ETag
+// also carries the server's store epoch and the UTC day it was served, which nothing here knows. Measured 2026-10-16 in headless Chromium on the M-series Mac with production's bodies
 // (library 807,930 B, history 1,797,528 B as UTF-8): put() holds the main thread 1.7 ms / 3.7 ms
 // (median of 5), 7.3 / 15.4 ms at 4x CPU throttle, which is why each half gets its own transaction
 // (both in one: 22 ms at 4x, over a 60 Hz frame). Putting the parsed history object instead cost
@@ -36,7 +40,7 @@
 // miss and is otherwise silent: the page then behaves exactly as it did before this existed.
 import { isSegmentKey, segmentOfMinute, SEGMENT_CATALOG, type HistoryManifest } from "@/lib/history-segments";
 import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE, SEARCH_SET_SHAPE } from "@/lib/search-shape";
-import { bodyIsFor, userStorageName } from "@/lib/user-storage";
+import { bodyIsFor, browserCleared, clearIfSignedOut, userStorageName } from "@/lib/user-storage";
 
 // "set" is Home's built search set (home/search-set.ts, lane 71793): one record, segment "all", read at mount so a
 // repeat visit searches without parsing, merging and building the two halves first. The segment read
@@ -54,8 +58,12 @@ export interface SearchKV {
   clear(): Promise<void>;
 }
 
-// `n` is a history segment's play count (HistorySegment.n), so the mount can plan without parsing the text.
-type Stored = { u: string; text: string; n?: number };
+// `etag` is absent on a record written before lane 7659, and when the route sent none. `n` is a
+// history segment's play count (HistorySegment.n), so the mount can plan without parsing the text.
+type Stored = { u: string; text: string; etag?: string; n?: number };
+
+/** A slot's body and the ETag the route served it with (null: none known). */
+export type Copy<T> = { body: T; etag: string | null };
 
 const STORE_EPOCH = "0";
 const SEGMENT = "all";
@@ -92,7 +100,7 @@ function decode(key: string): Tuple | null {
   }
 }
 
-/** The network path's checks (den-home.tsx fetchPayload), shared so a stored body passes exactly
+/** The network path's checks (fetchPayload below), shared so a stored body passes exactly
  *  what a fresh one must. A 200 is not "a payload this build can read" (GOTCHAS). */
 type Shaped = { tracks?: unknown; plays?: unknown } | null | undefined;
 const fiveSlot = (tracks: unknown[]) => !tracks.length || (tracks[0] as unknown[])?.length >= 5;
@@ -165,8 +173,9 @@ export function segmentBodyOk(d: unknown, uid: string, seg: string, epoch: strin
   );
 }
 
-/** The slot's last good body, or null. Clears the store when it holds another user's key. */
-export async function readStored<T>(kv: SearchKV, slot: Slot, ok: (d: unknown) => boolean): Promise<T | null> {
+/** The slot's last good body with the ETag it was served with, or null. Clears the store when
+ *  it holds another user's key. */
+export async function readStoredCopy<T>(kv: SearchKV, slot: Slot, ok: (d: unknown) => boolean): Promise<Copy<T> | null> {
   try {
     const keys = await kv.keys();
     const decoded = keys.map((k) => [k, decode(k)] as const);
@@ -194,7 +203,7 @@ export async function readStored<T>(kv: SearchKV, slot: Slot, ok: (d: unknown) =
       await kv.del([hit[0]]);
       return null;
     }
-    return body as T;
+    return { body: body as T, etag: typeof rec?.etag === "string" ? rec.etag : null };
   } catch {
     return null;
   }
@@ -202,25 +211,32 @@ export async function readStored<T>(kv: SearchKV, slot: Slot, ok: (d: unknown) =
 
 /** Set by clearStored, the sign-out form's: a body Home was still fetching when the form
  *  submitted lands after the clear, and must not put the copy back. For the rest of this page
- *  load; signing in again is a full navigation (the OAuth round trip). */
+ *  load; signing in again is a full navigation (the OAuth round trip). Once it is set, openDb
+ *  refuses every open: the next step of a read or write still running at the submit would
+ *  otherwise open the database after clearThisBrowser's delete and create it again (finding 8349-1). */
 let ended = false;
 
+/** `ended`, or clearThisBrowser ran in this page load: the signed-out 401 and a tab leaving for another user
+ *  end the copy as the form does, so a payload landing after them is not written back (finding 8349-2). */
+const isEnded = () => ended || browserCleared();
+
 /** Store a validated body as the slot's last good copy, replacing any other version of it.
- *  `n` is a history segment's play count, stored beside its text (P3, lane 71486). */
+ *  `etag` is the one the route served it with, the copy's validator (null: it sent none). */
 export async function writeStored(
   kv: SearchKV,
   slot: Slot,
   version: string | null,
   text: string,
+  etag: string | null = null,
   n?: number,
 ): Promise<void> {
-  if (ended) return;
+  if (isEnded()) return;
   try {
     const key = encode(slot, version);
     // List, delete and put in one transaction, so a failure at any step leaves the previous copy, and
     // two writes to the slot run one after the other, never two versions in the slot (a read answers
     // the first one keys() lists; findings 70954-1, 70990-1).
-    const record = { u: slot.userKey, text, ...(n !== undefined ? { n } : {}) } satisfies Stored;
+    const record = { u: slot.userKey, text, ...(etag ? { etag } : {}), ...(n !== undefined ? { n } : {}) } satisfies Stored;
     await kv.replace(key, record, (k) => {
       const t = decode(k);
       return k !== key && t?.[0] === slot.userKey && t[1] === slot.epoch && t[2] === slot.kind && t[3] === slot.segment;
@@ -249,7 +265,7 @@ export async function dropUnlistedSegments(kv: SearchKV, userKey: string, manife
 export type StoredSegmentText = { seg: string; v: string; n: number; text: string };
 
 /** Home's mount read of the history segments (lane 71486): one keys() call. A key naming another user clears the
- *  store (as readStored). This user's single history body is deleted (Home reads segments while a manifest
+ *  store (as readStoredCopy). This user's single history body is deleted (Home reads segments while a manifest
  *  rides the page), and so are segment records of another epoch or shape or a segment the manifest does not list;
  *  every other segment record is returned with its version and `n`, its text left for the idle parse. A record
  *  stamped with another user, or without `n`, is deleted. The library and anything unreadable stay as they are. */
@@ -290,11 +306,96 @@ export async function readStoredSegments(
 }
 
 export async function clearStored(kv: SearchKV): Promise<void> {
+  // The clear is called before `ended` is set: its open is issued synchronously, the one open
+  // allowed past the end. The async wrapper turns a synchronous throw into a rejection.
+  const clearing = (async () => kv.clear())();
   ended = true;
   try {
-    await kv.clear();
+    await clearing;
   } catch {
     /* nothing stored, or nothing reachable */
+  }
+}
+
+// ---- The network path ----------------------------------------------------------------------
+// A 200 does NOT mean a payload this build can read. A cache one layer up — the browser's, or
+// Vercel's Data Cache, which outlives a deployment — can hand back a body written by an older
+// shape of the route; that is what broke production on 2026-08-05. The shape tokens make that
+// a miss rather than a hit, and this is the last line: an unreadable payload counts as NO
+// payload (the other half, or the server, answers), never as an empty or half-built one.
+// `keep` gets the body's text and its ETag once it has passed: the browser's copy stores that
+// text, so only a body this build could read is ever stored.
+// A body that names another user (`u`) is no body either: it came from another session's
+// copy, and this page renders only its own user's data (multi-user PLAN §6.2 layer 6, T7).
+// The app's signed-out 401 clears this browser's stored user data (user-storage.ts).
+// `held` is the copy this page already has: its ETag goes out as If-None-Match, and the route's
+// 304 answers with its body. A fetch with that header set skips the HTTP cache (Fetch Standard
+// §2.2.5), so the 304 reaches this code rather than being swapped for a cached body.
+export async function fetchPayload<T>(
+  url: string,
+  uid: string,
+  ok: (d: unknown) => boolean,
+  held: Copy<T> | null,
+  keep: (text: string, d: T, etag: string | null) => void,
+  // When given, the parse waits for it (Home's idle callback: a request started at mount must not parse
+  // during hydration, multi-user PLAN §9.2).
+  idle?: (cb: () => void) => void,
+): Promise<T | null> {
+  try {
+    const r = await fetch(url, held?.etag ? { headers: { "If-None-Match": held.etag } } : undefined);
+    clearIfSignedOut(r, uid);
+    if (r.status === 304 && held?.etag) return held.body;
+    if (!r.ok) throw new Error(String(r.status));
+    const text = await r.text();
+    if (idle) await new Promise<void>((done) => idle(done));
+    const d: unknown = JSON.parse(text);
+    if (!bodyIsFor(d, uid)) throw new Error(`${url}: a payload for another user`);
+    if (!ok(d)) throw new Error(`${url}: unrecognised payload shape`);
+    keep(text, d as T, r.headers.get("etag"));
+    return d as T;
+  } catch {
+    return null;
+  }
+}
+
+/** One half's copy for a page load: the stored record, read once, then each body a 200 delivers.
+ *  `fetch` revalidates against whichever is newer, so a retry or a refetch later in the visit
+ *  sends the ETag of the body it last got, and a 304 answers with that body. */
+export class PayloadCopy<T> {
+  private held: Promise<Copy<T> | null> | null = null;
+
+  constructor(
+    private readonly kv: SearchKV,
+    private readonly slot: Slot,
+    private readonly ok: (d: unknown) => boolean,
+  ) {}
+
+  private copy(): Promise<Copy<T> | null> {
+    return (this.held ??= readStoredCopy<T>(this.kv, this.slot, this.ok));
+  }
+
+  /** The stored body (null: none). Reads storage once; a later call answers from that read. */
+  async read(): Promise<T | null> {
+    return (await this.copy())?.body ?? null;
+  }
+
+  /** The route's payload. Waits for the stored read, so a slow IndexedDB still gets its validator
+   *  sent; the read is issued at mount, before the idle fetch, so the wait is usually nothing. */
+  async fetch(url: string, uid: string, idle?: (cb: () => void) => void): Promise<T | null> {
+    const held = await this.copy();
+    return fetchPayload<T>(
+      url,
+      uid,
+      this.ok,
+      held,
+      (text, d, etag) => {
+        this.held = Promise.resolve({ body: d, etag });
+        // Every route body carries its version as `v` (api/search/*/route.ts).
+        const v = (d as { v?: string | null }).v ?? null;
+        void writeStored(this.kv, this.slot, v, text, etag);
+      },
+      idle,
+    );
   }
 }
 
@@ -306,6 +407,7 @@ const OBJECTS = "payloads";
 
 function openDb(uid: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    if (isEnded()) return reject(new Error("search copy ended by sign-out"));
     const req = indexedDB.open(userStorageName(uid, "lb-search"), 1);
     req.onupgradeneeded = () => req.result.createObjectStore(OBJECTS);
     req.onsuccess = () => resolve(req.result);

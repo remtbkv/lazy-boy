@@ -36,11 +36,14 @@ beforeEach(async () => {
 afterEach(() => {
   db.close();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
 describe("the deletion chores", () => {
   beforeEach(async () => {
+    // Friends exist under SIGNUPS=invite; the freeze holds day 4 (71736 F3, tests/lane71749-f3-freeze-holds-day4.test.ts).
+    vi.stubEnv("SIGNUPS", "invite");
     const rows: [string, string, number, boolean?][] = [
       ["aaaaaaaaaaaa", "revoked", NOW - 10 * DAY, true], // the admin, revoked long ago: never
       ["bbbbbbbbbbbb", "revoked", NOW - 3 * DAY], // day 4
@@ -70,6 +73,17 @@ describe("the deletion chores", () => {
     expect(d.withdrawn).toEqual(["hhhhhhhhhhhh"]);
     expect(out.deletions).toBe("retried done; day4 done; invites done");
     expect(JSON.stringify(out)).not.toMatch(/[a-z2-7]{12}/);
+  });
+
+  it("expires a crashed --approve's provisioning row past 14 days as it does an invite", async () => {
+    // Lane 0520: no test expired a provisioning row (PLAN §12.1: the script resumes or removes it).
+    await q("INSERT INTO users (uid, account_id, spotify_id, db_name, status, status_at, invited_at) VALUES ('kkkkkkkkkkkk', NULL, 'invite:k', 'lb-u-kkkkkkkkkkkk', 'provisioning', :t, :t)", {
+      t: NOW - 15 * DAY,
+    });
+    const d = deps();
+    const out = await runPhase4aChores(d);
+    expect(d.withdrawn).toEqual(["hhhhhhhhhhhh", "kkkkkkkkkkkk"]);
+    expect(out.deletions).toContain("invites done,done");
   });
 
   it("a deletion that must wait out the lease window is finished in the same run, after one wait", async () => {
@@ -184,7 +198,7 @@ describe("the sweeps", () => {
     await q("INSERT INTO app_meta (key, value) VALUES (:a, 'isolation'), (:b, 'daily')", { a: `health_red:${NOW - 31 * DAY}`, b: `health_red:${NOW - 1 * DAY}` });
 
     const out = await runPhase4aChores(deps());
-    expect(JSON.parse(out.sweeps)).toEqual({ deletedRows: 1, orphanTokens: 1, orphanQueue: 1, orphanLocks: 1, pendingRequests: 1, healthRecords: 1, orphanEvents: 0 });
+    expect(JSON.parse(out.sweeps)).toEqual({ deletedRows: 1, orphanTokens: 1, orphanQueue: 1, orphanLocks: 1, pendingRequests: 1, healthRecords: 1, orphanEvents: 0, leaseEvents: 0 });
     expect((await q("SELECT uid FROM users ORDER BY uid")).map((r) => r.uid)).toEqual(["aaaaaaaaaaaa", "cccccccccccc"]);
     expect((await q("SELECT uid FROM user_tokens")).map((r) => r.uid)).toEqual(["aaaaaaaaaaaa"]);
     expect((await q("SELECT key FROM app_meta WHERE key LIKE 'lock:%'")).map((r) => r.key)).toEqual(["lock:spotify_refresh:aaaaaaaaaaaa"]);

@@ -38,10 +38,13 @@ export async function GET(req: Request) {
   // LIBRARY_INDEX_SHAPE is the payload format — the SAME token that keys the server-side
   // cache entry (db.ts), so one bump moves both layers and neither can serve a shape this
   // client can't read. The uid and the store epoch name whose body it is (see above). The
-  // version is `meta.library_seq`, which moves when the library's membership does. The UTC
-  // day bucket is the backstop: the version cannot see an in-place re-tag of a track's name
-  // or art, so without it a stale copy could live indefinitely. With it, staleness is
-  // bounded at ~24h.
+  // version is `meta.library_seq`, which moves on a library write (membership, order, a
+  // re-page's field refresh). The UTC day bucket is the backstop: the version cannot see an
+  // in-place re-tag of a track's name or art, so without it a stale copy could live
+  // indefinitely. With it, staleness is bounded at ~72h for a visitor who comes every UTC day,
+  // plus 24 h for each day away: the server entry's 24 h `revalidate` (db.ts), then the stale
+  // body Next serves once (again at each later read until a refresh succeeds) after it lapses
+  // while it refreshes, which this tag holds to the end of that UTC day.
   const epoch = await store.storeEpoch();
   const day = new Date().toISOString().slice(0, 10);
   const etag = `"lib-${LIBRARY_INDEX_SHAPE}-${user.uid}-${epoch}-${version}-${day}"`;

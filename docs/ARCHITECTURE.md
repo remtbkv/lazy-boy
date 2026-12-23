@@ -54,7 +54,8 @@ Spotify HTTP — it goes through `resources.ts`. `domain.ts` imports nothing app
   change" is the wrong signal). The lock is owner-tokened: `acquireLock` returns a token
   that `releaseLock` requires, so a holder that overran its TTL can't free a lock someone
   else has since taken.
-- `session` callback exposes `session.uid`, `session.admin` and `session.error`, never a token.
+- `session` callback exposes `session.uid`, `session.admin`, `session.idUnavailable` (the identity
+  check could not run) and `session.error`, never a token.
   `spotifyAccessTokenFor(uid)` reads the request's token after the gate;
   `getValidAccessTokenFor(uid)` is the session-less accessor for background jobs (cron, tasks) —
   it reuses the same DB tokens and shared lock, so request and background refreshes coordinate.
@@ -96,8 +97,8 @@ user.
 
 ## Background tasks (clean playlist)
 
-- `src/lib/tasks/registry.ts` exposes `createTask`, `getTask`, `updateTask` over an in-memory
-  `Map<string, Task>`. A `Task` carries `status` (`queued|running|done|error`),
+- `src/lib/tasks/registry.ts` exposes `createTask`, `getTaskFor`, `updateTask`, `runTask` and
+  `taskDone` over an in-memory `Map<string, Task>`. A `Task` carries `status` (`queued|running|done|error`),
   `processed`, `total`, `result`, `error`.
 - The clean action starts the work (not awaited), returns a `taskId`. The client polls
   `GET /api/tasks/[id]` until `done|error`.
@@ -111,7 +112,9 @@ user.
   (e.g. Vercel), the instance that polls `/api/tasks/[id]` may not be the one that ran the
   task, so progress can 404 — fine for local/single-instance use; the Redis/DB swap is what
   makes it production-safe. The same per-instance limit applies to the Spotify client's
-  rate-limit cooldown (module-scoped). Each task records its owner, and `getTaskFor(id, uid)`
+  ordinary 429 cooldown (module-scoped); a ban longer than `HARD_BAN_S` is also written to the
+  admin database's `meta.spotify_cooldown_until`, which the history sync and the library scan
+  check before calling Spotify. Each task records its owner, and `getTaskFor(id, uid)`
   answers another user's task as missing. See `docs/GOTCHAS.md`.
 
 ## Data fetching & caching
@@ -167,7 +170,10 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   stands in only when no tick has run in 5 minutes. `refreshHistoryAction` only re-reads the
   store. The daily chores have their own route and cron entry, `/api/cron/daily` at 09:00 UTC
   (Routes, below). The Zenbook's root-level `lazyboy-sync.timer` (stale since 07-01) still 401s
-  until Rem removes it — burn lazyboy-review 2026-10-03, Z1.
+  until Rem removes it — burn lazyboy-review 2026-10-03, Z1. The open app's timer asks every
+  2 min in normal mode and 5 in economy and freeze (the interval each reply carries,
+  `sync-interval.ts`). `CRON_SECRET_EXT` opens `/api/cron/sync` and `/api/cron/health`
+  (`cronCaller`) and nothing else; `CRON_SECRET` opens every cron route.
   (A GitHub Actions cron drove this initially but was removed: GitHub schedules best-effort
   and stretched to multi-hour gaps, losing plays against the 50-play window.)
 - Reads: Home's first paint is `getHomePayload()` — one indexed `meta` row holding the day
@@ -177,12 +183,25 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   cold store, an extended strip, and the fallback while the payload loads. On a repeat visit
   the search box answers before the network does, from the browser's IndexedDB copy of both
   payloads (`lib/search-cache.ts`, STORE_MIGRATION §10); the day list waits for the network copy.
+  [Dec 18, 2026, P3 on local `main` only, not deployed (multi-user PLAN §9.1-9.2, lanes 71483-71487): the history
+  payload is monthly segments plus a `catalog` segment, each its own `userCache` entry keyed by its version in
+  `meta.seg_seq:<segment>`. Home's server render reads the manifest (every segment's version and play count, one
+  `meta` range read) beside the Home payload, and the browser requests the segments its IndexedDB copy lacks at
+  mount, parsing and merging them in an idle callback (`SegmentHistory`, `lib/search-pair.ts`). When every listed
+  segment is held, stored or fetched, the merge also feeds the day list, which builds only the selected day
+  (`buildDay`); `history-ready` waits for the history half alone. A failed manifest read falls back to the single
+  body.]
 - **Derived stats, search & resume:** "listened" time is computed per play (the gap since the
   previous play, because `played_at` is when a play ENDED; capped at the song length; under
   5 s counts as zero; a play after an idle stretch is assumed to have run in full) — Spotify
   reports *when* a play ended, never *how long* it ran (`src/lib/skip-rule.ts`). Whole-table
   totals (`alltime_stats`) are cached in `meta` and recomputed on write; per-day totals compute
-  live. **Resume** (`resumePlaylistAction`) picks up where you left off, matching plays to
+  live. [Dec 18, 2026, P2 on local `main` only, not deployed (multi-user PLAN §8.3, lanes 71480-71482, 71490,
+  71492): each real play's listened time is stored in `plays.listened_ms` (NULL = not yet ruled, set and cleared
+  with `skipped`), and the totals advance in SQL in `recordPlays`' write batch over the plays past
+  `alltime_stats.throughId`; a write that re-opens verdicts sets `meta.alltime_dirty`, and the next pass
+  recomputes from the stored columns with no `tracks` probe. The daily heal records a difference in
+  `meta.alltime_drift`.] **Resume** (`resumePlaylistAction`) picks up where you left off, matching plays to
   playlist positions by id then by `(name, artist)`. New `db.ts` queries follow the
   conventions in that file's header (drive joins from the indexed hot table; cache aggregates
   on write; do gap math in JS, not SQL window functions). Details in `docs/GOTCHAS.md`.
@@ -191,6 +210,9 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   source rows. `node --env-file=.env.local scripts/verify-derived.mjs` recomputes all three from
   source against the primary (`--user <OWNER_UID>` required) and exits 1 with the named diff when a stored value disagrees
   (read-only; `--demo` injects and restores a deliberate corruption to show it actually fails).
+  [Dec 18, 2026, P2 on local `main`: it also checks every real play's `listened_ms` against the chain (a pending
+  NULL is a FAIL) and `SUM(listened_ms)` against `alltime_stats.durationMs`; `scripts/fill-listened-ms.mjs`
+  writes the column once (PLAN §11.3).]
 - **A database per user, reached only through `forUser(uid)`** (multi-user PLAN §4, §6.2 layer
   3). Every per-user function in `db.ts` takes the user's database as its first argument and
   none is exported; `forUser(uid)` binds them (a `UserStore`), so a call that forgets the user
@@ -205,14 +227,16 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   key, the owner stamped on every entry). Scripts that touch a user's data require `--user`
   (`scripts/script-user.mjs`); `scripts/phase1-meta-keys.mjs` writes the four keys.
 - **Two clients: user data and telemetry** (`docs/STORE_MIGRATION.md`). A user's database holds
-  `tracks`, `plays`, `contexts`, `meta`, `playlists`, `playlist_tracks`, `saved_tracks`. `getTelemetryClient()` holds the three log tables —
-  `api_log`, `client_metrics`, `usage_ledger` — on `TELEMETRY_DATABASE_URL`, with its own init
+  `tracks`, `plays`, `contexts`, `meta`, `playlists`, `playlist_tracks`, `saved_tracks`. `getTelemetryClient()` holds the six telemetry tables —
+  `api_log`, `client_metrics`, `usage_ledger`, `cpu_meter`, `budget_days`, `budget_db_days` — on `TELEMETRY_DATABASE_URL`, with its own init
   (a separate telemetry client never creates core tables, nor the core client telemetry ones)
   and a store fetch of one 4 s attempt. No user path awaits it: its writes are fired with
   `void` or run in `after()` (`/api/metrics`), and `/usage` settles its log sections one by one
   so a dead telemetry store empties those sections, not the page. Unset (or equal to Rem's URL),
-  the log tables sit in Rem's database: tests, dev and the pre-migration single store. Its rows
-  carry `user_id`.
+  the log tables sit in Rem's database: tests, dev and the pre-migration single store. Its
+  `api_log`, `client_metrics` and `cpu_meter` rows carry `user_id` (`-` in `cpu_meter` for no
+  user; NULL in `client_metrics`' `server-error` rows, src/instrumentation.ts); `usage_ledger` and
+  `budget_days` rows carry none.
 - **No replica.** A user's database serves every read, every write and all of its `meta`. The libSQL
   **embedded replica** that used to serve row-scanning reads was switched
   off in production on 2026-08-03 (each cold serverless instance bootstrapped the whole ~17 MB
@@ -222,17 +246,26 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   search filter a payload the browser holds (`/api/search/{library,history}`), and what remains
   are indexed, bounded hits. Scanning reads that survive — the two payload rebuilds, the
   all-time list — run once per content version behind `userCache`, keyed on the user, the
-  store epoch and `meta.write_seq`.
-- **The store lives on the Zenbook, and stays there.** Turso's free org hard-blocked reads on
-  2026-08-08 at 102.8% of the month's rows_read; production could render nothing, and the
-  emergency bridge became the architecture when Rem chose to keep it. `sqld` holds the data at
-  `~/lazyboy-sqld/data`, listens on 127.0.0.1 only, authenticates an Ed25519-signed JWT, and is
-  published through a permanent Tailscale Funnel hostname (`docs/quota-forensic/BRIDGE.md`).
-  Nothing is metered, and every scanning read got 5–8× faster than it was on Turso. The price,
-  accepted deliberately: an apartment machine is now a production dependency — if the Zenbook
-  drops off the tailnet, production has no database (the backstop recorder means nothing is
-  lost, but the site is down for the duration). **Turso is a restore target, not a
-  dependency**; the revert procedure is written down in BRIDGE.md before it is needed.
+  store epoch and a content version: `meta.library_seq` for the library payload, the slow
+  marker (`write_seq` published at most every 10 min, `slowSeq`) for the history payload and
+  the all-time list. A payload read with no version runs fresh and caches nothing
+  (`getLibraryIndex`, `getHistoryIndex`): a search route's read when its version read fails,
+  each time it happens, and `cron/store-bench`'s two history-payload probes on each
+  `?store=core` run.
+- **The store lived on the Zenbook from 2026-08-08 to 2026-10-16.** Turso's free org
+  hard-blocked reads on 2026-08-08 at 102.8% of the month's rows_read; production could render
+  nothing, and the emergency bridge became the architecture when Rem chose to keep it: a
+  self-hosted `sqld` on the Zenbook (data at `~/lazyboy-sqld/data`, listening on 127.0.0.1 only,
+  authenticating an Ed25519-signed JWT), published first through a Cloudflare quick tunnel and
+  from 2026-08-10 through a permanent Tailscale Funnel hostname
+  (`docs/quota-forensic/BRIDGE.md`), served production, unmetered, with every scanning read 5–8×
+  faster than it was on Turso. The price, accepted deliberately then: an apartment machine was a
+  production dependency, and a Zenbook off the tailnet left production with no database (the
+  backstop recorder meant nothing was lost, but the site was down for the duration). The store
+  migration moved Rem's data to Turso `lazyboy` (STORE_MIGRATION.md). Since then the Zenbook's
+  sqld holds the telemetry tables and a frozen copy of the old core tables, and the meter's core
+  fence answers 503 to any core statement sent there (`ops/zenbook-meter/meter-proxy.mjs`). A
+  Zenbook outage now costs telemetry, not the site.
 - **The history's loss floor is the Zenbook backstop recorder, not Turso.** Spotify hands
   back only the last ~50 plays, so any window where nothing can write (Turso quota-blocked —
   all four metered dimensions hard-block every query — or plain unreachable) is a permanent
@@ -241,10 +274,12 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   never touches Turso; `scripts/backfill-from-backstop.mjs` replays what the primary missed
   (verified: byte-identical rows to sync-written ones, idempotent). Adopted the dev token
   chain 2026-08-06 — next local-dev session will hit one forced re-login and mint its own.
-- **The quota guard `/api/cron/usage-check` is DORMANT**, and kept for the fallback. It reads
+- **The quota guard `/api/cron/usage-check` is live again since 2026-10-16**, when the app's
+  data moved to Turso `lazyboy`; from 2026-08-08 until then it was DORMANT, and kept for the
+  fallback. It reads
   the org's real usage from Turso's platform API and returns 500 when any metered dimension
-  runs ahead of 1.5× the even month pace (or 90% absolute) — a check about a database
-  production no longer reads or writes. It stays wired because it is the guard that would have
+  reaches or runs ahead of 1.5× the even month pace (or 90% absolute) — while dormant, a check about a
+  database production no longer read or wrote. It stayed wired because it is the guard that would have
   to exist on day one of a fallback to Turso, and because its reconciliation half is what
   writes the platform total and the residual into the ledger `/usage` renders. Its logic lives
   in `src/lib/usage-check.ts`; `/api/cron/daily` runs it every day and only records the result
@@ -252,44 +287,59 @@ file (`data/listens.db`, gitignored). Tables: `tracks`, `plays` (deduped on
   deliberately a 500 — a guard that silently skips is the failure mode it exists to kill.
 - **The read-cost ledger outlives the quota it was built for.** `usage_ledger` + `read-costs.ts`
   still charge every named read path its modeled cost on every call, and `/usage` still renders
-  it. The quota that made it urgent is gone; what it measures — which path a cost regression
-  came from — is not. See `docs/READ_QUOTA.md`.
+  it. The quota that made it urgent was gone from 2026-08-08 and is back since 2026-10-16; what
+  it measures — which path a cost regression came from — held through both. See `docs/READ_QUOTA.md`.
 - **Token refresh coordination:** the `meta` table doubles as a cross-instance mutex
   (`acquireLock`/`releaseLock`, a TTL compare-and-set) so concurrent serverless instances
   don't race Spotify's rotating refresh token into `invalid_grant`. See `src/lib/auth.ts`.
-- **Not yet user-scoped** — single-user only. Before multi-user, key rows by user. See
-  `docs/SECURITY.md`.
+- **User-scoped by database**: each user's rows sit in their own database, reached only through
+  `forUser(uid)` (above). Phase 1 maps `OWNER_UID` alone; see `docs/SECURITY.md`.
 
 ## Routes (`src/app/api/**`)
 
 - `auth/[...nextauth]` — Auth.js handler.
 - `tasks/[id]` — clean-playlist progress polling.
 - `playlists/sync` (POST) — one full library scan → DB; client fires it when the store is stale.
-- `now-playing` — live "what's playing"; returns `{ playing: null }` when idle (never stale).
+- `now-playing` — live "what's playing"; returns `{ playing: null }` when idle (never stale);
+  503 when it cannot tell, 429 with Retry-After when rate-limited.
 - `sync` (POST) — the open app's step for the session's user (`x-sync: load` on a load or a
   return to the tab, `timer` every 2 min, which acts only when no tick has run in 5 min); also
   writes the browser's offset and IANA zone (`user_tz_offset`, `user_tz`) when they change.
+- `metrics` (POST) — the browser's timings → `client_metrics`; 204, 413 over 16 KiB or 50 events.
+- `search/library`, `search/history` (GET) — Home's two search payloads; `private, no-store`, the
+  uid in the ETag and body.
+- `search/h/[segment]` (GET) — one history segment, `?v=<epoch>.<version>&s=<shape>` (P3, local `main` only since
+  Dec 18, 2026, and `converge/final`); `private, no-store`, the uid in the body. 400 for a bad key or query, 409 for another build's shape,
+  404 for a segment the manifest lacks, 503 when the version cannot be read; a moved version answers the current
+  body with `X-Segment-Version`.
+- `playlists/[id]/tracks` (POST) — one playlist's snapshot check and re-page.
+- `build` (GET) — this deployment's build id; unauthenticated, no DB, fetched with credentials
+  omitted.
+- `cron/health` (GET) — the hourly health check (cron-job.org); 500 with reasons.
 - `cron/sync` (GET) — the tick (Sync core, above). Callers: the Zenbook's timer and cron-job.org,
   a tick a minute between them, and a daily Vercel Cron (07:00 UTC) as the backstop.
   Session-less: each claimed user's own encrypted token (`user_tokens`).
 - `cron/daily` (GET) — the daily chores, Vercel Cron at 09:00 UTC (after the Zenbook's ~07:00
   UTC reboot, since the prunes and ledger rows go to the telemetry store on it): all-time heal,
   Home payload rebuild, `api_log` + `client_metrics` prunes, the `played_at` convention check,
-  the usage check (`src/lib/daily-chores.ts`). Each isolated; answers 200 with every chore's
+  the usage check, the budget record (`runBudgetChore`) (`src/lib/daily-chores.ts`). Each isolated; answers 200 with every chore's
   outcome; notifies nobody. It stamps `app_meta.daily_at`; a cron tick that finds the stamp
   over 26 h old runs the same chores in `after()` under `lock:daily`, so either pinger covers
   a missed Vercel cron.
-- `cron/usage-check` (GET) — the dormant Turso quota guard + the ledger reconciliation (see
+- `cron/usage-check` (GET) — the Turso quota guard (dormant 2026-08-08 to 2026-10-16) + the ledger reconciliation (see
   the listen-history section; logic in `src/lib/usage-check.ts`); 500 on breach or
   misconfiguration so a calling job's failure e-mail is the alarm.
 - `cron/store-bench` (GET) — store round trips from inside a function: `?store=core` (`SELECT 1`
   ×30, a one-key `meta` read ×10, the history payload ×2) or `?store=telemetry` (`SELECT 1` ×10);
   per probe n/p50/p95/max/failures, plus region, store host and cold start. Reads only.
 
-All check `auth()` and 401 on no session, except the `cron/*` routes: those take
-`Authorization: Bearer $CRON_SECRET` (`src/lib/cron-auth.ts`, constant-time, fail-closed: an
-unset secret rejects all callers) and no session; `cron/sync` and `cron/health` also take
-`Bearer $CRON_SECRET_EXT` (cron-job.org's, `cronCaller`).
+The session routes gate with `requireRouteUser()` (`now-playing` with `requireUser()`): 401
+with the signed-out marker on no session, 503 when the identity check cannot run. Two
+exceptions: `now-playing` answers a signed-out caller 200 `{ playing: null }`, and `build` is
+public. `auth/[...nextauth]` is Auth.js's own handler. The `cron/*` routes take
+`Authorization: Bearer $CRON_SECRET` instead (`src/lib/cron-auth.ts`, constant-time,
+fail-closed: an unset secret rejects all callers) and no session; `cron/sync` and `cron/health`
+also take `Bearer $CRON_SECRET_EXT` (cron-job.org's, `cronCaller`).
 
 ## The budget: the CPU meter and the modes (`src/lib/budget/`)
 
@@ -301,38 +351,62 @@ itself and backs off before a limit (docs/multi-user/CAPACITY.md §6).
 - **The meter** (`request-meter.ts`, `meter.ts`). Each invocation's process CPU
   (`process.cpuUsage()`), wall time and, where the route reports them (`meteredBody`: now-playing
   and the two search payloads), response bytes, keyed by (UTC day, route, uid or `-`). The hooks
-  are at the two choke points: `requireUser()` (pages, gated routes, actions) and the cron secret
-  check (`cronAuthorized`, `cronCaller`). The route name and one-record-per-request come from
+  are at the two choke points, `requireUser()` (pages, gated routes, actions) and the cron secret
+  check (`cronAuthorized`, `cronCaller`), plus `/api/build`, which meters itself. The route name and one-record-per-request come from
   Next's request scope (`workAsyncStorage`), so the layout's and the page's gates count once. The
   process's CPU before its first metered request is its own `(boot)` row. Counts collect in
   process (on `globalThis`: Next loads a copy of the module per bundle) and flush in `after()`,
   at most once a minute or every 200 invocations, as one batch of upserts into the telemetry
-  store's `cpu_meter`; a failed flush keeps its counts for the next.
+  store's `cpu_meter`; a failed flush keeps its counts for the next. Counts not yet due are not
+  left for the instance's next request: one finish at a time holds its `after()` open until they
+  are due and flushes them (the trailing flush, lane 7647), so a burst's last minute is written
+  even when no request follows, at most one flush more than the due rule. A refused flush, or a
+  wait that would end within 10 s of its request's 300 s function limit, still leaves them for
+  the next request.
 - **The guard** (`budget.ts`, pure). Six dimensions: Vercel Active CPU (4 h), invocations (1M),
   Fast Origin Transfer (10 GB), CDN requests (1M); Turso rows read (500M) and written (10M). Each
   is projected to the end of the UTC month from month-to-date, with the meter's CPU calibration
   (1.0 until lane 05) and a fixed allowance for the team's other projects, and its share of the
   hard limit sets its mode: normal at or under 50%, economy past 60%, freeze past 80%; between
   50% and 60% a dimension keeps its mode, and freeze steps down to economy at 80%. The app's mode
-  is the worst dimension's. A dimension whose source did not answer keeps its last mode.
+  is the worst dimension's. A dimension whose source did not answer keeps its last mode. A Turso
+  dimension also projects month-to-date plus the last 7 days' per-database pace over the time
+  left (`projectFromPace`, lane 71767) and takes the higher of the two, so a user who started
+  reading mid-month moves the mode within days instead of at the month's mean.
 - **The daily record** (`daily.ts`). The daily chores (`/api/cron/daily`, `runBudgetChore`) read
   the meter's month-to-date and Turso's (`fetchOrgUsage`, the usage check's platform read), write
   one `budget_days` row per dimension (telemetry; `/usage` shows the latest day) and the app-wide
   mode to `app_meta.budget_mode` in the app database (the admin's `meta` before Phase 3's turn), which the hot paths read through a
-  10-minute per-process memo (`getBudgetMode`, `currentMode`).
+  10-minute per-process memo (`getBudgetMode`, `currentMode`). When the stored mode cannot be
+  read, a dimension with neither a measurement nor a last record has no mode: it gets no row and
+  takes no part in the app's mode, and a run left with no dimension writes no mode and fails the
+  chore. The rows fail soft (a failed write stores none and the outcome says "record not
+  stored"); a failed mode write fails the chore. The same chore takes the daily
+  reading per database (`db-usage.ts`, lane 71738 row 6): yesterday's rows read and written by
+  `lazyboy-app` and by each database a `users` row names (a finished deletion's excepted), from
+  Turso's windowed usage endpoint, one `budget_db_days` row each (telemetry; counts only, the
+  user's uid in `user_id`, NULL for the app database). Each database's mean over the days it has
+  in the last 7 feeds the Turso projections above, and the chore's outcome line names each
+  database's rows read a day and that pace's share of a month, heaviest first. A database the
+  platform does not answer for is left out of that day.
 - **The modes** (`modes.ts`, CAPACITY §6's app-wide column). Now-playing replies carry
   `minPollMs` (0, 30 s, 60 s), a floor under every scheduled poll (`planNextPoll`); `/api/sync`
   replies carry `intervalMs` (2, 5, 5 minutes), which SyncOnLoad's loop and Home's open-tab
   refresh follow (`sync-interval.ts`), and in freeze it syncs nothing; the cron tick's library
   rescans keep the tick's own cadence in normal (30 minutes active, 2.5 hours idle), come at
   least 2 hours apart in economy and not at all in freeze (`maybeRescan`, `TickDeps.budgetMode`);
-  the all-time recompute's gate is 10, 30, 30 minutes.
+  the all-time recompute's gate is 10, 30, 30 minutes. In economy and freeze a harvest that lands
+  plays no longer rebuilds the Home payload: it writes `meta.home_payload_stale` (a value unique
+  per write), and Home's load rebuilds the payload before it paints and deletes the mark it read
+  (`getCurrentHomePayload`, `HOME_PAYLOAD_ON_READ`, lane 71738 row 5), so the rebuild's reads come
+  once per visit after listening instead of once per harvest. A store with no payload still
+  builds it on the harvest, a mark left from economy is honored by the next load in normal, and
+  the daily chores' rebuild leaves a mark in place (the next load rebuilds once more).
 - **Reporting.** `/usage` shows each dimension's month-to-date, projection, share and mode. The
   hourly health check answers 500 (`budget`) while the stored mode is economy or freeze, and
   (`meter`) when `cpu_meter` has not been written for six hours or ever.
 
-Where this differs from CAPACITY §6 (CAPACITY.md is not on this branch's base; fold these in
-when it is): the thresholds are read as shares of the hard limit (so normal = the room rule); a
+Where this differs from CAPACITY §6 (not yet folded into CAPACITY.md): the thresholds are read as shares of the hard limit (so normal = the room rule); a
 `(boot)` row meters cold starts, which §1 estimated at 0.13-1.25 h a month; the other projects'
 allowance is also given for CDN requests (105,000, §2.2's "~3,500 others" a day) and origin
 transfer (0.6 GB, their Fast Data Transfer in §2.1), and CDN requests are metered invocations ×
@@ -343,13 +417,25 @@ hour-old cache and the probe cadences in §6's table are not built here (Phase 3
 
 - **Now-playing bar** (`components/now-playing.tsx`, mounted in the `(app)` layout): the
   shared `NowPlayingProvider` (`now-playing-context.tsx`) polls `/api/now-playing` from one
-  leader tab (a visible one whenever one exists), on the schedule in `lib/now-playing-poll.ts`:
+  leader tab (a visible one whenever one exists, except across two windows: a tab already
+  visible when the leading window is hidden follows the hidden leader's track-boundary polls
+  until it goes 24 s without a fresh state (4 periods of the server's now-playing floor in
+  economy and freeze, 120 s and 240 s; finding 70160-1) and the provider's staleness rescue, checked every
+  12 s, takes the lead), on the schedule in `lib/now-playing-poll.ts`:
   every 6s while playing and visible, ~300 ms after the track's predicted end with a short
   burst if Spotify has not moved yet, every 15s paused or idle, boundaries only while hidden,
   and Retry-After on a 429 (docs/NOW_PLAYING_LATENCY.md). The bar interpolates the progress
   locally each second between polls. Renders only when there's genuine active playback. No active device → nothing shown.
-- **Track right-click menu** (`components/track-context-menu.tsx`): Add to queue / Save to
-  Liked / Open in Spotify, via `addToQueueAction` / `saveToLikedAction`.
+- **Track right-click menu** (`components/track-context-menu.tsx`): on a track list's rows
+  (`track-list.tsx`), Add to queue / Save to Liked Songs (its toast says "Added to Liked Songs",
+  Spotify's wording) / Remove from playlist (the user's own playlists) / Share (copies the track's
+  open.spotify.com link); on search and day-list rows (`identity-track-menu.tsx`), Play now / Play
+  from <playlist> / Add to queue. Every menu ends with Listen on Spotify, a link to
+  `https://open.spotify.com/track/<id>` in a new tab (70992-1; 71779 C2). Via
+  `playTrackAction` / `playFromPlaylistAction` / `addToQueueAction` / `saveToLikedAction` /
+  `removeFromPlaylistAction`. The playlist page's cover (no button since Rem's Dec 22 ask) and each playlists-grid tile link to
+  `https://open.spotify.com/playlist/<id>`, and the header's now-playing chip links to its song on a
+  pointer device (lib/spotify-brand.ts).
 
 ## Shared client helpers (keep these DRY)
 

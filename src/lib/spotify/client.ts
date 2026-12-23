@@ -4,16 +4,25 @@
 import type { Paging } from "./types";
 import { countRpCall, extendCooldown } from "@/lib/app-db";
 import { quotaDay } from "@/lib/brake";
+import { telemetryHeld } from "@/lib/budget/telemetry-queue";
 import { getApiLogSummary, logSpotifyRequest } from "@/lib/db";
 import { reportIsolation } from "@/lib/isolation";
+import { afterResponse } from "@/lib/after-response";
 
 const BASE = "https://api.spotify.com/v1";
 const MAX_RETRIES = 3;
+// A network error or a 10 s timeout on a GET: a patient client sends it again up to MAX_RETRIES
+// times, a fast one once (4 sends took 43 s, against "fail fast" below), and nobody re-sends a
+// recently-played read: each send counts against the app's scarce daily quota, and the tick
+// harvests again two minutes on (lane 71805, audit 71804 F4).
+const FAST_TRANSIENT_RETRIES = 1;
 // 429 handling depends on who's calling. Interactive paths (opening a playlist,
-// saving the queue, now-playing) must FAIL FAST and let the UI degrade — never
+// walking the queue to save it, now-playing) must FAIL FAST and let the UI degrade — never
 // hang for minutes. Background bulk work (cleaning a playlist scans the whole
-// library) opts into "patient" mode to ride out throttling and finish. Per-wait
-// caps bound how long any single wait can be.
+// library) opts into "patient" mode to ride out throttling and finish, and so does
+// Save queue's playlist write after the walk, the only copy of the songs it skipped, and its
+// volume restore after the walk, which otherwise leaves the device muted.
+// Per-wait caps bound how long any single wait can be.
 const RATE_LIMIT_RETRIES = { fast: 3, patient: 12 };
 const RETRY_AFTER_CAP_S = { fast: 5, patient: 30 };
 // Spotify 403s both transiently (burst) and permanently (e.g. reading another user's
@@ -28,8 +37,8 @@ const HARD_BAN_S = 120;
 // re-probe within a bounded window rather than staying dark for the full multi-hour wait
 // Spotify sometimes demands. One probe per this interval can't sustain a ban.
 const PERSIST_COOLDOWN_CAP_MS = 30 * 60 * 1000;
-// A patient caller rides out short throttles by sleeping through them; past this it bails
-// like an interactive one — sleeping minutes inside a serverless invocation helps nobody.
+// A patient caller sleeps out a window with up to this left when it checks (a cap per window),
+// else bails like an interactive one — sleeping minutes in a serverless invocation helps nobody.
 const PATIENT_MAX_COOLDOWN_WAIT_MS = 2 * 60 * 1000;
 
 export class SpotifyError extends Error {
@@ -46,9 +55,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Shared cooldown across ALL Spotify requests (module-scoped). When Spotify rate-limits (a
 // 429, seconds long), every request — polls, syncs, page loads — should back off, not keep
 // hammering: that's how a brief throttle turns into a long block. A 429 sets this window;
-// other requests check it first and either wait briefly (patient/bulk work) or fail fast
-// (interactive), instead of all of them retrying into the throttle at once. The 30-second
-// limit is per app, so this one is app-wide (multi-user PLAN §7.8).
+// other requests check it first and wait out a short one (up to 5 s interactive, 2 min
+// patient/bulk work), failing fast past that, instead of all of them retrying into the
+// throttle at once. The 30-second limit is per app, so this one is app-wide (multi-user
+// PLAN §7.8).
 let cooldownUntil = 0;
 
 // A long ban is a different animal: a QUOTA_EXCEEDED (the 429 body's `reason`), or any 429
@@ -82,6 +92,15 @@ export function spotifyCooldownMs(): number {
 
 /** The 429 body's `reason` (`{"error":{"status":429,"message":…,"reason":"QUOTA_EXCEEDED"}}`),
  *  which nothing read before Phase 3 (01c S4). Null when the body names none. */
+/** One api_log row for a call. Inside a metered record (telemetry-queue.ts, lane 71734 R2) the row
+ *  is queued now and rides the meter's flush; otherwise it is written after the response, since a
+ *  `void` insert is not sent before the handler returns (after-response.ts; lane 71758 merge). */
+function logCall(entry: Parameters<typeof logSpotifyRequest>[0]): void {
+  // Held, logSpotifyRequest queues before its first await: no I/O to wait on.
+  if (telemetryHeld()) logSpotifyRequest(entry).catch(() => {});
+  else afterResponse(() => logSpotifyRequest(entry));
+}
+
 function reasonOf(text: string): string | null {
   try {
     const r = (JSON.parse(text) as { error?: { reason?: unknown } })?.error?.reason;
@@ -101,6 +120,12 @@ function reasonOf(text: string): string | null {
 export type OwnedToken = { uid: string; accessToken: string };
 export type TokenSource = string | OwnedToken | (() => Promise<string | OwnedToken>);
 
+/** How a client meets a rate limit: `true` rides it out (background bulk work), `false` waits
+ *  a few seconds at most (interactive), `"tick"` waits like `false` on the shared cooldown but
+ *  never retries a 429 (the cron's step: its next tick is two minutes away and the step has
+ *  15 s, so three retries at 5.25 s only turn a rate limit into a timeout, lane 71784 F2). */
+export type Patience = boolean | "tick";
+
 /** A paginated read stopped at its caller's deadline: nothing it read is returned. */
 export class DeadlineError extends Error {
   constructor(path: string) {
@@ -119,17 +144,38 @@ export class TokenOwnerError extends Error {
 
 export class HttpClient {
   // `patient` = ride out rate limits (background bulk work). Default false so
-  // interactive callers fail fast.
+  // interactive callers fail fast. `noRetry` = the cron's step (Patience "tick"): a 429 is
+  // returned at once, with no retry; the shared cooldown is met as an interactive caller meets it.
+  private readonly patient: boolean;
+  private readonly noRetry: boolean;
   constructor(
     private token: TokenSource,
-    private patient = false,
+    patience: Patience = false,
     /** WHO is calling and why — written into api_log per request, so a 429 can be
      *  attributed to its traffic source, not just its endpoint (Rem, 2026-08-16). */
     private source: string = "untagged",
     /** The user this client acts for: every token must name them, and every api_log row
      *  carries them. Null only for a client built without a user (the unit tests). */
     private owner: string | null = null,
-  ) {}
+    /** The least time between two sends of this client, parallel ones included: a library scan's
+     *  pace (lane 71750, 71735 row 7), so no 30 s holds more than 30 000 / paceMs of its calls. */
+    private paceMs = 0,
+  ) {
+    this.patient = patience === true;
+    this.noRetry = patience === "tick";
+  }
+
+  private nextSendAt = 0;
+
+  /** Waits for this send's slot. The slot is taken before the wait, so callers that arrive
+   *  together leave one `paceMs` apart. */
+  private async paced(): Promise<void> {
+    if (this.paceMs <= 0) return;
+    const now = Date.now();
+    const at = Math.max(now, this.nextSendAt);
+    this.nextSendAt = at + this.paceMs;
+    if (at > now) await sleep(at - now);
+  }
 
   private async bearer(): Promise<string> {
     const t = typeof this.token === "function" ? await this.token() : this.token;
@@ -166,24 +212,33 @@ export class HttpClient {
       // whole ban, the opposite of the "one probe per persist interval" the design claims
       // (audit 2026-08-19, T1.10). Patient callers ride out short throttles (≤2 min) by
       // sleeping in capped slices until the window has actually passed.
-      // A long ban on this request's bucket: fail fast whoever asks; the ban outlasts any
-      // useful wait, and a poke can only deepen it.
-      const banned = (bucketUntil.get(bucketOf(path)) ?? 0) - Date.now();
-      if (banned > 0) throw new SpotifyError(429, "Spotify has paused this endpoint — long cooldown in effect.");
+      // A paced client waits for its send slot before these checks, so a check is never older
+      // than the send it clears (a send that waited its slot after the check could go into a
+      // cooldown opened meanwhile; lane 71804's review of 71750), and a cooldown wait takes a
+      // new slot when it ends, so sends queued behind it still leave paceMs apart.
       for (;;) {
+        await this.paced();
+        // A long ban on this request's bucket: fail fast whoever asks; the ban outlasts any
+        // useful wait, and a poke can only deepen it.
+        const banned = (bucketUntil.get(bucketOf(path)) ?? 0) - Date.now();
+        if (banned > 0) throw new SpotifyError(429, "Spotify has paused this endpoint — long cooldown in effect.");
         const cooldown = cooldownUntil - Date.now();
         if (cooldown <= 0) break;
         const capMs = (this.patient ? RETRY_AFTER_CAP_S.patient : RETRY_AFTER_CAP_S.fast) * 1000;
         if (!this.patient && cooldown > capMs) {
           throw new SpotifyError(429, "Spotify is rate-limiting — try again shortly.");
         }
-        if (this.patient && cooldown > PATIENT_MAX_COOLDOWN_WAIT_MS) {
+        if (this.patient && cooldown > PATIENT_MAX_COOLDOWN_WAIT_MS + 250) { // + the window's 250 ms pad (a 429's ask + 250)
           throw new SpotifyError(429, "Spotify is rate-limiting — long cooldown in effect.");
         }
         await sleep(Math.min(cooldown, capMs) + 250);
       }
       // Outside the try: a token that names someone else is not a network error to retry.
       const bearer = await this.bearer();
+      // A token getter takes real time: another request's 429 may have opened a window meanwhile,
+      // the shared one or a long ban on this request's bucket (70972-1, its bucket half since the
+      // converge: a long ban no longer sets the shared window). The loop's top answers either.
+      if (cooldownUntil > Date.now() || (bucketUntil.get(bucketOf(path)) ?? 0) > Date.now()) continue;
       if (counted !== null && (sends > 0 || !path.includes("recently-played"))) {
         await countRpCall(counted, quotaDay(Date.now())).catch((e) => console.error(`[spotify] brake count: ${String(e)}`));
       }
@@ -203,7 +258,7 @@ export class HttpClient {
         });
       } catch (e) {
         // Log the failed attempt too (network error / timeout), then retry or surface it.
-        void logSpotifyRequest({ method, path, status: 0, retryAfter: null, source: this.source, uid: this.owner }).catch(() => {});
+        logCall({ method, path, status: 0, retryAfter: null, source: this.source, uid: this.owner });
         // Never blind-retry a POST: a timeout doesn't mean Spotify didn't apply it, and
         // POSTs here aren't idempotent (add items again = duplicate tracks; create
         // playlist again = a second playlist; next/previous again = double skip).
@@ -211,7 +266,8 @@ export class HttpClient {
         // track from 0, a re-sent seek yanks the head back (audit 2026-08-19, T2.11).
         // Everything else (GET, playlist PUT/DELETE) is safe to re-send.
         const playerMutation = method !== "GET" && path.startsWith("/me/player");
-        if (method !== "POST" && !playerMutation && transient++ < MAX_RETRIES) {
+        const transientMax = path.includes("recently-played") ? 0 : this.patient ? MAX_RETRIES : FAST_TRANSIENT_RETRIES;
+        if (method !== "POST" && !playerMutation && transient++ < transientMax) {
           await sleep(transient * 500);
           continue;
         }
@@ -235,13 +291,12 @@ export class HttpClient {
       // A 429's reason, read from a copy so the caller still gets the body (PLAN §4.3: api_log
       // + reason, which is how §7.9 finds out how the quota is counted).
       const reason = res.status === 429 ? reasonOf(await res.clone().text().catch(() => "")) : null;
-      void logSpotifyRequest({ method, path, status: res.status, retryAfter: rawRetryAfter, source: this.source, uid: this.owner, reason }).catch(
-        () => {},
-      );
+      logCall({ method, path, status: res.status, retryAfter: rawRetryAfter, source: this.source, uid: this.owner, reason });
 
       // Rate limited: respect Retry-After (capped per-wait) and retry. Interactive
-      // callers give up quickly (UI degrades); patient callers ride it out.
-      const rlMax = this.patient ? RATE_LIMIT_RETRIES.patient : RATE_LIMIT_RETRIES.fast;
+      // callers give up quickly (UI degrades); patient callers ride it out; the cron's step
+      // returns the first 429 (the cooldown below is still set).
+      const rlMax = this.noRetry ? 0 : this.patient ? RATE_LIMIT_RETRIES.patient : RATE_LIMIT_RETRIES.fast;
       const rlCap = this.patient ? RETRY_AFTER_CAP_S.patient : RETRY_AFTER_CAP_S.fast;
       if (res.status === 429) {
         const retryAfter = Math.min(rawRetryAfter ?? 1, rlCap);
@@ -286,6 +341,10 @@ export class HttpClient {
           );
           return res;
         }
+        // A fast caller sleeps at most its cap and then gives up while the window left is over
+        // the cap, so a Retry-After over twice the cap can only end in that refusal: return the
+        // 429 now instead of after a 5.25 s sleep (lane 71805, audit 71804 F4).
+        if (!this.patient && (rawRetryAfter ?? 0) > 2 * rlCap) return res;
         if (rateLimited < rlMax) {
           rateLimited++;
           await sleep((retryAfter + 0.25) * 1000);

@@ -45,7 +45,8 @@ function tagsIn(rel: string): string[] {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("71737 F3: every page a sign-in starts from clears this browser", () => {
-  it.each(["src/app/(auth)/reconnect/page.tsx", "src/app/(auth)/join/join-view.tsx"])("%s renders ClearUserStorage", (rel) => {
+  // Lane 72094: /join's view gave way to "/"'s sign-up screens (one Frame renders it for each).
+  it.each(["src/app/(auth)/reconnect/page.tsx", "src/app/signup-screens.tsx"])("%s renders ClearUserStorage", (rel) => {
     expect(tagsIn(rel)).toContain("ClearUserStorage");
   });
 
@@ -86,7 +87,7 @@ describe("71737 F3: the app shell keeps only the page user's stored data", () =>
   it("deletes another user's IndexedDB copy and the bare one, never the page user's", async () => {
     const live = new Set([userStorageName(A, "lb-search"), userStorageName(B, "lb-search"), "lb-search", "unrelated"]);
     const idb = { deleteDatabase: (n: string) => void live.delete(n), databases: async () => [...live].map((name) => ({ name })) };
-    await clearOtherUsersDatabases(idb, A);
+    await clearOtherUsersDatabases(idb as unknown as Parameters<typeof clearOtherUsersDatabases>[0], A);
     expect([...live].sort()).toEqual([userStorageName(A, "lb-search"), "unrelated"].sort());
   });
 

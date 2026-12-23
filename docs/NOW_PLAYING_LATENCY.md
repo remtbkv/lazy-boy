@@ -20,15 +20,18 @@ trip. The error backoff keeps its 12/24/48/60 s ladder (`BACKOFF_BASE_MS`).
 ## 1. The chain, step by step
 
 A song ends on Rem's phone or desktop at time B. The new row appears when a reply from
-`/api/now-playing` showing a different song (or nothing) reaches the browser: the provider's
+`/api/now-playing` showing a different song reaches the browser, or, for "nothing playing", a
+second empty reply at least 500 ms after the first (a lone empty reply is held and asked again;
+`screenAnswer` in `lib/now-playing-poll.ts`, which also ignores a flip back to the song that just
+ended): the provider's
 `setPlaying` re-renders Home, whose handoff effect (`den-home.tsx`, guards in `lib/handoff.ts`)
 adds the finished song to today's list in the same render. Everything after that only confirms it.
 
 | step | what happens | delay before | delay after |
 |---|---|---|---|
-| 1. Spotify's API learns of the change | the device reports the new song; `currently-playing` keeps answering the old one (pinned at its end) until it does | L, unmeasured (modeled 0, 0.5, 1.5 s) | same |
+| 1. Spotify's API learns of the change | the device reports the new song; `/me/player` keeps answering the old one (pinned at its end) until it does | L, unmeasured (modeled 0, 0.5, 1.5 s) | same |
 | 2. the poll is sent | **before:** one poll at the predicted end + 1,000 ms; if it (or any steady poll) sampled inside L and saw the old song with nothing left, nothing re-armed it and the next 6 s tick had to catch the change. **after:** a poll at the predicted end + 300 ms; if Spotify still shows the old song with ≤ 1.5 s left, re-ask 700 ms after each reply, up to 6 times | 1.0 s, or up to 6 s more | 0.3 s, then ≤ 0.7 s + one round trip per retry |
-| 3. the round trip | browser → Vercel iad1 → `auth()` → the token read from the store (Funnel, ~47–71 ms from Vercel, BRIDGE.md) → `/me/player/currently-playing` (→ `/me/player` on a 204) → the context name (one store read) → reply | modeled 300 ms; realistic 300–600 ms, more during a Zenbook stall | same |
+| 3. the round trip | browser → Vercel iad1 → `auth()` → the token read from the store (Turso since 2026-10-16; on Oct 15 it was the Zenbook over the Funnel, `SELECT 1` p50 25.9–29.2 ms and p95 37.3–90.5 ms from a production function, STORE_MIGRATION.md §12, R1) → `/me/player` (one call since NOW_PLAYING_2S L2; on Oct 15 it was `/me/player/currently-playing`, then `/me/player` on a 204) → the context name (one store read) → reply | modeled 300 ms; realistic 300–600 ms (lane 2290's Oct 15 estimate, made when a Zenbook stall could slow this read) | same |
 | 4. the row | `setPlaying` → Home's effect → `finish()` → `setTracks` | one render | same |
 | 5. later | `doRefresh(true)` at once and 4 s later (recently-played, which lags the player) reconciles the provisional row with the store's; the Zenbook's 2-min `/api/cron/sync` tick and the daily Vercel cron record the play server-side | does not move the row's arrival | same |
 
@@ -46,7 +49,8 @@ seen") drives the new `PollLoop` and a line-for-line model of the old provider s
 scripted player: track "a" ends at 60 s, Spotify samples the player 200 ms after a request leaves,
 the reply lands 300 ms after it leaves, and the page opened at each of 60 phases (every 100 ms) of
 the 6 s cadence. Latency is B → the first reply showing the next song. Re-run with
-`npx vitest run tests/now-playing-poll.test.ts --silent=false`.
+`npx vitest run tests/now-playing-poll.test.ts --silent=false --reporter=verbose` (with the default
+reporter the run passes but printed no `[latency]` line under vitest 4.1.11, lane 70428).
 
 | Spotify lag L | before p50 / p95 / max | after p50 / p95 / max | polls per 80 s, before → after |
 |---|---|---|---|
@@ -65,8 +69,10 @@ above; a skip reads negative. After a deploy:
 
 ```sql
 SELECT ts, value, meta FROM client_metrics
-WHERE event = 'handoff' AND meta LIKE '%commit|%' AND value >= 0 ORDER BY ts DESC LIMIT 50;
+WHERE event = 'handoff' AND (meta LIKE 'commit|%' OR meta LIKE 'pending|%') AND value >= 0 ORDER BY ts DESC LIMIT 50;
 ```
+
+(a `pending` row is a run within 1.5 s of the skip bar of a song whose length is known; it drops off after 5 min if the store never lists the play)
 
 ## 3. Spotify's limits as they apply here, and the call budget
 
@@ -84,7 +90,7 @@ From docs/multi-user/01f-platform.md §1.4, 01c-sync.md §2.5–2.7 and PLAN.md 
   estimated, not read (01f §2.3).
 - **Client 429 handling before this change:** none. `/api/now-playing` answered every failure 503 and
   the poll kept its 6 s cadence. Now the route answers a Spotify 429 as 429 with `Retry-After` (the
-  instance's cooldown, `spotifyCooldownMs()`), and the poller waits that long (capped at 5 min); other
+  instance's cooldown, `spotifyCooldownMs()`), and the poller waits that long, never less than the error back-off and at most 5 min; other
   errors back off 12, 24, 48, 60 s.
 
 Budget per browser (one leader tab), by state:
@@ -96,8 +102,13 @@ Budget per browser (one leader tab), by state:
 | paused, visible | 10/min | 4/min |
 | idle (no device), visible | 10/min, 2 Spotify calls each (both endpoints 204) | 4/min |
 | all tabs hidden | end-of-track only (~1 per track) | the same, plus the burst at a boundary |
-| two or more tabs | one leader, but a hidden leader kept the lock: a visible tab saw changes only through a ~24–36 s rescue poll | a visible tab takes the lock (Web Locks `steal`), so the visible tab is always the one on the fast schedule; a starved visible follower takes the lead instead of polling beside it |
+| two or more tabs | one leader, but a hidden leader kept the lock: a visible tab saw changes only through a ~24–36 s rescue poll | a visible tab takes the lock (Web Locks `steal`), so the visible tab is the one on the fast schedule, except across two windows: a tab already visible when the leading window is hidden follows the hidden leader's track-boundary polls until the staleness rescue (24 s without a fresh state, checked every 12 s) takes the lead (§7); a starved visible follower takes the lead instead of polling beside it |
 | requests in flight | interval, end timer, focus and refresh could overlap | one per leader; a refresh during a request asks once more right after it |
+
+These rates are normal mode's. In the budget's economy and freeze modes the route's `minPollMs`
+(`NOW_PLAYING_MIN_POLL_MS`, `src/lib/budget/modes.ts`: 30 s and 60 s) floors every scheduled poll,
+the end poll and the burst included, so a change shows up to that late; a kick (the tab coming back,
+an in-app player action) still polls at once (GOTCHAS.md).
 
 The burst is capped (6 × ~1 s) and happens at most once per track, so it cannot become a sustained rate.
 
@@ -119,8 +130,9 @@ The burst is capped (6 × ~1 s) and happens at most once per track, so it cannot
 ## 5. Manual skips: the options, priced
 
 A skip made in the Spotify app is not predictable, so only the steady rate bounds it. The handoff
-also credits only songs heard past 35% (`lib/skip-rule.ts`), so an early skip never makes a row at
-any rate; this matters only for late skips. Per visible hour of playback, one browser:
+also credits only songs that were current for at least 40% of their length (30 s when the length is
+unknown; `SKIP_FRACTION` in `lib/skip-rule.ts`, applied by `lib/handoff.ts`), so an early skip never makes a row at
+any rate; when the length is known, a run within 1.5 s of that bar makes a pending row, which the store may rule a skip and never list, and which drops off after 5 min (`PROVISIONAL_TTL_MS`, `lib/optimistic-play.ts`) if it is not listed; this matters only for late skips. Per visible hour of playback, one browser:
 
 | steady rate | skip seen within (mean) | polls / visible hour | 30 s window | what it risks |
 |---|---|---|---|---|
@@ -144,7 +156,8 @@ route keeps answering a Spotify 429 as 429 with `Retry-After` and any other fail
 200 `{playing:null}` on an error makes Home finish the song mid-play).
 
 **Multi-user (docs/multi-user/PLAN.md §6.6, §7.6, Phase 4a).**
-- The 15 s mid-track cadence is `STEADY_MS`. Keep the end-of-track poll and its burst (01c §5.5 already
+- PLAN §7.6's 15 s mid-track cadence, if it is adopted, is a change to `STEADY_MS` (6 s today,
+  `src/lib/now-playing-poll.ts`). Keep the end-of-track poll and its burst (01c §5.5 already
   says so): they are what make a change show fast, and they cost ~0–6 calls a track.
 - The planned ~5 s per-user server memo on `/api/now-playing` must not outlive the song it memoizes:
   expire it at `min(5 s, duration − progress)` of the memoized answer, or the boundary poll and every
@@ -160,7 +173,13 @@ route keeps answering a Spotify 429 as 429 with `Retry-After` and any other fail
 
 - Spotify's own lag (step 1) is not measured; the production beacon above will show it.
 - A browser that throttles a hidden leader's timers (Chrome aligns them to 1 s, and after 5 min
-  hidden can delay chained ones to once a minute) delays the hidden-only case. A visible tab never
-  depends on a hidden one now.
+  hidden can delay chained ones to once a minute) delays the hidden-only case. A visible tab now
+  depends on a hidden one only across two windows: a tab already visible when the leading window
+  is hidden gets no visibilitychange, so it follows the hidden leader's track-boundary polls until
+  it goes 24 s (4 poll periods) without a fresh state and the provider's staleness rescue, checked
+  every 12 s, takes the lead (now-playing-context.tsx; finding 70885-3). In economy and freeze the
+  poll period is the server's floor, which the leader relays with each state: the rescue waits
+  120 s and 240 s, so two visible tabs no longer trade the lead and poll past the floor (finding
+  70160-1).
 - With two visible tabs during a 429 back-off, the second tab's rescue can take the lead and ask
   once per ~36 s; the server's cooldown answers it without calling Spotify on the same instance.

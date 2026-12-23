@@ -6,11 +6,11 @@
 // same playlist id with different members, the same context URI named for one and
 // negative-cached for the other) carry a marker (`A-only-…`, `B-only-…`) in every text column.
 // dumpDb is an ordered logical dump of every table, in place of a file hash, which WAL would fool.
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { expect } from "vitest";
+import { afterAll, expect } from "vitest";
 import { readTokenRow } from "@/lib/app-db";
 import { forUser, forUserAt, type PlayRecord, type StoredPlaylist, type UserStore } from "@/lib/db";
 import { mintUid, type Uid } from "@/lib/identity";
@@ -23,11 +23,20 @@ export type Tag = "A" | "B";
 export const tagOf = (uid: Uid): Tag => (uid === A ? "A" : "B");
 export const FAR = 4_000_000_000;
 
+// Every directory useUserFiles made in this test file, removed after its tests (finding 71003-1).
+// Registered when the file imports this helper, so it runs after the file's own afterAll hooks;
+// each test keeps its own directory until then.
+const made: string[] = [];
+afterAll(() => {
+  for (const d of made) rmSync(d, { recursive: true, force: true });
+});
+
 /** A fresh directory for this test file's databases: STORE_URL_TEMPLATE names the users' files
  *  in it, and APP_DATABASE_URL its `app.db`, which app-db.ts's production open creates at first
  *  use (so `dumpDb("app")` dumps the app database). */
 export function useUserFiles(): string {
   const dir = mkdtempSync(path.join(tmpdir(), "lazyboy-users-"));
+  made.push(dir);
   process.env.STORE_URL_TEMPLATE = `file:${dir}/{db}.db`;
   process.env.APP_DATABASE_URL = `file:${dir}/app.db`;
   return dir;
@@ -79,8 +88,11 @@ export async function dumpDb(dbName: string): Promise<string> {
   }
 }
 
-// One clock for both users, so their plays collide on (track id, played_at).
-const T0 = Date.UTC(2026, 9, 14, 18, 0, 0);
+// One clock for both users, so their plays collide on (track id, played_at). 18:00 UTC seven
+// days ago, relative to now: PLAY_DAY is past FROZEN_AFTER_DAYS (2; cached-reads' frozen read)
+// and inside HOME_DAILY_DAYS (14; the Home payload's positive control) on any run date, and
+// every seeded play (T0 - 60..10 min) is on one UTC day whatever the hour of the run.
+const T0 = Math.floor(Date.now() / 86_400_000) * 86_400_000 - 6 * 86_400_000 - 6 * 3_600_000;
 export const PLAY_DAY = new Date(T0 - 50 * 60_000).toISOString().slice(0, 10);
 const at = (minAgo: number) => new Date(T0 - minAgo * 60_000).toISOString();
 

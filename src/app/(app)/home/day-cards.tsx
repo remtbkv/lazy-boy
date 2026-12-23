@@ -81,7 +81,7 @@ export function DayCards({
       // Phone: "184 plays" inline (digits + label share the line), listen time below —
       // one line fewer, so the card is shorter and a touch wider; sized to the 3-digit
       // maximum so every card matches (Rem, 2026-08-13).
-      "flex w-[104px] min-w-[104px] shrink-0 snap-start flex-col justify-between rounded-xl border px-3 py-2.5 text-left transition-colors sm:w-auto sm:min-w-[143px] sm:justify-start sm:p-3.5",
+      "flex w-[104px] min-w-[104px] shrink-0 snap-start flex-col justify-between rounded-xl border px-3 py-2.5 text-left transition-colors sm:w-auto sm:min-w-[8.9375rem] sm:justify-start sm:p-3.5",
       active
         ? "border-[color-mix(in_srgb,var(--bamboo)_55%,var(--border))] bg-white/[0.05]"
         : "border-border bg-card hover:border-[color-mix(in_srgb,var(--border)_55%,var(--muted-foreground))]",
@@ -147,7 +147,7 @@ export function DayCards({
         type="button"
         onClick={() => onSelect("all")}
         aria-pressed={selected === "all"}
-        className={cn(card(selected === "all"), "sm:min-w-[150px]")}
+        className={cn(card(selected === "all"), "sm:min-w-[9.375rem]")}
       >
         <div className="text-sm font-semibold">All time</div>
         <div className="mt-1.5 flex items-baseline gap-1 font-semibold tabular-nums sm:mt-2 sm:gap-1.5">

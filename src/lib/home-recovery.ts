@@ -39,6 +39,22 @@ export function settleDayFetch<T>(
   return result.ok ? { kind: "show", rows: result.rows } : { kind: "restore", selected: prev };
 }
 
+/** den-home's day click settle: `shown` is the ref of the day whose rows are on screen. A
+ *  failure restores the highlight to it, and only an answer that is shown moves it to `day`.
+ *  The day selected before the click is not that day when the click before was still loading:
+ *  its answer is superseded and never shown (8040-1). */
+export function settleDayClick<T>(
+  req: number,
+  current: number,
+  day: string,
+  shown: { current: string },
+  result: { ok: true; rows: T } | { ok: false },
+): DaySettle<T> {
+  const r = settleDayFetch(req, current, shown.current, result);
+  if (r.kind === "show") shown.current = day;
+  return r;
+}
+
 export type PayloadSettle = {
   /** Where a query is answered from: the in-browser set, or the server fallback. */
   status: "memory" | "fallback";
@@ -56,16 +72,20 @@ export type PayloadSettle = {
 
 type Payload = { tracks: unknown[] } | null;
 
-/** The settle step of den-home's loadIndex, once both payload requests have answered. */
+/** The settle step of den-home's loadIndex, once both payload requests have answered. An EMPTY
+ *  library half drops its ref too, under the same retry window as a failed one: a new user's
+ *  first visit answers it empty while the library scan is still running, and a kept empty ref
+ *  answered empty for the rest of the visit (lane 71740 A3). An empty history half is kept: the
+ *  refresh asks the server's delta from minute 0 for a held body with no plays (den-home). */
 export function settlePayloads(l: Payload, h: Payload): PayloadSettle {
-  const clearLib = l === null;
+  const clearLib = l === null || l.tracks.length === 0;
   const clearHist = h === null;
   const armRetry = clearLib || clearHist;
   // Nothing to match against — both failed, or a cold store answered `{tracks: []}` for both
   // (an empty set is truthy and rendered "No songs match" for the visit; audit 2026-08-19,
-  // T2.6). Queries go to the server.
+  // T2.6). Queries go to the server. playsKnown follows the history half here too (70924-1).
   if (!l?.tracks.length && !h?.tracks.length) {
-    return { status: "fallback", clearLib, clearHist, armRetry, build: false, playsKnown: true };
+    return { status: "fallback", clearLib, clearHist, armRetry, build: false, playsKnown: h !== null };
   }
   return { status: "memory", clearLib, clearHist, armRetry, build: true, playsKnown: h !== null };
 }

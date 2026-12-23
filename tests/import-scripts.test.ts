@@ -4,11 +4,11 @@
 // dump instead of one per inserted run) and the D2 importer's contract (lazyboy-review,
 // 2026-10-03).
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createClient } from "@libsql/client";
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type PlayRecord } from "@/lib/db";
 import { ownerStore, ownerUid } from "./owner-store";
 import { insertedRuns } from "../scripts/import-tail.mjs";
@@ -17,6 +17,8 @@ const owner = ownerStore();
 
 const DB = process.env.TURSO_DATABASE_URL!;
 const scratch = mkdtempSync(path.join(tmpdir(), "lazyboy-import-"));
+// Remove this file's temp dirs after its tests (finding 71003-1).
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const root = path.resolve(__dirname, "..");
 
 function run(script: string, ...args: string[]) {
@@ -121,7 +123,8 @@ describe("backfill-from-backstop (D3)", () => {
       await owner.recordPlays([play(id, t(hhmm))]);
     }
     await owner.rebuildHomePayload();
-  });
+    // 70496-3: 0.3-1.8 s alone and 5.3-10.2 s with three copies at once, at load 113-136 (70557), so 60 s, not the 10 s default.
+  }, 60_000);
 
   it("re-opens the neighbours on BOTH sides of EVERY inserted run, and nothing else", async () => {
     for (const hhmm of ["09:00", "10:00", "10:30", "11:00", "12:00", "12:30"]) {
@@ -159,7 +162,8 @@ describe("backfill-from-backstop (D3)", () => {
   });
 });
 
-describe("import-extended-history (D2)", () => {
+// The first case's exact 2026-07-05 list holds only before the track-row case inserts on that day, so the cases keep file order (70793-3).
+describe("import-extended-history (D2)", { shuffle: false }, () => {
   const D = "2026-07-05";
   const t = (hhmmss: string) => `${D}T${hhmmss}.000Z`;
   // Extended Streaming History rows: `ts` is the stream's END, second resolution.

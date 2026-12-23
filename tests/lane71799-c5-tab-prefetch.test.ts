@@ -5,7 +5,7 @@
 // at prefetch={false}; (2) a pointer resting on a tab, a finger touching it or focus reaching it sets that tab's link
 // (and, for Home, the mark) to prefetch={true}, the full route, and no other; (3) an arrow key's move pushes the next
 // tab and sets its neighbors to prefetch.
-// Harness: DenChrome called as a function with React's useEffect, useRef and useState stubbed (effects collected and
+// Harness: DenChrome called as a function with React's useEffect, useRef, useState and useCallback stubbed (effects collected and
 // run by hand, state in slots kept across renders), next/navigation, next/link, the now-playing parts and the UI kit
 // mocked, as tests/lane71799-c7-root-home.test.ts does.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -28,6 +28,7 @@ vi.mock("react", async (orig) => {
       H.effects.push(fn);
     },
     useRef: (init: unknown) => ({ current: init }),
+    useCallback: (fn: unknown) => fn,
     useState: (init: unknown) => {
       const k = H.si++;
       if (!(k in H.state)) H.state[k] = typeof init === "function" ? (init as () => unknown)() : init;
@@ -37,7 +38,7 @@ vi.mock("react", async (orig) => {
 });
 vi.mock("next/navigation", () => ({
   usePathname: () => H.path,
-  useRouter: () => ({ push: (h: string) => H.pushed.push(h), prefetch: (h: string) => H.prefetched.push(h) }),
+  useRouter: () => ({ push: (h: string) => H.pushed.push(h), replace: () => {}, prefetch: (h: string) => H.prefetched.push(h) }),
 }));
 vi.mock("next/link", () => ({ default: (p: unknown) => p }));
 vi.mock("../src/app/(app)/actions", () => ({ logout: async () => {} }));
@@ -54,8 +55,12 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 vi.mock("@/components/ui/button", () => ({ Button: () => null }));
 vi.mock("@/components/user-context", () => ({ useUid: () => "u-test" }));
 vi.mock("@/lib/search-cache", () => ({ clearStored: async () => {}, idbKV: async () => {} }));
-vi.mock("@/lib/user-storage", () => ({ clearThisBrowser: async () => {}, userStorageName: (u: string, p: string) => p + u }));
-vi.mock("@/lib/tab-reset", () => ({ announceTabReset: () => {} }));
+vi.mock("@/lib/user-storage", () => ({
+  clearThisBrowser: async () => {},
+  markLeaving: () => {},
+  userStorageName: (u: string, p: string) => p + u,
+}));
+vi.mock("@/lib/tab-reset", () => ({ announceTabReset: () => {}, isTabResetClick: () => false }));
 
 type Props = Record<string, unknown> & { children?: unknown; href?: string; prefetch?: unknown };
 function walk(node: unknown, out: Props[] = []): Props[] {
@@ -94,13 +99,22 @@ beforeEach(() => {
   H.prefetched = [];
   H.state = [];
   H.listeners = new Map();
+  const on = (t: string, fn: (e: unknown) => void) => H.listeners.set(t, [...(H.listeners.get(t) ?? []), fn]);
   vi.stubGlobal("window", {
-    addEventListener: (t: string, fn: (e: unknown) => void) => H.listeners.set(t, [...(H.listeners.get(t) ?? []), fn]),
+    addEventListener: on,
     removeEventListener: () => {},
+    // The address bar: since main's tab-nav (lib/tab-nav.ts) the chrome reads the route on screen from it at a press.
+    location: {
+      get pathname() {
+        return H.path;
+      },
+      search: "",
+      origin: "http://127.0.0.1:3000",
+    },
     scrollY: 0,
     innerWidth: 1200,
   });
-  vi.stubGlobal("document", { activeElement: null, querySelector: () => null });
+  vi.stubGlobal("document", { activeElement: null, querySelector: () => null, addEventListener: on, removeEventListener: () => {} });
 });
 
 afterEach(() => {

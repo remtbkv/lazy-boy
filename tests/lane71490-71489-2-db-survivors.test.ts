@@ -80,9 +80,7 @@ describe("71489-2 survivor 7: a clean empty tick does not recompute the all-time
     expect(ran.filter((s) => /\bFROM plays\b/.test(s))).toEqual([]);
   });
 
-  // [Lane 71601's port onto mu/deploy-p4a: an empty recordPlays sends no statement on this line (open.test.ts T8),
-  // so the control's tick is an unchanged harvest (tB re-sent), which reads the flag with its diff reads.]
-  it("(control) with alltime_dirty set, an unchanged tick recomputes and clears the flag", async () => {
+  it("(control) with alltime_dirty set, the same empty tick recomputes and clears the flag", async () => {
     await resetStore();
     await store.recordPlays([play("tA", "2026-11-10T10:00:00.000Z", 200_000)]);
     await store.recordPlays([play("tB", "2026-11-10T10:05:00.000Z", 180_000)]);
@@ -90,7 +88,7 @@ describe("71489-2 survivor 7: a clean empty tick does not recompute the all-time
     const o = JSON.parse(good!) as Record<string, number>;
     await sql("UPDATE meta SET value = ? WHERE key = 'alltime_stats'", [JSON.stringify({ ...o, durationMs: o.durationMs + 1000 })]);
     await sql("INSERT INTO meta (key, value) VALUES ('alltime_dirty', '1') ON CONFLICT(key) DO UPDATE SET value = '1'");
-    await store.recordPlays([play("tB", "2026-11-10T10:05:00.000Z", 180_000)]);
+    await store.recordPlays([]);
     expect(await meta("alltime_stats")).toBe(good);
     expect(await meta("alltime_dirty")).toBeNull();
   });

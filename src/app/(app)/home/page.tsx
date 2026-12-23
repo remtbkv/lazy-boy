@@ -1,15 +1,16 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { afterResponse } from "@/lib/after-response";
 import { auth } from "@/lib/auth";
 import { readCapture } from "@/lib/capture-read";
 import { forUser, type HomePayload, type UserStore } from "@/lib/db";
 import { requirePageUser } from "@/lib/require-user";
-import { tzOffsetMinutes } from "@/lib/tz";
+import { cookieTzOffsetMinutes, tzOffsetMinutes } from "@/lib/tz";
 import { DenHome } from "./den-home";
-import { RateLimitNotice } from "./rate-limit-notice";
-import { CaptureHealthNotice } from "./capture-health-notice";
+import { HomeNotices } from "./home-notices";
 import { DockLoader } from "./dock-loader";
 import { LockViewport } from "./lock-viewport";
+import { StableText } from "./stable-text";
 
 // Home. Reads the local store only
 // (zero Spotify API calls), so iterating on it can never touch a rate limit.
@@ -52,9 +53,13 @@ async function readHomeInline(store: UserStore): Promise<HomeData> {
   // Serial by necessity: which day to open depends on which days have plays.
   const initialDay = daily[0]?.day ?? todayLocal;
   const initialTracks = await store.getPlaysByDay(initialDay, tz);
-  void store.rebuildHomePayload().catch((e) => {
-    console.error("[home-payload] rebuild from render failed", e);
-  });
+  // In after(), not `void`: the rebuild's ledger rows (afterResponse, after its reads) came once
+  // the page was out and no after() queue held them, so they were lost (lane 71726).
+  afterResponse(() =>
+    store.rebuildHomePayload().catch((e) => {
+      console.error("[home-payload] rebuild from render failed", e);
+    }),
+  );
   return { daily, allTime, initialDay, initialTracks };
 }
 
@@ -81,14 +86,20 @@ export default async function HomePage() {
   // The history segments' manifest rides the page (multi-user PLAN §9.1, P3; lane 71486): one meta read beside the
   // payload's, so Home knows at mount which segments its browser copy lacks. A failed read never takes the page
   // down: Home then loads the single history body as before.
-  const [session, payload, capture, manifest] = await Promise.all([
+  // In the budget's economy and freeze a harvest only marks the payload stale, and this read rebuilds it before
+  // the page paints (db.ts getCurrentHomePayload, lane 71738 row 5); unmarked, it is the one stored read.
+  const [session, payload, capture, manifest, cookieTz] = await Promise.all([
     auth(),
-    store.getHomePayload().catch(() => null),
+    store.getCurrentHomePayload().catch(() => null),
     readCapture(user.uid).catch(() => null),
     store.getHistoryManifest().catch(() => null),
+    cookieTzOffsetMinutes(),
   ]);
   const cooldownUntil = capture?.rpCooldownUntil ?? 0;
   const captureHealth = capture?.health ?? null;
+  // The browser's offset for the times rendered here (7806-5): the cookie, else the offset the
+  // payload was built with, so no store read is added.
+  const tz = cookieTz ?? payload?.tzOffsetMinutes ?? 0;
   const name = session?.user?.name ?? "You";
   const { daily, allTime, initialDay, initialTracks } = payload ?? (await readHomeInline(store));
   const first = name.split(" ")[0] || name;
@@ -115,7 +126,7 @@ export default async function HomePage() {
               den-home-band: folds away in the phone search mode (den.css). */}
           <header className="den-home-band shrink-0">
             <h1 className="den-display text-4xl leading-tight tracking-tight sm:text-5xl">
-              {greeting}
+              <StableText text={greeting} />
             </h1>
           </header>
 
@@ -123,11 +134,15 @@ export default async function HomePage() {
             <DockLoader />
           </div>
 
-          {/* eslint-disable-next-line react-hooks/purity -- per-request clock read, like the greeting */}
-          <RateLimitNotice until={cooldownUntil > Date.now() ? cooldownUntil : 0} />
-          {/* While Spotify's cooldown holds, the line above already says why nothing is landing. */}
-          {/* eslint-disable-next-line react-hooks/purity -- per-request clock read, like the greeting */}
-          <CaptureHealthNotice health={cooldownUntil > Date.now() ? null : captureHealth} />
+          {/* The rate-limit line, else the capture line; each /api/sync reply moves them after this
+              render (home-notices.tsx). */}
+          <HomeNotices
+            status={{ health: captureHealth, rpCooldownUntil: cooldownUntil }}
+            // eslint-disable-next-line react-hooks/purity -- per-request clock read, like the greeting
+            renderedAt={Date.now()}
+            tz={tz}
+            admin={user.admin}
+          />
 
           <DenHome
             daily={daily}
@@ -135,6 +150,7 @@ export default async function HomePage() {
             initialDay={initialDay}
             initialTracks={initialTracks}
             manifest={manifest}
+            tz={tz}
           />
         </div>
       </main>

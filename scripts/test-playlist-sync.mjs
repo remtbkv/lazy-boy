@@ -111,7 +111,9 @@ const orphanScopedSql = (n) => `UPDATE plays AS p SET ctx_orphan = (${ORPHAN_PRE
     AND p.context_uri IN (${Array(n).fill("?").join(", ")})`;
 
 // ── the path under test, assembled from the imported decisions + the copied SQL ─────────
-async function storePlaylists(client, rows, meId) {
+async function storePlaylists(client, incoming, meId) {
+  const seen = new Set();
+  const rows = incoming.filter((r) => !seen.has(r.id) && !!seen.add(r.id));
   const now = new Date().toISOString();
   const cached = (await client.execute(PROBE_SQL)).rows.map((r) => ({ ...r }));
   const diff = diffPlaylistList(rows, cached);
@@ -158,10 +160,12 @@ async function storePlaylists(client, rows, meId) {
   const results = await client.batch(stmts, "write");
   const purgedIds = [...new Set(results[purgeAt].rows.map((r) => String(r.playlist_id)))];
   if (purgedIds.length > 0) {
-    await client.execute({
+    const res = await client.execute({
       sql: orphanScopedSql(purgedIds.length),
       args: purgedIds.map((id) => `spotify:playlist:${id}`),
     });
+    // db.ts recomputeOrphanFlags: a pass that flipped rows announces them with its own bump.
+    if (Number(res.rowsAffected) > 0) await client.execute({ sql: WRITE_SEQ_SQL, args: [] });
   }
   return { diff, purgedIds };
 }

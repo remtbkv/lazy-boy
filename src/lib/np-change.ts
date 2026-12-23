@@ -6,12 +6,17 @@
 // Clocks: the change happened p_new ms before Spotify sampled (the new song's own progress, a
 // duration on Spotify's side), and the sample lies inside the request, so
 //   latency ≤ p_new + (reply received − request sent) + (render − received),
-// every term on the browser's clock. Nothing subtracts a stamp from another machine's clock;
+// every term on the browser's clock. Premise: the new song played without a pause or seek from
+// the change to the sample. A pause (resumed by the sample) or a seek back on it leaves p_new
+// short by the pause or seek, so the value reads below the latency and the row is still filed
+// natural/skip/in-app (B current at 1,033,000, paused 10 s, sampled at 1,057,400: value 14,632
+// against 24,400, kind natural; finding 70923-3). One answer cannot tell this apart, and the
+// rows are left as they are (a still-paused answer is kind=paused, below). Nothing subtracts a stamp from another machine's clock;
 // `ts_delta` (the change estimate minus Spotify's playback-state `timestamp`) is a cross-check.
 
 type Answer = { track: { id: string }; isPlaying: boolean; progressMs: number; durationMs: number; timestamp?: number };
 
-export type NpChangeKind = "natural" | "skip" | "in-app" | "start" | "return";
+export type NpChangeKind = "natural" | "skip" | "in-app" | "start" | "return" | "paused";
 
 export type NpChange = {
   /** The bound, ms. */
@@ -20,8 +25,9 @@ export type NpChange = {
   pNew: number;
   rtt: number;
   render: number;
-  /** How long after the change the last answer still showing the old song landed (0 = none):
-   *  Spotify's lag, not ours. */
+  /** How long after the change estimate (receivedAt − p_new) the last answer still showing the
+   *  old song landed: Spotify's lag, not ours. The estimate runs late by the new reply's leg, so
+   *  this is a lower bound on that lag (0 = none seen beyond the reply's leg; finding 70923-2). */
   lagHint: number;
   tsDelta?: number;
 };
@@ -62,8 +68,13 @@ export function npChange(i: {
   const changeAt = i.receivedAt - pNew;
   let kind: NpChangeKind;
   if (away(i.hiddenAt, i.visibleAt, i.shownAt)) kind = "return";
+  // A new song answered paused stopped counting progress, so p_new no longer reaches back to the
+  // change and the value is no bound (finding 70146-8). NOW_PLAYING_2S §4.1: an estimate gone
+  // wrong is excluded from the bound and counted, so it is filed apart as kind=paused.
+  else if (next.isPlaying === false) kind = "paused";
   else if (!shown || !shown.isPlaying) kind = "start";
-  else if (i.inAppAt !== null && i.receivedAt - i.inAppAt < IN_APP_MS) kind = "in-app";
+  // A click after the change estimate cannot be what caused it (finding 70923-1).
+  else if (i.inAppAt !== null && i.inAppAt <= changeAt && i.receivedAt - i.inAppAt < IN_APP_MS) kind = "in-app";
   else {
     const leftAtChange = shown.durationMs - (shown.progressMs + (changeAt - i.shownAt));
     kind = shown.durationMs > 0 && leftAtChange <= NATURAL_SLACK_MS ? "natural" : "skip";

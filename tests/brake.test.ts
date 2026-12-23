@@ -35,13 +35,18 @@ describe("the share and the modes", () => {
 
   it("track-change harvests until a user reaches their share, then 15-minute batches for them alone", () => {
     expect(brakeMode({ mine: 212, total: 300, users: 2, on: true })).toBe("normal");
-    expect(brakeMode({ mine: 213, total: 300, users: 2, on: true })).toBe("share");
+    // Lane 71731: under the pool bar (85% of 426) a user past their share is not slowed either.
+    expect(brakeMode({ mine: 213, total: 300, users: 2, on: true })).toBe("normal");
+    expect(brakeMode({ mine: 213, total: 363, users: 2, on: true })).toBe("share");
     // The other user, under their share, is not slowed by the first one's day.
     expect(brakeMode({ mine: 87, total: 300, users: 2, on: true })).toBe("normal");
+    expect(brakeMode({ mine: 150, total: 363, users: 2, on: true })).toBe("normal");
   });
 
   it("30-minute batches for everyone once the app's total reaches 426", () => {
-    expect(brakeMode({ mine: 10, total: 425, users: 5, on: true })).toBe("normal");
+    // Lane 71731: one call short of 426 the share cap has fallen to 1.3, so 10 is "share", not "all".
+    expect(brakeMode({ mine: 10, total: 425, users: 5, on: true })).toBe("share");
+    expect(brakeMode({ mine: 1, total: 425, users: 5, on: true })).toBe("normal");
     expect(brakeMode({ mine: 10, total: 426, users: 5, on: true })).toBe("all");
     expect(brakeMode({ mine: 400, total: 426, users: 2, on: true })).toBe("all");
     expect(brakeMode({ mine: 426, total: 426, users: 1, on: true })).toBe("all");
@@ -62,15 +67,17 @@ describe("the share and the modes", () => {
   });
 });
 
-describe("completeness, the tail, its retry and the backstop fire in every mode (§7.5 item 5)", () => {
+describe("completeness and the backstop fire in every mode; the tail, its retry and opening the app in share (§7.5 item 5)", () => {
   const now = Date.UTC(2026, 9, 16, 20, 0);
   for (const brake of ["share", "all"] as const) {
     it(`in ${brake}`, () => {
       expect(decideHarvest({ brake, now, probe: state0({ changes: 25 }), lastHarvestAt: now - 60_000 })).toBe("completeness");
-      expect(decideHarvest({ brake, now, probe: state0({ tail: true }), lastHarvestAt: now - 60_000 })).toBe("tail");
-      expect(decideHarvest({ brake, now, probe: state0({ retryAt: now }), lastHarvestAt: now - 5 * 60_000 })).toBe("tail-retry");
       expect(decideHarvest({ brake, now, probe: state0(), lastHarvestAt: now - 3_600_000 })).toBe("backstop");
-      expect(decideHarvest({ brake, now, probe: state0({ changes: 1 }), lastHarvestAt: now - 2 * 60_000, openApp: true })).toBe("open-app");
+      // In all, these three wait for the 30-minute batch (lane 71750, 71735 row 1).
+      const held = brake === "all";
+      expect(decideHarvest({ brake, now, probe: state0({ tail: true }), lastHarvestAt: now - 60_000 })).toBe(held ? null : "tail");
+      expect(decideHarvest({ brake, now, probe: state0({ retryAt: now }), lastHarvestAt: now - 5 * 60_000 })).toBe(held ? null : "tail-retry");
+      expect(decideHarvest({ brake, now, probe: state0({ changes: 1 }), lastHarvestAt: now - 2 * 60_000, openApp: true })).toBe(held ? null : "open-app");
     });
   }
 });

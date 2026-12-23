@@ -7,6 +7,8 @@ drops. Method: seven evidence-only collectors (banned from verdicts) inventoried
 invariant in their subsystem with quoted code; every finding below was adjudicated centrally,
 and items marked CONFIRMED were re-verified against the source by the judge. Nothing here has
 been fixed yet — this is the review list.
+[Dec 11, 2026: superseded by the Outcome and Wave-3 addenda below: wave 1 (`50fb542`) fixed all Tier-1 items and
+~15 Tier-2 items, waves 2 and 3 fixed more, and that addendum's "Still open" list names what was left.]
 
 Verdicts: **CONFIRMED** (judge re-read the code), **LIKELY** (collector trace sound, quoted
 code checks out, not independently re-executed), **REVIEW** (works as coded; whether it's the

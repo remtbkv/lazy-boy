@@ -1,21 +1,25 @@
 # Draft — outstanding work
 
-Parked items for the `/draft` redesign. Desktop is the active surface; these are not started.
+Parked items from the `/draft` redesign (the draft became the app in `8ea32b7`; the `/draft`
+route was removed in `045d4a1`). Desktop is the active surface. Item 1 is done, item 2
+declined, item 3 not started.
 
 ## 1. Mobile pass (DONE 2026-08-12 — landed differently than sketched)
 
 Shipped as its own round, per Rem's phone feedback rather than this list: the bottom tab
 bar was **removed** (one top bar, panda = Home, avatar in the corner) instead of
-reconciled with the island; the whole skin runs at 75% root scale on phones (den.css);
-the day strip became fixed portrait cards with All-time inline and a grabbable scrubber;
+reconciled with the island; the whole skin runs at 85% root scale on phones (den.css; first
+75%, raised when it read as too small); the day strip became fixed portrait cards with All-time inline and a grabbable scrubber;
 the dock is one row of five; the header and island hide on scroll-down / return on
 scroll-up. Verified at 390×844 in Playwright (overflow 0 on every page).
 
 ## 2. Row windowing (declined, on purpose — revisit only if it actually costs)
 
 Rem asked to load only the first X song rows and background-load the rest. Not done: the
-day's play query measures ~17ms, and the slow first paint was the *blocking* page structure
-(no `loading.tsx`, no Suspense boundary), which is fixed. Windowing would also break
+day's play query measured ~17ms when Home ran one (the day list is now grouped in the browser
+from the history payload), and the slow first paint was the *blocking* page structure (no
+`loading.tsx`), fixed by Home's `loading.tsx` skeleton; Home deliberately has no inner
+Suspense boundary (home/page.tsx). Windowing would also break
 client-side sorting until the tail arrived. Revisit only if a day's row count ever gets big
 enough to measure.
 
@@ -27,8 +31,8 @@ they see what you're playing. It's just not playing on my device."* Not urgent; 
 test more before we act.
 
 What we log now, and why this is the gap:
-- **Now-playing** comes from `GET /me/player/currently-playing` (see `resources.ts` →
-  `nowPlaying`). That endpoint reports the account's ACTIVE playback session. In a Jam hosted
+- **Now-playing** comes from `GET /me/player` (`resources.ts` → `currentlyPlaying`, one
+  call since `95d62c0`). That endpoint reports the account's ACTIVE playback session. In a Jam hosted
   by someone else, or when the sound is coming out of a device you're not the active
   controller of, `/me/player` can return 204/empty for you — so we show nothing.
 - **History** comes from `GET /me/player/recently-played`. This is per-account and *usually*
@@ -43,7 +47,7 @@ my listening even when it's on someone else's device" may not be reachable at al
 sanctioned APIs.
 
 To test before building anything:
-1. Start a Jam on another device, watch whether `/me/player/currently-playing` returns the
+1. Start a Jam on another device, watch whether `/me/player` returns the
    track for OUR account or 204. Quick probe: hit `/api/now-playing` while the Jam plays.
 2. Check whether those Jam tracks show up in `/me/player/recently-played` afterward (that
    alone would fix history even if live now-playing can't see it).

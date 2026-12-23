@@ -24,21 +24,26 @@ type Track = { id: string; artist: string; title: string; uri: string }
 ## Implemented features
 
 ### 1. List playlists
-Get the user's playlists, sorted by name (case-insensitive). Optionally filter to
-"only mine" (owner == current user). Endpoint: `GET /v1/me/playlists` (paginated).
+The Playlists page lists the user's playlists from the store (filled by the library sync from
+`GET /v1/me/playlists`, paged 50 at a time), in Spotify's own library order ("Recents"), with
+Name and Songs sorts and a name filter.
 
 ### 2. View playlist
-Show a playlist's tracks with album art, title, artists. `GET /v1/playlists/{id}` +
-paginate `tracks`.
+Show a playlist's tracks with album art, title, artists. Tracks come from the store when the
+playlist is cached; otherwise `GET /v1/playlists/{id}` + paginate `GET /v1/playlists/{id}/items`
+(the old `/tracks` path answers 403; GOTCHAS → Spotify Web API).
 
 ### 3. Merge playlists  →  `mergePlaylists(sources)`
 Create one new private playlist from N sources, concatenated **in order**, with duplicates
-removed by `(artist, title)`. First occurrence wins. New playlist name = `"A + B + C"`.
+removed by `(artist, title)`. First occurrence wins. New playlist name = `"A + B + C"`,
+cut to its first 100 characters (the create's clamp); the toast and /playlists show that cut name,
+the one Spotify stores.
+A second Merge of the same playlists while one runs (another click, tab or device) answers `A merge of these playlists is already running.` before any Spotify call (`withActionLock` in actions.ts, finding 7898-2).
 Reference: `PlaylistManager.merge_playlists`.
 
-### 4. Clean playlist  →  `cleanPlaylist(target, library)`  [LONG-RUNNING]
+### 4. Clean playlist  →  `startCleanAction` (`cleanPhase1` + `reconcileClean`, src/lib/clean/run.ts)  [LONG-RUNNING]
 Create `"Cleaned: {name}"` containing the target's tracks **minus any track already saved
-elsewhere** in the user's library (liked songs + all the user's other playlists).
+elsewhere** in the user's library (Liked Songs + every other playlist you own; followed playlists do not count).
 - "Already saved" = `(artist, title)` present in the union of the rest of the library.
 - **Other `Cleaned: …` playlists count as library** — they're real playlists you listen to,
   so a song kept in an earlier clean is purged from later ones (first clean wins, so the
@@ -47,34 +52,49 @@ elsewhere** in the user's library (liked songs + all the user's other playlists)
   keeps (counting it would make the reconcile pass empty the playlist). Backups
   (`Dupes removed from: …`) are discard piles and never count. See `db.getLibraryTracks`.
 - Removed tracks can optionally be backed up to `"Dupes removed from: {name}"`.
-- This scans the entire library, so it runs as a **background task** with progress
-  (processed / total) polled by the client. See `src/lib/tasks/`.
+- Phase 1 runs inside the action against the synced library index (instant on a warm index;
+  a never-synced store is scanned first) and creates the playlists. Phase 2 runs as a
+  background task (`src/lib/tasks/`): it rescans the library and the target from Spotify and
+  reconciles the cleaned playlist and its backup to the fresh result. The client shows a
+  "Tidying up…" pill while it runs and speaks only if the reconcile changed something
+  (`CleanProgressWatcher`).
+- When nothing would be removed and the target holds no song twice, no playlist is created and
+  Phase 2 does not run; the action answers that the playlist is unique (`unique: true`, run.ts).
 Reference: `PlaylistManager.clean_out_playlist`.
 
 ### 5. Save queue  →  `saveQueue()`  [PLAYBACK, PREMIUM]
-Persist the user's current playback queue to a `"Saved queue"` playlist. Spotify exposes the
-queue read via `GET /v1/me/player/queue` (the prototype predates this and walked the queue by
-skipping tracks — we use the real endpoint). Captures up to 100 items. Requires an active
-device and Premium. Reference: `PlaylistManager.save_queue`.
+Persist the user's current playback queue to a new playlist named `"Saved queue — <date, time>"`, one per save. Spotify's
+`GET /v1/me/player/queue` answers 403 for many apps, so we walk the queue by skipping tracks, as
+the prototype did: mute (when the device allows it), queue a sentinel track and then the current
+track, skip forward collecting each song until the sentinel is followed by the re-queued current
+track, then restore the position and volume (`saveQueue` in service.ts). Walks at most 106 queue
+entries (the loop runs while its step count is at most `MAX + 5`, `MAX` = 100), so a save holds up
+to 106 songs; a longer queue is cut there. Requires an active device and Premium. Reference: `PlaylistManager.save_queue`.
+Podcast episodes and local files in the queue are skipped over and not saved; the walk carries
+on to the end of the queue (finding 7909-1, lane 8315).
+A second Save queue while one walks answers `Save queue is already running.`: one account has one device queue (finding 7898-2).
 
-### 6. Liked songs as playlist  →  `syncLikedToPlaylist()`
-Maintain a `"Liked songs as playlist"` playlist that exactly mirrors the user's liked songs.
-Replaces the playlist's items with the current liked set. Reference: `liked_songs_as_playlist`.
+### 7a. Friends (branch `feat/friends`, docs/FRIENDS.md)
+Compare libraries or one playlist each with a linked friend (only you, only them, both; any of the
+three saved as a new playlist on your account), and queue a song for a friend from a track's menu.
+Both people's data comes from their own stores (src/lib/friends/cross.ts), so the development-mode
+403 below does not arise. The spec is the contract.
 
-### 7. Compare another user's playlists  →  `comparePlaylists(theirs, mine)`  [HIGH PRIORITY]
+### 7. Compare another user's playlists  →  `Service.compareUser(userId)`  [HIGH PRIORITY]
+Not wired to the UI: `Service.compareUser` exists and is unit-shaped, but no page or action calls
+it; the Friends page lists "Compare libraries" as coming. Spotify's development mode answers 403
+for another user's data (ROADMAP's BLOCKER note).
 Given another user's public profile, for each of their playlists split tracks into:
 - **Unsaved** — `(artist, title)` not in my library.
 - **Saved** — already in my library.
 Lets me save the "unsaved" set as a new playlist (song diff). Read-only on their account.
 Reference: prototype's compare/unique/similar views + `load_playlist_from_profile`.
 
-### 8. Find duplicates  →  `findDuplicates(tracks)`
-Within a single playlist, list tracks whose `(artist, title)` appears more than once.
+### 8. Find duplicates  →  `duplicatePositions(tracks)`
+The playlist page badges every copy after the first of a song whose `(artist, title)` repeats in
+that playlist; removing a badged row removes that one copy (`removeFromPlaylistAction`,
+`reinsertPositions`).
 Reference: `check_playlist_for_duplicates`.
-
-### 9. Remove songs  →  `removeTracks(playlist, ids)`
-Create a new playlist = the original minus a given set of track ids. Reference:
-`remove_songs_from_playlist`.
 
 ### 10. Subtract playlists  →  `subtractPreviewAction(base, others)`
 Set difference between the user's own playlists, as a quick action. Pick a **base**
@@ -82,10 +102,21 @@ playlist and one or more playlists to subtract; the base's tracks split into:
 - **Unique** — `(artist, title)` in no subtracted playlist (`subtract`).
 - **Shared** — also present in a subtracted playlist (`intersect`), each tagged with the
   first subtracted playlist that contains it.
-From the preview: save the unique set as a new playlist named `"A − B − C"`
+From the preview: save the unique set as a new playlist named `"A minus B + C"`, cut to its first 100 characters (the create's clamp)
 (`createFromUris`). Reads the synced index — instant, and as fresh as the last library
-sync, like Clean's phase 1; the preview recomputes live (debounced) as the selection
-changes.
+sync, like Clean's phase 1 — and reads a pick the sync never cached (a followed playlist) live
+from Spotify, where another account's playlist shows `FORBIDDEN_PLAYLIST` in development mode.
+The preview is computed once, when Subtract is pressed, and the result replaces the picker in the
+same sheet; the rows and Clear are held while it runs, so the answer and the saved name carry the
+picks it was asked for (finding 70405-1).
+A second save of the same diff while one runs answers `A save of this comparison is already running.` (`saveCompareDiffAction`, finding 7898-2).
+
+### Removed: Liked songs as playlist; Remove songs → new playlist
+These were sections 6 and 9 (finding 70491-8). The Liked Songs mirror was built and removed on
+request in `cec79c2` (restore kit: `docs/archive/sync-liked.md`; the Liked Songs index Clean
+reads stays). Remove-songs-to-a-new-playlist was never wired to a UI and was deleted as dead code
+(ROADMAP Phase 1). Removing one track in place is the track menu's Remove from playlist
+(`removeFromPlaylistAction`).
 
 ## Listen-history quick actions (added after the port)
 
@@ -94,8 +125,8 @@ Stats/sync internals live in [ARCHITECTURE](ARCHITECTURE.md) and [GOTCHAS](GOTCH
 
 ### Library search  →  the two search payloads + `SearchIsland`
 The bottom search pill on Home searches your **library** — every song in a playlist, in Liked
-Songs, or in the listen history — by title or artist; the client groups the matches per song or
-per artist behind the songs/artists switch. DB-only — it never calls Spotify, and album art is
+Songs, or in the listen history — by title in Songs mode, by artist in Artists mode (the
+songs/artists switch); Artists mode folds every song by a matching artist into one row. DB-only — it never calls Spotify, and album art is
 the URL already stored on the track row, so typing can't cost API calls or hit a rate limit.
 
 **Matching runs in the browser, over two payloads** (db.ts, "The client-side search payloads"),
@@ -104,11 +135,24 @@ network. It used to run `LIKE '%q%'` over the whole history per keystroke — 1,
 against the primary.
 - `/api/search/library` — every track in a playlist or in Liked Songs as
   `[name, artist, image, album, playlists]` (13,464 songs, 577 KB gzipped). This is the half
-  that makes a never-played song findable. It changes only when a playlist does, so a repeat
-  visit revalidates it in a 304 with no body.
+  that makes a never-played song findable. Its version moves only when the library does (a playlist,
+  which tracks it holds or their order, Liked Songs, or a re-page's refresh of a track's fields;
+  not an artwork-only playlist update; `meta.library_seq`), so a repeat visit revalidates it in a
+  304 with no body; its ETag also carries the UTC day, so the first visit of a new UTC day
+  downloads it again; that is how a track's fields refreshed by a listen-history sync (db.ts
+  `recordPlays`, no `library_seq` bump) reach it, up to ~72h late for a visitor who opens Home
+  every UTC day and 24 h later for each day away (the server entry's 24 h `revalidate`, then the
+  stale body Next serves once (again at each later read until a refresh succeeds) after it lapses
+  while it refreshes, which the browser holds to the end of that UTC day).
 - `/api/search/history` — every played song plus every individual play as
-  `[track, minute, source]` (2,959 songs, 7,050 plays, 168 KB gzipped). Its version is the
-  write marker, so it is re-fetched after any listening — which is why it is the small half.
+  `[track, minute, source]` (2,959 songs, 7,050 plays, 168 KB gzipped); a catalog (backfill)
+  play carries a fourth slot, `1`, which an unscoped search ignores and Home's day lists skip, as
+  does a search scoped to a picked day (its per-day count); Home's All time list, grouped out of
+  the same payload (`buildAllTime`, home/memory-rows.ts), counts it as `readAllTimePlays` does
+  and takes a song's source from its latest non-catalog play (else its latest
+  play). Its version is the
+  slow marker (`slow_seq_pub`, write_seq published at most every 10 minutes), so it is
+  re-fetched after listening, and a new play reaches the payload up to 10 minutes late.
 
 The two are merged on the song's **identity**, `lower(artist) + lower(name)`, not on the track
 id: Spotify hands the same song a different id in a playlist than in recently-played, so an id
@@ -127,16 +171,18 @@ dropped count shown under the list.
 While the payloads are still loading (or if both failed) `searchPlaysAction` answers instead, so
 the box is never dead — it just answers over the history alone.
 
-(The older **Find** panel — "which playlists contain this song" — and its `/api/find*` routes
-and FTS5 trigram index were removed in `045d4a1`. The library payload answers the same question
+(The older **Find** panel — "which playlists contain this song" — was deleted in `b96a2ff`, and its
+`/api/find*` routes and FTS5 trigram index in `045d4a1`. The library payload answers the same question
 inside a search result's expansion, without an index to maintain.)
 
 ### Resume  →  `resumePlaylistAction`  [PLAYBACK, PREMIUM]
 "Pick up where you left off" in a playlist, assuming in-order (non-shuffled) listening:
 - Scope the playlist's plays to the **most recent session** (a >3 h gap starts a new session),
   so an older, deeper run can't push the resume point past where you actually stopped.
-- Within that session, take the end of the **longest in-order run** (small skips tolerated), so
-  one accidental deep tap doesn't skip you ahead.
+- Within that session, group the played positions into runs (a gap of up to 10 positions stays
+  one run) and take the end of the run holding the most recent play, so a deliberate jump of two
+  or more songs wins; when that run is a single song (one stray tap), take the end of the longest
+  run instead. When every run in the session is a single song, the newest play wins.
 - Resume at the next track; if the run already reached the end, start from the top.
 - Match plays to playlist positions by id, then fall back to **`(name, artist)`** — Spotify
   hands the same song different ids in a playlist vs. recently-played (see [GOTCHAS → Spotify
@@ -149,18 +195,22 @@ All operate on `Track[]` and return `Track[]` / ids — no I/O:
 
 - `dedupeByKey(tracks)` — keep first occurrence per `(artist, title)`.
 - `mergeUnique(lists)` — concat in order, then `dedupeByKey`.
-- `subtract(tracks, others)` — tracks whose key is NOT in `others`' key set.
-- `intersect(tracks, others)` — tracks whose key IS in `others`' key set.
-- `findDuplicateKeys(tracks)` — keys (and the extra occurrences) appearing >1 time.
-- `keyOf(track)` — `` `${artist.toLowerCase()}\x00${title.toLowerCase()}` ``.
+- `subtract(tracks, others)` — `tracks`, deduped by key, minus every key in `others`.
+- `intersect(tracks, others)` — `tracks`, deduped by key, keeping only keys in `others`.
+- `findDuplicates(tracks)` — every track after the first that shares a key with an earlier one.
+- `duplicatePositions(tracks)` — the positions of those later copies (the playlist page's badges).
+- `reinsertPositions(uris, uri, position)` — where the other copies of a uri go back after
+  Spotify's DELETE removed them all.
+- `keyOf(track)` — `` `${a.length}:${a}\x00${title.toLowerCase()}` `` with
+  `a = artist.toLowerCase()`; the length prefix keeps the key injective.
 
 Keeping these pure makes the whole app testable without hitting Spotify.
 
 ## Rate limiting (must respect)
 
 The prototype hit "mysterious rate limits". The client layer (`src/lib/spotify/client.ts`)
-handles 429 by reading the `Retry-After` header and backing off, and batches writes
-(add/replace items) in chunks of 100. Don't issue unbatched bulk calls.
+handles 429 by reading the `Retry-After` header and backing off; `resources.ts` batches writes
+(add, replace and remove items) in chunks of 100. Don't issue unbatched bulk calls.
 
 ---
 

@@ -97,9 +97,21 @@ describe("S2: a Uid is minted in one place", () => {
   // forUserAt names the database as well as the user: only what read the users row may call it,
   // with the db_name it read: Phase 2's identity read and adminStore (identity-read.ts), and
   // Phase 3's tick, which opens each claimed user's store at the db_name the claim read from the
-  // users row that leased them (src/lib/sync/tick-deps.ts). The tests do too.
-  it("forUserAt is imported only by the identity read and the tick's store lookup", () => {
-    expect(importersOf("forUserAt").sort()).toEqual(["src/lib/identity-read.ts", "src/lib/sync/tick-deps.ts"]);
+  // users row that leased them (src/lib/sync/tick-deps.ts). The tests do too. Friends
+  // (docs/FRIENDS.md §4): src/lib/friends/cross.ts, at the db_name linkedFriend read, after the
+  // link check in the same request.
+  it("forUserAt is imported only by the identity read, the tick's store lookup and the friends gate", () => {
+    expect(importersOf("forUserAt").sort()).toEqual([
+      "src/lib/friends/cross.ts",
+      "src/lib/identity-read.ts",
+      "src/lib/sync/tick-deps.ts",
+    ]);
+  });
+
+  // A friend's token is read only by the friends gate's immediate send, which never refreshes it.
+  it("freshStoredAccessToken and linkedFriend are imported only by the friends gate", () => {
+    expect(importersOf("freshStoredAccessToken")).toEqual(["src/lib/friends/cross.ts"]);
+    expect(importersOf("linkedFriend")).toEqual(["src/lib/friends/cross.ts"]);
   });
 
 });
@@ -149,11 +161,14 @@ describe("S3: db.ts exports no per-user function", () => {
     "payloadTzOffset",
     "pruneApiLog",
     "pruneClientMetrics",
+    "readApiLogWindow",
     "readBudgetDay",
+    "readDbReadings",
     "readLedger",
     "readMeter",
     "recordBudgetDay",
     "recordClientMetrics",
+    "recordDbReadings",
     "setBudgetMode",
   ];
 
@@ -198,6 +213,7 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "acquireAppLock (function)",
     "appDatabaseUrl (function)",
     "bindAdminAccount (function)",
+    "deleteAppMeta (function)",
     "deleteTokens (function)",
     "deleteTokensIfUnchanged (function)",
     "ensureAppSchema (function)",
@@ -222,18 +238,23 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "Release (type)",
     "TICK_STATEMENT_TIMEOUT_MS (const)",
     "claimDueUsers (function)",
+    // The client kick's hold on the cron's rescan slot (lane 71750, 71735 row 7): one user's
+    // sync_state row, scheduling only, like claimRescan.
+    "claimKickRescan (function)",
     "claimRescan (function)",
     "claimUser (function)",
+    // Lane 71720: one uid's deletion-stalled events, on that uid's own sign-in from revoked.
+    "clearDeletionStalled (function)",
     "countRpCall (function)",
     "extendCooldown (function)",
-    "finishGrantConfirm (function)",
     "grantFailuresSince (function)",
     "oneAttemptFetch (function)",
     "readOwnerAlarm (function)",
     "releaseLease (function)",
     "scheduleRescan (function)",
+    // The open tab's stamp on its own sync_state row (lane 71805): scheduling only, like stampTick.
+    "stampTab (function)",
     "stampTick (function)",
-    "startGrantConfirm (function)",
     // Phase 4a, sign-up. Cross-user by design: createJoinRequest (no uid: a stranger's insert,
     // bounded in SQL), requestForJoinToken (the join link), claimInvite (binds the signing-in
     // account to the invite its request cookie names, once); join-request.test.ts, t9-claim.test.ts.
@@ -250,24 +271,94 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "requestState (function)",
     // /join's counter: a count of held places, no row (join-request.test.ts).
     "seatsHeld (function)",
+    // The approver (lane 71775), behind APPROVER_SECRET. Cross-user by design: each takes a request
+    // id or a state and answers only a request's own columns, or reserves and finishes an
+    // approval as invite.mjs --approve does (lane71775-approver-api.test.ts).
+    "ApproverRequest (type)",
+    "RequestMove (type)",
+    "finishApproval (function)",
+    "listRequests (function)",
+    "moveRequest (function)",
+    "readApproval (function)",
+    "reserveApproval (function)",
+    // The tick's count of open join requests (lane 71796, A3): two numbers, no request's columns
+    // (lane71796-tick-counts.test.ts).
+    "countOpenRequests (function)",
+    // The admin page's join link (lane 71796, A6): one request's join_hash, by its id, only while
+    // approved and unclaimed (lane71796-admin-requests.test.ts).
+    "setJoinHash (function)",
     // The deletion job's runner: only deletion.ts's listed statements (t11-deletion.test.ts).
     "execDeletionStatements (function)",
     // Log out: one user's epoch and token row, by the gate's uid (logout-disconnect.test.ts).
     "endSessionsAndCapture (function)",
-    // invalid_grant (§5.4): the request path's stop-and-keep, steps 3-5's read, the revocation;
+    // invalid_grant (§5.4): the stop, steps 3-5 at the failure (decideDeadGrant, stopDeadGrant; lane 71808), the read, the revocation;
     // each takes one uid (t14-invalid-grant.test.ts).
+    "decideDeadGrant (function)",
+    // Log out's verdict for a grant already dead (Rem, Dec 19, 4:40 AM; land 71758).
+    "decideDeadGrantAtLogOut (function)",
     "markGrantDead (function)",
     "markRevoked (function)",
     "readGrantCase (function)",
+    "stopDeadGrant (function)",
     // The daily chores (§7.11): uids and times for the deletion job, and the sweeps (daily-4a.test.ts).
     "DailyCandidates (type)",
     "dailyCandidates (function)",
     "dailySweeps (function)",
+    // The per-user daily chores' list: every leasable uid and its database name (lane 71754).
+    "activeUserDbs (function)",
     // The health check (§7.10): counts by code and state, and its red-verdict record (health-4a.test.ts).
     "readHealth (function)",
     "recordHealthRed (function)",
     // The planted probe's reply: one uid's count of one code (planted-probe.test.ts).
     "countEvents (function)",
+    // A token-key rotation (§5.3, 71736 F5). Cross-user by design: countTokenBlobsByKey (key ids
+    // and counts, no blob) and tokenUidsOffKey (uids only) take no uid; rekeyTokensIfUnchanged
+    // writes one uid's row, only over the blob read (lane71765-f5-token-key-rotation.test.ts).
+    "countTokenBlobsByKey (function)",
+    "rekeyTokensIfUnchanged (function)",
+    "tokenUidsOffKey (function)",
+    // The budget's daily reading per database: uids and database names, no data (lane71767-db-reading.test.ts).
+    "usageDatabases (function)",
+    // The tick worker's lease (lane 71797, lane71797-lease.test.ts): which asked uids the claim's
+    // rule leases, minted from their users rows; and the lease's log, uids and times only.
+    "leasableUids (function)",
+    "recordLeases (function)",
+    // Friends (docs/FRIENDS.md). Each takes the acting user's uid and touches only rows of pairs
+    // that include it; linkedFriend is THE cross-user gate (linked, both active, SIGNUPS=invite)
+    // and only src/lib/friends/cross.ts calls it with intent to open the friend's database. The
+    // delivery trio (heldFriendSongs, claimFriendSong, settleFriendSong) is the receiver's own
+    // step; friendSweeps takes no uid and deletes or drops only (friends-cross.test.ts,
+    // friends-queue.test.ts). takeFriendRead counts reads of one uid's database (a number, no
+    // data) for the per-friend cap; EMPTY_FRIENDS_VIEW is what every page gets under SIGNUPS=owner.
+    "AcceptResult (type)",
+    "EMPTY_FRIENDS_VIEW (const)",
+    "EnqueueRefusal (type)",
+    "FRIEND_ACCEPT_TRIES (const)",
+    "FRIEND_READS_PER_DAY (const)",
+    "takeFriendRead (function)",
+    "FRIEND_CAP (const)",
+    "FRIEND_PENDING_TTL_MS (const)",
+    "FRIEND_SEND_LIMITS (const)",
+    "FRIEND_SONG_TTL_MS (const)",
+    "FriendLinkView (type)",
+    "FriendsView (type)",
+    "ReceivedSong (type)",
+    "RedeemResult (type)",
+    "SentSong (type)",
+    "acceptFriend (function)",
+    "claimFriendSong (function)",
+    "enqueueFriendSong (function)",
+    "friendSweeps (function)",
+    "heldFriendSongs (function)",
+    "linkedFriend (function)",
+    "linkedFriends (function)",
+    "readFriendsView (function)",
+    "redeemFriendCode (function)",
+    "removeFriend (function)",
+    "setDoNotDisturb (function)",
+    "setFriendCode (function)",
+    "settleFriendSong (function)",
+    "stampFriendRead (function)",
   ];
 
   it("lists every export", () => {
@@ -302,6 +393,8 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/user-cache.ts: names": "wrapper names, process-wide on purpose: no user data",
     "src/lib/app-db.ts: g": "the one app-database client, keyed by its URL: global by meaning, holds no user data",
     "src/lib/token-keys.ts: verdict": "the key check's verdict for the configured keys and database: per deployment, no user data",
+    "src/lib/auth.ts: identityOfToken":
+      "WeakMap keyed by the one JWT object an auth() call decoded: its own jwt callback's identity read, for its own session callback; dropped with the object (lane 71786 F3)",
     "src/lib/playlists-sync.ts: currentSync": "Map<Uid, task id>",
     "src/lib/user-bucket.ts: windows": "per (limit name, uid) call counts, one window each (user-bucket.test.ts)",
     "src/lib/now-playing-memo.ts: memo": "Map<Uid, last 200 answer>, about 5 s each (now-playing-memo.test.ts)",
@@ -313,10 +406,14 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/app/(app)/use-search-mode.ts: lastKbHeight": BROWSER,
     "src/components/now-playing-context.tsx: markedNowPlayingReady": BROWSER,
     "src/components/now-playing-context.tsx: npChangeSeq": BROWSER,
+    "src/components/playlist-tracks-sync.tsx: inFlight": BROWSER,
     "src/components/playlist-tracks-sync.tsx: lastAttempt": BROWSER,
     "src/components/playlists-sync.tsx: inFlight": BROWSER,
     "src/components/playlists-sync.tsx: lastAttempt": BROWSER,
     "src/components/playlists-sync.tsx: watching": BROWSER,
+    // The tab's one SyncLoop with the uid it posts for; a uid change stops it and starts another.
+    "src/components/sync-on-load.tsx: tab": BROWSER,
+    "src/lib/user-storage.ts: leavingUntil": `${BROWSER}; this tab's own Log out or Disconnect window (lane 71786 F4)`,
     "src/lib/metrics-client.ts: buffer": BROWSER,
     "src/lib/metrics-client.ts: errorsRecorded": BROWSER,
     "src/lib/metrics-client.ts: loadPage": BROWSER,
@@ -334,6 +431,8 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/history-days.ts: latestMemo": "WeakMap keyed by a history payload's plays array, checked against its tracks array",
     // Set by the sign-out form for the rest of that page load; signing in again is a navigation.
     "src/lib/search-cache.ts: ended": BROWSER,
+    // Set by clearThisBrowser (sign-out, the signed-out 401, another user's sign-in) for the rest of that page load.
+    "src/lib/user-storage.ts: cleared": BROWSER,
     // Lane 71793 (C2): Home's last set and history for a remount, written only in an effect, which a server render
     // never runs; read back only for the same uid, the history only under the same manifest.
     "src/app/(app)/home/home-memo.ts: memo": BROWSER,
@@ -344,41 +443,63 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/budget/request-meter.ts: g": "the process's meter: counts by (day, route, uid), the in-flight requests by Next's request scope and as a set, the cold-start flag, the process CPU already in a row",
     "src/lib/budget/request-meter.ts: open": "WeakMap keyed by Next's per-request scope: one in-flight request's counts, gone with it",
     "src/lib/budget/request-meter.ts: shared": "the process's meter (see g): its cold-start flag, CPU booked and in-flight set",
+    "src/lib/budget/telemetry-queue.ts: g": "the process's telemetry queue on globalThis (see q)",
+    "src/lib/budget/telemetry-queue.ts: q": "api_log and ledger statements waiting for the meter's next flush (lane 71734 R2): each names its own user_id, as the rows written at once do; nothing in it is read back, only written",
     "src/lib/budget/sync-interval.ts: current": BROWSER,
+    "src/lib/budget/sync-interval.ts: libraryKickHeld": BROWSER,
+    "src/lib/budget/sync-interval.ts: replyListeners": BROWSER,
+    // Lane 71792 (71787-3): Home's status lines from /api/sync's reply, written only by SyncOnLoad's fetch.
+    "src/lib/home-status.ts: latest": BROWSER,
+    "src/lib/home-status.ts: subscribers": BROWSER,
     "src/lib/db.ts: storeSizeMemo": "Map keyed by (uid, db_name)",
+    // Lane 71771, finding 71761 F2: the moved body leaves the thrown error, which Next logs on a stale rebuild.
+    "src/lib/db.ts: movedSegments": "WeakMap keyed by the error one history-segment rebuild throws: that rebuild's own body, read by its own caller's catch, gone with the error",
     "src/lib/db.ts: uniqueRecomputeKickedAt": "Map keyed by (uid, db_name)",
     "src/lib/db.ts: apiLogWrites": "the telemetry store's prune counter: one log for the app, no user data",
     "src/app/api/cron/store-bench/route.ts: warm": "whether this instance served a request yet; no user data",
+    "src/lib/store-fetch.ts: authHook":
+      "the Zenbook tick worker's store bearer reader (lane 71797): set once by that process, never on Vercel; holds a function, no user data",
   };
   // PENDING: none left; an entry here is single-user state still waiting for its key.
   const PENDING: Record<string, string> = {};
 
   const MUTATORS = new Set(["set", "add", "delete", "clear", "push", "pop", "splice", "shift", "unshift", "sort", "reverse", "fill"]);
 
-  function mutated(sf: ts.SourceFile, name: string, isLet: boolean): boolean {
-    let hit = false;
+  // 70227: one walk per file collects every name it writes, instead of one walk of the whole
+  // file per module-scope binding (the per-binding walk took 19 s at load 93-155).
+  const WRITES = new Map<ts.SourceFile, { direct: Set<string>; member: Set<string> }>();
+  function writes(sf: ts.SourceFile): { direct: Set<string>; member: Set<string> } {
+    const cached = WRITES.get(sf);
+    if (cached) return cached;
+    const direct = new Set<string>();
+    const member = new Set<string>();
     visit(sf, (n) => {
-      if (hit) return;
       if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
         const left = n.left;
         const root = ts.isPropertyAccessExpression(left) || ts.isElementAccessExpression(left) ? left.expression : left;
-        if (ts.isIdentifier(root) && root.text === name && (isLet || root !== left)) hit = true;
+        if (ts.isIdentifier(root)) (root === left ? direct : member).add(root.text);
       }
       // ++ and -- only: `!x` and `-x` read a binding, they do not change it.
       if (
         (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) &&
         (n.operator === ts.SyntaxKind.PlusPlusToken || n.operator === ts.SyntaxKind.MinusMinusToken) &&
-        ts.isIdentifier(n.operand) &&
-        n.operand.text === name
+        ts.isIdentifier(n.operand)
       ) {
-        hit = true;
+        member.add(n.operand.text);
       }
       if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
         const obj = n.expression.expression;
-        if (ts.isIdentifier(obj) && obj.text === name && MUTATORS.has(n.expression.name.text)) hit = true;
+        if (ts.isIdentifier(obj) && MUTATORS.has(n.expression.name.text)) member.add(obj.text);
       }
     });
-    return hit;
+    const w = { direct, member };
+    WRITES.set(sf, w);
+    return w;
+  }
+  // A `let` counts when reassigned; a `const` only when its members are written or mutated.
+  function mutated(sf: ts.SourceFile, name: string, isLet: boolean): boolean {
+    const w = writes(sf);
+    return w.member.has(name) || (isLet && w.direct.has(name));
   }
 
   function found(): string[] {
@@ -502,6 +623,9 @@ describe("S7: no user path awaits the telemetry store", () => {
     "readMeter",
     "recordBudgetDay",
     "readBudgetDay",
+    "readApiLogWindow",
+    "recordDbReadings",
+    "readDbReadings",
   ]);
   const ALLOWED: Record<string, string> = {
     "src/app/api/cron/daily/route.ts": "the daily chores",
@@ -512,6 +636,7 @@ describe("S7: no user path awaits the telemetry store", () => {
     "src/instrumentation.ts": "server errors only, after the response (STORE_MIGRATION §6 item 4)",
     "src/lib/budget/request-meter.ts": "the CPU meter's flush, inside after()",
     "src/lib/budget/daily.ts": "the budget record, run by the daily chores",
+    "src/lib/daily-chores.ts": "the player-day record reads yesterday's api_log, run by the daily chores",
   };
 
   it("awaits a telemetry function only in the allowed files", () => {

@@ -30,6 +30,8 @@ describe("buildDays (pure)", () => {
     expect(day).toBeDefined();
     const one = day!.find((r) => r.name === "Song One");
     expect(one?.plays).toBe(2);
+    // 71329-1 (lane 71382): the day row carries the track's album, not null.
+    expect(one?.album).toBe("alb0");
     // Row time = the day's LAST play; firstPlayed pushed back by the older play.
     expect(one?.lastPlayed).toBe(new Date(m(22, 30) * 60000).toISOString());
     expect(one?.firstPlayed).toBe(new Date(m(20, 0) * 60000).toISOString());

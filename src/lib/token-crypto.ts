@@ -27,6 +27,9 @@ export class DecryptError extends Error {
   }
 }
 
+/** Whether a blob's prefix has the form of a key id (`v<n>`). */
+export const isKeyId = (s: string) => KEY_ID.test(s);
+
 export function parseTokenKeys(raw: string | undefined): TokenKey[] {
   const parts = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (parts.length === 0) throw new Error("TOKEN_KEYS is unset or empty");

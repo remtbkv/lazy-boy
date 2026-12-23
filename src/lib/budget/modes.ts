@@ -25,5 +25,11 @@ export const SYNC_ON_LOAD: Record<Mode, boolean> = { normal: true, economy: true
 /** The cron tick's library rescan: at most this often; null = none. */
 export const LIBRARY_RESCAN_MS: Record<Mode, number | null> = { normal: 30 * MIN, economy: 120 * MIN, freeze: null };
 
+/** Whether Home's payload is rebuilt on Home's read instead of on each harvest that lands a play
+ *  (lane 71738 row 5). In economy and freeze a landed harvest only marks the stored payload
+ *  stale (db.ts markHomePayloadStale), and the next Home load rebuilds it before it paints
+ *  (getCurrentHomePayload): one rebuild per visit after listening instead of one per harvest. */
+export const HOME_PAYLOAD_ON_READ: Record<Mode, boolean> = { normal: false, economy: true, freeze: true };
+
 /** The all-time recompute's gate on a landed play, until P2 replaces the recompute. */
 export const ALLTIME_GATE_MS: Record<Mode, number> = { normal: 10 * MIN, economy: 30 * MIN, freeze: 30 * MIN };

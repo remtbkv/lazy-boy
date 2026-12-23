@@ -12,6 +12,8 @@
 //   node --env-file=.env.local scripts/phase1-meta-keys.mjs --user <OWNER_UID> --dry-run
 //   node --env-file=.env.local scripts/phase1-meta-keys.mjs --user <OWNER_UID> --apply
 //   ... [--db <url>]   another database (a scratch copy); default TURSO_DATABASE_URL
+//   ... --new-epoch    also replace a present store_epoch with a new one: a restored database
+//                      (PLAN §12.5) carries the copy's epoch, which the runbook must move (lane 71803)
 //
 // Prints what it found and what it wrote; never a token, never more of the URL than its host.
 import { randomBytes } from "node:crypto";
@@ -58,14 +60,15 @@ function hostOf(url) {
 }
 
 async function main() {
-  const user = scriptUserOrExit(process.argv.slice(2), { adminOnly: true });
+  const user = await scriptUserOrExit(process.argv.slice(2), { adminOnly: true });
   const args = withoutUser(process.argv.slice(2));
   const apply = args.includes("--apply");
   const dry = args.includes("--dry-run");
+  const newEpochToo = args.includes("--new-epoch");
   const at = args.indexOf("--db");
   const url = at >= 0 ? args[at + 1] : process.env.TURSO_DATABASE_URL;
   if (apply === dry || !url) {
-    console.error("usage: phase1-meta-keys.mjs --user <uid> (--dry-run | --apply) [--db <url>]");
+    console.error("usage: phase1-meta-keys.mjs --user <uid> (--dry-run | --apply) [--new-epoch] [--db <url>]");
     process.exit(2);
   }
   const client = createClient({
@@ -108,12 +111,15 @@ async function main() {
     min_reader: String(MIN_READER),
     store_epoch: newEpoch(),
   };
-  const toWrite = KEYS.filter((k) => found[k] === undefined).map((k) => [k, want[k]]);
+  const replace = (k) => newEpochToo && k === "store_epoch";
+  const toWrite = KEYS.filter((k) => found[k] === undefined || replace(k)).map((k) => [k, want[k]]);
   const report = { host: hostOf(url), found, write: Object.fromEntries(toWrite), applied: false };
   if (apply && toWrite.length > 0) {
     await client.batch(
       toWrite.map(([key, value]) => ({
-        sql: "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
+        sql: replace(key)
+          ? "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+          : "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
         args: [key, value],
       })),
       "write",

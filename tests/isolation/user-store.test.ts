@@ -30,14 +30,23 @@ const FIXTURES: Record<string, Fixture> = {
   acquireLock: { kind: "write", call: (s) => s.acquireLock("t1-lock", 60_000) },
   benchStore: { kind: "read", call: (s) => s.benchStore("core") },
   checkPlayedAtConvention: { kind: "write", call: (s) => s.checkPlayedAtConvention() },
+  claimLibraryScan: { kind: "write", call: (s) => s.claimLibraryScan("t1-holder", Date.now(), 60_000) },
   clearSpotifyTokens: { kind: "write", call: (s) => s.clearSpotifyTokens() },
-  deletePlaylistFromDb: { kind: "write", call: (s) => s.deletePlaylistFromDb("pl-1") },
   findTrackWithPlaylists: { kind: "marker", call: (s, t) => s.findTrackWithPlaylists(`${t}-only-song-1`, `${t}-only-artist`) },
   getAllTimePlays: { kind: "marker", call: (s) => s.getAllTimePlays(10) },
   getAllTimeStats: { kind: "read", call: (s) => s.getAllTimeStats() },
   getCleanBackupPref: { kind: "read", call: (s) => s.getCleanBackupPref() },
   getContextName: { kind: "read", call: (s) => s.getContextName("spotify:playlist:pl-1"), why: "A's name, B's negative cache" },
   getContextsFullCheckAt: { kind: "read", call: (s) => s.getContextsFullCheckAt() },
+  // Lane 71767 (71738 row 5): marked stale first, so the read rebuilds the payload in its own database.
+  getCurrentHomePayload: {
+    kind: "write",
+    call: async (s) => {
+      await s.markHomePayloadStale();
+      return s.getCurrentHomePayload();
+    },
+    why: "a write, not a marker: the seed's plays (T0, Oct 14) sit outside the payload's 14-day strip, as getHomePayload's marker check finds",
+  },
   getDailyStats: { kind: "read", call: (s) => s.getDailyStats(0, 30) },
   getHealthMarks: { kind: "read", call: (s) => s.getHealthMarks() },
   getHistoryIndex: { kind: "marker", call: async (s) => s.getHistoryIndex(await s.getHistoryIndexVersion()) },
@@ -59,11 +68,11 @@ const FIXTURES: Record<string, Fixture> = {
   getLibraryIndexVersion: { kind: "read", call: (s) => s.getLibraryIndexVersion() },
   getLibrarySyncedAt: { kind: "read", call: (s) => s.getLibrarySyncedAt() },
   getLibraryTracks: { kind: "marker", call: (s) => s.getLibraryTracks() },
+  getLikedFill: { kind: "read", call: (s) => s.getLikedFill() },
   getLikedSignals: { kind: "read", call: (s) => s.getLikedSignals() },
   getMeId: { kind: "marker", call: (s) => s.getMeId() },
   getPlaylistSnapshot: { kind: "marker", call: (s) => s.getPlaylistSnapshot("pl-1") },
   getPlaylistSnapshots: { kind: "marker", call: async (s) => [...(await s.getPlaylistSnapshots()).values()] },
-  getPlaylistsSyncedAt: { kind: "read", call: (s) => s.getPlaylistsSyncedAt() },
   getPlaylistTrackOrder: { kind: "marker", call: (s) => s.getPlaylistTrackOrder("pl-1") },
   getPlaylistTracks: { kind: "marker", call: (s) => s.getPlaylistTracks("pl-1") },
   getPlaysByDay: { kind: "marker", call: (s) => s.getPlaysByDay(PLAY_DAY, 0) },
@@ -74,9 +83,11 @@ const FIXTURES: Record<string, Fixture> = {
   getUniqueSongCount: { kind: "read", call: (s) => s.getUniqueSongCount() },
   getUserTz: { kind: "read", call: (s) => s.getUserTz() },
   getUserTzOffset: { kind: "read", call: (s) => s.getUserTzOffset() },
-  hasHomePayload: { kind: "read", call: (s) => s.hasHomePayload() },
   hasPlaysBeforeDay: { kind: "read", call: (s) => s.hasPlaysBeforeDay("2030-01-01", 0) },
+  hasHomePayload: { kind: "read", call: (s) => s.hasHomePayload() },
+  homePayloadCurrent: { kind: "read", call: (s) => s.homePayloadCurrent() },
   ledgerSyncCall: { kind: "read", call: (s) => s.ledgerSyncCall("t1", 1), why: "writes the telemetry store only" },
+  markHomePayloadStale: { kind: "write", call: (s) => s.markHomePayloadStale() },
   maybeRecomputeAllTimeStats: {
     kind: "read",
     call: (s) => s.maybeRecomputeAllTimeStats(),
@@ -92,7 +103,10 @@ const FIXTURES: Record<string, Fixture> = {
   recomputeUniqueSongCount: { kind: "read", call: (s) => s.recomputeUniqueSongCount(), why: "rewrites the value the seed wrote" },
   recordContexts: { kind: "write", call: (s, t) => s.recordContexts([{ uri: "spotify:album:x", name: `${t}-only-album-ctx`, type: "album" }]) },
   recordPlays: { kind: "write", call: (s, t) => s.recordPlays([playOf(t, 5, 10)]) },
+  refreshAfterDurationArrivals: { kind: "write", call: (s) => s.refreshAfterDurationArrivals() },
+  releaseLibraryScan: { kind: "read", call: (s) => s.releaseLibraryScan("not-held"), why: "a lease nobody holds" },
   releaseLock: { kind: "read", call: (s) => s.releaseLock("not-held", "nobody"), why: "a lock nobody holds" },
+  renewLibraryScan: { kind: "read", call: (s) => s.renewLibraryScan("not-held", Date.now()), why: "a lease nobody holds" },
   removeCachedPlaylistTrack: { kind: "write", call: (s) => s.removeCachedPlaylistTrack("pl-1", "spotify:track:t1") },
   searchHistory: { kind: "marker", call: (s) => s.searchHistory("") },
   setContextsFullCheckAt: { kind: "write", call: (s) => s.setContextsFullCheckAt() },
@@ -104,6 +118,10 @@ const FIXTURES: Record<string, Fixture> = {
   setUserTzOffset: { kind: "write", call: (s) => s.setUserTzOffset(-300) },
   storePlaylists: { kind: "write", call: (s, t) => s.storePlaylists([playlistOf(t, "pl-2")], `${t}-only-me`) },
   storePlaylistTracks: { kind: "write", call: (s, t) => s.storePlaylistTracks("pl-1", [trackOf(t, 6)], `${t}-only-snap2`) },
+  storeLikedFillPage: {
+    kind: "write",
+    call: (s, t) => s.storeLikedFillPage([trackOf(t, 9)], [], { offset: 1, lo: null, tie: [], total: 2, top: null }, false),
+  },
   storeSavedDiff: { kind: "write", call: (s, t) => s.storeSavedDiff([trackOf(t, 8)], [], 2, null) },
   storeSavedTracks: { kind: "write", call: (s, t) => s.storeSavedTracks([trackOf(t, 7)]) },
   unresolvedContextUris: { kind: "read", call: (s) => s.unresolvedContextUris() },
@@ -164,7 +182,9 @@ describe("T1: every UserStore method touches only its own user's database", () =
         if (fx.kind === "marker") {
           expect(out.includes(`${me}-only`), `${name} as ${me} returned none of its own data (positive control)`).toBe(true);
         }
-      });
+        // 70410: every case provisions and seeds two databases on disk (pair()); the file's first pays the cold open.
+        // 71433-2: 120 s, since "acquireLock as A" took 54.6 s of 60 s in a 4-worker full run.
+      }, 120_000);
     }
   }
 });

@@ -64,11 +64,9 @@ beforeEach(() => {
 describe("playerControl api_log source", () => {
   it("labels each transport command with its own source", async () => {
     await actions.playerSetPlayingAction(true);
-    await actions.playPlaylistAction("p1");
     await actions.playPlaylistTrackAction("p1", "spotify:track:t1");
     expect(state.sources).toEqual([
       "action:playerSetPlaying",
-      "action:playPlaylist",
       "action:playPlaylistTrack",
     ]);
   });

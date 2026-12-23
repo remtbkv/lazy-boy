@@ -56,8 +56,8 @@
   <circle cx="166" cy="128" r="9.5" fill="#141414"/>
   <ellipse cx="168" cy="128" rx="4.5" ry="6" fill="#2c2c2c"/>
 
-  <!-- green music note (chilling to music) -->
-  <g fill="#1DB954">
+  <!-- amber music note (chilling to music); the app's accent, not Spotify green -->
+  <g fill="#f0a63c">
     <!-- Beamed eighth-note pair: note heads at the base of two stems, joined by a
          solid angled beam. Topmost point y=34, well inside the 0–200 viewBox so
          nothing clips. -->

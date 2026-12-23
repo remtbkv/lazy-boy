@@ -1,0 +1,79 @@
+// Lane 70871 (hand mutants over the budget mode memo since f47039fc). getBudgetMode's doc (db.ts:3214-3216):
+// "A failed read answers the memo's value for another 10 minutes if there is one, renewed by each failed
+// read, so a process keeps it through an outage of any length"; mode.ts:3-5 says the same of currentMode.
+// tests/lane70414-budget-mode-memo.test.ts holds the renewal only with every failed read landing exactly
+// when the memo ages out (minutes 10 and 20), where a renewal counted from the old stamp and one counted
+// from the failed read agree. Mutant 22 (db.ts:3196 at 4f1015ce `at: Date.now()` as `at: memo.at + maxAgeMs`) passes
+// it, and with it a hot path that first reads 30 minutes into an outage sends a read to the down store on
+// every call until the stamp catches up, instead of none for 10 minutes.
+// The mode answered stays freeze under the mutant: this test pins the count of reads sent to the down store
+// during the outage (a cost), not the mode.
+//
+// Real store (tests/setup.ts's throwaway file). The one stub wraps the owner's client (the admin database in
+// Phase 1) so the budget_mode read can be made to fail and counted, as in lane 70414's test.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getBudgetMode } from "@/lib/db";
+import { currentMode } from "@/lib/budget/mode";
+import { resetStore } from "./adversarial/helpers";
+
+// Lane 71710 (converge/final): production keeps budget_mode in the app database's app_meta (db.ts
+// getBudgetMode reads getAppMeta), so the seam is a mock of app-db's getAppMeta and setAppMeta for that
+// key; every other key goes to the real module.
+const store = vi.hoisted(() => ({ down: false, modeReads: 0, mode: null as string | null }));
+vi.mock("@/lib/app-db", async (orig) => {
+  const real = await orig<typeof import("@/lib/app-db")>();
+  return {
+    ...real,
+    getAppMeta: async (key: string) => {
+      if (key !== "budget_mode") return real.getAppMeta(key);
+      store.modeReads++;
+      if (store.down) throw new Error("store unavailable (stub)");
+      return store.mode;
+    },
+    setAppMeta: async (key: string, value: string) => {
+      if (key !== "budget_mode") return real.setAppMeta(key, value);
+      store.mode = value;
+    },
+  };
+});
+
+
+
+const T0 = Date.parse("2026-12-11T10:00:00Z");
+const at = (min: number, sec = 0) => vi.setSystemTime(T0 + min * 60_000 + sec * 1000);
+
+beforeEach(async () => {
+  store.down = false;
+  store.mode = null;
+  await resetStore();
+  (globalThis as unknown as { __lbBudgetMode?: unknown }).__lbBudgetMode = undefined;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  at(0);
+});
+afterEach(() => {
+  store.down = false;
+  vi.useRealTimers();
+});
+
+describe("70871: each failed read renews the memo for 10 minutes from that read", () => {
+  it("a first failed read 30 minutes after the last good one holds the store off until minute 40", async () => {
+    store.mode = "freeze";
+    expect(await getBudgetMode()).toBe("freeze");
+    store.down = true;
+    at(30, 0);
+    expect(await currentMode()).toBe("freeze");
+    const reads = store.modeReads;
+    at(35, 0);
+    expect(await currentMode()).toBe("freeze");
+    at(39, 59);
+    expect(await currentMode()).toBe("freeze");
+    expect(store.modeReads, "a read went to the down store inside 10 minutes of the failed read").toBe(reads);
+    // The renewed memo ages out at minute 40: one read, renewed again until minute 50.
+    at(40, 0);
+    expect(await currentMode()).toBe("freeze");
+    expect(store.modeReads).toBe(reads + 1);
+    at(49, 59);
+    expect(await currentMode()).toBe("freeze");
+    expect(store.modeReads, "the second renewal did not hold for 10 minutes").toBe(reads + 1);
+  });
+});

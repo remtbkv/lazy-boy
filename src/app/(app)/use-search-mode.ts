@@ -46,8 +46,10 @@ export function useSearchMode(active: boolean, keyboardUp: boolean): void {
       raf = 0;
       const h = Math.round(vv?.height ?? window.innerHeight);
       // A reading meaningfully below the layout height means the keyboard owns the rest —
-      // remember it so the next open's shrink can be driven instead of event-chased.
-      if (h < document.documentElement.clientHeight - 150) lastKbHeight = h;
+      // remember it so the next open's shrink can be driven instead of event-chased. Only
+      // while unzoomed: a pinch zoom shrinks the visual viewport too (layout height / scale).
+      const unzoomed = Math.abs((vv?.scale ?? 1) - 1) < 0.01;
+      if (unzoomed && h < document.documentElement.clientHeight - 150) lastKbHeight = h;
       root.style.setProperty("--lb-vvh", `${h}px`);
     };
     const on = () => {

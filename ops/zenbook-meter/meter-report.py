@@ -7,6 +7,7 @@ UTC day and per query, plus a 30-day projection against Turso's free plan.
 """
 import glob, json, os, sys
 from collections import defaultdict
+from datetime import datetime, timezone
 
 LOG_DIR = os.path.expanduser("~/lazyboy-sqld/querylog")
 FREE_READS, FREE_WRITES = 500_000_000, 10_000_000
@@ -16,7 +17,12 @@ def load(day):
     per_q = defaultdict(lambda: [0, 0, 0, ""])  # fp -> [calls, rows_read, rows_written, sql]
     reqs = errors = 0
     for line in open(os.path.join(LOG_DIR, f"{day}.jsonl"), errors="replace"):
-        # The Zenbook's 3 AM reboot can leave a run of NUL bytes where unflushed lines were.
+        # The Zenbook's 3 AM reboot can leave a run of NUL bytes where unflushed lines were. It
+        # takes their newline too, so the next good line starts after the NULs: parse the text
+        # after the last NUL. The run starts at a lost page's boundary, usually inside a line, so
+        # a cut prefix can sit before it: that prefix is one meter error (finding 70421-2).
+        cut, _, line = line.rpartition("\0")
+        errors += bool(cut.strip("\0"))
         try:
             e = json.loads(line)
         except ValueError:
@@ -45,8 +51,9 @@ for day in days:
         for fp, (calls, r, w, sql) in sorted(per_q.items(), key=lambda kv: -kv[1][2])[:8]:
             print(f"   write {w:>8,}  calls {calls:>6}  {sql[:90]}")
 
-# Projection from complete days only (the newest file is usually today, still filling).
-full = days[:-1] if len(days) > 1 else []
+# Projection from complete days only: every listed day before today's UTC date (today's file is still filling).
+today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+full = [d for d in days if d < today]
 if full:
     tot = [load(d)[0] for d in full]
     rr = sum(sum(q[1] for q in t.values()) for t in tot) / len(full) * 30

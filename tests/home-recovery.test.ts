@@ -61,12 +61,15 @@ describe("settlePayloads (U1: search library half)", () => {
       armRetry: true,
     });
   });
-  it("both empty (cold store): fallback, nothing cleared", () => {
+  // Lane 71754 (lane 71740 A3): was "nothing cleared", which kept a new user's empty library for
+  // the whole visit. The library half is now dropped and retried after the window, as a failed
+  // half is; the empty history is kept, and den-home's refresh fills it from minute 0.
+  it("both empty (cold store): fallback, the library dropped and retried after the window", () => {
     expect(settlePayloads(empty, empty)).toMatchObject({
       status: "fallback",
-      clearLib: false,
+      clearLib: true,
       clearHist: false,
-      armRetry: false,
+      armRetry: true,
       build: false,
     });
   });

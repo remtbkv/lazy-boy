@@ -50,7 +50,7 @@ Set on `#den-root[data-direction="room"]`.
 | `--selected` | `rgba(255,255,255,0.14)` | selected row |
 | `--np-bg` | computed, fallback `#191414` | the playing card's and a playlist header's ground |
 | `--on-tint` | `#ffffff` / `rgba(255,255,255,0.72)` | text on a tinted ground, primary / secondary |
-| `--playing` | `#1db954` | the ring around the island's playing cover; nothing else |
+| `--playing` | `#f0a63c` (`#1db954`, Spotify green, until Dec 10, 2026) | the ring around the island's playing cover; nothing else |
 | `--glass` | `rgba(28,28,32,0.86)` + `backdrop-filter: blur(20px)` | the phone island's three controls only |
 
 **The tint.** In the browser, draw the cover into a 16×16 canvas and average the opaque pixels (the

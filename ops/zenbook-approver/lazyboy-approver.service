@@ -1,0 +1,14 @@
+[Unit]
+Description=Lazy Boy approver: one pass over friends' approved join requests (Spotify allowlist; started by on-ping.sh)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/lazyboy-approver/app
+ExecStart=/usr/bin/node %h/lazyboy-approver/app/approver.mjs
+# approver.mjs treats a lock older than 10 minutes as stale; a pass never outlives this.
+TimeoutStartSec=5min
+# The Zenbook records the pool cameras: the headless Chromium the allowlist driver starts runs in
+# this unit's cgroup, so these caps cover it too.
+MemoryMax=800M
+CPUQuota=50%
+Nice=10

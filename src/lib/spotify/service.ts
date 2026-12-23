@@ -2,7 +2,8 @@
 // operations the UI calls. Specs in docs/FEATURES.md.
 
 import { Resources } from "./resources";
-import type { TokenSource } from "./client";
+import { SpotifyError, type Patience, type TokenSource } from "./client";
+import { FORBIDDEN_PLAYLIST } from "./messages";
 import {
   dedupeByKey,
   findDuplicates,
@@ -15,6 +16,20 @@ import { exactTime } from "@/lib/format";
 
 export type Progress = (collected: number, total: number) => void;
 
+// Save queue's playlist write (writeQueuePlaylist): sends per request, the wait before the next
+// send grows by WRITE_RETRY_MS each time, and adds go one batch (Spotify's 100 cap) per request.
+const WRITE_TRIES = 3;
+const WRITE_RETRY_MS = 1000;
+const ADD_BATCH = 100;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A failure the same request may not meet again: Spotify's 5xx, or no answer at all (a
+ *  dropped connection or a timeout throws something other than a SpotifyError). A 429 is the
+ *  client's to wait out, and any other 4xx would answer the same. */
+function passingFailure(e: unknown): boolean {
+  return e instanceof SpotifyError ? e.status >= 500 : true;
+}
+
 export type CompareEntry = {
   playlist: Playlist;
   unsaved: Track[];
@@ -23,11 +38,18 @@ export type CompareEntry = {
 
 export class Service {
   readonly resources: Resources;
+  // Always patient, for writes that must finish whatever client the caller asked for: Save
+  // queue's playlist write runs after the walk has skipped the device past every queued song,
+  // and its volume restore after the walk muted the device; Remove's put-back of the copies
+  // Spotify's DELETE took with the one removed (lane 71805, audit 71804 F3).
+  readonly patientResources: Resources;
   // `patient` rides out rate limits for background bulk work (e.g. cleaning a
   // playlist); forwarded to Resources/HttpClient. Interactive callers omit it so
   // they fail fast and let the UI degrade rather than hang.
-  constructor(token: TokenSource, patient = false, source = "untagged", owner: string | null = null) {
-    this.resources = new Resources(token, patient, source, owner);
+  constructor(token: TokenSource, patient: Patience = false, source = "untagged", owner: string | null = null, paceMs = 0) {
+    this.resources = new Resources(token, patient, source, owner, paceMs);
+    // A tick client's patient half is a patient one: "tick" only changes how the step's own calls meet a 429.
+    this.patientResources = patient === true ? this.resources : new Resources(token, true, source, owner, paceMs);
   }
 
   me() {
@@ -42,8 +64,13 @@ export class Service {
   playlist(id: string) {
     return this.resources.playlist(id);
   }
-  playlistTracks(id: string, opts: { paceMs?: number } = {}) {
+  playlistTracks(id: string, opts: { paceMs?: number; deadline?: number } = {}) {
     return this.resources.playlistTracks(id, undefined, opts);
+  }
+
+  /** The tracks and how many local files or episodes the copy leaves out (71740 For Rem 6). */
+  playlistTracksCounted(id: string) {
+    return this.resources.playlistTracksCounted(id);
   }
   recentlyPlayed(limit = 50) {
     return this.resources.recentlyPlayed(limit);
@@ -85,11 +112,15 @@ export class Service {
 
   // Lower-level passthroughs used by the sync + clean orchestration modules
   // (src/lib/sync, src/lib/clean), which compose Spotify writes with the DB store.
-  createPlaylist(name: string, isPublic = false) {
-    return this.resources.createPlaylist(name, isPublic);
+  async createPlaylist(name: string, isPublic = false) {
+    return (await this.resources.createPlaylist(name, isPublic)).id;
   }
   addItems(playlistId: string, uris: string[]) {
     return this.resources.addItems(playlistId, uris);
+  }
+  /** A create-and-fill's cleanup when the fill fails (finding 71785-4); no action deletes a playlist. */
+  unfollowPlaylist(playlistId: string) {
+    return this.resources.unfollowPlaylist(playlistId);
   }
   addItemsAt(playlistId: string, uris: string[], position: number) {
     return this.resources.addItemsAt(playlistId, uris, position);
@@ -100,7 +131,7 @@ export class Service {
   replaceItems(playlistId: string, uris: string[]) {
     return this.resources.replaceItems(playlistId, uris);
   }
-  savedTracks(opts: { paceMs?: number; deadline?: number } = {}) {
+  savedTracks(opts: Parameters<Resources["savedTracks"]>[1] = {}) {
     return this.resources.savedTracks(undefined, opts);
   }
   savedTracksPage(cursor: string | null) {
@@ -109,8 +140,20 @@ export class Service {
   savedTracksHead() {
     return this.resources.savedTracksHead();
   }
-  deletePlaylist(playlistId: string) {
-    return this.resources.unfollowPlaylist(playlistId);
+
+  /** Create a playlist and fill it. When the fill fails, the half-filled playlist is
+   *  unfollowed (best-effort) and the fill's error goes on: no playlist is left on Spotify that
+   *  the store has no row for, which the next scan would list and Clean would count as
+   *  library (finding 71785-4). Merge, Save diff and Clean's Phase 1 write through this. */
+  async createFilled(name: string, uris: string[]): Promise<{ id: string; name: string }> {
+    const created = await this.resources.createPlaylist(name);
+    try {
+      await this.resources.addItems(created.id, uris);
+    } catch (e) {
+      await this.resources.unfollowPlaylist(created.id).catch(() => {});
+      throw e;
+    }
+    return created;
   }
 
   /** Union of the user's entire library (liked + every owned playlist), deduped.
@@ -120,15 +163,15 @@ export class Service {
     const playlists = (await this.resources.myPlaylists()).filter(
       (p) => p.ownerId === me.id && p.id !== exceptPlaylistId,
     );
+    const liked = await this.resources.savedTracks();
     // Rough total for the progress bar: liked + sum of playlist counts.
-    const grandTotal = 1 + playlists.reduce((n, p) => n + p.trackCount, 0);
+    const grandTotal = liked.length + playlists.reduce((n, p) => n + p.trackCount, 0);
     let collected = 0;
     const bump = (n: number) => {
       collected += n;
       onProgress?.(collected, grandTotal);
     };
 
-    const liked = await this.resources.savedTracks();
     bump(liked.length);
     const all: Track[] = [...liked];
     for (const p of playlists) {
@@ -140,19 +183,30 @@ export class Service {
   }
 
   /** Merge sources (in order) into a new playlist without duplicates. */
-  async mergePlaylists(sourceIds: string[]): Promise<{ id: string; name: string; count: number }> {
+  /** `leftOut`: the sources' local files and podcast episodes, which the copy cannot hold. */
+  async mergePlaylists(sourceIds: string[]): Promise<{ id: string; name: string; count: number; leftOut: number }> {
     const names: string[] = [];
     const lists: Track[][] = [];
+    let leftOut = 0;
     for (const id of sourceIds) {
-      const pl = await this.resources.playlist(id);
-      names.push(pl.name);
-      lists.push(await this.resources.playlistTracks(id));
+      try {
+        const pl = await this.resources.playlist(id);
+        names.push(pl.name);
+        const read = await this.resources.playlistTracksCounted(id);
+        lists.push(read.tracks);
+        leftOut += read.leftOut;
+      } catch (e) {
+        // A source read's 403 is another account's playlist in development mode (the dock lists
+        // followed ones); without this the toast was Spotify's raw body (8362-2). The writes below
+        // are not wrapped, so their 403s never claim another account.
+        if (e instanceof SpotifyError && e.status === 403) throw new SpotifyError(403, FORBIDDEN_PLAYLIST);
+        throw e;
+      }
     }
     const merged = mergeUnique(lists);
-    const name = names.join(" + ");
-    const newId = await this.resources.createPlaylist(name);
-    await this.resources.addItems(newId, merged.map((t) => t.uri));
-    return { id: newId, name, count: merged.length };
+    // The joined name can pass Spotify's 100 characters; record the clamped name the create sent.
+    const created = await this.createFilled(names.join(" + "), merged.map((t) => t.uri));
+    return { id: created.id, name: created.name, count: merged.length, leftOut };
   }
 
   /** Duplicates within a single playlist. */
@@ -164,11 +218,14 @@ export class Service {
   /** Save the current playback queue to a playlist (Premium + active device).
    *
    *  Spotify's GET /me/player/queue is forbidden for many apps (403), so we use the
-   *  original skip-through trick: queue a rare sentinel track followed by the current
-   *  track, mute, then skip forward collecting each song until the sentinel is
-   *  immediately followed by the re-queued current track, and restore the position +
-   *  volume. Paced with small sleeps so fast skipping isn't rate-limited. */
-  async saveQueue(): Promise<{ id: string; name: string; count: number }> {
+   *  original skip-through trick: mute (when the device allows it), queue a rare
+   *  sentinel track followed by the current track, then skip forward collecting each
+   *  song until the sentinel is immediately followed by the re-queued current track,
+   *  and restore the position + volume. Paced with small sleeps so fast skipping isn't
+   *  rate-limited. */
+  async saveQueue(
+    timeZone: string | null = null,
+  ): Promise<{ id: string; name: string; count: number; partial?: true }> {
     const SENTINEL_ID = "6sVK7RXMHRGxAefiqEGEbP"; // "bittersweet" by $up1 — Rem's own song too (2017+, bibimbap)
     const SENTINEL_URI = `spotify:track:${SENTINEL_ID}`;
     const MAX = 100; // Spotify queues cap around 100
@@ -194,7 +251,11 @@ export class Service {
       }
     }
 
-    const collected: { id: string; uri: string }[] = [];
+    const collected: { id: string | null; uri: string }[] = [];
+    // Set when the walk reached the end marker or the end of playback. A throw before that
+    // leaves the rest of the queue on the device, so the answer says the save is partial
+    // (finding 71785-1); a throw from the seek back after a finished walk does not.
+    let walked = false;
     try {
       // Sentinel marks the end of the real queue; re-queue the current track after
       // it so playback lands back where it started.
@@ -203,38 +264,53 @@ export class Service {
       await this.resources.nextTrack();
       await sleep(300);
 
-      const playingTrack = async () =>
-        (await this.resources.currentlyPlaying())?.track ?? null;
-      const advance = async (prevId: string): Promise<Track | null> => {
-        await this.resources.nextTrack();
-        await sleep(300);
+      // Follow the player item's uri: currentlyPlaying() answers null for a podcast episode
+      // or a local file, which ended the walk there (finding 7909-1). Such items are
+      // stepped over below and not saved.
+      const playingItem = async () => {
+        const s = await this.resources.playbackState();
+        return s?.trackUri ? { id: s.trackId, uri: s.trackUri, progressMs: s.progressMs } : null;
+      };
+      type Item = NonNullable<Awaited<ReturnType<typeof playingItem>>>;
+      // After a skip: wait while the player still reports the song skipped from (`stalled`).
+      const moved = async (stalled: (s: Item) => boolean): Promise<Item | null> => {
         // Wait for the track to actually change; nudge again if it stalls. DEADLINED:
         // with repeat-one on the device, `next` replays the same id forever and this
         // inner loop used to spin unboundedly at 1-2 Spotify calls per 150ms — a runaway
         // call generator (audit 2026-08-19, T2.12). 15s of no movement = the walk is
         // stuck; bail with what's collected (the catch below already saves partials).
-        let next = await playingTrack();
+        let next = await playingItem();
         let nudgedAt = Date.now();
         const stuckAt = Date.now();
-        while (next && next.id === prevId) {
+        while (next && stalled(next)) {
           if (Date.now() - stuckAt > 15_000) {
             throw new Error("queue walk stalled — same track keeps playing (repeat-one on?)");
           }
           await sleep(150);
-          next = await playingTrack();
+          next = await playingItem();
           if (Date.now() - nudgedAt > 1500) {
             nudgedAt = Date.now();
             await this.resources.nextTrack();
-            next = await playingTrack();
+            next = await playingItem();
           }
         }
         return next;
       };
+      const advance = async (prevUri: string): Promise<Item | null> => {
+        await this.resources.nextTrack();
+        await sleep(300);
+        return moved((s) => s.uri === prevUri);
+      };
 
-      let curr = await playingTrack();
+      // The first skip's read waits too (finding 71785-5): the song that was playing, at or
+      // past where it was, is a read Spotify has not updated yet or a skip the device dropped,
+      // and was saved as the first entry while the first queued song went unread. The same
+      // song back near its start is a queued copy of it, and is the first entry. Tradeoff: a
+      // walk started in a song's first second cannot tell the two apart, and skips that copy.
+      let curr = await moved((s) => s.uri === currentUri && s.progressMs + 1000 >= position);
       let n = 0;
       while (curr && n <= MAX + 5) {
-        if (curr.id === SENTINEL_ID) {
+        if (curr.uri === SENTINEL_URI) {
           // The sentinel is a real song Rem plays, so it can also be a genuine queue
           // entry. The end marker is the sentinel followed by the re-queued current
           // track: skip once more and look. Landing on the current track means the
@@ -246,7 +322,7 @@ export class Service {
             await sleep(300);
             break;
           }
-          const after = await advance(curr.id);
+          const after = await advance(curr.uri);
           if (!after || after.uri === currentUri) break;
           collected.push({ id: curr.id, uri: curr.uri });
           n++;
@@ -254,10 +330,18 @@ export class Service {
           continue;
         }
         if (n === MAX - 7) await sleep(10000); // let the API's queue view catch up
+        if (!curr.uri.startsWith("spotify:track:")) {
+          // A podcast episode or local file: step over it without saving it (the walk's
+          // playlist holds songs only, FEATURES.md). It still counts toward the step cap.
+          n++;
+          curr = await advance(curr.uri);
+          continue;
+        }
         collected.push({ id: curr.id, uri: curr.uri });
         n++;
-        curr = await advance(curr.id);
+        curr = await advance(curr.uri);
       }
+      walked = true;
       await this.resources.seek(position);
     } catch (e) {
       // Spotify can refuse a player command (403 "Player command failed") on the
@@ -266,8 +350,10 @@ export class Service {
       if (collected.length === 0) throw e;
     } finally {
       if (restoreVolume != null) {
+        // Patient: after a 429 mid-walk the fast client throws while the shared cooldown is
+        // over 5 s, and the device stayed muted (finding 7909-2).
         try {
-          await this.resources.setVolume(restoreVolume);
+          await this.patientResources.setVolume(restoreVolume);
         } catch {
           /* ignore */
         }
@@ -281,11 +367,59 @@ export class Service {
     // save itself isn't refused on the back of all the rapid skipping.
     await sleep(800);
     // Stamp each save with the local date/time so every queue snapshot is a
-    // distinct playlist (e.g. "Saved queue — Jun 2, 2026, 3:25 PM").
-    const name = `Saved queue — ${exactTime(new Date().toISOString())}`;
-    const id = await this.resources.createPlaylist(name);
-    await this.resources.addItems(id, collected.map((t) => t.uri));
-    return { id, name, count: collected.length };
+    // distinct playlist (e.g. "Saved queue — Jun 2, 2026, 3:25 PM"), in the zone the user's
+    // browser published (`timeZone`, the caller's store read); without one, the runtime's (UTC
+    // on the server), which named a Tokyo friend's 12:25 PM save 3:25 AM (lane 71740 A9).
+    const name = `Saved queue — ${exactTime(new Date().toISOString(), timeZone ?? undefined)}`;
+    // The walk has emptied the device's queue, so this playlist is the only copy: write it on
+    // the patient client, which waits out a 429 the fast one would throw on (finding 7898-1),
+    // and send a create or an add again after a 5xx or a dropped connection (writeQueuePlaylist,
+    // finding 71785-2). A refusal here is not a player error: rethrown as a plain Error with the
+    // same message, so saveQueueAction's 403/404 player branch does not read it as one (finding 8362-1).
+    try {
+      const created = await this.writeQueuePlaylist(name, collected.map((t) => t.uri));
+      return { id: created.id, name: created.name, count: collected.length, ...(walked ? {} : { partial: true as const }) };
+    } catch (e) {
+      if (e instanceof SpotifyError) throw new Error(e.message, { cause: e });
+      throw e;
+    }
+  }
+
+  /** Save queue's playlist write. The walk has skipped the device past every queued song, so
+   *  this playlist is the only copy of them: a 5xx or a dropped connection on the create or on
+   *  an add is sent again, up to WRITE_TRIES sends, where HttpClient sends a POST once
+   *  (finding 71785-2). Before an add is sent again, the playlist's total says whether the
+   *  failed one landed, so a batch is not doubled. Tradeoff: a create Spotify applied but
+   *  answered 5xx leaves an empty playlist beside the saved one. */
+  private async writeQueuePlaylist(name: string, uris: string[]): Promise<{ id: string; name: string }> {
+    let created: { id: string; name: string } | undefined;
+    for (let tries = 1; !created; tries++) {
+      try {
+        created = await this.patientResources.createPlaylist(name);
+      } catch (e) {
+        if (tries >= WRITE_TRIES || !passingFailure(e)) throw e;
+        await sleep(WRITE_RETRY_MS * tries);
+      }
+    }
+    const id = created.id;
+    for (let off = 0; off < uris.length; off += ADD_BATCH) {
+      const batch = uris.slice(off, off + ADD_BATCH);
+      for (let tries = 1; ; tries++) {
+        try {
+          await this.patientResources.addItems(id, batch);
+          break;
+        } catch (e) {
+          if (tries >= WRITE_TRIES || !passingFailure(e)) throw e;
+          await sleep(WRITE_RETRY_MS * tries);
+          const total = await this.patientResources.playlist(id).then(
+            (p) => p.trackCount,
+            () => null,
+          );
+          if (total !== null && total >= off + batch.length) break;
+        }
+      }
+    }
+    return created;
   }
 
   /** Song diff vs another user's public playlists. */
@@ -309,10 +443,9 @@ export class Service {
   }
 
   /** Create a playlist from an explicit set of URIs (used to save a compare diff). */
-  async createFromUris(name: string, uris: string[]): Promise<{ id: string; count: number }> {
-    const id = await this.resources.createPlaylist(name);
-    await this.resources.addItems(id, uris);
-    return { id, count: uris.length };
+  async createFromUris(name: string, uris: string[]): Promise<{ id: string; name: string; count: number }> {
+    const created = await this.createFilled(name, uris);
+    return { id: created.id, name: created.name, count: uris.length };
   }
 }
 

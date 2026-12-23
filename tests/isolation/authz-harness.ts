@@ -345,7 +345,7 @@ async function appRaw(): Promise<Client> {
  *  the runtime's copy marked done. The key's sentinel and the schema keys survive a reseed. */
 async function seedApp(tokens: { accessToken: string; refreshToken: string; expiresAt: number }): Promise<void> {
   const a = await appRaw();
-  for (const t of ["user_tokens", "sync_state", "events", "users"]) await a.execute(`DELETE FROM ${t}`);
+  for (const t of ["user_tokens", "sync_state", "events", "users", "friend_links", "friend_codes", "friend_prefs", "friend_queue", "friend_reads"]) await a.execute(`DELETE FROM ${t}`);
   await a.execute("DELETE FROM app_meta WHERE key NOT IN ('schema_version', 'min_reader') AND key NOT LIKE 'sentinel:%'");
   await a.execute({
     sql: `INSERT INTO users (uid, account_id, spotify_id, db_name, status, status_at, is_admin, session_epoch, invited_at)
@@ -543,12 +543,13 @@ export type Observation = {
   calls: SpotifyCall[];
 };
 
-/** Did the outcome refuse the caller? A redirect to /login, a 404 page, a 401/403/404 status,
- *  an action's `{ ok: false }`, or a read action's empty answer. */
+/** Did the outcome refuse the caller? A redirect to /login (or /reconnect, where requirePageUser
+ *  sends a dead grant), a 404 page, a 401/403/404 status, an action's `{ ok: false }`, or a read
+ *  action's empty answer. */
 export function refusedByDefault(o: Outcome): boolean {
   switch (o.kind) {
     case "redirect":
-      return new URL(o.to, "http://127.0.0.1:3000").pathname === "/login";
+      return ["/login", "/reconnect"].includes(new URL(o.to, "http://127.0.0.1:3000").pathname);
     case "notFound":
       return true;
     case "response":
@@ -565,6 +566,12 @@ export function refusedByDefault(o: Outcome): boolean {
   }
 }
 
+// One observe() at a time (finding 71353-1): when a case times out, vitest starts the next
+// while the timed-out observe() keeps running against the same store, and its writes landed
+// between the next case's dumps as storeChanged. Each observe() waits for the previous one to
+// settle before it seeds.
+let pending: Promise<void> = Promise.resolve();
+
 /** Run `fn` as `p` against a freshly seeded store and classify it.
  *  allow = it reached Rem's data, Rem's Spotify grant or Rem's rows; deny = it refused and
  *  touched none of them; allow-own = it neither refused nor touched anything of Rem's. */
@@ -579,31 +586,39 @@ export async function observe(
     watch?: () => Promise<string>;
   } = {},
 ): Promise<Observation> {
-  await seedRem(opts.seed);
-  await become(p);
-  await opts.before?.();
-  spotifyCalls.length = 0;
-  generation++;
-  const snapshot = async () => `${await dump()}|${opts.watch ? await opts.watch() : ""}`;
-  const before = await snapshot();
-  const outcome = await run(fn);
-  const after = await snapshot();
-  const text =
-    outcome.kind === "response"
-      ? `${outcome.text} ${outcome.headers.get("etag") ?? ""}`
-      : outcome.kind === "value"
-        ? outcome.text
-        : outcome.kind === "redirect"
-          ? outcome.to
-          : outcome.kind === "throw"
-            ? outcome.message
-            : "";
-  const marker = MARKER.test(text);
-  const remBearer = remBearerUsed();
-  const storeChanged = before !== after;
-  const refused = (opts.refused ?? refusedByDefault)(outcome);
-  const observed: Observed = marker || remBearer || storeChanged ? "allow" : refused ? "deny" : "allow-own";
-  return { observed, outcome, marker, remBearer, storeChanged, calls: spotifyCalls.filter((c) => c.gen === generation) };
+  const prior = pending;
+  let done!: () => void;
+  pending = new Promise<void>((r) => (done = r));
+  await prior;
+  try {
+    await seedRem(opts.seed);
+    await become(p);
+    await opts.before?.();
+    spotifyCalls.length = 0;
+    generation++;
+    const snapshot = async () => `${await dump()}|${opts.watch ? await opts.watch() : ""}`;
+    const before = await snapshot();
+    const outcome = await run(fn);
+    const after = await snapshot();
+    const text =
+      outcome.kind === "response"
+        ? `${outcome.text} ${outcome.headers.get("etag") ?? ""}`
+        : outcome.kind === "value"
+          ? outcome.text
+          : outcome.kind === "redirect"
+            ? outcome.to
+            : outcome.kind === "throw"
+              ? outcome.message
+              : "";
+    const marker = MARKER.test(text);
+    const remBearer = remBearerUsed();
+    const storeChanged = before !== after;
+    const refused = (opts.refused ?? refusedByDefault)(outcome);
+    const observed: Observed = marker || remBearer || storeChanged ? "allow" : refused ? "deny" : "allow-own";
+    return { observed, outcome, marker, remBearer, storeChanged, calls: spotifyCalls.filter((c) => c.gen === generation) };
+  } finally {
+    done();
+  }
 }
 
 export function describeObservation(o: Observation): string {

@@ -148,7 +148,7 @@ becomes. Line numbers are `db.ts` unless a file is named.
 | `player_last_active`, `rp_last_harvest` | `setHarvestGate` 2368 ← cron `route.ts:138, 159, 163` | `getHarvestGate` 2364 ← `route.ts:129`, every tick | every tick while playing, every harvest | per user |
 | `spotify_cooldown_until` | `setSpotifyCooldownUntil` 2380 ← `spotify/client.ts:182` (a ban longer than `HARD_BAN_S`) | 2376 ← `home/page.tsx:81`, `playlists-sync.ts:35`, `sync/history.ts:34` | on a hard ban | global for app-level bans; see §7.4 |
 | `played_at_convention` | `checkPlayedAtConvention` 1063, only from the cron's daily block | nothing in the app (a "capture-health surface" is planned, 1043) | never in practice: the daily block has not run since Aug 10 (STORE_MIGRATION §3); absent from S-Oct14 | global (a fact about Spotify's API), computed from any user with enough plays |
-| `clean_backup_pref` | **no writer** (LOGIC_AUDIT_2026-08-19.md:230) | `getCleanBackupPref` 2397 ← `actions.ts:137`, `history-actions.ts:49` | never written; absent from S-Oct14 | per user if it ever gets a writer |
+| `clean_backup_pref` | **no writer** (LOGIC_AUDIT_2026-08-19.md:232) | `getCleanBackupPref` 2397 ← `actions.ts:137`, `history-actions.ts:49` | never written; absent from S-Oct14 | per user if it ever gets a writer |
 | `last_sync_added` | no code since `1d43bc7` (2026-06-03) | nothing | dead row, still in S-Oct14 | drop |
 
 So two key kinds stay global (`spotify_cooldown_until`, `played_at_convention`), two are dead
@@ -414,7 +414,7 @@ incorrect even for the user's own data.
 
 Lane 01f found that one Spotify app in development mode serves at most five accounts, Rem's included,
 and that extended quota mode is out of reach (01f-platform.md §1.2, §1.3, §1.6). This section is written
-for five users and says where a larger number would change an answer.
+for five users and says where a larger number would change an answer. [Dec 8, 2026: Spotify's Personal tier (formerly development mode) serves the owner plus up to five other users, and the Business tier (formerly extended quota) has no 250K MAU minimum: any registered business can apply, and it needs KYB verification and Spotify's approval of the integration; 01f §1.2-1.3 has the sources.]
 
 ### 8.1 Two ways to give every row a user
 

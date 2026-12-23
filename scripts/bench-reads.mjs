@@ -10,13 +10,19 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
-import { checkScriptDb, scriptUserOrExit, withoutUser } from "./script-user.mjs";
+import { checkScriptDb, scriptStoreOrExit, scriptUserOrExit, withoutUser } from "./script-user.mjs";
 
-const USER = scriptUserOrExit(process.argv.slice(2));
+const USER = await scriptUserOrExit(process.argv.slice(2));
 const ARGS = withoutUser(process.argv.slice(2));
 const MODE = ARGS[0] || "main";
-const URL_PRIMARY = process.env.TURSO_DATABASE_URL;
-const AUTH = process.env.TURSO_AUTH_TOKEN;
+// main, idx and search measure against data/replica.db, Rem's local copy, whoever --user names.
+if (!USER.admin && !["cold", "sync", "day"].includes(MODE)) {
+  console.error(`mode ${MODE} measures data/replica.db, Rem's local copy; for ${USER.uid} run cold, sync or day`);
+  process.exit(2);
+}
+const STORE = await scriptStoreOrExit(USER);
+const URL_PRIMARY = STORE.url;
+const AUTH = STORE.authToken;
 if (!URL_PRIMARY) throw new Error("TURSO_DATABASE_URL missing");
 
 const REPO = "/Users/remtbkv/projects/lazyboy";
@@ -27,6 +33,8 @@ const SCRATCH_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "lazyboy-bench-"));
 const sourceExpr = (p, c) =>
   `CASE WHEN ${p}.ctx_orphan = 1 THEN NULL
                ELSE COALESCE(${c}.name, ${p}.context_type) END`;
+const NOT_BACKFILL = `(p.context_type IS NULL OR p.context_type <> 'backfill')`;
+const NOT_SKIPPED = `(p.skipped IS NULL OR p.skipped = 0)`;
 
 const SELECT_TRACK = (join) => `
   SELECT t.id, t.name, t.artist, t.uri, t.album, t.album_image AS albumImage,
@@ -34,7 +42,9 @@ const SELECT_TRACK = (join) => `
     COUNT(p.id) AS plays, MAX(p.played_at) AS lastPlayed, MIN(p.played_at) AS firstPlayed,
     (SELECT ${sourceExpr("p2", "c2")}
        FROM plays p2 LEFT JOIN contexts c2 ON c2.uri = p2.context_uri
-       WHERE p2.track_id = t.id ORDER BY p2.played_at DESC LIMIT 1) AS source
+       WHERE p2.track_id = t.id
+       ORDER BY (IFNULL(p2.context_type, '') = 'backfill') ASC, (IFNULL(p2.skipped, 0) = 1) ASC,
+                p2.played_at DESC LIMIT 1) AS source
   FROM plays p ${join} JOIN tracks t ON t.id = p.track_id`;
 
 const SELECT_PLAY = (join) => `
@@ -46,17 +56,29 @@ const SELECT_PLAY = (join) => `
     LEFT JOIN contexts c ON c.uri = p.context_uri`;
 
 const HIST = (join) =>
-  `${SELECT_PLAY(join)} WHERE t.name LIKE ? OR t.artist LIKE ?
+  `${SELECT_PLAY(join)} WHERE (t.name LIKE ? OR t.artist LIKE ?) AND ${NOT_SKIPPED}
           ORDER BY p.played_at DESC LIMIT ?`;
 const HIST_ARGS = ["%the%", "%the%", 300];
 
 const DAILY = (join) =>
-  `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs
+  `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs,
+                 p.skipped AS skipped
           FROM plays p ${join} JOIN tracks t ON t.id = p.track_id
-          WHERE p.played_at >= :cutoff
-          ORDER BY p.played_at ASC`;
-// getDailyStats(offsetMin, days=14) → cutoff = now - (14+2) days
-const dailyArgs = () => ({ cutoff: new Date(Date.now() - 16 * 86_400_000).toISOString() });
+          WHERE ${NOT_BACKFILL}
+            AND p.played_at >= COALESCE(
+                  (SELECT MAX(p3.played_at) FROM plays p3
+                   WHERE p3.played_at < :cutoff
+                     AND (p3.context_type IS NULL OR p3.context_type <> 'backfill')),
+                  :cutoff)
+          ORDER BY p.played_at ASC, p.track_id ASC`;
+// readDailyStats(offsetMin = 0, days = 14) → cutoff = the local midnight of the day days + 2 back
+// (finding 70115-1); the fetch reaches back to the last real play before it.
+const dailyArgs = (offsetMin = 0, days = 14) => {
+  const edgeOffMs = Math.max(-720, Math.min(840, Math.round(offsetMin) || 0)) * 60_000;
+  const edgeDay = new Date(Date.now() - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);
+  const cutoff = new Date(Date.parse(`${edgeDay}T00:00:00.000Z`) - edgeOffMs).toISOString();
+  return { cutoff };
+};
 
 const PLAYS_PLAIN = `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs
      FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
@@ -66,12 +88,16 @@ const PLAYS_LEAD = `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.dur
      FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
      ORDER BY p.played_at ASC`;
 
-const ALLTIME = `${SELECT_TRACK("LEFT")} GROUP BY t.id
+const ALLTIME = `${SELECT_TRACK("LEFT")} WHERE ${NOT_SKIPPED} GROUP BY t.id
           ORDER BY plays DESC, lastPlayed DESC, t.name ASC LIMIT ?`;
 
-const UNIQUE_DISTINCT = `SELECT COUNT(*) AS n FROM (
-       SELECT DISTINCT lower(t.artist) AS a, lower(t.name) AS m
+// db.ts recomputeUniqueSongCount(): the GROUP BY (artist, title) scan with its per-song count,
+// whose sum is `members` (7842e30c). tests/lane70949-bench-reads-unique-copy.test.ts pins this
+// text to db.ts's.
+const UNIQUE_SONG = `SELECT COUNT(*) AS n, coalesce(sum(k), 0) AS members FROM (
+       SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(*) AS k
        FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+       GROUP BY a, m
      )`;
 
 const META_ONE = "SELECT value FROM meta WHERE key = ?";
@@ -272,6 +298,7 @@ async function modeMain() {
                          FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
                          GROUP BY pt.track_id ORDER BY n DESC, pt.track_id LIMIT 1`)
   ).rows[0];
+  if (!fx) throw new Error("the replica copy has no playlist_tracks rows joined to tracks; the identity benchmarks need one");
   out.fixture = {
     trackId: String(fx.trackId),
     playlistTracksRowsForTrackId: Number(fx.n),
@@ -301,8 +328,9 @@ async function modeMain() {
     ],
     // 5. all-time list (reference point)
     allTimeList: [SELECT1, { key: "current", keepRows: true, run: q(ALLTIME, [300]) }],
-    // 6. unique_song_count DISTINCT scan
-    uniqueSongScan: [SELECT1, { key: "distinctScan", run: q(UNIQUE_DISTINCT) }],
+    // 6. unique_song_count GROUP BY scan (db.ts recomputeUniqueSongCount; the key keeps its
+    // pre-7842e30c name so runs compare by key)
+    uniqueSongScan: [SELECT1, { key: "distinctScan", run: q(UNIQUE_SONG) }],
     // 7. single meta read
     metaSingle: [SELECT1, { key: "alltimeStats", run: q(META_ONE, ["alltime_stats"]) }],
     // 8. song-identity lookup
@@ -429,7 +457,8 @@ async function modeDay() {
   const localDay = (col) => `date(${col}, '${m >= 0 ? "+" : ""}${m} minutes')`;
   // db.ts getPlaysByDay, before and after.
   const OLD = (day) => ({
-    sql: `${SELECT_TRACK("LEFT")} WHERE ${localDay("p.played_at")} = :day
+    sql: `${SELECT_TRACK("LEFT")} WHERE ${NOT_BACKFILL} AND ${NOT_SKIPPED}
+            AND ${localDay("p.played_at")} = :day
           GROUP BY t.id ORDER BY plays DESC, lastPlayed DESC`,
     args: { day },
   });
@@ -438,6 +467,7 @@ async function modeDay() {
     return {
       sql: `${SELECT_TRACK("LEFT")}
             WHERE p.played_at >= :from AND p.played_at < :to
+              AND ${NOT_BACKFILL} AND ${NOT_SKIPPED}
               AND ${localDay("p.played_at")} = :day
             GROUP BY t.id ORDER BY plays DESC, lastPlayed DESC`,
       args: {
@@ -506,9 +536,11 @@ async function modeSearch() {
   const LIB_LISTS = "SELECT id, name FROM playlists";
   const HIST_INDEX = `SELECT t.name AS name, t.artist AS artist, t.album AS album, t.album_image AS image,
             t.duration_ms AS durationMs,
-            p.played_at AS playedAt, ${sourceExpr("p", "c")} AS source
+            p.played_at AS playedAt, ${sourceExpr("p", "c")} AS source,
+            NOT (p.context_type IS NULL OR p.context_type <> 'backfill') AS catalog
      FROM plays p JOIN tracks t ON t.id = p.track_id
        LEFT JOIN contexts c ON c.uri = p.context_uri
+     WHERE (p.skipped IS NULL OR p.skipped = 0)
      ORDER BY p.played_at DESC`;
   const META = "SELECT value FROM meta WHERE key = ?";
 
@@ -567,7 +599,7 @@ async function modeSearch() {
   for (const r of members) {
     const m = libTracks[libAdd(r)][4];
     const pl = named.get(String(r.pid));
-    if (pl !== undefined && !m.includes(pl)) m.push(pl);
+    if (pl !== undefined && pl >= 0 && !m.includes(pl)) m.push(pl);
   }
   for (const r of saved) libAdd(r);
 
@@ -587,7 +619,9 @@ async function modeSearch() {
         Number(r.durationMs) || 0,
       ]);
     }
-    return [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), hi.sources.put(r.source)];
+    const play = [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), hi.sources.put(r.source)];
+    if (Number(r.catalog) === 1) play.push(1);
+    return play;
   });
 
   const { cells } = await runGroup(

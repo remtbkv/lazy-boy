@@ -13,11 +13,11 @@ import { REM_PLAYLIST, become, installSpotify, seedRem, spotifyCalls } from "./a
 
 type Result = { ok: boolean; error?: string };
 const actions = async () => (await import("@/app/(app)/actions")) as unknown as Record<string, (...a: unknown[]) => Promise<Result>>;
+// playPlaylistAction went with main's 70528-1 (no caller since the grid's menu went; lane 71710).
 const PLAYER: [string, unknown[]][] = [
   ["addToQueueAction", ["spotify:track:rem-t1"]],
   ["playTrackAction", ["spotify:track:rem-t1"]],
   ["playFromPlaylistAction", [REM_PLAYLIST, "spotify:track:rem-t1"]],
-  ["playPlaylistAction", [REM_PLAYLIST]],
   ["playerSetPlayingAction", [true]],
   ["playPlaylistTrackAction", [REM_PLAYLIST, "spotify:track:rem-t1"]],
   ["resumePlaylistAction", [REM_PLAYLIST]],

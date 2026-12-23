@@ -58,16 +58,16 @@ describe("format.ts", () => {
   });
 
   it("formatListenTime clamps sub-minute and negative totals", () => {
-    expect(formatListenTime(0)).toBe("<1m");
+    expect(formatListenTime(0)).toBe("0m");
     expect(formatListenTime(29_000)).toBe("<1m");
-    expect(formatListenTime(-60_000)).toBe("<1m");
+    expect(formatListenTime(-60_000)).toBe("0m");
     expect(formatListenTime(45 * 60_000)).toBe("45m");
     expect(formatListenTime((2 * 60 + 14) * 60_000)).toBe("2h 14m");
     expect(formatListenTime(60 * 60_000)).toBe("1h 0m");
   });
 
   it("timeAgo renders the dash for an unparseable stamp", () => {
-    // "unparseable input used to render 'NaNmo ago'" (format.ts:32)
+    // "unparseable input used to render 'NaNmo ago'" (format.ts:33)
     for (const v of ["", "not-a-date", "2026-13-45"]) expect(timeAgo(v)).toBe("—");
   });
 
@@ -116,7 +116,7 @@ describe("filter.ts fuzzyFilter", () => {
   ];
 
   it("an empty or whitespace-only query returns the input untouched", () => {
-    // "const q = query.trim().toLowerCase(); if (!q) return items" (filter.ts:7-8)
+    // "const q = hanFold(query.replace(EDGE_WS, "")); if (!q) return items" (filter.ts:17-18)
     expect(fuzzyFilter(items, "", (t) => t.n)).toBe(items);
     expect(fuzzyFilter(items, "   ", (t) => t.n)).toBe(items);
     expect(fuzzyFilter(items, "\t\n ", (t) => t.n)).toBe(items);
@@ -187,7 +187,7 @@ describe("spotify/domain.ts", () => {
   });
 
   it("dedupeByKey keeps the FIRST occurrence", () => {
-    // "Keep the first occurrence of each (artist, title)." (domain.ts:14)
+    // "Keep the first occurrence of each (artist, title)." (domain.ts:18)
     const out = dedupeByKey([
       track({ id: "first", uri: "u1" }),
       track({ id: "second", uri: "u2" }),
@@ -339,7 +339,7 @@ describe("store-diff.ts diffPositions", () => {
   const p = (id: string, addedAt: string | null = null): PositionRow => ({ trackId: id, addedAt });
 
   it("an unchanged list touches nothing", () => {
-    // "an unchanged list touches nothing" (store-diff.ts:62-64)
+    // "an unchanged list touches nothing" (store-diff.ts:105-107)
     const list = [p("a"), p("b"), p("c")];
     expect(diffPositions(list, [...list])).toEqual({ changed: [], deleteFrom: null });
   });
@@ -412,7 +412,7 @@ describe("store-diff.ts diffPlaylistList", () => {
   });
 
   it("an image-only difference is its OWN tier", () => {
-    // "An image difference alone is therefore its OWN tier" (store-diff.ts:136-139)
+    // "An image difference alone is therefore its OWN tier" (store-diff.ts:183)
     const cached = [pl(), pl({ id: "p2" })];
     const incoming = [pl({ image: "https://mosaic.scdn.co/ROTATED" }), pl({ id: "p2" })];
     const d = diffPlaylistList(incoming, cached);
@@ -424,7 +424,7 @@ describe("store-diff.ts diffPlaylistList", () => {
 
   it("a REORDER is structural and still rewrites", () => {
     // "Any other difference — including a reorder, which moves the stored `position` column
-    //  — is structural and still rewrites." (store-diff.ts:138-139)
+    //  — is structural and still rewrites." (store-diff.ts:184-185)
     const a = pl({ id: "p1" });
     const b = pl({ id: "p2" });
     const d = diffPlaylistList([b, a], [a, b]);
@@ -452,7 +452,7 @@ describe("store-diff.ts diffPlaylistList", () => {
   });
 
   it("firstDiff names the field a reader would have hit first", () => {
-    // "Compared in the probe's original order" (store-diff.ts:162-163): id, name, ownerId,
+    // "Compared in the probe's original order" (store-diff.ts:215): id, name, ownerId,
     // image, trackCount — and row 0 before row 1.
     const cached = [pl(), pl({ id: "p2" })];
     const incoming = [pl({ image: "other" }), pl({ id: "p2", name: "Renamed" })];

@@ -23,6 +23,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The tick worker's bundle, built from src/ (ops/zenbook-tick/build.mjs).
+    "ops/zenbook-tick/dist/**",
   ]),
 ]);
 
