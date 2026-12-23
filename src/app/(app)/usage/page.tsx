@@ -166,7 +166,7 @@ function LoadStory({
               </span>
             )}
             <span className="block max-w-[11rem]">
-              <span className="block text-[11px] leading-tight text-muted-foreground">
+              <span className="block text-[11px] sm:text-[0.6875rem] leading-tight text-muted-foreground">
                 {part.label}
               </span>
               <span className="mt-0.5 block tabular-nums">

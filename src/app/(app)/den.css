@@ -24,14 +24,35 @@
 }
 
 /* ---- Big screens ---------------------------------------------------------------------
-   Laptops keep the 1024 px column (Rem, Dec 22: 13" and 15" look right). A 24" monitor (about
-   1920 px) gets a wider column, 72rem, so Home's day strip shows one more day and the Album and
-   From columns get room. max-w-5xl reads --container-5xl, so one variable widens every page and
-   the header together. */
+   Rem, Dec 22: a 13" laptop (about 1470 px wide) is right as it is, a 15" (about 1710) "a little
+   small", a 27" monitor (about 2560) "definitely looks too small". From 1480 px the root
+   font-size grows with the window, 4 px per 920 px, and stops at 125% from 2400 px: about 106% on
+   a 15", 112% on a 24", 125% on a 27". The root font-size scales every rem size together (type,
+   paddings, control heights, art, the column's max-width), so each width shows the 13" layout,
+   larger. Sizes the phone keeps in px (its 85% root above must not shrink them) carry an sm: rem
+   twin in their components, so they grow here too. Media queries still read the browser's 16 px,
+   so no breakpoint moves. CSS zoom on <html> was tried first and dropped: it scales 100dvh as
+   well, and Home and Friends ran taller than the window on a 27". */
+@media (min-width: 1480px) {
+  html:has(#den-root) {
+    font-size: clamp(100%, calc(100% + (100vw - 1480px) / 230), 125%);
+  }
+}
+
+/* A 24" monitor (about 1920 px) gets a wider column, 72rem, so Home's day strip shows one more
+   day and the song table gets room. max-w-5xl reads --container-5xl, so one variable widens
+   every page and the header together. */
 @media (min-width: 1900px) {
   #den-root {
     --container-5xl: 72rem;
   }
+}
+
+/* The search pill's unit: 1rem until the root passes about 17 px (a 15" laptop), then a
+   quarter of the root's growth (18 px on a 27"). Rem: bigger, "up to the 15" size", little
+   after. */
+html:has(#den-root) {
+  --pill-u: min(1rem, calc(0.25rem + 13px));
 }
 
 /* iOS paints the status-bar / Dynamic Island area (and rubber-band overscroll) with the
@@ -82,7 +103,7 @@ html:has(#den-root) body {
    71779 C2); the text span is the second/last one. */
 .den-np button > span:last-child,
 .den-np a > span:last-child {
-  width: 158px !important; /* 10% off the previous 176px (11rem), rounded to a whole pixel */
+  width: 9.875rem !important; /* 158px at 16px: 10% off the previous 176px (11rem), rounded to a whole pixel; rem so it grows with the chip's text on big screens */
   transition: none !important;
 }
 
@@ -101,7 +122,7 @@ html:has(#den-root) body {
    card padding ever changes, this is the single place to re-derive. The table's RIGHT edge is
    untouched, so "From" stays flush with the All-time card. */
 #den-root {
-  --day-text-inset: 22px;
+  --day-text-inset: calc(2px + 1.25rem); /* 22px at 16px; the borders stay 2px, the paddings are rem */
 }
 
 /* ---- Home: single-viewport lock ------------------------------------------------

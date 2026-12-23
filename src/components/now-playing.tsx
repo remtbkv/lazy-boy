@@ -155,7 +155,7 @@ export function NowPlaying() {
         >
           <span key={track.id} className="np-swap block">
             <HoverScroll className="text-xs font-medium leading-tight">{track.title}</HoverScroll>
-            <HoverScroll className="text-[11px] leading-tight text-muted-foreground">
+            <HoverScroll className="text-[0.6875rem] leading-tight text-muted-foreground">
               {track.artist}
             </HoverScroll>
           </span>
@@ -212,7 +212,7 @@ export function NowPlaying() {
         className="pointer-events-none invisible absolute h-0 overflow-hidden whitespace-nowrap"
       >
         <span className="block text-xs font-medium">{track.title}</span>
-        <span className="block text-[11px]">{track.artist}</span>
+        <span className="block text-[0.6875rem]">{track.artist}</span>
       </div>
     </div>
   );

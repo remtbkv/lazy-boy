@@ -202,7 +202,7 @@ export function SortMenu<K extends string>({
                   "justify-between gap-6",
                   split &&
                     cn(
-                      "h-8 rounded-lg px-2.5 text-[13px]",
+                      "h-8 rounded-lg px-2.5 text-[13px] sm:text-[0.8125rem]",
                       // Hover/keyboard highlight is the SAME mechanism as everywhere else in
                       // this skin — the text brightens. No background chip (Base UI's default
                       // is focus:bg-accent, overridden here).

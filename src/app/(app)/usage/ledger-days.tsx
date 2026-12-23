@@ -170,7 +170,7 @@ export function LedgerDays({ ledger }: { ledger: LedgerRow[] }) {
             >
               <ChevronLeft className="size-4" />
             </button>
-            <span className="w-10 text-center font-mono text-[11px] tabular-nums text-muted-foreground">
+            <span className="w-10 text-center font-mono text-[11px] sm:text-[0.6875rem] tabular-nums text-muted-foreground">
               {index + 1}/{days.length}
             </span>
             <button

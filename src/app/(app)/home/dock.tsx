@@ -532,7 +532,7 @@ function ActionSheet({
         <div className="flex items-start justify-between gap-3 px-5 pt-5 sm:pt-4">
           <p
             ref={head}
-            className="text-[16px] leading-snug text-muted-foreground sm:text-[13px]"
+            className="text-[16px] leading-snug text-muted-foreground sm:text-[0.8125rem]"
             style={hold ? { minHeight: hold.head } : undefined}
           >
             {preview
@@ -564,7 +564,7 @@ function ActionSheet({
                 onClick={() => setGroup(key)}
                 aria-pressed={group === key}
                 className={cn(
-                  "h-10 rounded-lg px-4 text-[15px] font-medium tabular-nums sm:h-8 sm:px-3 sm:text-[13px]",
+                  "h-10 rounded-lg px-4 text-[15px] font-medium tabular-nums sm:h-8 sm:px-3 sm:text-[0.8125rem]",
                   group === key ? "bg-secondary text-foreground" : "text-muted-foreground",
                 )}
               >
@@ -719,14 +719,14 @@ function SelectionBadge({
     return (
       <span
         className={cn(
-          "size-[18px] shrink-0 rounded-full border",
+          "size-[18px] shrink-0 sm:size-[1.125rem] rounded-full border",
           on ? "border-[var(--bamboo)] bg-[var(--bamboo)]" : "border-border",
         )}
       />
     );
   }
   if (!on) {
-    return <span className="size-[22px] shrink-0 rounded-full border border-border" />;
+    return <span className="size-[22px] shrink-0 sm:size-[1.375rem] rounded-full border border-border" />;
   }
   const isBase = baseIdx >= 0;
   const n = (isBase ? baseIdx : otherIdx) + 1;
@@ -738,7 +738,7 @@ function SelectionBadge({
       role={spoken ? "img" : undefined}
       aria-label={spoken}
       className={cn(
-        "flex size-[22px] shrink-0 items-center justify-center rounded-full text-[11px] font-bold tabular-nums",
+        "flex size-[22px] shrink-0 sm:size-[1.375rem] items-center justify-center rounded-full text-[11px] font-bold sm:text-[0.6875rem] tabular-nums",
         isBase
           ? "bg-[var(--bamboo)] text-[#1c1a18]"
           : "border border-[var(--muted-foreground)] text-foreground",

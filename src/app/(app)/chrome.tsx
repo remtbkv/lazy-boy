@@ -257,7 +257,7 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
                 // Full 15px on the phone too (Rem, 2026-08-13): the single bar has the
                 // room, and 13px read as desktop-shrunk. Home is a real tab everywhere —
                 // panda-as-home was too implicit.
-                "flex min-h-[44px] items-center rounded-md px-2.5 py-1.5 text-[15px] font-medium transition-colors outline-none focus-visible:outline-none sm:min-h-0 sm:px-3",
+                "flex min-h-[44px] items-center rounded-md px-2.5 py-1.5 text-[15px] font-medium transition-colors outline-none focus-visible:outline-none sm:min-h-0 sm:px-3 sm:text-[0.9375rem]",
                 t.key === shown
                   ? "text-foreground"
                   : "text-muted-foreground/70 hover:text-foreground",

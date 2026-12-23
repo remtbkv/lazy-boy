@@ -1478,7 +1478,7 @@ export function DenHome({
             readDailyStats leaves out only skipped = 1), so the count alone could keep the band up
             after the first sync's plays are on the strip. */}
         {allTime.plays === 0 && daily.length === 0 && (
-          <p className="den-home-band shrink-0 text-[13px] text-muted-foreground">
+          <p className="den-home-band shrink-0 text-[13px] sm:text-[0.8125rem] text-muted-foreground">
             Welcome. Your last 50 plays are coming in now and your playlists take a minute or two. From here on,
             everything you play on Spotify is recorded.
           </p>
@@ -1628,21 +1628,24 @@ export function DenHome({
                   // Phone: the gutters live here (the box clips, it doesn't pad).
                   className="thin-scroll h-full overflow-y-auto pl-2.5 pr-2.5 sm:pl-[var(--day-text-inset)] sm:pr-2"
                 >
-                <table className="w-full table-fixed text-[15px]">
+                <table className="w-full table-fixed text-[15px] sm:text-[0.9375rem]">
                   {/* Phone: no header row at all — column-header sorting is a pointer
                       affordance, and a caps SONG·ARTIST/PLAYS line over a two-column list
                       was desktop furniture adding noise. The default order stands there. */}
                   <thead className="sticky top-0 z-10 hidden bg-background sm:table-header-group">
                     {/* The header row IS the sort control — the sort keys were always just the
                         columns, so a dropdown restating them (in its own full-width row) was
-                        redundant. The Song column holds title + artist, so it offers both. */}
-                    <tr className="border-b border-border/60 text-left text-[11px] whitespace-nowrap uppercase tracking-wide text-muted-foreground/70">
+                        redundant. The Song column holds title + artist, so it offers both.
+                        Widths: Song takes whatever the others leave, so a wider screen goes to
+                        the titles; on the 24" column (den.css, 72rem) Album and From get 1rem
+                        each of its extra 8rem (Rem, Dec 22). */}
+                    <tr className="border-b border-border/60 text-left text-[11px] sm:text-[0.6875rem] whitespace-nowrap uppercase tracking-wide text-muted-foreground/70">
                       <th className="py-2 pr-4 font-medium">
                         <SortHead k="title" label="Song" sort={sort} dir={dir} onSort={sortBy} />
                         <span className="px-1.5 text-muted-foreground/40">·</span>
                         <SortHead k="artist" label="Artist" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
-                      <th className="hidden w-56 py-2 pr-4 font-medium md:table-cell">
+                      <th className="hidden w-56 py-2 pr-4 font-medium md:table-cell min-[1900px]:w-60">
                         <SortHead k="album" label="Album" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                       <th className="hidden w-16 py-2 pr-6 text-right font-medium sm:table-cell">
@@ -1660,7 +1663,7 @@ export function DenHome({
                           onSort={sortBy}
                         />
                       </th>
-                      <th className="hidden w-20 py-2 text-right font-medium lg:table-cell">
+                      <th className="hidden w-20 py-2 text-right font-medium lg:table-cell min-[1900px]:w-24">
                         <SortHead k="source" label="From" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                     </tr>
@@ -1707,7 +1710,7 @@ export function DenHome({
                                     cookie) throws the mismatch and React re-renders the
                                     rows on the client, as before (7806-5). */}
                                 <div className="flex min-w-0 items-baseline gap-2">
-                                  <p className="truncate text-[13px] text-muted-foreground select-none sm:select-text">
+                                  <p className="truncate text-[13px] sm:text-[0.8125rem] text-muted-foreground select-none sm:select-text">
                                     {t.artist}
                                   </p>
                                   <p
@@ -1785,7 +1788,9 @@ export function DenHome({
         stayDocked={searchMode}
         placeholder={mode === "songs" ? "Search your songs…" : "Search artists…"}
       >
-        <div className="flex h-9 shrink-0 items-center gap-0.5 rounded-full bg-muted/60 p-0.5 sm:h-8">
+        {/* Desktop sizes in the pill's unit (den.css --pill-u), so the switch keeps its fit in the
+            pill as the pill grows. */}
+        <div className="flex h-9 shrink-0 items-center gap-0.5 rounded-full bg-muted/60 p-0.5 sm:h-[calc(2*var(--pill-u))]">
           {(["songs", "artists"] as const).map((m) => (
             <button
               key={m}
@@ -1796,7 +1801,7 @@ export function DenHome({
               }}
               aria-pressed={mode === m}
               className={cn(
-                "h-8 rounded-full px-3.5 text-[13px] font-medium capitalize transition-colors sm:h-7 sm:px-3 sm:text-[12px]",
+                "h-8 rounded-full px-3.5 text-[13px] font-medium capitalize transition-colors sm:h-[calc(1.75*var(--pill-u))] sm:px-[calc(0.75*var(--pill-u))] sm:text-[length:calc(0.75*var(--pill-u))]",
                 mode === m
                   ? "bg-secondary text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground",
@@ -2028,10 +2033,10 @@ function ArtistResult({
         <div className="min-w-0">
           {/* Same 15px as the day table's titles — the results rows read as one system with
               the browsing view (Rem). */}
-          <p className="truncate text-[15px] font-medium select-none sm:select-text">{group.artist}</p>
+          <p className="truncate text-[15px] sm:text-[0.9375rem] font-medium select-none sm:select-text">{group.artist}</p>
           {/* Library first, listening second: how much of them you HAVE is the fact that
               survives an artist you've never got to. */}
-          <p className="text-[13px] text-muted-foreground">
+          <p className="text-[13px] sm:text-[0.8125rem] text-muted-foreground">
             {plural(group.songs, "song")}
             {playsKnown && group.plays > 0 ? ` · ${plural(group.plays, "play")}` : ""}
             {playsKnown && played > 0 && played < group.songs ? ` · ${played} played` : ""}
@@ -2050,7 +2055,7 @@ function ArtistResult({
           {listed.map((e) => (
             <li
               key={e.key}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-[13px]"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-[13px] sm:text-[0.8125rem]"
             >
               <span className="truncate">
                 {e.name}
@@ -2074,7 +2079,7 @@ function ArtistResult({
               <button
                 type="button"
                 onClick={() => setShowAll(true)}
-                className="text-[13px] font-medium text-muted-foreground/80 transition-colors hover:text-foreground"
+                className="text-[13px] sm:text-[0.8125rem] font-medium text-muted-foreground/80 transition-colors hover:text-foreground"
               >
                 Show all {group.entries.length}
               </button>
@@ -2128,10 +2133,10 @@ function SongResult({
         <div className="min-w-0">
           {/* 15px, matching the day table's titles — results were a step smaller than the
               browsing view and read as a different, cramped surface (Rem, 2026-08-13). */}
-          <p className="truncate text-[15px] font-medium select-none sm:select-text">{name}</p>
-          <p className="truncate text-[13px] text-muted-foreground select-none sm:select-text">{artist}</p>
+          <p className="truncate text-[15px] sm:text-[0.9375rem] font-medium select-none sm:select-text">{name}</p>
+          <p className="truncate text-[13px] sm:text-[0.8125rem] text-muted-foreground select-none sm:select-text">{artist}</p>
         </div>
-        <p className="hidden truncate text-[13px] text-muted-foreground md:block">{album}</p>
+        <p className="hidden truncate text-[13px] sm:text-[0.8125rem] text-muted-foreground md:block">{album}</p>
         <div className="text-right">
           {playsKnown && plays.length > 1 ? (
             <p className="text-sm font-medium tabular-nums">×{plays.length}</p>
@@ -2149,13 +2154,13 @@ function SongResult({
       {expanded && detail ? (
         <ul className="mb-2 ml-[3.75rem] space-y-1 border-l border-border/60 pl-4">
           {playlists.length > 0 ? (
-            <li className="text-[13px] text-muted-foreground/80">
+            <li className="text-[13px] sm:text-[0.8125rem] text-muted-foreground/80">
               In {playlists.slice(0, IN_SHOW).join(", ")}
               {playlists.length > IN_SHOW ? ` +${playlists.length - IN_SHOW} more` : ""}
             </li>
           ) : null}
           {listed.map((p, i) => (
-            <li key={i} className="flex items-baseline gap-3 text-[13px] text-muted-foreground">
+            <li key={i} className="flex items-baseline gap-3 text-[13px] sm:text-[0.8125rem] text-muted-foreground">
               {/* Fixed width from sm up so the sources line up into a column rather than
                   ragging off each timestamp. */}
               <span className="shrink-0 tabular-nums sm:min-w-[8.5rem]">
@@ -2172,7 +2177,7 @@ function SongResult({
               <button
                 type="button"
                 onClick={() => setShowAllPlays(true)}
-                className="text-[13px] font-medium text-muted-foreground/80 transition-colors hover:text-foreground"
+                className="text-[13px] sm:text-[0.8125rem] font-medium text-muted-foreground/80 transition-colors hover:text-foreground"
               >
                 Show all {plays.length}
               </button>

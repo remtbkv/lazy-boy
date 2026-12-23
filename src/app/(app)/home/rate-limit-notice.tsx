@@ -16,7 +16,7 @@ export function RateLimitNotice({ until, tz }: { until: number; tz: number }) {
       // server's UTC by the `tzoffset` cookie (`tz`); a stale cookie still differs, and React
       // then keeps the server's text.
       suppressHydrationWarning
-      className="den-home-band shrink-0 text-[13px] text-muted-foreground"
+      className="den-home-band shrink-0 text-[13px] sm:text-[0.8125rem] text-muted-foreground"
     >
       Spotify is rate-limiting this app — new plays are held up; next retry ~{time}.
     </p>

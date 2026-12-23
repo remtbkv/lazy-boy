@@ -249,7 +249,7 @@ export function TrackList({
                         {t.title}
                       </span>
                       {dupes.has(pos) ? (
-                        <Badge variant="secondary" className="shrink-0 text-[10px]">
+                        <Badge variant="secondary" className="shrink-0 text-[10px] sm:text-[0.625rem]">
                           duplicate
                         </Badge>
                       ) : null}

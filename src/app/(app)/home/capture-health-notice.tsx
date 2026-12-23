@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 export function CaptureHealthNotice({ health, admin }: { health: CaptureHealth | null; admin: boolean }) {
   if (!health || health.ok) return null;
   return (
-    <p className={cn("den-home-band shrink-0 text-[13px]", isNewStoreNote(health, admin) ? "text-muted-foreground" : "text-amber-400/90")}>
+    <p className={cn("den-home-band shrink-0 text-[13px] sm:text-[0.8125rem]", isNewStoreNote(health, admin) ? "text-muted-foreground" : "text-amber-400/90")}>
       {captureHealthMessage(health, admin)}
     </p>
   );

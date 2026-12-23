@@ -33,7 +33,7 @@ export default function FriendsPage() {
       <ul className="mt-8 max-w-2xl divide-y divide-border/60 border-t border-border/60">
         {COMING.map((f) => (
           <li key={f.title} className="py-5">
-            <p className="text-[15px]">{f.title}</p>
+            <p className="text-[15px] sm:text-[0.9375rem]">{f.title}</p>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{f.body}</p>
           </li>
         ))}
