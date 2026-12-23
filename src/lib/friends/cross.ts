@@ -35,13 +35,26 @@ const song = (t: Track): FriendSong => ({
 });
 const list = (ts: Track[]): FriendList => ({ songs: ts.slice(0, LIST_CAP).map(song), count: ts.length });
 
-/** The friend's owned playlists (their id is the playlist owner), never the ones they follow. */
-async function ownedPlaylists(store: UserStore): Promise<{ id: string; name: string; trackCount: number }[]> {
+/** A store's owned playlists (their id is the playlist owner), never the ones they follow. With
+ *  `publicOnly`, only those Spotify marks public (`isPublic === true`; unknown counts as not
+ *  public): everything a friend sees of another person comes from these (FRIENDS.md §4). Spotify
+ *  does not let a collaborative playlist be public, so none is among them. */
+async function ownedPlaylists(store: UserStore, publicOnly: boolean): Promise<{ id: string; name: string; trackCount: number }[]> {
   const [meId, all] = await Promise.all([store.getMeId(), store.getStoredPlaylists()]);
   if (!meId) return [];
   return all
-    .filter((p) => p.ownerId === meId)
+    .filter((p) => p.ownerId === meId && (!publicOnly || p.isPublic === true))
     .map((p) => ({ id: p.id, name: p.name, trackCount: Number(p.trackCount ?? 0) }));
+}
+
+/** The friend's side of a library compare: the songs of their public owned playlists, each once.
+ *  Never their Liked Songs (private on Spotify) or a private or followed playlist. */
+async function publicLibrary(store: UserStore): Promise<Track[]> {
+  const seen = new Map<string, Track>();
+  for (const p of await ownedPlaylists(store, true)) {
+    for (const t of await store.getPlaylistTracks(p.id)) if (!seen.has(t.id)) seen.set(t.id, t);
+  }
+  return [...seen.values()];
 }
 
 /** What the browser gets in place of a friend's playlist id (a public playlist id leads to its
@@ -52,16 +65,15 @@ async function ownedPlaylists(store: UserStore): Promise<{ id: string; name: str
 export function playlistHandle(me: string, friend: string, playlistId: string, secret = process.env.AUTH_SECRET): string | null {
   if (!secret) return null;
   const key = Buffer.from(hkdfSync("sha256", secret, "", "lazyboy:friend-playlist:v1", 32));
-  return createHmac("sha256", key).update(`${me}
-${friend}
-${playlistId}`).digest("base64url").slice(0, 22);
+  return createHmac("sha256", key).update(`${me}\n${friend}\n${playlistId}`).digest("base64url").slice(0, 22);
 }
 
 /** `theirs` is a handle from friendPlaylists, never a raw id. */
 export type DiffSpec = { kind: "library" } | { kind: "playlists"; mine: string; theirs: string };
 
-/** Both sides' songs for a spec, or a fixed refusal. `mine` must be a playlist I own, `theirs` one
- *  they own. Stamps the friend's audit of my read. */
+/** Both sides' songs for a spec, or a fixed refusal. My side is my own data in full (my library,
+ *  or a playlist I own, private or not); the friend's side only their public owned playlists, and
+ *  `theirs` must be the handle of one that is still public. Stamps the friend's audit of my read. */
 async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer<{ name: string; mine: Track[]; theirs: Track[] }>> {
   const f = await linkedFriend(me, other);
   if (!f) return { ok: false, error: NOT_LINKED };
@@ -72,7 +84,7 @@ async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer
     if (spec.kind === "library") {
       mine = await mineStore.getLibraryTracks();
     } else {
-      if (!(await ownedPlaylists(mineStore)).some((p) => p.id === spec.mine)) return { ok: false, error: "Pick one of your own playlists." };
+      if (!(await ownedPlaylists(mineStore, false)).some((p) => p.id === spec.mine)) return { ok: false, error: "Pick one of your own playlists." };
       mine = await mineStore.getPlaylistTracks(spec.mine);
     }
   } catch {
@@ -82,9 +94,9 @@ async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer
   try {
     const store = forUserAt(f.uid, f.dbName);
     if (spec.kind === "library") {
-      theirs = await store.getLibraryTracks();
+      theirs = await publicLibrary(store);
     } else {
-      const pick = (await ownedPlaylists(store)).find((p) => playlistHandle(me, f.uid, p.id) === spec.theirs);
+      const pick = (await ownedPlaylists(store, true)).find((p) => playlistHandle(me, f.uid, p.id) === spec.theirs);
       if (!pick) return { ok: false, error: "That playlist isn't one of theirs anymore." };
       theirs = await store.getPlaylistTracks(pick.id);
     }
@@ -132,13 +144,13 @@ export async function friendPlaylists(
   if (!(await takeFriendRead(f.uid, Date.now()))) return { ok: false, error: READS_SPENT };
   let mine;
   try {
-    mine = await ownedPlaylists(forUser(me));
+    mine = await ownedPlaylists(forUser(me), false);
   } catch {
     return { ok: false, error: "Couldn't read your playlists. Try again in a moment." };
   }
   const theirs: PickPlaylist[] = [];
   try {
-    for (const p of await ownedPlaylists(forUserAt(f.uid, f.dbName))) {
+    for (const p of await ownedPlaylists(forUserAt(f.uid, f.dbName), true)) {
       const id = playlistHandle(me, f.uid, p.id);
       if (!id) return { ok: false, error: READ_FAILED };
       theirs.push({ id, name: p.name, trackCount: p.trackCount });

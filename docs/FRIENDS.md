@@ -58,11 +58,14 @@ the maker gave the code to: someone holding a leaked code sees the number but ca
 friend say it over the channel the code went out on, and the maker cannot accept without hearing it.
 
 **What each side agrees to, on the screen where they agree.** Making a code, entering one and accepting
-each show the same sentence: "A linked friend sees your Liked Songs and the songs in every playlist you
-own, private ones included, with those playlists' names and song counts, and can add songs to your
-Spotify queue unless you turn on Do not disturb. They never see your listening history. Either of you
-can unlink at any time." with a link to /privacy. The act on that screen is the consent; existing users
-are not asked again for anything else, since nothing changes for anyone who does not act.
+each show the same sentence: "A linked friend sees the songs in every playlist you own that is public
+on Spotify, with those playlists' names and song counts, and can add songs to your Spotify queue unless
+you turn on Do not disturb. They never see your Liked Songs, your private playlists, playlists you only
+follow or collaborate on, or your listening history. Either of you can unlink at any time." with a link
+to /privacy (friends-client.tsx DISCLOSURE; the scope is Rem's decision of Dec 23: "every playlist u own
+thats public"). The act on that screen is the consent. Existing users, linked or not, are not asked to
+accept anything again (Rem, Dec 23): nothing in the branch prompts it, and TERMS_VERSION is recorded
+only for a new request (app-db.ts), never checked against an existing user.
 
 **Names.** Each person types the name the other sees; the app never copies a Spotify display name into
 a database (/privacy says the display name stays in the sign-in cookie, and it still does).
@@ -82,7 +85,12 @@ two people go through the code, number and accept steps.
 
 ## 3. Data (app database, schema step 6, additive)
 
-No friend's Spotify data is copied into another user's database by the app. Everything below is in
+No friend's Spotify data is copied into another user's database by the app. Each user's own
+database gains `playlists.is_public` (user schema 4, additive, db.ts migratePlaylistPublic): Spotify's
+`public` field from the library scan's `/me/playlists` read, 1 or 0, NULL when unknown (rows stored
+before step 4 until the next scan, or a playlist Spotify sent without the field). Only 1 counts as
+public. A flip either way is a structural change in store-diff.ts, so the next library scan
+rewrites the list and the friend's view follows (until then the friend sees the last scanned state). Everything below is in
 `lazyboy-app`.
 
 ```sql
@@ -134,9 +142,18 @@ cross.ts:
 
 | function | reads of the friend | returns about the friend |
 |---|---|---|
-| `compareLibraries` | `getLibraryTracks()` (Liked Songs + owned playlists, backups excluded) | per song in "only them" and "both": title, artist, album, cover link, uri, id; three counts |
-| `friendPlaylists` | `getStoredPlaylists()` filtered to their owned ones, `getMeId()` | each owned playlist's handle (below), name, song count |
-| `comparePlaylists` | `getPlaylistTracks(id)` for the owned playlist whose handle the client sent | the same per-song fields for "only theirs" and "both" |
+| `compareLibraries` | `getStoredPlaylists()`, `getMeId()`, then `getPlaylistTracks(id)` for each owned public playlist; never Liked Songs | per song in "only them" and "both": title, artist, album, cover link, uri, id; three counts |
+| `friendPlaylists` | `getStoredPlaylists()` filtered to their owned public ones, `getMeId()` | each owned public playlist's handle (below), name, song count |
+| `comparePlaylists` | `getPlaylistTracks(id)` for the owned public playlist whose handle the client sent; a handle of one made private since is refused | the same per-song fields for "only theirs" and "both" |
+
+**What the friend's side is.** Only playlists the friend owns that Spotify marks public. Liked Songs are
+private on Spotify, so they are out; a private playlist is out; a playlist they follow or only
+collaborate on is out (they do not own it, and Spotify does not let a collaborative playlist be public).
+The library compare's friend side is the union of those playlists' songs. **My side stays my full
+library** (Liked Songs and every playlist I own, private included), and the playlist picker lists all my
+owned playlists: those are my own data shown to me, which needs no one's consent, and the useful answer
+to "what do they have that I don't" is against everything I have. Nothing of my side reaches the friend:
+the friend sees nothing of a compare I run but the read stamp.
 | `saveFriendDiff` | as the compare it repeats | nothing: uris go into a playlist on *my* account |
 | `queueForFriend` | the friend's stored access token if it has a minute left, never refreshed; one `POST /me/player/queue` | "sent", or a refusal (§6) |
 
@@ -145,10 +162,11 @@ they are playing now, their other friends, their Spotify id, their playlists' Sp
 playlist id leads to its owner's profile). In place of a playlist id the browser gets a handle:
 HMAC-SHA256 of (reader uid, friend uid, playlist id) under a key HKDF derives from AUTH_SECRET (label
 `lazyboy:friend-playlist:v1`), 22 base64url characters; `comparePlaylists` and the save map it back by
-recomputing it over the friend's owned playlists, so a raw id is refused. Lists are capped at 2,000 rows
+recomputing it over the friend's owned public playlists, so a raw id, or the handle of a playlist made
+private since, is refused. Lists are capped at 2,000 rows
 each in the answer, with the true counts beside them. Every read of the friend (the library, the
 playlist list, a playlist) stamps `lo_read_at`/`hi_read_at` on the link, so the friend sees "last
-compared with your library: <date>".
+compared with your public playlists: <date>".
 
 **The link is checked twice.** `linkedFriend` runs before the first read and again after the reads
 (which take seconds); an unlink or a disabled account in between drops the answer (NOT_LINKED), so a
@@ -331,6 +349,9 @@ true for someone who links (their library is shown to the friend they accepted).
    once, empty; the old backup.py reads table names from sqlite_master and refuses any it does not name,
    so the next nightly copy after the tables exist fails until the new script is in place.
 2. Deploy: the production build applies schema step 6 (additive; older code ignores the tables).
+   It also applies user schema 4 (playlists.is_public, additive) to each user's database at its first
+   production open. Every stored playlist's flag is unknown until that user's next library scan, so
+   until then a friend sees none of their playlists (unknown counts as not public).
 3. At the deploy, switch scripts: scripts/invite.mjs checks the app database's exact schema version
    (`schemaGuard`), so this branch's copy (APP_SCHEMA_VERSION 6) refuses the database until step 2 has
    applied step 6, and the old copy (5) refuses it after. scripts/user.mjs runs deletion.ts's SQL, which
@@ -371,5 +392,5 @@ count, and nothing capped reads of one friend across instances (scrubbed rows ke
 each make and redeem, and /privacy states the true bound); the rollout order for scripts and the tick
 worker (§10); the tab counts (one count, on the selected tab, §4).
 
-Left as decisions for Rem: per-playlist sharing instead of "every playlist you own"; whether to
-re-ask existing users to accept the new /privacy.
+Rem's decisions (Dec 23): a friend sees only "every playlist u own thats public" (§4, the disclosure,
+/privacy and /terms say exactly that); existing users are not asked to re-accept anything (§2).

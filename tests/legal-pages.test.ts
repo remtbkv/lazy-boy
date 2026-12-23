@@ -179,7 +179,11 @@ describe("/privacy says what the code stores and logs", () => {
     expect(t).not.toContain("Who it is shared with No one. Lazy Boy"); // the old unqualified answer
     expect(t).toContain("No one, unless you link with a friend on the Friends page"); // friend_links, linkedFriend
     expect(t).toContain("Nobody is linked until they do this"); // no row by default; redeem + accept
-    expect(t).toContain("sees your Liked Songs and the songs in every playlist you own, private ones included"); // cross.ts getLibraryTracks
+    // Rem, Dec 23: only the playlists a person owns that are public on Spotify (cross.ts ownedPlaylists).
+    expect(t).toContain("sees the songs in every playlist you own that is public on Spotify");
+    expect(t).toContain("never your Liked Songs, your private playlists, or playlists you only follow or collaborate on");
+    expect(t).not.toContain("private ones included");
+    expect(t).not.toMatch(/friend sees your Liked Songs/);
     expect(t).toContain("as a playlist on their own Spotify account"); // saveFriendDiffAction
     expect(t).toContain("unless you turn on Do not disturb"); // friend_prefs.dnd
     expect(t).toContain("They never see your listening history"); // cross.ts reads no plays

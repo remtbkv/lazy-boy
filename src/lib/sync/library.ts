@@ -66,6 +66,9 @@ export async function syncLibrary(
       ownerId: p.ownerId,
       image: p.image,
       trackCount: p.trackCount,
+      // Only Spotify's explicit true is public; null (no value) stays unknown, which friends treat
+      // as not public (docs/FRIENDS.md §4).
+      isPublic: p.public === true ? true : p.public === false ? false : null,
     })),
     meId,
   );

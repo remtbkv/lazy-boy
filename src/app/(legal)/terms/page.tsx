@@ -33,7 +33,7 @@ export default function TermsPage() {
         </li>
         <li>Use it only with your own Spotify account, and within Spotify&apos;s own terms.</li>
         <li>
-          If you link with a friend, use what you see of their library only for yourself, and queue
+          If you link with a friend, use what you see of their public playlists only for yourself, and queue
           songs for them only as a friend would; they can turn on Do not disturb or unlink at any
           time. The <Link href="/privacy">Privacy Policy</Link> says what a linked friend sees.
         </li>

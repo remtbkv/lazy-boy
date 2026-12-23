@@ -28,7 +28,7 @@ const MUTED = "text-sm leading-relaxed text-muted-foreground";
 
 /** What linking shares, shown on every screen where someone agrees to it (FRIENDS.md §2). */
 export const DISCLOSURE =
-  "A linked friend sees your Liked Songs and the songs in every playlist you own, private ones included, with those playlists' names and song counts, and can add songs to your Spotify queue unless you turn on Do not disturb. They never see your listening history. Either of you can unlink at any time.";
+  "A linked friend sees the songs in every playlist you own that is public on Spotify, with those playlists' names and song counts, and can add songs to your Spotify queue unless you turn on Do not disturb. They never see your Liked Songs, your private playlists, playlists you only follow or collaborate on, or your listening history. Either of you can unlink at any time.";
 
 /** A request made to me: I accept by typing the number my friend read out to me. */
 function AcceptRow({
@@ -325,8 +325,8 @@ function FriendRow({ link, busy, onUnlink }: { link: FriendLinkView; busy: boole
         {!link.otherActive
           ? `${link.otherName}'s account is paused, so nothing is shared right now.`
           : link.theyReadAt
-            ? `${link.otherName} last compared with your library on ${day(link.theyReadAt)}.`
-            : `${link.otherName} hasn't compared with your library yet.`}
+            ? `${link.otherName} last compared with your public playlists on ${day(link.theyReadAt)}.`
+            : `${link.otherName} hasn't compared with your public playlists yet.`}
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button size="sm" disabled={off} onClick={() => run(() => compareLibrariesAction(link.other), (r) => setDiff({ ...(r as FriendDiff), spec: { kind: "library" } }))}>

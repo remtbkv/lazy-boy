@@ -53,7 +53,8 @@ import {
   FRIEND_CAP,
 } from "@/lib/app-db";
 import { forUserAt } from "@/lib/db";
-import { compareWithFriend, friendDiffUris, friendPlaylists, NOT_LINKED, queueForFriend, READS_SPENT } from "@/lib/friends/cross";
+import { compareWithFriend, friendDiffUris, friendPlaylists, NOT_LINKED, playlistHandle, queueForFriend, READS_SPENT } from "@/lib/friends/cross";
+import { readFileSync } from "node:fs";
 import { mintUid, type Uid } from "@/lib/identity";
 import type { Track } from "@/lib/spotify/types";
 import { A, B, nameDb, useUserFiles } from "./user-dbs";
@@ -69,15 +70,25 @@ async function seed(uid: Uid, tag: string): Promise<void> {
   const me = `me-${tag}`;
   await s.storePlaylists(
     [
-      { id: `${tag}-own`, name: `${tag} own mix`, ownerId: me, image: null, trackCount: 2 },
-      { id: `${tag}-followed`, name: `${tag} followed`, ownerId: "someone-else", image: null, trackCount: 1 },
+      { id: `${tag}-own`, name: `${tag} own mix`, ownerId: me, image: null, trackCount: 2, isPublic: true },
+      { id: `${tag}-private`, name: `${tag} PRIVATE-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: false },
+      { id: `${tag}-unknown`, name: `${tag} UNKNOWN-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: null },
+      { id: `${tag}-followed`, name: `${tag} followed`, ownerId: "someone-else", image: null, trackCount: 1, isPublic: true },
     ],
     me,
   );
   await s.storePlaylistTracks(`${tag}-own`, [SHARED, tr(`${tag}1`, `${tag} only one`, tag)]);
+  await s.storePlaylistTracks(`${tag}-private`, [tr(`${tag}p`, `${tag} PRIVATE-SECRET`, tag)]);
+  await s.storePlaylistTracks(`${tag}-unknown`, [tr(`${tag}u`, `${tag} UNKNOWN-SECRET`, tag)]);
   await s.storePlaylistTracks(`${tag}-followed`, [tr(`${tag}f`, `${tag} FOLLOWED-SECRET`, tag)]);
-  await s.storeSavedTracks([tr(`${tag}2`, `${tag} only liked`, tag)]);
+  await s.storeSavedTracks([tr(`${tag}2`, `${tag} LIKED-SECRET`, tag)]);
 }
+/** Nothing of B's but its public owned playlist: no private, unknown or followed playlist, no Liked. */
+const NOT_SHARED = ["PRIVATE-SECRET", "PRIVATE-NAME", "UNKNOWN-SECRET", "UNKNOWN-NAME", "FOLLOWED-SECRET", "LIKED-SECRET", "B-private", "B-unknown", "spotify:track:B2", "spotify:track:Bp"];
+const expectOnlyPublic = (answer: unknown) => {
+  const j = JSON.stringify(answer);
+  for (const x of NOT_SHARED) expect(j, x).not.toContain(x.startsWith("spotify") || x.startsWith("B-") ? x : `B ${x}`);
+};
 
 const app = () => createClient({ url: process.env.APP_DATABASE_URL as string });
 async function sql(q: string, args: Record<string, string | number> = {}) {
@@ -190,15 +201,16 @@ describe("a linked pair (the positive control)", () => {
     await link(B, A);
   });
 
-  it("compares libraries: owned playlists and Liked Songs only, followed playlists never", async () => {
+  it("compares libraries: the friend's side is only their public owned playlists; mine is my whole library", async () => {
     const r = await compareWithFriend(A, B, { kind: "library" });
     if (!r.ok) throw new Error(r.error);
     expect(r.name).toBe("name-of-b");
     expect(r.shared.songs.map((s) => s.title)).toEqual(["Shared Song"]);
-    expect(r.onlyTheirs.songs.map((s) => s.title).sort()).toEqual(["B only liked", "B only one"]);
-    expect(r.onlyMine.songs.map((s) => s.title).sort()).toEqual(["A only liked", "A only one"]);
-    expect(JSON.stringify(r)).not.toContain("FOLLOWED-SECRET");
-    expect(r.onlyTheirs.count).toBe(2);
+    expect(r.onlyTheirs.songs.map((s) => s.title)).toEqual(["B only one"]);
+    expect(r.onlyTheirs.count).toBe(1);
+    expectOnlyPublic(r);
+    // My side is my own data in full: my Liked Songs and my private and unknown playlists.
+    expect(r.onlyMine.songs.map((s) => s.title).sort()).toEqual(["A LIKED-SECRET", "A PRIVATE-SECRET", "A UNKNOWN-SECRET", "A only one"]);
     expect(spies.opened).toEqual([B]);
     // The friend sees that A compared.
     const seen = await readFriendsView(B, NOW);
@@ -209,7 +221,9 @@ describe("a linked pair (the positive control)", () => {
     expect((await readFriendsView(B, NOW)).links[0].theyReadAt).toBeNull();
     const p = await friendPlaylists(A, B);
     if (!p.ok) throw new Error(p.error);
-    expect(p).toMatchObject({ theirs: [{ name: "B own mix", trackCount: 2 }], mine: [{ id: "A-own" }] });
+    expect(p).toMatchObject({ theirs: [{ name: "B own mix", trackCount: 2 }], mine: [{ id: "A-own" }, { id: "A-private" }, { id: "A-unknown" }] });
+    expect(p.theirs).toHaveLength(1);
+    expectOnlyPublic(p);
     expect(JSON.stringify(p.theirs)).not.toContain("B-own");
     expect(JSON.stringify(p.theirs)).not.toContain("B-followed");
     const handle = p.theirs[0].id;
@@ -221,6 +235,12 @@ describe("a linked pair (the positive control)", () => {
     const gone = { ok: false, error: "That playlist isn't one of theirs anymore." };
     expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: "B-own" })).toEqual(gone);
     expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: "B-followed" })).toEqual(gone);
+    // A private or unknown playlist's handle, made the way friendPlaylists would, is refused too.
+    for (const id of ["B-private", "B-unknown", "B-followed"]) {
+      expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: playlistHandle(A, B, id)! })).toEqual(gone);
+    }
+    // My own private playlist is mine to compare.
+    expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-private", theirs: handle })).toMatchObject({ ok: true });
     await link(B, C);
     const c = await friendPlaylists(C, B);
     if (!c.ok) throw new Error(c.error);
@@ -259,12 +279,30 @@ describe("a linked pair (the positive control)", () => {
     expect(await sql("SELECT n FROM friend_reads WHERE uid = :u", { u: B })).toEqual([expect.objectContaining({ n: 1 })]);
   });
 
-  it("the save recomputes the uris server-side", async () => {
-    expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toMatchObject({
-      ok: true,
-      uris: expect.arrayContaining(["spotify:track:B1", "spotify:track:B2"]),
-      total: 2,
+  it("the save recomputes the uris server-side, from their public playlists only", async () => {
+    const r = await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs");
+    expect(r).toEqual({ ok: true, name: "name-of-b", uris: ["spotify:track:B1"], total: 1 });
+    const both = await friendDiffUris(A, B, { kind: "library" }, "shared");
+    expect(both).toMatchObject({ ok: true, uris: ["spotify:track:s1"] });
+  });
+
+  it("a playlist made private since is gone from every answer, and its handle is refused", async () => {
+    const p = await friendPlaylists(A, B);
+    if (!p.ok) throw new Error(p.error);
+    const handle = p.theirs[0].id;
+    const b = forUserAt(B, DB(B));
+    const all = await b.getStoredPlaylists();
+    await b.storePlaylists(all.map((x) => (x.id === "B-own" ? { ...x, isPublic: false } : x)), "me-B");
+    expect((await b.getStoredPlaylists()).find((x) => x.id === "B-own")?.isPublic).toBe(false);
+    expect(await friendPlaylists(A, B)).toMatchObject({ ok: true, theirs: [] });
+    expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: handle })).toEqual({
+      ok: false,
+      error: "That playlist isn't one of theirs anymore.",
     });
+    const lib = await compareWithFriend(A, B, { kind: "library" });
+    expect(lib).toMatchObject({ ok: true, onlyTheirs: { count: 0 }, shared: { count: 0 } });
+    expect(JSON.stringify(lib)).not.toContain("B only one");
+    expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toMatchObject({ ok: true, uris: [], total: 0 });
   });
 
   it("each side's view holds only its own pairs", async () => {
@@ -357,5 +395,17 @@ describe("the consent statements (FRIENDS.md §2)", () => {
     for (const o of others.slice(0, FRIEND_CAP)) await request(o, A);
     await setFriendCode(others[FRIEND_CAP], "one-more", "x", NOW + 1000, NOW);
     expect(await redeemFriendCode(A, "one-more", "a", "1111", NOW)).toEqual({ ok: false, why: "my-cap" });
+  });
+});
+
+describe("the disclosure (Rem, Dec 23: every playlist you own that is public)", () => {
+  it("names public owned playlists and rules out Liked Songs, private and followed or collaborative ones", () => {
+    // friends-client.tsx's DISCLOSURE, read as source (the module is a client component).
+    const src = readFileSync("src/app/(app)/friends/friends-client.tsx", "utf8");
+    const DISCLOSURE = /export const DISCLOSURE =\s*"([^"]+)"/.exec(src)?.[1] ?? "";
+    expect(DISCLOSURE).toContain("sees the songs in every playlist you own that is public on Spotify");
+    expect(DISCLOSURE).toContain("never see your Liked Songs, your private playlists, playlists you only follow or collaborate on");
+    expect(DISCLOSURE).not.toContain("private ones included");
+    expect(DISCLOSURE).not.toMatch(/sees your Liked Songs/);
   });
 });

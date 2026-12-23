@@ -66,7 +66,7 @@ async function sql(q: string, args: Record<string, string | number> = {}) {
   }
 }
 const rowsTo = async (u: Uid) =>
-  (await sql("SELECT status, reason, attempts FROM friend_queue WHERE to_uid = :u ORDER BY created_at, id", { u })).map((r) => ({
+  (await sql("SELECT status, reason, attempts FROM friend_queue WHERE to_uid = :u ORDER BY created_at, rowid", { u })).map((r) => ({
     status: r.status,
     reason: r.reason,
     attempts: Number(r.attempts),

@@ -64,9 +64,10 @@ const shown = (v) => String(v).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, (c) => `\
 // four friend tables, docs/FRIENDS.md §3). Every statement below on `users`
 // and `requests` is written for it.
 export const APP_SCHEMA_VERSION = 6;
-// A friend's database (src/lib/user-schema.ts): version 3 (P2's listened_ms, P3's catalog index),
-// every step additive, so min_reader stays 1 and production's schema-1 code opens it too.
-export const USER_SCHEMA_VERSION = 3;
+// A friend's database (src/lib/user-schema.ts): version 4 (P2's listened_ms, P3's catalog index,
+// friends' playlists.is_public), every step additive, so min_reader stays 1 and production's
+// schema-1 code opens it too.
+export const USER_SCHEMA_VERSION = 4;
 const USER_MIN_READER = 1;
 export const USER_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS tracks (
@@ -100,7 +101,8 @@ export const USER_SCHEMA_STATEMENTS = [
     owner_id TEXT,
     image TEXT,
     track_count INTEGER,
-    position INTEGER
+    position INTEGER,
+    is_public INTEGER
   )`,
   `CREATE TABLE IF NOT EXISTS playlist_tracks (
     playlist_id TEXT NOT NULL,
@@ -496,6 +498,9 @@ async function approve(deps, rid) {
       // partial index that names it, with db.ts migrateListenedMs's check (71604-1).
       const plays = (await user.execute("PRAGMA table_info(plays)")).rows.map((r) => String(r.name));
       if (plays.length && !plays.includes("listened_ms")) await user.execute("ALTER TABLE plays ADD COLUMN listened_ms INTEGER");
+      // And schema 4's playlists.is_public (db.ts migratePlaylistPublic).
+      const pls = (await user.execute("PRAGMA table_info(playlists)")).rows.map((r) => String(r.name));
+      if (pls.length && !pls.includes("is_public")) await user.execute("ALTER TABLE playlists ADD COLUMN is_public INTEGER");
       for (const s of USER_SCHEMA_STATEMENTS) await user.execute(s);
       await user.execute(userMetaStatement(uid, deps.randomBytes(16).toString("hex")));
       const owner = (await user.execute("SELECT value FROM meta WHERE key = 'owner_uid'")).rows[0]?.value;

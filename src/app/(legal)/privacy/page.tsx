@@ -43,8 +43,9 @@ export default function PrivacyPage() {
           less than 40% of the song) and your listening totals;
         </li>
         <li>
-          a copy of your playlists (names, covers, their owners&apos; Spotify IDs, songs, their
-          order and when each was added) and your Liked Songs (and when each was added);
+          a copy of your playlists (names, covers, their owners&apos; Spotify IDs, whether each is
+          public on Spotify, songs, their order and when each was added) and your Liked Songs (and
+          when each was added);
         </li>
         <li>song details: title, artist, album, cover-art link and length;</li>
         <li>
@@ -166,9 +167,12 @@ export default function PrivacyPage() {
         until they do this.
       </p>
       <p>
-        A linked friend sees your Liked Songs and the songs in every playlist you own, private ones
-        included (each song&apos;s title, artist, album and cover-art link), with those
-        playlists&apos; names and song counts. They can compare these with their own and save the
+        A linked friend sees the songs in every playlist you own that is public on Spotify (each
+        song&apos;s title, artist, album and cover-art link), with those playlists&apos; names and
+        song counts; never your Liked Songs, your private playlists, or playlists you only follow or
+        collaborate on. A playlist you make private stops being shown after Lazy Boy&apos;s next
+        scan of your playlists. They can compare
+        these with their own and save the
         songs either of you has, or both have, as a playlist on their own Spotify account; that
         playlist is theirs, and stays on their account after you unlink or leave. They can add
         songs to your Spotify queue unless you turn on Do not disturb: Lazy Boy adds each one with
@@ -177,7 +181,7 @@ export default function PrivacyPage() {
         not, and why (Do not disturb, an account without Spotify Premium, or nothing played on
         your Spotify for 7 days). They never see your listening history, your e-mail address, your
         Spotify ID or your sign-in tokens. You see the name they typed and when they last compared
-        with your library. Either of you can unlink at any time, and that ends the sharing at once
+        with your public playlists. Either of you can unlink at any time, and that ends the sharing at once
         and deletes the songs queued between you.
       </p>
       <p>

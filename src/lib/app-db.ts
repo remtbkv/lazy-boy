@@ -1846,7 +1846,7 @@ export async function enqueueFriendSong(
 /** The oldest songs held for `uid` (their own step's delivery reads these; the claim re-checks). */
 export async function heldFriendSongs(uid: Uid, limit: number): Promise<{ id: string; uri: string }[]> {
   const r = await one({
-    sql: "SELECT id, uri FROM friend_queue WHERE to_uid = :uid AND status = 'held' ORDER BY created_at LIMIT :n",
+    sql: "SELECT id, uri FROM friend_queue WHERE to_uid = :uid AND status = 'held' ORDER BY created_at, rowid LIMIT :n",
     args: { uid, n: limit },
   });
   return r.rows.map((x) => ({ id: String(x.id), uri: String(x.uri) }));

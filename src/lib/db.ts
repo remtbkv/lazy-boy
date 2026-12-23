@@ -326,8 +326,9 @@ export class StoreRefusedError extends Error {
  *  and additive. A new additive step appends here with the next version; a rebuild also
  *  raises MIN_READER_WRITTEN, so the previous build refuses the database instead of
  *  misreading it (PLAN §4.5 item 6). Version 2 adds plays.listened_ms (P2, migrateListenedMs).
- *  Version 3 adds idx_plays_catalog (P3, finding 71488-1, migrateCatalogIndex). */
-export const USER_SCHEMA_VERSION = 3;
+ *  Version 3 adds idx_plays_catalog (P3, finding 71488-1, migrateCatalogIndex). Version 4 adds
+ *  playlists.is_public (friends, migratePlaylistPublic). */
+export const USER_SCHEMA_VERSION = 4;
 const MIN_READER_WRITTEN = 1;
 const USER_SCHEMA: { version: number; kind: "additive" | "rebuild"; apply(c: Client): Promise<void> }[] = [
   {
@@ -347,6 +348,11 @@ const USER_SCHEMA: { version: number; kind: "additive" | "rebuild"; apply(c: Cli
     version: 3,
     kind: "additive",
     apply: (c) => migrateCatalogIndex(c),
+  },
+  {
+    version: 4,
+    kind: "additive",
+    apply: (c) => migratePlaylistPublic(c),
   },
 ];
 
@@ -775,6 +781,15 @@ async function migrateCatalogIndex(client: Client): Promise<void> {
   await client.execute(
     "CREATE INDEX IF NOT EXISTS idx_plays_catalog ON plays (played_at) WHERE context_type = 'backfill'",
   );
+}
+
+// Schema 4 (friends, docs/FRIENDS.md §4): whether Spotify says a playlist is public. 1 public, 0 not,
+// NULL unknown (stored before this step, or Spotify sent no value); only 1 counts as public.
+async function migratePlaylistPublic(client: Client): Promise<void> {
+  const cols = await client.execute("PRAGMA table_info(playlists)");
+  if (!cols.rows.some((r) => String(r.name) === "is_public")) {
+    await client.execute("ALTER TABLE playlists ADD COLUMN is_public INTEGER");
+  }
 }
 
 async function migrateTelemetry(client: Client): Promise<void> {
@@ -3307,7 +3322,12 @@ export type StoredPlaylist = {
   ownerId: string | null;
   image: string | null;
   trackCount: number;
+  /** Spotify's `public` flag (schema 4): true public, false not, null unknown. Only true counts as
+   *  public: a linked friend sees only playlists the user owns that are public (docs/FRIENDS.md §4). */
+  isPublic?: boolean | null;
 };
+const publicCol = (v: boolean | null | undefined): number | null => (v === true ? 1 : v === false ? 0 : null);
+const publicOf = (v: unknown): boolean | null => (v === null || v === undefined ? null : Number(v) === 1);
 
 /** Replace the stored library with a fresh full scan (kept in native order). */
 async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: string | null): Promise<void> {
@@ -3331,7 +3351,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
   const cached = plainRows(
     (
       await client.execute(
-        "SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount FROM playlists ORDER BY position",
+        "SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount, is_public AS isPublic FROM playlists ORDER BY position",
       )
     ).rows,
   ) as unknown as PlaylistListRow[];
@@ -3408,8 +3428,8 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
   const stmts: InStatement[] = [{ sql: "DELETE FROM playlists", args: [] }];
   rows.forEach((r, i) =>
     stmts.push({
-      sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position)
-            VALUES (:id, :name, :ownerId, :image, :trackCount, :position)`,
+      sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position, is_public)
+            VALUES (:id, :name, :ownerId, :image, :trackCount, :position, :isPublic)`,
       args: {
         id: r.id,
         name: r.name,
@@ -3417,6 +3437,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
         image: r.image,
         trackCount: r.trackCount,
         position: i,
+        isPublic: publicCol(r.isPublic),
       },
     }),
   );
@@ -3494,10 +3515,10 @@ async function getStoredPlaylists(u: UserDb): Promise<StoredPlaylist[]> {
 async function readStoredPlaylists(u: UserDb): Promise<StoredPlaylist[]> {
   const client = await u.client();
   const res = await client.execute(
-    `SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount
+    `SELECT id, name, owner_id AS ownerId, image, track_count AS trackCount, is_public AS isPublic
      FROM playlists ORDER BY position`,
   );
-  return plainRows(res.rows) as unknown as StoredPlaylist[];
+  return (plainRows(res.rows) as unknown as StoredPlaylist[]).map((p) => ({ ...p, isPublic: publicOf(p.isPublic) }));
 }
 
 /** Count of DISTINCT songs (by case-insensitive artist+title) across all cached playlist
@@ -3623,11 +3644,11 @@ async function upsertStoredPlaylist(u: UserDb, p: StoredPlaylist): Promise<void>
   await client.batch(
     [
       {
-        sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position)
-              VALUES (:id, :name, :ownerId, :image, :trackCount, -1)
+        sql: `INSERT INTO playlists (id, name, owner_id, image, track_count, position, is_public)
+              VALUES (:id, :name, :ownerId, :image, :trackCount, -1, :isPublic)
               ON CONFLICT(id) DO UPDATE SET name = excluded.name,
                 track_count = excluded.track_count`,
-        args: { id: p.id, name: p.name, ownerId: p.ownerId, image: p.image, trackCount: p.trackCount },
+        args: { id: p.id, name: p.name, ownerId: p.ownerId, image: p.image, trackCount: p.trackCount, isPublic: publicCol(p.isPublic) },
       },
       writeSeqStmt(),
       librarySeqStmt(),
