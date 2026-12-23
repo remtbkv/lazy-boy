@@ -52,6 +52,7 @@ import {
   setFriendCode,
   FRIEND_CAP,
 } from "@/lib/app-db";
+import { BACKUP_PREFIX } from "@/lib/clean/names";
 import { forUserAt } from "@/lib/db";
 import { compareWithFriend, friendDiffUris, friendPlaylists, NOT_LINKED, playlistHandle, queueForFriend, READS_SPENT } from "@/lib/friends/cross";
 import { readFileSync } from "node:fs";
@@ -73,6 +74,7 @@ async function seed(uid: Uid, tag: string): Promise<void> {
       { id: `${tag}-own`, name: `${tag} own mix`, ownerId: me, image: null, trackCount: 2, isPublic: true, collaborative: false },
       // Public and collaborative: Spotify says it cannot be, but a friend never sees one anyway.
       { id: `${tag}-collab`, name: `${tag} COLLAB-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: true, collaborative: true },
+      { id: `${tag}-backup`, name: `${BACKUP_PREFIX}${tag} BACKUP-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: true, collaborative: false },
       { id: `${tag}-private`, name: `${tag} PRIVATE-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: false },
       { id: `${tag}-unknown`, name: `${tag} UNKNOWN-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: null },
       { id: `${tag}-followed`, name: `${tag} followed`, ownerId: "someone-else", image: null, trackCount: 1, isPublic: true },
@@ -81,13 +83,14 @@ async function seed(uid: Uid, tag: string): Promise<void> {
   );
   await s.storePlaylistTracks(`${tag}-own`, [SHARED, tr(`${tag}1`, `${tag} only one`, tag)]);
   await s.storePlaylistTracks(`${tag}-collab`, [tr(`${tag}c`, `${tag} COLLAB-SECRET`, tag)]);
+  await s.storePlaylistTracks(`${tag}-backup`, [tr(`${tag}k`, `${tag} BACKUP-SECRET`, tag)]);
   await s.storePlaylistTracks(`${tag}-private`, [tr(`${tag}p`, `${tag} PRIVATE-SECRET`, tag)]);
   await s.storePlaylistTracks(`${tag}-unknown`, [tr(`${tag}u`, `${tag} UNKNOWN-SECRET`, tag)]);
   await s.storePlaylistTracks(`${tag}-followed`, [tr(`${tag}f`, `${tag} FOLLOWED-SECRET`, tag)]);
   await s.storeSavedTracks([tr(`${tag}2`, `${tag} LIKED-SECRET`, tag)]);
 }
 /** Nothing of B's but its public owned playlist: no private, unknown or followed playlist, no Liked. */
-const NOT_SHARED = ["COLLAB-SECRET", "COLLAB-NAME", "B-collab", "PRIVATE-SECRET", "PRIVATE-NAME", "UNKNOWN-SECRET", "UNKNOWN-NAME", "FOLLOWED-SECRET", "LIKED-SECRET", "B-private", "B-unknown", "spotify:track:B2", "spotify:track:Bp"];
+const NOT_SHARED = ["BACKUP-SECRET", "BACKUP-NAME", "B-backup", "COLLAB-SECRET", "COLLAB-NAME", "B-collab", "PRIVATE-SECRET", "PRIVATE-NAME", "UNKNOWN-SECRET", "UNKNOWN-NAME", "FOLLOWED-SECRET", "LIKED-SECRET", "B-private", "B-unknown", "spotify:track:B2", "spotify:track:Bp"];
 const expectOnlyPublic = (answer: unknown) => {
   const j = JSON.stringify(answer);
   for (const x of NOT_SHARED) expect(j, x).not.toContain(x.startsWith("spotify") || x.startsWith("B-") ? x : `B ${x}`);
@@ -224,7 +227,7 @@ describe("a linked pair (the positive control)", () => {
     expect((await readFriendsView(B, NOW)).links[0].theyReadAt).toBeNull();
     const p = await friendPlaylists(A, B);
     if (!p.ok) throw new Error(p.error);
-    expect(p).toMatchObject({ theirs: [{ name: "B own mix", trackCount: 2 }], mine: [{ id: "A-own" }, { id: "A-collab" }, { id: "A-private" }, { id: "A-unknown" }] });
+    expect(p).toMatchObject({ theirs: [{ name: "B own mix", trackCount: 2 }], mine: [{ id: "A-own" }, { id: "A-collab" }, { id: "A-backup" }, { id: "A-private" }, { id: "A-unknown" }] });
     expect(p.theirs).toHaveLength(1);
     expectOnlyPublic(p);
     expect(JSON.stringify(p.theirs)).not.toContain("B-own");

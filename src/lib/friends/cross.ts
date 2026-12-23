@@ -10,6 +10,7 @@ import { freshStoredAccessToken } from "@/lib/auth";
 import { forUser, forUserAt, type UserStore } from "@/lib/db";
 import { sendClaimed } from "@/lib/friends/deliver";
 import type { Uid } from "@/lib/identity";
+import { BACKUP_PREFIX } from "@/lib/clean/names";
 import { spotifyClient, type Track } from "@/lib/spotify";
 import { diffTracks } from "@/lib/spotify/domain";
 
@@ -38,12 +39,13 @@ const list = (ts: Track[]): FriendList => ({ songs: ts.slice(0, LIST_CAP).map(so
 /** A store's owned playlists (their id is the playlist owner), never the ones they follow. With
  *  `publicOnly`, only those Spotify marks public (`isPublic === true`; unknown counts as not
  *  public) and not collaborative (only an explicit false): everything a friend sees of another
- *  person comes from these (FRIENDS.md §4). */
+ *  person comes from these (FRIENDS.md §4). The app's own Clean backups are left out, as the
+ *  library union (db.ts getLibraryTracks) leaves them out. */
 async function ownedPlaylists(store: UserStore, publicOnly: boolean): Promise<{ id: string; name: string; trackCount: number }[]> {
   const [meId, all] = await Promise.all([store.getMeId(), store.getStoredPlaylists()]);
   if (!meId) return [];
   return all
-    .filter((p) => p.ownerId === meId && (!publicOnly || (p.isPublic === true && p.collaborative === false)))
+    .filter((p) => p.ownerId === meId && (!publicOnly || (p.isPublic === true && p.collaborative === false && !p.name.startsWith(BACKUP_PREFIX))))
     .map((p) => ({ id: p.id, name: p.name, trackCount: Number(p.trackCount ?? 0) }));
 }
 
