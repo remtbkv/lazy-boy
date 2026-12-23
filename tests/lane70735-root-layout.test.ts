@@ -14,7 +14,6 @@ import { createElement, isValidElement, type ReactElement, type ReactNode } from
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/font/google", () => ({ Figtree: () => ({ variable: "" }), Geist_Mono: () => ({ variable: "" }) }));
-vi.mock("next-themes", () => ({ useTheme: () => ({}) }));
 
 const ROOT = path.resolve(__dirname, "..");
 type El = ReactElement<Record<string, unknown>>;

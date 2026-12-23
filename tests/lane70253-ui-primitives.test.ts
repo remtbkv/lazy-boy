@@ -8,14 +8,13 @@
 // portal, so the primitives are called as functions and their element trees are read (lane 70234's
 // style). ui/checkbox.tsx has no importer in src at a4022cc, so it is left out: no user renders it.
 // Real: dropdown-menu.tsx, button.tsx, sonner.tsx, lib/utils.ts (cn), Base UI
-// and sonner as element types. Stubbed: next-themes' useTheme (no ThemeProvider is mounted in src,
-// so the real hook answers no theme). No store, fetch or Spotify.
+// and sonner as element types (next-themes' stub left with the dependency, lane 72712). No store,
+// fetch or Spotify.
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 
-vi.mock("next-themes", () => ({ useTheme: () => ({}) }));
 
 const dd = await import("@/components/ui/dropdown-menu");
 const { Button } = await import("@/components/ui/button");

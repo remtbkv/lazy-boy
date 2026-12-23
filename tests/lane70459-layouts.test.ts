@@ -15,7 +15,6 @@ vi.mock("next/font/google", () => ({
   Figtree: () => ({ variable: "font-figtree-var" }),
   Geist_Mono: () => ({ variable: "font-mono-var" }),
 }));
-vi.mock("next-themes", () => ({ useTheme: () => ({}) }));
 
 const ROOT = path.resolve(__dirname, "..");
 
