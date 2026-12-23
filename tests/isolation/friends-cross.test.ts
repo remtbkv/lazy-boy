@@ -5,14 +5,30 @@
 import { createClient } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const spies = vi.hoisted(() => ({ opened: [] as string[], tokenReads: [] as string[] }));
+const spies = vi.hoisted(() => ({ opened: [] as string[], tokenReads: [] as string[], afterRead: null as null | (() => Promise<void>) }));
 vi.mock("@/lib/db", async (orig) => {
   const real = await orig<typeof import("@/lib/db")>();
   return {
     ...real,
     forUserAt: (uid: Parameters<typeof real.forUserAt>[0], db: string) => {
       spies.opened.push(uid);
-      return real.forUserAt(uid, db);
+      const store = real.forUserAt(uid, db);
+      const hook = spies.afterRead;
+      if (!hook) return store;
+      // Runs `hook` after each read of the opened store: something happening during the reads.
+      const after =
+        <A extends unknown[], R>(fn: (...a: A) => Promise<R>) =>
+        async (...a: A): Promise<R> => {
+          const out = await fn(...a);
+          await hook();
+          return out;
+        };
+      return {
+        ...store,
+        getLibraryTracks: after(store.getLibraryTracks),
+        getStoredPlaylists: after(store.getStoredPlaylists),
+        getPlaylistTracks: after(store.getPlaylistTracks),
+      };
     },
   };
 });
@@ -25,6 +41,9 @@ vi.mock("@/lib/auth", () => ({
 
 import {
   acceptFriend,
+  EMPTY_FRIENDS_VIEW,
+  FRIEND_ACCEPT_TRIES,
+  FRIEND_READS_PER_DAY,
   linkedFriend,
   linkedFriends,
   readFriendsView,
@@ -34,7 +53,7 @@ import {
   FRIEND_CAP,
 } from "@/lib/app-db";
 import { forUserAt } from "@/lib/db";
-import { compareWithFriend, friendDiffUris, friendPlaylists, NOT_LINKED, queueForFriend } from "@/lib/friends/cross";
+import { compareWithFriend, friendDiffUris, friendPlaylists, NOT_LINKED, queueForFriend, READS_SPENT } from "@/lib/friends/cross";
 import { mintUid, type Uid } from "@/lib/identity";
 import type { Track } from "@/lib/spotify/types";
 import { A, B, nameDb, useUserFiles } from "./user-dbs";
@@ -74,12 +93,12 @@ let n = 0;
 /** `asker` redeems `maker`'s code: a pending row. */
 async function request(maker: Uid, asker: Uid): Promise<void> {
   const hash = `hash-${++n}`;
-  expect(await setFriendCode(maker, hash, `name-of-${maker.slice(0, 1)}`, NOW + 3_600_000)).toBe(true);
+  expect(await setFriendCode(maker, hash, `name-of-${maker.slice(0, 1)}`, NOW + 3_600_000, NOW)).toBe(true);
   expect(await redeemFriendCode(asker, hash, `name-of-${asker.slice(0, 1)}`, "4071", NOW)).toMatchObject({ ok: true, other: maker });
 }
 async function link(maker: Uid, asker: Uid): Promise<void> {
   await request(maker, asker);
-  expect(await acceptFriend(maker, asker, NOW)).toBe(true);
+  expect(await acceptFriend(maker, asker, "4071", NOW)).toBe("linked");
 }
 
 /** Every cross-user function, run as `me` against `other`, refuses and never opens `other`. */
@@ -101,6 +120,8 @@ const tagOf = (u: Uid) => (u === A ? "A" : u === B ? "B" : "C");
 beforeEach(async () => {
   useUserFiles();
   vi.stubEnv("SIGNUPS", "invite");
+  vi.stubEnv("AUTH_SECRET", "friends-cross-test-secret-0123456789");
+  spies.afterRead = null;
   for (const u of [A, B, C]) await nameDb(u, DB(u));
   for (const u of [A, B, C]) await seed(u, tagOf(u));
   spies.opened.length = 0;
@@ -184,19 +205,58 @@ describe("a linked pair (the positive control)", () => {
     expect(seen.links[0]).toMatchObject({ other: A, state: "linked", theyReadAt: expect.any(Number) });
   });
 
-  it("lists only their owned playlists, and refuses one they follow or one I do not own", async () => {
+  it("lists only their owned playlists, by handle, never their Spotify ids, and stamps the read", async () => {
+    expect((await readFriendsView(B, NOW)).links[0].theyReadAt).toBeNull();
     const p = await friendPlaylists(A, B);
-    expect(p).toMatchObject({ ok: true, theirs: [{ id: "B-own", name: "B own mix", trackCount: 2 }], mine: [{ id: "A-own" }] });
-    expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: "B-followed" })).toEqual({
-      ok: false,
-      error: "That playlist isn't one of theirs anymore.",
-    });
-    expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-followed", theirs: "B-own" })).toEqual({
+    if (!p.ok) throw new Error(p.error);
+    expect(p).toMatchObject({ theirs: [{ name: "B own mix", trackCount: 2 }], mine: [{ id: "A-own" }] });
+    expect(JSON.stringify(p.theirs)).not.toContain("B-own");
+    expect(JSON.stringify(p.theirs)).not.toContain("B-followed");
+    const handle = p.theirs[0].id;
+    expect(handle).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect((await readFriendsView(B, NOW)).links[0].theyReadAt).toEqual(expect.any(Number));
+    // The handle maps back; a raw id, a followed playlist's id, or another reader's handle does not.
+    const d = await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: handle });
+    expect(d).toMatchObject({ ok: true, shared: { count: 1 }, onlyTheirs: { count: 1 }, onlyMine: { count: 1 } });
+    const gone = { ok: false, error: "That playlist isn't one of theirs anymore." };
+    expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: "B-own" })).toEqual(gone);
+    expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: "B-followed" })).toEqual(gone);
+    await link(B, C);
+    const c = await friendPlaylists(C, B);
+    if (!c.ok) throw new Error(c.error);
+    expect(c.theirs[0].id).not.toBe(handle);
+    expect(await compareWithFriend(C, B, { kind: "playlists", mine: "C-own", theirs: handle })).toEqual(gone);
+    expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-followed", theirs: handle })).toEqual({
       ok: false,
       error: "Pick one of your own playlists.",
     });
-    const d = await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: "B-own" });
-    expect(d).toMatchObject({ ok: true, shared: { count: 1 }, onlyTheirs: { count: 1 }, onlyMine: { count: 1 } });
+  });
+
+  it("an unlink during the friend's reads drops the answer (compare, playlists, save)", async () => {
+    spies.afterRead = async () => {
+      await removeFriend(B, A);
+    };
+    expect(await compareWithFriend(A, B, { kind: "library" })).toEqual({ ok: false, error: NOT_LINKED });
+    await link(B, A);
+    expect(await friendPlaylists(A, B)).toEqual({ ok: false, error: NOT_LINKED });
+    await link(B, A);
+    expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toEqual({ ok: false, error: NOT_LINKED });
+  });
+
+  it(`at most ${FRIEND_READS_PER_DAY} reads of one friend a day, from all their friends together`, async () => {
+    await link(B, C);
+    await sql("INSERT INTO friend_reads (uid, day, n) VALUES (:u, :d, :n)", { u: B, d: new Date().toISOString().slice(0, 10), n: FRIEND_READS_PER_DAY - 2 });
+    expect(await compareWithFriend(A, B, { kind: "library" })).toMatchObject({ ok: true });
+    expect(await friendPlaylists(C, B)).toMatchObject({ ok: true });
+    spies.opened.length = 0;
+    expect(await compareWithFriend(A, B, { kind: "library" })).toEqual({ ok: false, error: READS_SPENT });
+    expect(await friendPlaylists(C, B)).toEqual({ ok: false, error: READS_SPENT });
+    expect(spies.opened).toEqual([]);
+    // Another friend's allowance is separate, and yesterday's count does not carry over.
+    expect(await compareWithFriend(B, A, { kind: "library" })).toMatchObject({ ok: true });
+    await sql("UPDATE friend_reads SET day = '2000-01-01' WHERE uid = :u", { u: B });
+    expect(await compareWithFriend(A, B, { kind: "library" })).toMatchObject({ ok: true });
+    expect(await sql("SELECT n FROM friend_reads WHERE uid = :u", { u: B })).toEqual([expect.objectContaining({ n: 1 })]);
   });
 
   it("the save recomputes the uris server-side", async () => {
@@ -218,20 +278,20 @@ describe("a linked pair (the positive control)", () => {
 
 describe("the consent statements (FRIENDS.md §2)", () => {
   it("refuses my own code, an expired code, a used code, and a second row for a pair", async () => {
-    await setFriendCode(A, "own", "a", NOW + 1000);
+    await setFriendCode(A, "own", "a", NOW + 1000, NOW);
     expect(await redeemFriendCode(A, "own", "a", "1111", NOW)).toEqual({ ok: false, why: "refused" });
-    await setFriendCode(B, "old", "b", NOW - 1);
+    await setFriendCode(B, "old", "b", NOW - 1, NOW);
     expect(await redeemFriendCode(A, "old", "a", "1111", NOW)).toEqual({ ok: false, why: "refused" });
-    await setFriendCode(B, "once", "b", NOW + 1000);
+    await setFriendCode(B, "once", "b", NOW + 1000, NOW);
     expect(await redeemFriendCode(A, "once", "a", "1111", NOW)).toMatchObject({ ok: true });
     expect(await redeemFriendCode(C, "once", "c", "1111", NOW + 1)).toEqual({ ok: false, why: "refused" });
-    await setFriendCode(B, "again", "b", NOW + 1000);
+    await setFriendCode(B, "again", "b", NOW + 1000, NOW);
     expect(await redeemFriendCode(A, "again", "a", "1111", NOW + 2)).toEqual({ ok: false, why: "refused" });
     expect(await sql("SELECT count(*) AS n FROM friend_links")).toEqual([expect.objectContaining({ n: 1 })]);
   });
 
   it("a disabled maker's code answers the same refusal as a wrong one", async () => {
-    await setFriendCode(B, "code-b", "b", NOW + 1000);
+    await setFriendCode(B, "code-b", "b", NOW + 1000, NOW);
     await sql("UPDATE users SET status = 'disabled' WHERE uid = :u", { u: B });
     expect(await redeemFriendCode(A, "code-b", "a", "1111", NOW)).toEqual({ ok: false, why: "refused" });
     expect(await redeemFriendCode(A, "no-such", "a", "1111", NOW)).toEqual({ ok: false, why: "refused" });
@@ -239,19 +299,63 @@ describe("the consent statements (FRIENDS.md §2)", () => {
 
   it("only the one who did not ask accepts; no one outside the pair can", async () => {
     await request(B, A);
-    expect(await acceptFriend(A, B, NOW)).toBe(false);
-    expect(await acceptFriend(C, A, NOW)).toBe(false);
-    expect(await acceptFriend(C, B, NOW)).toBe(false);
+    expect(await acceptFriend(A, B, "4071", NOW)).toBe("none");
+    expect(await acceptFriend(C, A, "4071", NOW)).toBe("none");
+    expect(await acceptFriend(C, B, "4071", NOW)).toBe("none");
     expect(await linkedFriend(A, B)).toBeNull();
-    expect(await acceptFriend(B, A, NOW)).toBe(true);
+    expect(await acceptFriend(B, A, "4071", NOW)).toBe("linked");
     expect(await linkedFriend(A, B)).toMatchObject({ uid: B, dbName: DB(B) });
+  });
+
+  it("the maker accepts only with the number the asker holds, and never receives it", async () => {
+    await request(B, A);
+    const asker = (await readFriendsView(A, NOW)).links[0];
+    const maker = (await readFriendsView(B, NOW)).links[0];
+    expect(asker).toMatchObject({ askedByMe: true, checkNo: "4071" });
+    expect(maker.askedByMe).toBe(false);
+    expect(maker).not.toHaveProperty("checkNo");
+    expect(JSON.stringify(await readFriendsView(B, NOW))).not.toContain("4071");
+    expect(await acceptFriend(B, A, "1234", NOW)).toBe("wrong");
+    expect(await acceptFriend(B, A, "", NOW)).toBe("wrong");
+    expect(await linkedFriend(A, B)).toBeNull();
+    expect(await acceptFriend(B, A, "4071", NOW)).toBe("linked");
+  });
+
+  it(`${FRIEND_ACCEPT_TRIES} wrong numbers delete the request`, async () => {
+    await request(B, A);
+    for (let i = 1; i < FRIEND_ACCEPT_TRIES; i++) expect(await acceptFriend(B, A, "0000", NOW)).toBe("wrong");
+    expect(await acceptFriend(B, A, "0000", NOW)).toBe("dead");
+    expect(await acceptFriend(B, A, "4071", NOW)).toBe("none");
+    expect(await sql("SELECT count(*) AS n FROM friend_links")).toEqual([expect.objectContaining({ n: 0 })]);
+  });
+
+  it("a pending row says nothing about the other side's account; SIGNUPS=owner shows nothing", async () => {
+    await request(B, A);
+    await sql("UPDATE users SET status = 'disabled' WHERE uid = :u", { u: A });
+    expect((await readFriendsView(B, NOW)).links[0]).not.toHaveProperty("otherActive");
+    await sql("UPDATE users SET status = 'active' WHERE uid = :u", { u: A });
+    expect(await acceptFriend(B, A, "4071", NOW)).toBe("linked");
+    expect((await readFriendsView(B, NOW)).links[0]).toMatchObject({ otherActive: true });
+    vi.stubEnv("SIGNUPS", "owner");
+    expect(await readFriendsView(B, NOW)).toEqual(EMPTY_FRIENDS_VIEW);
+    expect(await readFriendsView(A, NOW)).toEqual(EMPTY_FRIENDS_VIEW);
+  });
+
+  it("expired codes go on every make and redeem, not only in the daily sweep", async () => {
+    await setFriendCode(B, "stale-b", "b", NOW + 1000, NOW);
+    await setFriendCode(C, "stale-c", "c", NOW + 1000, NOW);
+    await setFriendCode(A, "fresh-a", "a", NOW + 1_000_000, NOW + 2000);
+    expect(await sql("SELECT code_hash FROM friend_codes ORDER BY code_hash")).toEqual([expect.objectContaining({ code_hash: "fresh-a" })]);
+    await setFriendCode(B, "stale-b2", "b", NOW + 3000, NOW + 2000);
+    expect(await redeemFriendCode(C, "no-such", "c", "1111", NOW + 5000)).toEqual({ ok: false, why: "refused" });
+    expect((await sql("SELECT code_hash FROM friend_codes")).map((r) => r.code_hash)).toEqual(["fresh-a"]);
   });
 
   it("caps rows per person", async () => {
     const others = "defghijk".split("").map((ch) => mintUid(ch.repeat(12)));
     for (const o of others) await nameDb(o, DB(o));
     for (const o of others.slice(0, FRIEND_CAP)) await request(o, A);
-    await setFriendCode(others[FRIEND_CAP], "one-more", "x", NOW + 1000);
+    await setFriendCode(others[FRIEND_CAP], "one-more", "x", NOW + 1000, NOW);
     expect(await redeemFriendCode(A, "one-more", "a", "1111", NOW)).toEqual({ ok: false, why: "my-cap" });
   });
 });

@@ -30,6 +30,51 @@ const MUTED = "text-sm leading-relaxed text-muted-foreground";
 export const DISCLOSURE =
   "A linked friend sees your Liked Songs and the songs in every playlist you own, private ones included, with those playlists' names and song counts, and can add songs to your Spotify queue unless you turn on Do not disturb. They never see your listening history. Either of you can unlink at any time.";
 
+/** A request made to me: I accept by typing the number my friend read out to me. */
+function AcceptRow({
+  link: l,
+  busy,
+  on,
+  act,
+}: {
+  link: FriendLinkView;
+  busy: boolean;
+  on: boolean;
+  act: (fn: () => ReturnType<typeof answerFriendAction>) => void;
+}) {
+  const [num, setNum] = useState("");
+  return (
+    <li className="py-4">
+      <p className="text-[15px]">{l.otherName} wants to link. Type the four-digit number they read out to you.</p>
+      <Disclosure />
+      <form
+        className="mt-3 flex flex-wrap items-end gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          act(() => answerFriendAction(l.other, num));
+        }}
+      >
+        <label className="text-sm">
+          Number
+          <input
+            value={num}
+            onChange={(e) => setNum(e.target.value.replace(/\D/g, "").slice(0, 4))}
+            inputMode="numeric"
+            autoComplete="off"
+            className={`${FIELD} w-28`}
+          />
+        </label>
+        <Button type="submit" size="sm" disabled={busy || !on || num.length !== 4}>
+          Accept
+        </Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => act(() => answerFriendAction(l.other, null))}>
+          Decline
+        </Button>
+      </form>
+    </li>
+  );
+}
+
 function Disclosure() {
   return (
     <p className={`mt-3 ${MUTED}`}>
@@ -121,20 +166,7 @@ export function FriendsClient({ view, on }: { view: FriendsView; on: boolean }) 
                   </Button>
                 </li>
               ) : (
-                <li key={l.other} className="py-4">
-                  <p className="text-[15px]">
-                    {l.otherName} wants to link. Accept only if they told you the number {l.checkNo}.
-                  </p>
-                  <Disclosure />
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button size="sm" disabled={pending || !on || !l.otherActive} onClick={() => act(() => answerFriendAction(l.other, true))}>
-                      Accept
-                    </Button>
-                    <Button variant="outline" size="sm" disabled={pending} onClick={() => act(() => answerFriendAction(l.other, false))}>
-                      Decline
-                    </Button>
-                  </div>
-                </li>
+                <AcceptRow key={l.other} link={l} busy={pending} on={on} act={act} />
               ),
             )}
           </ul>
@@ -382,7 +414,8 @@ function DiffView({ friend, name, diff }: { friend: string; name: string; diff: 
       <div role="tablist" className="flex flex-wrap gap-2">
         {(["onlyMine", "onlyTheirs", "shared"] as const).map((s) => (
           <Button key={s} role="tab" aria-selected={side === s} variant={side === s ? "secondary" : "ghost"} size="sm" onClick={() => setSide(s)}>
-            {labels[s]} ({diff[s].count})
+            {labels[s]}
+            {side === s ? ` (${diff[s].count})` : null}
           </Button>
         ))}
       </div>

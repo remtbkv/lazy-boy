@@ -1036,7 +1036,7 @@ export const ENTRIES: Entry[] = [
     [
       ["createFriendCodeAction", "replaces the gated user's friend code (its keyed hash) under SIGNUPS=invite", ["Rem"]],
       ["redeemFriendCodeAction", "a pending link from the gated user to a code's maker, under SIGNUPS=invite", ["0123456789", "Rem"]],
-      ["answerFriendAction", "accepts or declines a request made to the gated user", ["bbbbbbbbbbbb", true]],
+      ["answerFriendAction", "accepts (with the asker's number) or declines a request made to the gated user", ["bbbbbbbbbbbb", "4071"]],
       ["removeFriendAction", "deletes the gated user's pair with another and the songs queued between them", ["bbbbbbbbbbbb"]],
       ["setDoNotDisturbAction", "the gated user's own friend_prefs row; on drops songs held for them", [true]],
       ["compareLibrariesAction", "cross.ts: the diff of the gated user's library and a linked friend's", ["bbbbbbbbbbbb"]],

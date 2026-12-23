@@ -4,8 +4,8 @@
 // friend, and returns only the computed answer, in fixed sentences on failure (a libSQL message can
 // name the friend's database host). Static checks: tests/isolation/static.test.ts.
 import "server-only";
-import { randomUUID } from "node:crypto";
-import { claimFriendSong, enqueueFriendSong, linkedFriend, stampFriendRead, type EnqueueRefusal } from "@/lib/app-db";
+import { createHmac, hkdfSync, randomUUID } from "node:crypto";
+import { claimFriendSong, enqueueFriendSong, linkedFriend, stampFriendRead, takeFriendRead, type EnqueueRefusal } from "@/lib/app-db";
 import { freshStoredAccessToken } from "@/lib/auth";
 import { forUser, forUserAt, type UserStore } from "@/lib/db";
 import { sendClaimed } from "@/lib/friends/deliver";
@@ -18,6 +18,7 @@ export const LIST_CAP = 2000;
 
 export const NOT_LINKED = "You're not linked with this person.";
 export const READ_FAILED = "Couldn't read your friend's library. Try again in a moment.";
+export const READS_SPENT = "Too many comparisons with this friend today. Try again tomorrow.";
 
 export type FriendSong = { id: string; uri: string; title: string; artist: string; album: string | null; albumImage: string | null };
 export type FriendList = { songs: FriendSong[]; count: number };
@@ -43,6 +44,20 @@ async function ownedPlaylists(store: UserStore): Promise<{ id: string; name: str
     .map((p) => ({ id: p.id, name: p.name, trackCount: Number(p.trackCount ?? 0) }));
 }
 
+/** What the browser gets in place of a friend's playlist id (a public playlist id leads to its
+ *  owner's Spotify profile, and /privacy says a friend never sees the Spotify ID): an HMAC of the
+ *  pair and the id under a key HKDF derives from AUTH_SECRET for this purpose alone. Stable for the
+ *  pair, useless outside it; the server maps it back by recomputing it over the friend's owned
+ *  playlists. Null without a secret. */
+export function playlistHandle(me: string, friend: string, playlistId: string, secret = process.env.AUTH_SECRET): string | null {
+  if (!secret) return null;
+  const key = Buffer.from(hkdfSync("sha256", secret, "", "lazyboy:friend-playlist:v1", 32));
+  return createHmac("sha256", key).update(`${me}
+${friend}
+${playlistId}`).digest("base64url").slice(0, 22);
+}
+
+/** `theirs` is a handle from friendPlaylists, never a raw id. */
 export type DiffSpec = { kind: "library" } | { kind: "playlists"; mine: string; theirs: string };
 
 /** Both sides' songs for a spec, or a fixed refusal. `mine` must be a playlist I own, `theirs` one
@@ -50,6 +65,7 @@ export type DiffSpec = { kind: "library" } | { kind: "playlists"; mine: string; 
 async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer<{ name: string; mine: Track[]; theirs: Track[] }>> {
   const f = await linkedFriend(me, other);
   if (!f) return { ok: false, error: NOT_LINKED };
+  if (!(await takeFriendRead(f.uid, Date.now()))) return { ok: false, error: READS_SPENT };
   const mineStore = forUser(me);
   let mine: Track[];
   try {
@@ -68,12 +84,15 @@ async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer
     if (spec.kind === "library") {
       theirs = await store.getLibraryTracks();
     } else {
-      if (!(await ownedPlaylists(store)).some((p) => p.id === spec.theirs)) return { ok: false, error: "That playlist isn't one of theirs anymore." };
-      theirs = await store.getPlaylistTracks(spec.theirs);
+      const pick = (await ownedPlaylists(store)).find((p) => playlistHandle(me, f.uid, p.id) === spec.theirs);
+      if (!pick) return { ok: false, error: "That playlist isn't one of theirs anymore." };
+      theirs = await store.getPlaylistTracks(pick.id);
     }
   } catch {
     return { ok: false, error: READ_FAILED };
   }
+  // The reads take seconds: an unlink (or a disabled account) in that time drops the answer.
+  if (!(await linkedFriend(me, f.uid))) return { ok: false, error: NOT_LINKED };
   await stampFriendRead(me, f.uid, Date.now()).catch(() => {});
   return { ok: true, name: f.name, mine, theirs };
 }
@@ -99,6 +118,7 @@ export async function friendDiffUris(
   return { ok: true, name: r.name, uris: all.slice(0, LIST_CAP).map((t) => t.uri), total: all.length };
 }
 
+/** `id` is the playlist's id on my side and its handle (playlistHandle) on the friend's. */
 export type PickPlaylist = { id: string; name: string; trackCount: number };
 export type FriendPlaylists = { name: string; theirs: PickPlaylist[]; mine: PickPlaylist[] };
 
@@ -109,30 +129,37 @@ export async function friendPlaylists(
 ): Promise<Answer<FriendPlaylists>> {
   const f = await linkedFriend(me, other);
   if (!f) return { ok: false, error: NOT_LINKED };
+  if (!(await takeFriendRead(f.uid, Date.now()))) return { ok: false, error: READS_SPENT };
   let mine;
   try {
     mine = await ownedPlaylists(forUser(me));
   } catch {
     return { ok: false, error: "Couldn't read your playlists. Try again in a moment." };
   }
-  let theirs;
+  const theirs: PickPlaylist[] = [];
   try {
-    theirs = await ownedPlaylists(forUserAt(f.uid, f.dbName));
+    for (const p of await ownedPlaylists(forUserAt(f.uid, f.dbName))) {
+      const id = playlistHandle(me, f.uid, p.id);
+      if (!id) return { ok: false, error: READ_FAILED };
+      theirs.push({ id, name: p.name, trackCount: p.trackCount });
+    }
   } catch {
     return { ok: false, error: READ_FAILED };
   }
+  if (!(await linkedFriend(me, f.uid))) return { ok: false, error: NOT_LINKED };
+  await stampFriendRead(me, f.uid, Date.now()).catch(() => {});
   return { ok: true, name: f.name, theirs, mine };
 }
 
 // ── Queue a song (FRIENDS.md §6) ────────────────────────────────────────────────────────
+// The held cap counts only my own songs waiting for this friend, and answers as the send limits
+// do, so it says nothing about the friend's other senders or whether they are listening.
 const refusal = (why: EnqueueRefusal, name: string): string =>
   why === "dnd"
     ? `${name} isn't taking songs right now.`
-    : why === "limit"
+    : why === "limit" || why === "held-cap"
       ? "You've sent a lot of songs. Try again later."
-      : why === "held-cap"
-        ? `${name} has a lot of songs waiting. Try again later.`
-        : NOT_LINKED;
+      : NOT_LINKED;
 
 export const premiumSentence = (name: string) =>
   `Not delivered: ${name}'s Spotify account can't take songs from apps (Spotify Premium is needed).`;

@@ -1497,7 +1497,7 @@ export const FRIEND_SONG_TTL_MS = 7 * 86_400_000;
 /** A song stuck in `sending` this long was cut off between the claim and Spotify's answer. */
 const FRIEND_SENDING_STALE_MS = 10 * 60_000;
 /** The send limits (§6 step 1). */
-export const FRIEND_SEND_LIMITS = { perHour: 10, perDay: 30, heldPerReceiver: 20, attempts: 5 } as const;
+export const FRIEND_SEND_LIMITS = { perHour: 10, perDay: 30, heldPerPair: 20, attempts: 5 } as const;
 
 const pairOf = (a: string, b: string) => (a < b ? { lo: a, hi: b } : { lo: b, hi: a });
 const ACTIVE = (uid: string) => `EXISTS (SELECT 1 FROM users WHERE uid = ${uid} AND status = 'active')`;
@@ -1509,11 +1509,11 @@ const QUEUE_ROW_LIVE = `EXISTS (SELECT 1 FROM friend_links l
   AND NOT EXISTS (SELECT 1 FROM friend_prefs p WHERE p.uid = friend_queue.to_uid AND p.dnd = 1)`;
 
 /** Make (or replace) `uid`'s code: its keyed hash, the name they typed, its expiry. Only for an
- *  active user. */
-export async function setFriendCode(uid: Uid, codeHash: string, name: string, expiresAt: number): Promise<boolean> {
+ *  active user. Every expired code (anyone's) goes too, as on each redeem, beside the daily sweep. */
+export async function setFriendCode(uid: Uid, codeHash: string, name: string, expiresAt: number, now: number): Promise<boolean> {
   const rs = await (await appClient()).batch(
     [
-      { sql: "DELETE FROM friend_codes WHERE uid = :uid", args: { uid } },
+      { sql: "DELETE FROM friend_codes WHERE uid = :uid OR expires_at <= :now", args: { uid, now } },
       {
         sql: `INSERT INTO friend_codes (code_hash, uid, name, expires_at)
               SELECT :hash, :uid, :name, :exp WHERE ${ACTIVE(":uid")}`,
@@ -1566,6 +1566,7 @@ export async function redeemFriendCode(me: Uid, codeHash: string, name: string, 
                   AND l.asker = :me AND l.state = 'pending' AND l.created_at = :now)`,
         args: { hash: codeHash, me, now },
       },
+      { sql: "DELETE FROM friend_codes WHERE expires_at <= :now", args: { now } },
     ],
     "write",
   );
@@ -1573,29 +1574,48 @@ export async function redeemFriendCode(me: Uid, codeHash: string, name: string, 
   return rs[0].rowsAffected === 1 && other != null ? { ok: true, other: String(other) } : { ok: false, why: "refused" };
 }
 
-/** The one who did not ask accepts a pending row; both must be active. */
-export async function acceptFriend(me: Uid, other: string, now: number): Promise<boolean> {
-  if (!isUidShape(other) || other === me) return false;
+/** Wrong numbers a pending row takes before it is deleted (FRIENDS.md §2). */
+export const FRIEND_ACCEPT_TRIES = 3;
+export type AcceptResult = "linked" | "wrong" | "dead" | "none";
+
+/** The one who did not ask accepts a pending row by typing the number the asker read out; both must
+ *  be active. The number is compared inside the UPDATE; a wrong one counts a try, and the row dies
+ *  at FRIEND_ACCEPT_TRIES. "none": no such open request (or someone is not active). */
+export async function acceptFriend(me: Uid, other: string, checkNo: string, now: number): Promise<AcceptResult> {
+  if (!isUidShape(other) || other === me || typeof checkNo !== "string") return "none";
   const { lo, hi } = pairOf(me, other);
-  const r = await one({
-    sql: `UPDATE friend_links SET state = 'linked', state_at = :now
-          WHERE lo_uid = :lo AND hi_uid = :hi AND state = 'pending' AND asker <> :me
-            AND ${ACTIVE(":lo")} AND ${ACTIVE(":hi")}`,
-    args: { now, lo, hi, me },
-  });
-  return r.rowsAffected === 1;
+  const mine = "lo_uid = :lo AND hi_uid = :hi AND state = 'pending' AND asker <> :me";
+  const rs = await (await appClient()).batch(
+    [
+      {
+        sql: `UPDATE friend_links SET state = 'linked', state_at = :now
+              WHERE ${mine} AND check_no = :check AND accept_tries < :max
+                AND ${ACTIVE(":lo")} AND ${ACTIVE(":hi")}`,
+        args: { now, lo, hi, me, check: checkNo, max: FRIEND_ACCEPT_TRIES },
+      },
+      { sql: `UPDATE friend_links SET accept_tries = accept_tries + 1 WHERE ${mine} AND check_no <> :check`, args: { lo, hi, me, check: checkNo } },
+      { sql: `DELETE FROM friend_links WHERE ${mine} AND accept_tries >= :max`, args: { lo, hi, me, max: FRIEND_ACCEPT_TRIES } },
+    ],
+    "write",
+  );
+  if (rs[0].rowsAffected === 1) return "linked";
+  if (rs[2].rowsAffected === 1) return "dead";
+  return rs[1].rowsAffected === 1 ? "wrong" : "none";
 }
 
-/** Decline, cancel or unlink: `me`'s pair with `other` goes, with every song queued between them. */
-export async function removeFriend(me: Uid, other: string): Promise<boolean> {
+/** Decline, cancel or unlink: `me`'s pair with `other` goes. The songs queued between them lose
+ *  their content and leave both views at once, but their rows stay a day, so the send limits still
+ *  count them (unlinking and linking again does not reset them); the daily sweep deletes them. */
+export async function removeFriend(me: Uid, other: string, now: number = Date.now()): Promise<boolean> {
   if (!isUidShape(other) || other === me) return false;
   const { lo, hi } = pairOf(me, other);
   const rs = await (await appClient()).batch(
     [
       { sql: "DELETE FROM friend_links WHERE lo_uid = :lo AND hi_uid = :hi", args: { lo, hi } },
       {
-        sql: "DELETE FROM friend_queue WHERE (from_uid = :me AND to_uid = :other) OR (from_uid = :other AND to_uid = :me)",
-        args: { me, other },
+        sql: `UPDATE friend_queue SET uri = '', title = '', artist = '', status = 'dropped', reason = 'unlinked', status_at = :now
+              WHERE (from_uid = :me AND to_uid = :other) OR (from_uid = :other AND to_uid = :me)`,
+        args: { me, other, now },
       },
     ],
     "write",
@@ -1626,9 +1646,11 @@ export type FriendLinkView = {
   askedByMe: boolean;
   otherName: string;
   myName: string;
-  checkNo: string;
-  /** False while the friend's account is not active (disabled, reconnecting, leaving). */
-  otherActive: boolean;
+  /** Only on a request I made: the number I read out. The one who accepts types it and never sees it. */
+  checkNo?: string;
+  /** Only on a linked row: false while the friend's account is not active (disabled, reconnecting,
+   *  leaving). A pending row says nothing about the other side's account. */
+  otherActive?: boolean;
   /** When the friend last compared against my library or playlists; null if never. */
   theyReadAt: number | null;
 };
@@ -1645,9 +1667,13 @@ export type FriendsView = {
   received: ReceivedSong[];
 };
 
+export const EMPTY_FRIENDS_VIEW: FriendsView = { code: null, dnd: false, links: [], sent: [], received: [] };
+
 /** Everything the Friends page shows `me`: their own code, DND, their pairs, the songs they sent and
- *  the songs sent to them. Rows of pairs `me` is not in are never read. */
+ *  the songs sent to them. Rows of pairs `me` is not in are never read. Empty unless sign-ups are
+ *  open (SIGNUPS=invite), as every other friends path is. */
 export async function readFriendsView(me: Uid, now: number = Date.now()): Promise<FriendsView> {
+  if (signupsMode() !== "invite") return EMPTY_FRIENDS_VIEW;
   const rs = await (await appClient()).batch(
     [
       { sql: "SELECT name, expires_at FROM friend_codes WHERE uid = :me AND expires_at > :now", args: { me, now } },
@@ -1659,12 +1685,12 @@ export async function readFriendsView(me: Uid, now: number = Date.now()): Promis
       },
       {
         sql: `SELECT id, to_uid, title, artist, status, reason, created_at FROM friend_queue
-              WHERE from_uid = :me ORDER BY created_at DESC LIMIT 30`,
+              WHERE from_uid = :me AND reason IS NOT 'unlinked' ORDER BY created_at DESC LIMIT 30`,
         args: { me },
       },
       {
         sql: `SELECT id, from_uid, title, artist, uri, status, reason, created_at, status_at FROM friend_queue
-              WHERE to_uid = :me ORDER BY created_at DESC LIMIT 30`,
+              WHERE to_uid = :me AND reason IS NOT 'unlinked' ORDER BY created_at DESC LIMIT 30`,
         args: { me },
       },
     ],
@@ -1676,16 +1702,18 @@ export async function readFriendsView(me: Uid, now: number = Date.now()): Promis
     dnd: Number(prefs.rows[0]?.dnd ?? 0) === 1,
     links: links.rows.map((l) => {
       const iAmLo = String(l.lo_uid) === me;
+      const linked = String(l.state) === "linked";
+      const askedByMe = String(l.asker) === me;
       return {
         other: String(iAmLo ? l.hi_uid : l.lo_uid),
-        state: String(l.state) === "linked" ? "linked" : "pending",
-        askedByMe: String(l.asker) === me,
+        state: linked ? "linked" : "pending",
+        askedByMe,
         otherName: String(iAmLo ? l.hi_name : l.lo_name),
         myName: String(iAmLo ? l.lo_name : l.hi_name),
-        checkNo: String(l.check_no),
-        otherActive: String(l.other_status) === "active",
+        ...(!linked && askedByMe ? { checkNo: String(l.check_no) } : {}),
+        ...(linked ? { otherActive: String(l.other_status) === "active" } : {}),
         theyReadAt: num(iAmLo ? l.hi_read_at : l.lo_read_at),
-      };
+      } satisfies FriendLinkView;
     }),
     sent: sent.rows.map((s) => {
       const final = ["refused", "dropped"].includes(String(s.status));
@@ -1755,6 +1783,23 @@ export async function stampFriendRead(me: Uid, other: Uid, now: number): Promise
   });
 }
 
+/** Reads of one user's database by all their friends together, per UTC day (FRIENDS.md §4): each
+ *  compare or playlist list costs the friend's database a full read, so the count lives here, not
+ *  in a per-instance window. */
+export const FRIEND_READS_PER_DAY = 40;
+const utcDay = (now: number) => new Date(now).toISOString().slice(0, 10);
+
+/** Count one read of `target`'s database today; false (nothing counted) once today's cap is reached. */
+export async function takeFriendRead(target: Uid, now: number): Promise<boolean> {
+  const r = await one({
+    sql: `INSERT INTO friend_reads (uid, day, n) VALUES (:uid, :day, 1)
+          ON CONFLICT (uid) DO UPDATE SET n = CASE WHEN friend_reads.day = excluded.day THEN friend_reads.n + 1 ELSE 1 END, day = excluded.day
+          WHERE friend_reads.day <> excluded.day OR friend_reads.n < :cap`,
+    args: { uid: target, day: utcDay(now), cap: FRIEND_READS_PER_DAY },
+  });
+  return r.rowsAffected === 1;
+}
+
 export type EnqueueRefusal = "not-linked" | "dnd" | "limit" | "held-cap";
 
 /** A song `me` sends to `to`, held (FRIENDS.md §6 step 1): one insert whose WHERE clause is the
@@ -1777,10 +1822,10 @@ export async function enqueueFriendSong(
             AND NOT EXISTS (SELECT 1 FROM friend_prefs WHERE uid = :to AND dnd = 1)
             AND (SELECT count(*) FROM friend_queue WHERE from_uid = :me AND created_at > :hour) < :perHour
             AND (SELECT count(*) FROM friend_queue WHERE from_uid = :me AND created_at > :day) < :perDay
-            AND (SELECT count(*) FROM friend_queue WHERE to_uid = :to AND status = 'held') < :held`,
+            AND (SELECT count(*) FROM friend_queue WHERE from_uid = :me AND to_uid = :to AND status = 'held') < :held`,
     args: {
       id: song.id, me, to, uri: song.uri, title: song.title, artist: song.artist, now, lo, hi,
-      hour: now - 3_600_000, perHour: L.perHour, day: now - 86_400_000, perDay: L.perDay, held: L.heldPerReceiver,
+      hour: now - 3_600_000, perHour: L.perHour, day: now - 86_400_000, perDay: L.perDay, held: L.heldPerPair,
     },
   });
   if (ins.rowsAffected === 1) return { ok: true };
@@ -1848,7 +1893,10 @@ export async function settleFriendSong(
 
 /** The daily chores' friend sweeps (FRIENDS.md §2, §6, §7). Counts per sweep. */
 export async function friendSweeps(now: number): Promise<Record<string, number>> {
-  const names = ["codes", "pending", "expired", "stuck", "finalRows", "orphanLinks", "orphanCodes", "orphanPrefs", "orphanSongs"];
+  const names = [
+    "codes", "pending", "expired", "stuck", "finalRows", "unlinkedRows", "oldReads",
+    "orphanLinks", "orphanCodes", "orphanPrefs", "orphanSongs", "orphanReads",
+  ];
   const rs = await (await appClient()).batch(
     [
       { sql: "DELETE FROM friend_codes WHERE expires_at <= :now", args: { now } },
@@ -1865,10 +1913,14 @@ export async function friendSweeps(now: number): Promise<Record<string, number>>
         sql: "DELETE FROM friend_queue WHERE status IN ('delivered', 'refused', 'dropped') AND status_at <= :before",
         args: { before: now - FRIEND_SONG_TTL_MS },
       },
+      // An unlinked pair's scrubbed rows only count toward the send limits, whose window is a day.
+      { sql: "DELETE FROM friend_queue WHERE reason = 'unlinked' AND created_at <= :before", args: { before: now - 86_400_000 } },
+      { sql: "DELETE FROM friend_reads WHERE day < :today", args: { today: utcDay(now) } },
       "DELETE FROM friend_links WHERE lo_uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted') OR hi_uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted')",
       "DELETE FROM friend_codes WHERE uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted')",
       "DELETE FROM friend_prefs WHERE uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted')",
       "DELETE FROM friend_queue WHERE from_uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted') OR to_uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted')",
+      "DELETE FROM friend_reads WHERE uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted')",
     ],
     "write",
   );

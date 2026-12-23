@@ -70,7 +70,7 @@ UID_RE = re.compile(r"[a-z2-7]{12}")
 APP_TABLES = {"users": "uid", "user_tokens": "uid", "sync_state": "uid", "events": "uid", "requests": "uid", "app_meta": None}
 # The friend tables (docs/FRIENDS.md §7): every row names two people, or one person's choice about
 # others, so the copy keeps none of them, Rem's included.
-APP_DROP_ALL = ("friend_codes", "friend_links", "friend_prefs", "friend_queue")
+APP_DROP_ALL = ("friend_codes", "friend_links", "friend_prefs", "friend_queue", "friend_reads")
 # Whose rows each other copy holds: every table, by name, mapped to its user column, or to None when
 # it has none. A copy keeps the rows whose column is the admin's uid or names no user (NULL, or
 # cpu_meter's "-"); a table not named here fails the copy, so a new per-user table cannot pass a

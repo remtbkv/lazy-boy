@@ -328,8 +328,14 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     // and only src/lib/friends/cross.ts calls it with intent to open the friend's database. The
     // delivery trio (heldFriendSongs, claimFriendSong, settleFriendSong) is the receiver's own
     // step; friendSweeps takes no uid and deletes or drops only (friends-cross.test.ts,
-    // friends-queue.test.ts).
+    // friends-queue.test.ts). takeFriendRead counts reads of one uid's database (a number, no
+    // data) for the per-friend cap; EMPTY_FRIENDS_VIEW is what every page gets under SIGNUPS=owner.
+    "AcceptResult (type)",
+    "EMPTY_FRIENDS_VIEW (const)",
     "EnqueueRefusal (type)",
+    "FRIEND_ACCEPT_TRIES (const)",
+    "FRIEND_READS_PER_DAY (const)",
+    "takeFriendRead (function)",
     "FRIEND_CAP (const)",
     "FRIEND_PENDING_TTL_MS (const)",
     "FRIEND_SEND_LIMITS (const)",

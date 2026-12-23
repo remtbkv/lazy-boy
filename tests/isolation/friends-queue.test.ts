@@ -91,9 +91,9 @@ beforeEach(async () => {
   const a = forUserAt(A, DB(A));
   await a.storePlaylists([{ id: "pa", name: "mine", ownerId: "me-a", image: null, trackCount: SONGS.length }], "me-a");
   await a.storePlaylistTracks("pa", SONGS);
-  await setFriendCode(B, "code-b", "Bee", NOW + 3_600_000);
+  await setFriendCode(B, "code-b", "Bee", NOW + 3_600_000, NOW);
   expect(await redeemFriendCode(A, "code-b", "Ay", "1234", NOW)).toMatchObject({ ok: true });
-  expect(await acceptFriend(B, A, NOW)).toBe(true);
+  expect(await acceptFriend(B, A, "1234", NOW)).toBe("linked");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -208,12 +208,18 @@ describe("held songs, delivered by the receiver's own step", () => {
     expect(await queueForFriend(A, B, song(1))).toMatchObject({ ok: true });
   });
 
-  it("unlinked while held: the pair's songs are gone and nothing is sent", async () => {
+  it("unlinked while held: the songs lose their content, leave both pages, and nothing is sent", async () => {
     await queueForFriend(A, B, song(0));
     expect(await removeFriend(B, A)).toBe(true);
-    expect(await rowsTo(B)).toEqual([]);
+    expect(await rowsTo(B)).toEqual([{ status: "dropped", reason: "unlinked", attempts: 0 }]);
+    expect(await sql("SELECT uri, title, artist FROM friend_queue")).toEqual([expect.objectContaining({ uri: "", title: "", artist: "" })]);
+    expect((await readFriendsView(A, NOW)).sent).toEqual([]);
+    expect((await readFriendsView(B, NOW)).received).toEqual([]);
     expect(await bStep()).toBe(0);
     expect(queued).toEqual([]);
+    // The bare rows go a day later.
+    expect((await friendSweeps(Date.now() + 86_400_000 + 1000)).unlinkedRows).toBe(1);
+    expect(await rowsTo(B)).toEqual([]);
   });
 
   it("the claim re-checks the link even when a held row outlived it", async () => {
@@ -246,6 +252,32 @@ describe("limits and sweeps", () => {
     tokens.map[B] = "at-B";
     for (let i = 0; i < FRIEND_SEND_LIMITS.perHour; i++) expect(await queueForFriend(A, B, song(i))).toMatchObject({ ok: true });
     expect(await queueForFriend(A, B, song(30))).toEqual({ ok: false, error: "You've sent a lot of songs. Try again later." });
+  });
+
+  it("unlinking and linking again does not reset the limits", async () => {
+    for (let i = 0; i < FRIEND_SEND_LIMITS.perHour; i++) expect(await queueForFriend(A, B, song(i))).toMatchObject({ ok: true });
+    expect(await removeFriend(A, B)).toBe(true);
+    await setFriendCode(B, "code-b2", "Bee", NOW + 3_600_000, NOW);
+    expect(await redeemFriendCode(A, "code-b2", "Ay", "5678", NOW + 1)).toMatchObject({ ok: true });
+    expect(await acceptFriend(B, A, "5678", NOW + 1)).toBe("linked");
+    expect(await queueForFriend(A, B, song(30))).toEqual({ ok: false, error: "You've sent a lot of songs. Try again later." });
+  });
+
+  it("the held cap counts only my songs for this friend, and answers as the limits do", async () => {
+    const old = NOW - 2 * 86_400_000; // outside the hour and day windows
+    const held = (from: Uid, i: number) =>
+      sql(
+        `INSERT INTO friend_queue (id, from_uid, to_uid, uri, title, artist, status, reason, attempts, created_at, status_at)
+         VALUES (:id, :f, :t, 'spotify:track:x', 'x', 'x', 'held', NULL, 0, :at, :at)`,
+        { id: `${from}-${i}`, f: from, t: B, at: old },
+      );
+    // Another sender's backlog changes nothing for A.
+    for (let i = 0; i < FRIEND_SEND_LIMITS.heldPerPair; i++) await held(C, i);
+    expect(await queueForFriend(A, B, song(0))).toMatchObject({ ok: true, message: "Sent to Bee." });
+    for (let i = 1; i < FRIEND_SEND_LIMITS.heldPerPair; i++) await held(A, i);
+    const r = await queueForFriend(A, B, song(1));
+    expect(r).toEqual({ ok: false, error: "You've sent a lot of songs. Try again later." });
+    expect(JSON.stringify(r)).not.toContain("Bee");
   });
 
   it("a song held 7 days expires, a stuck send fails, a final row goes 7 days later", async () => {

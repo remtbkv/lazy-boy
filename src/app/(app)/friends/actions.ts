@@ -46,8 +46,9 @@ export async function createFriendCodeAction(name: string): Promise<Result<{ cod
     const code = newFriendCode();
     const hash = friendCodeHash(code);
     if (!hash) return OFF;
-    const expiresAt = Date.now() + CODE_TTL_MS;
-    if (!(await setFriendCode(user.uid, hash, n, expiresAt))) return OFF;
+    const now = Date.now();
+    const expiresAt = now + CODE_TTL_MS;
+    if (!(await setFriendCode(user.uid, hash, n, expiresAt, now))) return OFF;
     return { ok: true, code, expiresAt };
   } catch (e) {
     return failed(e, "Couldn't make a code. Try again in a moment.");
@@ -75,15 +76,27 @@ export async function redeemFriendCodeAction(code: string, name: string): Promis
   }
 }
 
-/** Accept or decline a request made to me. */
-export async function answerFriendAction(other: string, accept: boolean): Promise<Result> {
+const NOT_OPEN = { ok: false, error: "That request isn't open anymore." } as const;
+
+/** Accept a request made to me with the number the asker read out, or decline it (`checkNo` null).
+ *  Three wrong numbers delete the request. */
+export async function answerFriendAction(other: string, checkNo: string | null): Promise<Result> {
   try {
     const user = await requireActionUser();
     if ("ok" in user) return user;
     if (signupsMode() !== "invite") return OFF;
     if (!windowed("friend-answer", user.uid, 10)) return BUSY;
-    const done = accept ? await acceptFriend(user.uid, other, Date.now()) : await removeFriend(user.uid, other);
-    if (!done) return { ok: false, error: "That request isn't open anymore." };
+    if (checkNo === null) {
+      if (!(await removeFriend(user.uid, other))) return NOT_OPEN;
+    } else {
+      const r = await acceptFriend(user.uid, other, typeof checkNo === "string" ? checkNo.trim() : "", Date.now());
+      if (r === "wrong") return { ok: false, error: "That number doesn't match. Ask your friend to read it again." };
+      if (r === "dead") {
+        revalidatePath("/friends");
+        return { ok: false, error: "Wrong number too many times. The request is gone; ask your friend for a new one." };
+      }
+      if (r !== "linked") return NOT_OPEN;
+    }
     revalidatePath("/friends");
     return { ok: true };
   } catch (e) {

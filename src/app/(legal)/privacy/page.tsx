@@ -54,12 +54,15 @@ export default function PrivacyPage() {
         <li>your timezone (its name and offset), so your days start at your midnight;</li>
         <li>
           if you use Friends: the name you type for a friend to see; a friend code you make, kept
-          for up to 24 hours only as a code made from it that cannot be turned back into it; each
-          link between you and a friend (which of you asked, when, a four-digit number for checking
-          who asked, and when each of you last compared with the other&apos;s library); your Do not
-          disturb choice; and each song queued between you and a friend (its Spotify link, title and
-          artist, who sent it to whom, when, and whether it reached the queue), kept until 7 days
-          after it reached the queue or was not delivered;
+          only as a code made from it that cannot be turned back into it, which stops working after
+          24 hours and is deleted within 2 days of being made; each link between you and a friend
+          (which of you asked, when, a four-digit number for checking who asked, and when each of
+          you last compared with the other&apos;s library); your Do not disturb choice; how many
+          times your friends compared with your library today; and each song queued between you
+          and a friend (its Spotify link, title and artist, who sent it to whom, when, and whether
+          it reached the queue), kept until 7 days after it reached the queue or was not delivered,
+          and its link, title and artist deleted at once if you unlink (who sent one to whom, and
+          when, stay a day, so the sending limits still count it);
         </li>
         <li>
           diagnostic logs, tagged with your account&apos;s random ID and kept 30 days: each call
@@ -123,7 +126,8 @@ export default function PrivacyPage() {
           account, your request, your encrypted sign-in tokens, your place in the sync schedule,
           and dated notes about your account, tagged with its random ID, such as when your Spotify
           access stopped working or a safety check caught one person&apos;s data headed to another;
-          and your friend links, codes, Do not disturb choice and the songs queued between friends)
+          and your friend links, codes, Do not disturb choice, today&apos;s count of comparisons
+          and the songs queued between friends)
           is on Turso too. Turso keeps
           one day of point-in-time history of each database, so for up to a day after any change,
           including a deletion, the earlier version still exists there, your encrypted tokens

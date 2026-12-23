@@ -99,6 +99,7 @@ export const DELETION_SQL = {
   dropFriendCode: `DELETE FROM friend_codes WHERE uid = :uid AND ${IF_DELETING}`,
   dropFriendPrefs: `DELETE FROM friend_prefs WHERE uid = :uid AND ${IF_DELETING}`,
   dropFriendSongs: `DELETE FROM friend_queue WHERE (from_uid = :uid OR to_uid = :uid) AND ${IF_DELETING}`,
+  dropFriendReads: `DELETE FROM friend_reads WHERE uid = :uid AND ${IF_DELETING}`,
   readMark: "SELECT value FROM app_meta WHERE key = :mark",
   // Only while the row is `deleting`: a run that overlapped one which already finished and
   // dropped the mark sets nothing (lane 71712 finding 8).
@@ -183,6 +184,7 @@ const friendRows = (uid: string): Stmt[] => [
   s(DELETION_SQL.dropFriendCode, { uid }),
   s(DELETION_SQL.dropFriendPrefs, { uid }),
   s(DELETION_SQL.dropFriendSongs, { uid }),
+  s(DELETION_SQL.dropFriendReads, { uid }),
 ];
 
 type Row = { db: string; admin: boolean; status: string; statusAt: number };
