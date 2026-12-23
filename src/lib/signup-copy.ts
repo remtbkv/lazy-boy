@@ -42,9 +42,9 @@ export const SIGNUP_COPY = {
     name: "That name is too long.", // T16
     busy: "Too many requests just now. Try again in an hour.", // T17
     waiting: "Too many requests are waiting for Rem just now. Try again in a few days.", // T18
-    full: "Lazy Boy is full: Spotify lets it have six people, Rem included.", // T19
+    full: "App user limits have been reached (6 max)", // T19
     unavailable: "Something went wrong on our side. Try again in a minute.", // T20
-    link: "That link has expired or was already used. If you've connected before, sign in. Otherwise ask Rem for a new one.",
+    link: "That link has expired or was already used. If you've connected before, sign in.",
   },
 } as const;
 

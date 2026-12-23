@@ -22,14 +22,6 @@ import { choose, commit, IDLE, press, tabOf, type TabNav } from "@/lib/tab-nav";
 import { clearStored, idbKV } from "@/lib/search-cache";
 import { clearThisBrowser, markLeaving, userStorageName } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
-import {
-  SPOTIFY_HOME_URL,
-  SPOTIFY_ICON_MIN_PX,
-  SPOTIFY_ICON_SRC,
-  SPOTIFY_LOGO_MIN_PX,
-  SPOTIFY_LOGO_SRC,
-  spotifyTrackUrl,
-} from "@/lib/spotify-brand";
 
 // App chrome: ONE top bar, both sizes (the mobile bottom tab bar is gone — two bars ate
 // too much of a phone screen; Rem, 2026-08-12). Mark, quiet nav (Home / Playlists /
@@ -269,7 +261,6 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
         </nav>
 
         <div className="ml-auto flex items-center gap-3 sm:gap-4">
-          <SpotifyAttribution trackId={playing?.track?.id ?? null} />
           {/* Current song, same chip as the live header. Wrapped in `den-np` so the
               title/artist box is pinned to a fixed width (den.css) — otherwise it
               measures each song and animates its width, shifting everything right of it.
@@ -281,42 +272,6 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
         </div>
       </div>
     </header>
-  );
-}
-
-// Spotify's logo in the header, beside the now-playing chip, so every (app) page that shows Spotify
-// data carries it (Spotify-terms change 71779 C1; Policy II.4: "clearly attribute the content as
-// being supplied and made available by Spotify, by using the Spotify Marks"). The full logo, white,
-// 70px wide (the minimum); on the phone header, where it does not fit, Spotify's icon at 21px (the
-// Design page: "Only use it if you do not have enough room for the full logo"). The link's padding
-// is the exclusion zone, half the icon's height (10px). It is never on artwork and never recoloured,
-// and it links to the playing song on Spotify, or to Spotify when nothing plays (COMMON.md §3).
-function SpotifyAttribution({ trackId }: { trackId: string | null }) {
-  return (
-    <a
-      href={trackId ? spotifyTrackUrl(trackId) : SPOTIFY_HOME_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label="Open Spotify"
-      data-spotify-attribution
-      className="flex shrink-0 items-center p-2.5"
-    >
-      <img
-        src={SPOTIFY_LOGO_SRC}
-        alt="Spotify"
-        width={SPOTIFY_LOGO_MIN_PX}
-        className="hidden h-auto max-w-none sm:block"
-        style={{ width: SPOTIFY_LOGO_MIN_PX }}
-      />
-      <img
-        src={SPOTIFY_ICON_SRC}
-        alt="Spotify"
-        width={SPOTIFY_ICON_MIN_PX}
-        height={SPOTIFY_ICON_MIN_PX}
-        className="block max-w-none sm:hidden"
-        style={{ width: SPOTIFY_ICON_MIN_PX, height: SPOTIFY_ICON_MIN_PX }}
-      />
-    </a>
   );
 }
 

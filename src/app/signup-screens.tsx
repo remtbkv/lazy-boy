@@ -30,14 +30,20 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 const Title = ({ children }: { children: ReactNode }) => <h1 className="text-[1.375rem] font-semibold tracking-tight">{children}</h1>;
-const Small = ({ children }: { children: ReactNode }) => <p className="text-justify text-pretty text-[0.78125rem] text-muted-foreground [text-align-last:center]">{children}</p>;
-// Centered, a new line after the first sentence (Rem, Dec 23: the Sent note).
+// Centered, a new line after the first sentence (Rem, Dec 23: the Sent note; justified short
+// lines spread their words apart).
 const TwoLines = ({ text }: { text: string }) => {
   const cut = text.indexOf(". ") + 1;
   return (
     <p className="text-center text-pretty text-[0.78125rem] text-muted-foreground">
-      {text.slice(0, cut)} <br />
-      {text.slice(cut + 1)}
+      {cut > 0 ? (
+        <>
+          {text.slice(0, cut)} <br />
+          {text.slice(cut + 1)}
+        </>
+      ) : (
+        text
+      )}
     </p>
   );
 };
@@ -104,7 +110,7 @@ export function SignupScreen({ screen }: { screen: Exclude<HomeScreen, { kind: "
       return (
         <Frame>
           <Title>{C.approved.title}</Title>
-          <Small>{C.approved.note}</Small>
+          <TwoLines text={C.approved.note} />
           <AutoConnect label={C.approved.button} className={PILL} />
         </Frame>
       );
@@ -120,7 +126,7 @@ export function SignupScreen({ screen }: { screen: Exclude<HomeScreen, { kind: "
       return (
         <Frame>
           <Title>{C.declined.title}</Title>
-          <Small>{C.declined.note}</Small>
+          <TwoLines text={C.declined.note} />
           <Connect label={C.declined.button} />
         </Frame>
       );
