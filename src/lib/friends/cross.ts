@@ -99,7 +99,7 @@ async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer
       theirs = await publicLibrary(store);
     } else {
       const pick = (await ownedPlaylists(store, true)).find((p) => playlistHandle(me, f.uid, p.id) === spec.theirs);
-      if (!pick) return { ok: false, error: "That playlist isn't one of theirs anymore." };
+      if (!pick) return { ok: false, error: "That playlist isn't available." };
       theirs = await store.getPlaylistTracks(pick.id);
     }
   } catch {

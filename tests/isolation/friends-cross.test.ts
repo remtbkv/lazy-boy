@@ -238,7 +238,7 @@ describe("a linked pair (the positive control)", () => {
     // The handle maps back; a raw id, a followed playlist's id, or another reader's handle does not.
     const d = await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: handle });
     expect(d).toMatchObject({ ok: true, shared: { count: 1 }, onlyTheirs: { count: 1 }, onlyMine: { count: 1 } });
-    const gone = { ok: false, error: "That playlist isn't one of theirs anymore." };
+    const gone = { ok: false, error: "That playlist isn't available." };
     expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: "B-own" })).toEqual(gone);
     expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: "B-followed" })).toEqual(gone);
     // A private or unknown playlist's handle, made the way friendPlaylists would, is refused too.
@@ -303,7 +303,7 @@ describe("a linked pair (the positive control)", () => {
     expect(await friendPlaylists(A, B)).toMatchObject({ ok: true, theirs: [] });
     expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: handle })).toEqual({
       ok: false,
-      error: "That playlist isn't one of theirs anymore.",
+      error: "That playlist isn't available.",
     });
     const lib = await compareWithFriend(A, B, { kind: "library" });
     expect(lib).toMatchObject({ ok: true, onlyTheirs: { count: 0 }, shared: { count: 0 } });
