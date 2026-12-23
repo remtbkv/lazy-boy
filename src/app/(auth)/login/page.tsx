@@ -21,7 +21,7 @@ export default async function LoginPage({
   // which asks for the request (lane 72094).
 
   return (
-    <main className="flex flex-1 items-center justify-center p-6">
+    <main className="flex flex-1 items-center justify-center px-9 py-6 sm:p-6">
       {/* No signed-in user reaches here (a live session is sent to /home above): a browser whose
           session ended elsewhere (Log out on another browser, a Disconnect, a deletion) forgets
           every user's stored data on this visit, as PLAN §6.2 layer 6 promises at the next request. */}

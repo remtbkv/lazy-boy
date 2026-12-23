@@ -7,7 +7,7 @@ import { ClearUserStorage } from "@/components/clear-user-storage";
 // redirect. No session read here: the gated pages send a dead grant to this page.
 export default function ReconnectPage() {
   return (
-    <main className="flex flex-1 items-center justify-center p-6">
+    <main className="flex flex-1 items-center justify-center px-9 py-6 sm:p-6">
       {/* A sign-in starts here, so this browser forgets every user's stored data first, as /login does
           (lane 71737 F3): the next person through "Sign in again" may not be the one whose grant died. */}
       <ClearUserStorage />

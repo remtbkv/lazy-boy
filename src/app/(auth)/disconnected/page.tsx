@@ -9,7 +9,7 @@ import { gateFromSession } from "@/lib/session-gate";
 export default async function DisconnectedPage() {
   if (gateFromSession(await auth()).kind === "allowed") redirect("/home");
   return (
-    <main className="flex flex-1 items-center justify-center p-6">
+    <main className="flex flex-1 items-center justify-center px-9 py-6 sm:p-6">
       <ClearUserStorage />
       <div className="w-full max-w-sm space-y-4 text-center text-sm">
         <h1 className="text-2xl font-semibold tracking-tight">Disconnected</h1>

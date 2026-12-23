@@ -5,7 +5,7 @@ import Link from "next/link";
 // (71779 C5, lane 71794). /login and "/"'s sign-up screens (lane 72094) share this one copy.
 export function ConsentLine() {
   return (
-    <p className="mt-3 text-justify text-pretty text-xs text-muted-foreground [text-align-last:center] [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4">
+    <p className="mt-3 text-justify text-pretty text-xs text-muted-foreground [text-align-last:left] [&_a]:text-foreground [&_a]:underline [&_a]:underline-offset-4">
       By connecting your Spotify account you agree to the <Link href="/terms">Terms</Link>{" "}
       and the <Link href="/privacy">Privacy Policy</Link>. Lazy Boy is responsible for what
       happens with your Spotify data. Not that it does anything.

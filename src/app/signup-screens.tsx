@@ -17,7 +17,7 @@ const FIELD = "mt-[5px] block h-10 w-full rounded-lg border border-border bg-[#0
 
 function Frame({ children }: { children: ReactNode }) {
   return (
-    <main className="flex flex-1 items-center justify-center p-6">
+    <main className="flex flex-1 items-center justify-center px-9 py-6 sm:p-6">
       {/* A friend's sign-in starts here: this browser forgets every user's stored data first, as /login
           does (lane 71737 F3), so a shared browser does not keep the last person's library and history. */}
       <ClearUserStorage />
@@ -31,6 +31,16 @@ function Frame({ children }: { children: ReactNode }) {
 
 const Title = ({ children }: { children: ReactNode }) => <h1 className="text-[1.375rem] font-semibold tracking-tight">{children}</h1>;
 const Small = ({ children }: { children: ReactNode }) => <p className="text-justify text-pretty text-[0.78125rem] text-muted-foreground [text-align-last:center]">{children}</p>;
+// Centered, a new line after the first sentence (Rem, Dec 23: the Sent note).
+const TwoLines = ({ text }: { text: string }) => {
+  const cut = text.indexOf(". ") + 1;
+  return (
+    <p className="text-center text-pretty text-[0.78125rem] text-muted-foreground">
+      {text.slice(0, cut)} <br />
+      {text.slice(cut + 1)}
+    </p>
+  );
+};
 const Alert = ({ children }: { children: ReactNode }) => (
   <p role="alert" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">
     {children}
@@ -86,7 +96,7 @@ export function SignupScreen({ screen }: { screen: Exclude<HomeScreen, { kind: "
       return (
         <Frame>
           <Title>{C.pending.title}</Title>
-          <Small>{C.pending.note}</Small>
+          <TwoLines text={C.pending.note} />
           <PendingPoll />
         </Frame>
       );
