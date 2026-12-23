@@ -27,6 +27,7 @@ beforeEach(async () => {
   const b = forUserAt(B, DB(B));
   await b.storePlaylists([{ id: "B-own", name: "mix", ownerId: "me-B", image: null, trackCount: 1, isPublic: true, collaborative: false }], "me-B");
   await b.storePlaylistTracks("B-own", [{ id: "t1", title: "T", artist: "X", uri: "spotify:track:t1", album: "al", albumImage: null }]);
+  await b.setLibrarySyncedAt(); // a scan that reached the end (the 6-hour bound, FRIENDS.md §3)
   await forUserAt(A, DB(A)).storeSavedTracks([]);
   gate.uid = A;
 });
