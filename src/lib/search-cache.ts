@@ -292,13 +292,19 @@ export async function readStoredSegments(
       else keep.set(t![3], [k, t!]);
     }
     if (drop.length) await kv.del(drop);
+    // The records are read side by side, not one after another: each read is its own open of the database, and
+    // a year of months read in turn kept Home's history waiting on a chain of them (lane 72717).
+    const kept = [...keep.values()];
+    const recs = (await Promise.all(kept.map(([k]) => kv.get(k)))) as (Stored | undefined)[];
     const out: StoredSegmentText[] = [];
-    for (const [k, t] of keep.values()) {
-      const rec = (await kv.get(k)) as Stored | undefined;
+    const bad: string[] = [];
+    kept.forEach(([k, t], i) => {
+      const rec = recs[i];
       if (rec?.u === userKey && typeof rec.text === "string" && typeof rec.n === "number")
         out.push({ seg: t[3], v: t[4], n: rec.n, text: rec.text });
-      else await kv.del([k]);
-    }
+      else bad.push(k);
+    });
+    if (bad.length) await kv.del(bad);
     return out;
   } catch {
     return [];
