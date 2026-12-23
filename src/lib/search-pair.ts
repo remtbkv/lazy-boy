@@ -256,6 +256,8 @@ export class SegmentHistory {
   private manifest: HistoryManifest;
   private readonly stored: Promise<StoredSegmentText[]>;
   private storedBodies: Map<string, HistorySegment> | null = null;
+  /** The one idle-callback parse of the stored records, once asked for (parsedStored). */
+  private storedParse: Promise<Map<string, HistorySegment>> | null = null;
   /** Stored records whose text failed the checks: fetched instead. */
   private readonly storedBad = new Set<string>();
   private readonly held = new Map<string, HistorySegment>();
@@ -277,8 +279,7 @@ export class SegmentHistory {
   async read(): Promise<HistoryPayload | null> {
     const recs = await this.stored;
     if (!recs.length) return null;
-    await this.idle();
-    const bodies = this.parseStored(recs);
+    const bodies = await this.parsedStored(recs);
     const months = [...bodies.keys()].filter((s) => s !== SEGMENT_CATALOG).sort();
     const newest = months.at(-1);
     for (const [seg] of this.d.manifest.segments) {
@@ -308,7 +309,11 @@ export class SegmentHistory {
     }
     // Issued here, at the call (Home's mount), before any idle callback.
     const texts = await Promise.all(want.map(([seg, v]) => this.request(m.epoch, seg, v)));
-    await this.idle();
+    // Bodies this call fetched are parsed in an idle callback of its own. With none fetched, it waits only for the
+    // stored records' one parse, which read() shares (parsedStored), not for a second idle callback: on a repeat open
+    // in the lab that second callback came ~1 s after the first, with the history half complete and waiting on it
+    // (lane 72717).
+    if (want.length) await this.idle();
     let complete = true;
     want.forEach(([seg, v], i) => {
       const text = texts[i];
@@ -317,7 +322,7 @@ export class SegmentHistory {
       else complete = false;
     });
     if (fromStore.length) {
-      const bodies = this.parseStored(recs);
+      const bodies = want.length ? this.parseStored(recs) : await this.parsedStored(recs);
       for (const r of fromStore) {
         const b = bodies.get(r.seg);
         if (b && b.v === r.v) this.keep(b, null, m.epoch);
@@ -355,6 +360,13 @@ export class SegmentHistory {
     } catch {
       return null;
     }
+  }
+
+  /** parseStored's answer, parsed inside an idle callback, once: read() and a fetch() with nothing to fetch wait on
+   *  the same one. */
+  private parsedStored(recs: StoredSegmentText[]): Promise<Map<string, HistorySegment>> {
+    if (this.storedBodies) return Promise.resolve(this.storedBodies);
+    return (this.storedParse ??= this.idle().then(() => this.parseStored(recs)));
   }
 
   /** The stored records' bodies that pass the checks, parsed once. */
