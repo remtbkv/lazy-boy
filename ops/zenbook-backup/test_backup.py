@@ -8,6 +8,7 @@ import gzip, os, re, sqlite3, stat, tempfile, time, unittest
 from unittest import mock
 
 import backup
+from stub_exec import install_stub
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DB_TS = os.path.join(HERE, "..", "..", "src", "lib", "db.ts")
@@ -98,10 +99,7 @@ class Filter(unittest.TestCase):
         bindir = os.path.join(t, "bin")
         os.makedirs(self.remote)
         os.makedirs(bindir)
-        rclone = os.path.join(bindir, "rclone")
-        with open(rclone, "w") as f:
-            f.write('#!/bin/sh\n[ "$1" = copy ] || exit 2\ncp "$2" "%s/"\n' % self.remote)
-        os.chmod(rclone, os.stat(rclone).st_mode | stat.S_IXUSR)
+        install_stub(bindir, '[ "$1" = copy ] || exit 2\ncp "$2" "%s/"\n' % self.remote)
         self.env = {k: os.environ.get(k) for k in ("PATH",)}
         os.environ["PATH"] = bindir + os.pathsep + os.environ["PATH"]
         # One try per upload, no wait: the retry's own cases are in test_backup_run.py.

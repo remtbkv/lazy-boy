@@ -12,7 +12,9 @@ main's unit tests (test_backup.py, which test_backup_70212*.py and test_backup_7
 """
 import gzip, http.server, json, os, re, shutil, sqlite3, stat, subprocess, sys, tempfile, threading, time, unittest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+from stub_exec import install_stub
+
+HERE =os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "backup.py")
 ADMIN = "remremremrem"
 FRIEND = "ffffffffffff"
@@ -166,8 +168,7 @@ class BackupTest(unittest.TestCase):
         self.bin = os.path.join(self.tmp, "bin")
         for d in (self.home, self.remote, self.bin, os.path.join(self.tmp, "turso")):
             os.makedirs(d)
-        shutil.copy(os.path.join(HERE, "fake_rclone.py"), os.path.join(self.bin, "rclone"))
-        os.chmod(os.path.join(self.bin, "rclone"), stat.S_IRWXU)
+        install_stub(self.bin, 'exec /usr/bin/env python3 "%s" "$@"\n' % os.path.join(HERE, "fake_rclone.py"))
         self.files = {n: os.path.join(self.tmp, "turso", n + ".db") for n in ("lazyboy", "lazyboy-app", FRIEND_DB)}
         make_db(self.files["lazyboy"], CORE_SCHEMA)
         make_db(self.files["lazyboy-app"], APP_SCHEMA)
