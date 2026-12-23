@@ -200,7 +200,7 @@ export function SearchIsland({
           "could be anything", bright playlist art included): a translucent fill over a blurred,
           saturated and slightly dimmed backdrop, a light hairline border, a top highlight inside
           and a soft drop shadow under it. */}
-      <div className="pointer-events-auto flex h-[48px] w-full min-w-0 items-center gap-2 rounded-full border border-white/[0.16] bg-[rgb(40_40_50/0.55)] pl-4 pr-2 shadow-[inset_0_1px_0_rgb(255_255_255/0.16),inset_0_-1px_0_rgb(255_255_255/0.04),0_12px_36px_-8px_rgb(0_0_0/0.7),0_2px_10px_rgb(0_0_0/0.35)] backdrop-blur-xl backdrop-brightness-75 backdrop-saturate-[1.8] sm:h-[calc(2.75*var(--pill-u))] sm:w-auto sm:gap-[calc(0.625*var(--pill-u))] sm:pr-[calc(0.375*var(--pill-u))] sm:pl-[calc(1.125*var(--pill-u))]">
+      <div className="pointer-events-auto flex h-[48px] w-full min-w-0 items-center gap-2 rounded-full border border-white/[0.16] bg-[rgb(28_28_36/0.72)] pl-4 pr-2 shadow-[inset_0_1px_0_rgb(255_255_255/0.16),inset_0_-1px_0_rgb(255_255_255/0.04),0_12px_36px_-8px_rgb(0_0_0/0.7),0_2px_10px_rgb(0_0_0/0.35)] backdrop-blur-xl backdrop-brightness-75 backdrop-saturate-[1.8] sm:h-[calc(2.75*var(--pill-u))] sm:w-auto sm:gap-[calc(0.625*var(--pill-u))] sm:pr-[calc(0.375*var(--pill-u))] sm:pl-[calc(1.125*var(--pill-u))]">
         {/* Full-strength ink: the one thing in the pill that should read at a glance as
             "this is the search". Everything else stays muted. */}
         <SearchIcon className="size-4 shrink-0 text-foreground sm:size-[calc(1.125*var(--pill-u))]" />
@@ -226,7 +226,7 @@ export function SearchIsland({
           // a raw px size, not a rem class.
           // h-full so WebKit centres the text in the pill's height — as a bare line box
           // the placeholder sat visibly low in the h-12 pill (Rem, 2026-08-13).
-          className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-foreground/60 sm:w-[calc(18*var(--pill-u))] sm:flex-none sm:text-[length:calc(0.9375*var(--pill-u))]"
+          className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-foreground/70 sm:w-[calc(18*var(--pill-u))] sm:flex-none sm:text-[length:calc(0.9375*var(--pill-u))]"
         />
         {query ? (
           <button
@@ -240,7 +240,7 @@ export function SearchIsland({
               onQuery("");
               inputRef.current?.focus();
             }}
-            className="flex size-6 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:min-h-0 sm:min-w-0"
+            className="flex size-6 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-muted hover:text-foreground sm:min-h-0 sm:min-w-0"
           >
             <X className="size-3.5" />
           </button>

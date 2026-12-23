@@ -13,6 +13,7 @@ import { PlaylistThumb } from "@/components/playlist-thumb";
 import { PlaylistTracksSync } from "@/components/playlist-tracks-sync";
 import { TrackList } from "@/components/track-list";
 import { Skeleton } from "@/components/ui/skeleton";
+import { spotifyPlaylistUrl } from "@/lib/spotify-brand";
 
 export default async function PlaylistDetailPage({
   params,
@@ -116,17 +117,25 @@ export default async function PlaylistDetailPage({
         </Link>
 
         <div className="flex flex-col gap-6 sm:flex-row sm:items-end">
-          <div className="w-40 shrink-0">
+          {/* The cover links the playlist on Spotify (Developer Policy II.4; Design guidelines
+              "Linking to Spotify"; 71779 C2), in place of the Listen on Spotify button Rem had
+              removed (Dec 22): the link back stays, with nothing added to the header. */}
+          <a
+            href={spotifyPlaylistUrl(id)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Listen on Spotify"
+            className="block w-40 shrink-0"
+          >
             <PlaylistThumb src={image} name={name} priority />
-          </div>
+          </a>
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-3xl font-bold tracking-tight select-text">
               {name}
             </h1>
             {/* The track count, and the total length on its own line under it: no owner id (a
-                Spotify user id read as noise) and no separator dot (Rem, Dec 22). Rem also had
-                the Listen on Spotify button removed here; the header's Spotify logo and every
-                song menu's Listen on Spotify link stay (71779 C1, C2). */}
+                Spotify user id read as noise) and no separator dot (Rem, Dec 22). The Listen on
+                Spotify button went too; the cover above carries the link back. */}
             <p className="mt-1.5 text-sm text-muted-foreground">{trackCount} tracks</p>
             {totalMs > 0 ? (
               <p className="text-sm text-muted-foreground">{formatListenTime(totalMs)}</p>

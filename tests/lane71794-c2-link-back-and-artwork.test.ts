@@ -100,15 +100,17 @@ describe("71779 C2: every song menu links the song on Spotify", () => {
 });
 
 describe("71779 C2: playlists link back to Spotify", () => {
-  // Rem had the playlist page's Listen on Spotify button removed (Dec 22, 2026). The header's Spotify
-  // logo (chrome.tsx), each song menu's Listen on Spotify link (above) and each grid tile's link
-  // (below) still carry the attribution; this test used to require the button.
-  it("the playlist page itself carries no Listen on Spotify button (Rem, Dec 22)", async () => {
+  // Rem had the playlist page's Listen on Spotify button removed (Dec 22, 2026); the cover now
+  // carries the link back, with no visible button text.
+  it("the playlist page's cover links the playlist on Spotify, with no button (Rem, Dec 22)", async () => {
     const { default: Page } = await import("@/app/(app)/playlists/[id]/page");
     const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: PLAYLIST_ID }) }));
     const links = anchors(html).filter((a) => a.attrs.href?.startsWith("https://open.spotify.com"));
-    expect(links).toHaveLength(0);
-    expect(html).not.toContain("Listen on Spotify");
+    expect(links).toHaveLength(1);
+    expect(links[0].attrs.href).toBe(`https://open.spotify.com/playlist/${PLAYLIST_ID}`);
+    expect(links[0].attrs["aria-label"]).toBe("Listen on Spotify");
+    expect(links[0].inner).not.toContain("Listen on Spotify");
+    expectNewTab(links[0].attrs);
   });
 
   it("each grid tile links its playlist on Spotify, beside the tile's own link, not inside it", async () => {

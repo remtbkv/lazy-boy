@@ -35,14 +35,17 @@
    well, and Home and Friends ran taller than the window on a 27". */
 @media (min-width: 1480px) {
   html:has(#den-root) {
-    font-size: clamp(100%, calc(100% + (100vw - 1480px) / 230), 125%);
+    /* The height term keeps a short, wide window (a 2560x1080 ultrawide) from scaling up as if
+       it were a 27": Home is held to the window's height, so a bigger font there only shrinks
+       the song list. Laptop and 16:9 monitor windows are tall enough that width decides. */
+    font-size: clamp(100%, min(calc(100% + (100vw - 1480px) / 230), calc(100% + (100vh - 760px) / 125)), 125%);
   }
 }
 
 /* A 24" monitor (about 1920 px) gets a wider column, 72rem, so Home's day strip shows one more
    day and the song table gets room. max-w-5xl reads --container-5xl, so one variable widens
    every page and the header together. */
-@media (min-width: 1900px) {
+@media (min-width: 118.75rem) {
   #den-root {
     --container-5xl: 72rem;
   }

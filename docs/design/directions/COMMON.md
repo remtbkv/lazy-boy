@@ -64,7 +64,7 @@ From Spotify's Design & Branding Guidelines and Developer Policy, quoted in
   artwork, never inside a sentence, never recoloured, never at reduced opacity, never stretched. The
   logo and icon may be links (to the playing track, `aria-label="Open Spotify"`).
 - **Link back.** Every song reaches Spotify through its menu item **"Listen on Spotify"** (today's track
-  menu says "Open in Spotify": fork the menu to change it). Every playlist page has a "Listen on Spotify"
+  menu says "Open in Spotify": fork the menu to change it). Every playlist page's cover links (aria-label "Listen on Spotify"; the visible button went on Rem's word, Dec 22)
   link to `https://open.spotify.com/playlist/<id>`. The now-playing display links to the track. Link
   words come from Spotify's list: "Listen on Spotify", "Play on Spotify", "Open Spotify".
 - **Artwork.** Spotify's images only, square, **4px corner radius at every size**, on desktop and phone.

@@ -433,7 +433,7 @@ hour-old cache and the probe cadences in §6's table are not built here (Phase 3
   from <playlist> / Add to queue. Every menu ends with Listen on Spotify, a link to
   `https://open.spotify.com/track/<id>` in a new tab (70992-1; 71779 C2). Via
   `playTrackAction` / `playFromPlaylistAction` / `addToQueueAction` / `saveToLikedAction` /
-  `removeFromPlaylistAction`. The playlist page and each playlists-grid tile link to
+  `removeFromPlaylistAction`. The playlist page's cover (no button since Rem's Dec 22 ask) and each playlists-grid tile link to
   `https://open.spotify.com/playlist/<id>`, and the header's now-playing chip links to its song on a
   pointer device (lib/spotify-brand.ts).
 
