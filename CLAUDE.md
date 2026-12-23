@@ -146,6 +146,10 @@ src/app/page.tsx         "/" (lane 72094): on to /home, except for a browser wai
                          the approved sign-in), every line in lib/signup-copy.ts, the choice in
                          lib/pending-request.ts, which also sends such a browser's app pages to
                          "/" (requirePageUser) instead of /login; SIGNUPS=owner keeps all of it off
+                         [lane 72710, C7, pending Rem (71782 For Rem 4), not deployed: next.config.ts
+                         rewrites "/" to /home in place for every browser without the lb-request
+                         cookie, ?from or ?error, so only a waiting browser reaches this page; the
+                         address bar keeps "/", which lib/app-path.ts reads as /home]
 src/lib/deletion.ts      the deletion job (PLAN §12.3), statements as data so scripts/user.mjs runs
                          the same SQL; deletion-runtime.ts binds it in the runtime; account.ts is
                          Log out and Disconnect; daily-4a.ts the chores 4a adds
