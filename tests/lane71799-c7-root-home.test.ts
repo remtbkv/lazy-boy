@@ -36,7 +36,7 @@ vi.mock("react", async (orig) => {
     },
     useRef: (init: unknown) => ({ current: init }),
     useCallback: (fn: unknown) => fn,
-    // C5 (lane 71799) gave DenChrome state: one slot per useState call, kept across renders of a test.
+    // DenChrome has state: one slot per useState call, kept across renders of a test.
     useState: (init: unknown) => {
       const k = H.si++;
       if (!(k in H.state)) H.state[k] = typeof init === "function" ? (init as () => unknown)() : init;

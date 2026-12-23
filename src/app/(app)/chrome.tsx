@@ -78,15 +78,8 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
   // The page on screen is one the person has left: their choice is still on its way.
   const isLeaving = target !== null && target !== pathname;
 
-  // The tabs to prefetch (lane 71782's C5; pending Rem, 71782 For Rem 3). None at mount: the
-  // three full-route prefetches used to land in the first second of every open, each a server
-  // render on the function's one vCPU (Playlists' with four store reads). A tab is prefetched,
-  // in full, once a pointer rests on it, a finger touches it or it takes focus; an arrow key's
-  // move prefetches the new tab's neighbors, so a run of arrow presses waits only on the first.
-  const [wanted, setWanted] = useState<Partial<Record<TabKey, true>>>({});
-  const want = (k: TabKey) => setWanted((w) => (w[k] ? w : { ...w, [k]: true }));
-
-  // ←/→ move between the top tabs. Ignored while typing (search field) or with a dialog/sheet
+  // ←/→ move between the top tabs. All three tabs are prefetched in full at mount so a tap or
+  // arrow press paints from cache. Ignored while typing (search field) or with a dialog/sheet
   // open, and when a modifier is held (browser shortcuts), so it only fires on a bare arrow press.
   //
   // Each press moves from the tab the LAST press chose, never the committed route: a press while
@@ -94,6 +87,7 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
   // (lib/tab-nav.ts). The route on screen is read at the press, from the address bar Next writes
   // at commit, so there is no window between a commit and an effect re-running.
   useEffect(() => {
+    TABS.forEach((t) => router.prefetch(t.href));
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -111,12 +105,6 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
       // stays where it was scrolled.
       if (go === at) router.replace(at + window.location.search, { scroll: false });
       else router.push(go);
-      const goTab = tabOf(TAB_HREFS, go);
-      setWanted((w) => {
-        const n = { ...w };
-        for (const j of [goTab - 1, goTab + 1]) if (TABS[j]) n[TABS[j].key] = true;
-        return n;
-      });
       // Move DOM focus with the selection. Without this, the tab you clicked keeps
       // browser focus after the route changes — and since the keydown itself is what
       // upgrades the browser's :focus-visible heuristic, its ring reappears on the
@@ -221,10 +209,6 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
             a slow breathe while nothing plays, the slight sway while something does. */}
         <Link
           href="/home"
-          prefetch={wanted.home === true}
-          onMouseEnter={() => want("home")}
-          onTouchStart={() => want("home")}
-          onFocus={() => want("home")}
           className="-m-[7px] flex items-center p-[7px] sm:m-0 sm:p-0"
           aria-label="Lazy Boy"
           // The mark is a Home link too, so it clears Home's search for the same reason the
@@ -241,20 +225,16 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
           />
         </Link>
 
-        {/* Nav — quiet text, active = full-strength foreground, no boxes. prefetch(true),
-            set once the tab is wanted (above), pulls the FULL route (a dynamic route's
-            default prefetch stops at its loading boundary), so a tab tap paints from cache
-            instead of waiting out a server render — the Friends page is constant text and
-            still took a round trip. Until then prefetch(false): no prefetch on sight. */}
+        {/* Nav — quiet text, active = full-strength foreground, no boxes. prefetch(true)
+            pulls the FULL route (a dynamic route's default prefetch stops at its loading
+            boundary), so a tab tap paints from cache instead of waiting out a server
+            render — the Friends page is constant text and still took a round trip. */}
         <nav className="flex items-center gap-0.5 sm:gap-1">
           {TABS.map((t) => (
             <Link
               key={t.key}
               href={t.href}
-              prefetch={wanted[t.key] === true}
-              onMouseEnter={() => want(t.key)}
-              onTouchStart={() => want(t.key)}
-              onFocus={() => want(t.key)}
+              prefetch={true}
               ref={(el) => {
                 tabRefs.current[t.key] = el ?? undefined;
               }}

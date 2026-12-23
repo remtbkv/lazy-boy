@@ -152,14 +152,11 @@ describe("70806: the tab bar's prefetching and the arrow keys' focus", () => {
   // Lane 71799's C5 (pending Rem: 71782 For Rem 3) replaced the mount prefetch this test first pinned: a tab Link
   // waits at prefetch false and is set to true, the full route, once a pointer, a touch or focus reaches it.
   // tests/lane71799-c5-tab-prefetch.test.ts renders that switch; this keeps the mount half and the three handlers.
-  it("no tab route is prefetched on mount, and each tab Link asks for its route when reached for", () => {
+  it("every tab route is prefetched on mount, and each tab Link asks for the full route", () => {
     const { tabs } = mountAt("/home");
-    expect(h.prefetched).toEqual([]);
+    expect(h.prefetched).toEqual(["/home", "/playlists", "/friends"]);
     expect([...tabs.keys()]).toEqual(["/home", "/playlists", "/friends"]);
-    for (const [href, el] of tabs) {
-      expect(el.props.prefetch, href).toBe(false);
-      for (const on of ["onMouseEnter", "onTouchStart", "onFocus"]) expect(typeof el.props[on], `${href} ${on}`).toBe("function");
-    }
+    for (const [href, el] of tabs) expect(el.props.prefetch, href).toBe(true);
   });
 
   it("ArrowRight on Home moves DOM focus to the Playlists tab", () => {
