@@ -304,7 +304,7 @@ describe("a linked pair (the positive control)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(later);
     try {
-      const stale = { ok: false, error: "name-of-b's playlists haven't synced recently." };
+      const stale = { ok: false, error: "name-of-b's playlists aren't available right now." };
       spies.opened.length = 0;
       expect(await friendPlaylists(A, B)).toEqual(stale);
       expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(stale);
@@ -337,7 +337,7 @@ describe("a linked pair (the positive control)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + FRIEND_SCAN_MAX_AGE_MS + 60_000);
     try {
-      const stale = { ok: false, error: "name-of-b's playlists haven't synced recently." };
+      const stale = { ok: false, error: "name-of-b's playlists aren't available right now." };
       // Both scans store the playlist list first (playlists_synced_at moves), then stop.
       expect(
         await scan(async () => {

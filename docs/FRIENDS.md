@@ -97,7 +97,7 @@ library.ts writes that stamp only when a scan reaches the end; `playlists_synced
 because storePlaylists writes it at the start of every scan, one later cut short or stopped by a 429
 included. The list a complete scan stored was read at that scan's start, so a playlist made private
 just before can show for 6 hours plus that scan's length. Past the bound it answers "<name>'s playlists
-haven't synced recently."
+aren't available right now.", which says nothing about when the friend was last active.
 The bound comes from the rescan intervals: every 30 minutes for an active user, every 150 for an
 idle one (tick.ts RESCAN_ACTIVE_MS, RESCAN_IDLE_MS), economy's floor 120 (budget/modes.ts); 6 hours
 is more than twice the longest, so one missed or failed rescan does not cut a friend off. It is

@@ -28,7 +28,8 @@ export const READ_FAILED = "Couldn't read your friend's library. Try again in a 
  *  floor is 120, budget/modes.ts), so 6 hours is more than twice the longest interval: one missed or
  *  failed rescan does not cut a friend off, and a playlist made private is shown at most 6 hours. */
 export const FRIEND_SCAN_MAX_AGE_MS = 6 * 3_600_000;
-const notSynced = (name: string) => `${name}'s playlists haven't synced recently.`;
+// Neutral on purpose: it says nothing about when the friend last used Lazy Boy or Spotify.
+const notAvailable = (name: string) => `${name}'s playlists aren't available right now.`;
 const scanFresh = async (store: UserStore) => {
   const v = await store.getLibrarySyncedAt();
   const at = v === null ? NaN : Date.parse(v);
@@ -111,7 +112,7 @@ async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer
   let theirs: Track[];
   try {
     const store = forUserAt(f.uid, f.dbName);
-    if (!(await scanFresh(store))) return { ok: false, error: notSynced(f.name) };
+    if (!(await scanFresh(store))) return { ok: false, error: notAvailable(f.name) };
     if (spec.kind === "library") {
       theirs = await publicLibrary(store);
     } else {
@@ -170,7 +171,7 @@ export async function friendPlaylists(
   const theirs: PickPlaylist[] = [];
   try {
     const store = forUserAt(f.uid, f.dbName);
-    if (!(await scanFresh(store))) return { ok: false, error: notSynced(f.name) };
+    if (!(await scanFresh(store))) return { ok: false, error: notAvailable(f.name) };
     for (const p of await ownedPlaylists(store, true)) {
       const id = playlistHandle(me, f.uid, p.id);
       if (!id) return { ok: false, error: READ_FAILED };
