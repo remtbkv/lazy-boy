@@ -21,6 +21,7 @@ import {
 import { settleAction } from "@/lib/home-recovery";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { npChange, npChangeMeta, npInApp } from "@/lib/np-change";
+import { takeEarlyNowPlaying } from "@/lib/np-early";
 import {
   ACTION_CONFIRM_MS,
   ACTION_CONFIRM_TRIES,
@@ -370,8 +371,12 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
     const fresh = freshRef.current;
     freshRef.current = false;
     try {
-      const sentAt = Date.now();
-      const res = await fetch(fresh ? "/api/now-playing?fresh=1" : "/api/now-playing", { cache: "no-store" });
+      // The document's early request (np-early.ts), once, on a poll that needs no fresh answer: its answer stands in
+      // for this poll's fetch, and its state is as old as its arrival.
+      const early = fresh ? null : await takeEarlyNowPlaying();
+      const sentAt = early?.sentAt ?? Date.now();
+      const tookAt = early?.gotAt ?? null;
+      const res = early?.res ?? (await fetch(fresh ? "/api/now-playing?fresh=1" : "/api/now-playing", { cache: "no-store" }));
       if (res.ok) backoffUntil.current = 0;
       if (!res.ok) {
         if (fresh) freshRef.current = true; // the retry still has to get past the memo
@@ -381,7 +386,9 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
           : { kind: "error" };
       }
       const data = (await res.json()) as { playing: Playing; build?: string; u?: string; minPollMs?: number };
-      const receivedAt = Date.now();
+      const receivedAt = tookAt ?? Date.now();
+      // An early answer that waited for this poll is moved on by the wait, as a relayed state is (applyShared).
+      if (tookAt !== null) data.playing = agePlaying(data.playing, tookAt, Date.now());
       // The browser's cookie names someone else now (a sign-in in another tab): this answer is
       // theirs, so it is neither shown, cached nor relayed, and the page reloads as theirs.
       if (namesAnotherUser(data, uid)) {

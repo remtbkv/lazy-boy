@@ -8,6 +8,7 @@ import { CleanProgressWatcher } from "@/components/clean-progress";
 import { SyncOnLoad } from "@/components/sync-on-load";
 import { TimezoneCookie } from "@/components/timezone-cookie";
 import { NowPlayingProvider } from "@/components/now-playing-context";
+import { NP_EARLY_SCRIPT } from "@/lib/np-early";
 import { ScrollbarHover } from "@/components/scrollbar-hover";
 import { MetricsCollector } from "@/components/metrics-collector";
 import { DenChrome } from "./chrome";
@@ -59,6 +60,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div id="den-root" className="flex min-h-dvh flex-col">
+      {/* First, so the player's first request leaves with the HTML, before the JavaScript (np-early.ts). */}
+      <script dangerouslySetInnerHTML={{ __html: NP_EARLY_SCRIPT }} />
       <UserProvider uid={user.uid}>
         <ClearOtherUsers />
         <NowPlayingProvider>
