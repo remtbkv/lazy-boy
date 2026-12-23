@@ -19,6 +19,19 @@ export const LIST_CAP = 2000;
 
 export const NOT_LINKED = "You're not linked with this person.";
 export const READ_FAILED = "Couldn't read your friend's library. Try again in a moment.";
+/** How old a friend's last playlist scan may be before nothing of theirs is served: a playlist they
+ *  made private shows until a scan stores the new flag, and the tick skips the rescan for a dormant
+ *  user (no sign-in for 30 days) and in freeze. The scheduled rescan comes every 30 minutes for an
+ *  active user and every 150 for an idle one (tick.ts RESCAN_ACTIVE_MS, RESCAN_IDLE_MS; economy's
+ *  floor is 120, budget/modes.ts), so 6 hours is more than twice the longest interval: one missed or
+ *  failed rescan does not cut a friend off, and a playlist made private is shown at most 6 hours. */
+export const FRIEND_SCAN_MAX_AGE_MS = 6 * 3_600_000;
+const notSynced = (name: string) => `${name}'s playlists haven't synced recently.`;
+const scanFresh = async (store: UserStore) => {
+  const at = await store.getPlaylistsSyncedAt();
+  return at !== null && Date.now() - at <= FRIEND_SCAN_MAX_AGE_MS;
+};
+
 export const READS_SPENT = "Too many comparisons with this friend today. Try again tomorrow.";
 
 export type FriendSong = { id: string; uri: string; title: string; artist: string; album: string | null; albumImage: string | null };
@@ -95,6 +108,7 @@ async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer
   let theirs: Track[];
   try {
     const store = forUserAt(f.uid, f.dbName);
+    if (!(await scanFresh(store))) return { ok: false, error: notSynced(f.name) };
     if (spec.kind === "library") {
       theirs = await publicLibrary(store);
     } else {
@@ -152,7 +166,9 @@ export async function friendPlaylists(
   }
   const theirs: PickPlaylist[] = [];
   try {
-    for (const p of await ownedPlaylists(forUserAt(f.uid, f.dbName), true)) {
+    const store = forUserAt(f.uid, f.dbName);
+    if (!(await scanFresh(store))) return { ok: false, error: notSynced(f.name) };
+    for (const p of await ownedPlaylists(store, true)) {
       const id = playlistHandle(me, f.uid, p.id);
       if (!id) return { ok: false, error: READ_FAILED };
       theirs.push({ id, name: p.name, trackCount: p.trackCount });

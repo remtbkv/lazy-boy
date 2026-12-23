@@ -54,7 +54,7 @@ import {
 } from "@/lib/app-db";
 import { BACKUP_PREFIX } from "@/lib/clean/names";
 import { forUserAt } from "@/lib/db";
-import { compareWithFriend, friendDiffUris, friendPlaylists, NOT_LINKED, playlistHandle, queueForFriend, READS_SPENT } from "@/lib/friends/cross";
+import { compareWithFriend, friendDiffUris, friendPlaylists, FRIEND_SCAN_MAX_AGE_MS, NOT_LINKED, playlistHandle, queueForFriend, READS_SPENT } from "@/lib/friends/cross";
 import { readFileSync } from "node:fs";
 import { mintUid, type Uid } from "@/lib/identity";
 import type { Track } from "@/lib/spotify/types";
@@ -290,6 +290,29 @@ describe("a linked pair (the positive control)", () => {
     expect(r).toEqual({ ok: true, name: "name-of-b", uris: ["spotify:track:B1"], total: 1 });
     const both = await friendDiffUris(A, B, { kind: "library" }, "shared");
     expect(both).toMatchObject({ ok: true, uris: ["spotify:track:s1"] });
+  });
+
+  it(`nothing of theirs is served once their last playlist scan is older than ${FRIEND_SCAN_MAX_AGE_MS / 3_600_000} hours`, async () => {
+    const p = await friendPlaylists(A, B);
+    if (!p.ok) throw new Error(p.error);
+    // Seven hours on: B's last scan (seed's storePlaylists) is past the bound.
+    const later = Date.now() + FRIEND_SCAN_MAX_AGE_MS + 60_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(later);
+    try {
+      const stale = { ok: false, error: "name-of-b's playlists haven't synced recently." };
+      spies.opened.length = 0;
+      expect(await friendPlaylists(A, B)).toEqual(stale);
+      expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(stale);
+      expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: p.theirs[0].id })).toEqual(stale);
+      expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toEqual(stale);
+      // A new scan of B's playlists, at that time, serves again.
+      const b = forUserAt(B, DB(B));
+      await b.storePlaylists(await b.getStoredPlaylists(), "me-B");
+      expect(await friendPlaylists(A, B)).toMatchObject({ ok: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a playlist made private since is gone from every answer, and its handle is refused", async () => {
