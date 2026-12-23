@@ -7,6 +7,7 @@
 // No network, no store, no Spotify.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NP_EARLY_KEY, NP_EARLY_MAX_AGE_MS } from "@/lib/np-early";
+import { userStorageName } from "@/lib/user-storage";
 
 const UID = "u72717";
 
@@ -235,5 +236,22 @@ describe("the early answer (lane 72717)", () => {
     plantEarly(T0 - 300, T0 - 100, { playing: song("THEIRS"), u: "someoneelse1" });
     const tab = await mount();
     expect(idsOf(tab.inst)).not.toContain("THEIRS");
+  });
+
+  // A new tab opened within one poll period of the last answer paints the cached state and, before this lane,
+  // left its first poll for the period's end; the early request then went unused.
+  it("with a cached state under one poll period old, the waiting early answer is polled at once", async () => {
+    localStorage.setItem(userStorageName(UID, "lb-nowplaying"), JSON.stringify({ playing: song("C"), at: T0 - 1_000 }));
+    plantEarly(T0 - 300, T0 - 100, { playing: song("E"), u: UID });
+    const tab = await mount();
+    expect(npCalls).toHaveLength(0);
+    expect(idsOf(tab.inst)).toEqual(["C", "E"]);
+  });
+
+  it("control: with that cached state and no early answer, the first poll still waits for the period", async () => {
+    localStorage.setItem(userStorageName(UID, "lb-nowplaying"), JSON.stringify({ playing: song("C"), at: T0 - 1_000 }));
+    const tab = await mount();
+    expect(npCalls).toHaveLength(0);
+    expect(idsOf(tab.inst)).toEqual(["C"]);
   });
 });

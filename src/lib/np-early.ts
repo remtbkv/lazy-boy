@@ -12,8 +12,9 @@
 // - be used twice, or by a poll that must get past the server's memo (`fresh`): takeEarlyNowPlaying hands it out
 //   once and pollOnce does not ask for it on a fresh poll.
 // Only a document load runs the script: a client navigation that renders the layout inserts it without running it.
-// Its cost: when no poll asks within the age limit (another tab leads, or a cached state under one poll period old
-// defers the first poll), the request was one /api/now-playing call more than before.
+// Its cost: when no poll asks within the age limit (another tab leads), the request was one /api/now-playing call
+// more than before. A leader holding a cached state under one poll period old polls at once while the early answer
+// waits (earlyNowPlayingWaiting), so that case uses it.
 
 /** The window property the script fills. */
 export const NP_EARLY_KEY = "__lbNpEarly";
@@ -29,6 +30,17 @@ type EarlySlot = { at: number; p: Promise<{ r: Response; got: number } | null> }
 export const NP_EARLY_SCRIPT =
   `try{window.${NP_EARLY_KEY}={at:Date.now(),p:fetch("/api/now-playing",{cache:"no-store"})` +
   `.then(function(r){return{r:r,got:Date.now()}},function(){return null})}}catch(e){}`;
+
+/** Whether an early request is waiting to be taken and still young enough: the leader then polls at once instead of
+ *  continuing a fresh state's schedule, so the request is used. */
+export function earlyNowPlayingWaiting(now: number = Date.now()): boolean {
+  try {
+    const slot = (window as unknown as Record<string, EarlySlot | undefined>)[NP_EARLY_KEY];
+    return !!slot && typeof slot.at === "number" && !!slot.p && now >= slot.at && now - slot.at <= NP_EARLY_MAX_AGE_MS;
+  } catch {
+    return false;
+  }
+}
 
 /** The early answer, at most once per document: null when there is none, it was taken, or its request is older
  *  than NP_EARLY_MAX_AGE_MS. Resolves null when the request failed on the network, so the caller fetches itself. */

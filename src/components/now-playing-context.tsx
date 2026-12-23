@@ -21,7 +21,7 @@ import {
 import { settleAction } from "@/lib/home-recovery";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { npChange, npChangeMeta, npInApp } from "@/lib/np-change";
-import { takeEarlyNowPlaying } from "@/lib/np-early";
+import { earlyNowPlayingWaiting, takeEarlyNowPlaying } from "@/lib/np-early";
 import {
   ACTION_CONFIRM_MS,
   ACTION_CONFIRM_TRIES,
@@ -642,8 +642,11 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         return;
       }
       const at = lastAppliedAt.current;
-      // A relayed backoff still running: the first poll waits for it.
-      loop.start(Date.now() - at < POLL_MS ? { playing: playingRef.current, at } : undefined, backoffUntil.current);
+      // A relayed backoff still running: the first poll waits for it. The document's early answer still waiting
+      // (np-early.ts) is polled at once, not after the seed's period: its request is already made, and unused it was
+      // one call for nothing.
+      const seeded = Date.now() - at < POLL_MS && !earlyNowPlayingWaiting();
+      loop.start(seeded ? { playing: playingRef.current, at } : undefined, backoffUntil.current);
     });
 
     return () => {

@@ -3,7 +3,7 @@
 // old answer shown as current, a failed request left as a dead answer instead of a fetch, a slot another script
 // planted with the wrong shape, and the script itself failing to fill the slot.
 import { afterEach, describe, expect, it } from "vitest";
-import { NP_EARLY_KEY, NP_EARLY_MAX_AGE_MS, NP_EARLY_SCRIPT, takeEarlyNowPlaying } from "@/lib/np-early";
+import { earlyNowPlayingWaiting, NP_EARLY_KEY, NP_EARLY_MAX_AGE_MS, NP_EARLY_SCRIPT, takeEarlyNowPlaying } from "@/lib/np-early";
 
 type W = Record<string, unknown>;
 const g = globalThis as unknown as W;
@@ -94,5 +94,23 @@ describe("NP_EARLY_SCRIPT", () => {
     new Function("window", "fetch", NP_EARLY_SCRIPT)(w, () => Promise.reject(new Error("offline")));
     g.window = w;
     expect(await takeEarlyNowPlaying()).toBeNull();
+  });
+});
+
+describe("earlyNowPlayingWaiting", () => {
+  it("is true for a young slot, without taking it", () => {
+    const w = withWindow({ at: 1_000, p: answer(1_100) });
+    expect(earlyNowPlayingWaiting(1_000 + NP_EARLY_MAX_AGE_MS)).toBe(true);
+    expect(w[NP_EARLY_KEY]).toBeDefined();
+  });
+
+  it("is false once taken, past the age limit, before its stamp, and with no slot", () => {
+    withWindow({ at: 1_000, p: answer(1_100) });
+    expect(earlyNowPlayingWaiting(1_000 + NP_EARLY_MAX_AGE_MS + 1)).toBe(false);
+    expect(earlyNowPlayingWaiting(999)).toBe(false);
+    void takeEarlyNowPlaying(1_500);
+    expect(earlyNowPlayingWaiting(1_500)).toBe(false);
+    withWindow(undefined);
+    expect(earlyNowPlayingWaiting(1_000)).toBe(false);
   });
 });
