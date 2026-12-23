@@ -39,7 +39,7 @@ async function tickWith(scripts: Record<string, Script>, signups: "invite" | "ow
   vi.stubGlobal("fetch", spotify.fetch);
   const calls: { uid: string; bearerSeen: string | null }[] = [];
   const stores = { [A]: memoryStepStore(A), [B]: memoryStepStore(B) };
-  const { deps } = tickDeps({ now: () => NOW, stores, config: { signups } });
+  const { deps } = tickDeps({ now: () => NOW, stores, config: { signups, friendsLinking: true } });
   deps.deliverHeld = async (uid, add) => {
     const before = spotify.calls.length;
     await add(`spotify:track:for-${uid}`).catch(() => {});

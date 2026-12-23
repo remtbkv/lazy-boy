@@ -35,6 +35,8 @@ export type LeaseReply = {
   /** Vercel's SIGNUPS, the rule this lease applied: the worker's claim runs under it, never under the
    *  Zenbook's own environment (lane 71798, finding 1). */
   signups: "owner" | "invite";
+  /** Vercel's FRIENDS_LINKING: the worker delivers held songs only when true (docs/FRIENDS.md §10). */
+  friendsLinking: boolean;
   tokens: LeasedToken[];
   refused: LeaseRefusal[];
   store?: { token: string; expiresAt: number; telemetryToken: string | null };
@@ -46,6 +48,8 @@ export type LeaseDeps = {
   /** cron-auth.ts leaseAuthorized. */
   authorized: (authorization: string | null) => boolean;
   signups: () => "owner" | "invite";
+  /** identity.ts friendsLinkingOn. */
+  friendsLinking: () => boolean;
   /** app-db.ts leasableUids: the asked uids the claim's rule leases, minted from their rows. */
   leasable: (uids: string[], signups: "owner" | "invite") => Promise<Uid[]>;
   /** auth.ts tokenForTick: the stored token, refreshed when within 60 s of expiry. */
@@ -123,6 +127,6 @@ export async function runLease(deps: LeaseDeps, authorization: string | null, re
     return { status: 503, body: { ok: false, error: "log" } };
   }
   console.log(`[lease] tokens=${tokens.length} refused=${refused.length} store=${store ? 1 : 0}${storeError ? ` ${storeError}` : ""}`);
-  const reply: LeaseReply = { ok: true, at: now, signups, tokens, refused, ...(store ? { store } : {}), ...(storeError ? { storeError } : {}) };
+  const reply: LeaseReply = { ok: true, at: now, signups, friendsLinking: deps.friendsLinking(), tokens, refused, ...(store ? { store } : {}), ...(storeError ? { storeError } : {}) };
   return { status: 200, body: reply };
 }

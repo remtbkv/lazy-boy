@@ -183,8 +183,9 @@ export function fakeSpotify(now: () => number) {
 }
 
 /** The /api/cron/lease protocol over made-up tokens: `at-<uid>` for an hour, a store token for 2. */
-/** `signups`: what the reply names as Vercel's SIGNUPS ("invite" unless given; null names none). */
-export function fakeLease(now: () => number, o: { refuse?: boolean; signups?: "owner" | "invite" | null } = {}) {
+/** `signups`: what the reply names as Vercel's SIGNUPS ("invite" unless given; null names none);
+ *  `friendsLinking`: Vercel's FRIENDS_LINKING (named only when given). */
+export function fakeLease(now: () => number, o: { refuse?: boolean; signups?: "owner" | "invite" | null; friendsLinking?: boolean } = {}) {
   const signups = o.signups === undefined ? "invite" : o.signups;
   const asked: { store: boolean; uids: string[] }[] = [];
   const f = async (_url: string, init?: RequestInit): Promise<Response> => {
@@ -197,6 +198,7 @@ export function fakeLease(now: () => number, o: { refuse?: boolean; signups?: "o
         ok: true,
         at: now(),
         ...(signups ? { signups } : {}),
+        ...(o.friendsLinking === undefined ? {} : { friendsLinking: o.friendsLinking }),
         tokens: (body.uids ?? []).map((uid) => ({ uid, accessToken: `at-${uid}`, expiresAt: Math.floor(now() / 1000) + 3600 })),
         refused: [],
         ...(body.store ? { store: { token: "store-made-up", expiresAt: now() + 7_200_000, telemetryToken: null } } : {}),

@@ -1,7 +1,7 @@
 import { leasableUids, recordLeases } from "@/lib/app-db";
 import { tokenForTick } from "@/lib/auth";
 import { leaseAuthorized } from "@/lib/cron-auth";
-import { signupsMode } from "@/lib/identity";
+import { friendsLinkingOn, signupsMode } from "@/lib/identity";
 import { runLease } from "@/lib/tick-lease";
 import { mintGroupToken } from "@/lib/turso-platform";
 
@@ -19,6 +19,7 @@ export async function POST(req: Request) {
       now: Date.now,
       authorized: leaseAuthorized,
       signups: signupsMode,
+      friendsLinking: friendsLinkingOn,
       leasable: leasableUids,
       tokenFor: tokenForTick,
       mintStoreToken: () => mintGroupToken("2h"),

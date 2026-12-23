@@ -56,6 +56,7 @@ describe("the lease's own meter row", () => {
       now: Date.now,
       authorized: leaseAuthorized,
       signups: () => "invite" as const,
+      friendsLinking: () => false,
       leasable: async () => [A],
       tokenFor: async () => {
         burnCpu(30);

@@ -88,6 +88,9 @@ export type TickConfig = {
   /** 45 s from Phase 3's turn; 90 s while the interim pinger runs alone (§7.9). */
   stampWindowMs: number;
   signups: "owner" | "invite";
+  /** FRIENDS_LINKING as Vercel reads it (identity.ts friendsLinkingOn; the worker's from the lease
+   *  reply): held songs are delivered only when true (docs/FRIENDS.md §10). */
+  friendsLinking?: boolean;
   /** Hourly until the first friend; 2 hours from Phase 4a (§7.4). */
   backstopMs: number;
   /** brake.ts BRAKE_ON: off in Phase 3, on from Phase 4a. */
@@ -130,7 +133,8 @@ export type TickDeps = {
   /** The budget's app-wide mode (src/lib/budget/mode.ts currentMode, CAPACITY §6). */
   budgetMode: () => Promise<Mode>;
   /** friends/deliver.ts deliverHeld: songs friends queued for a user, run by that user's step when
-   *  its probe saw a player, only under SIGNUPS=invite (docs/FRIENDS.md §6). Absent: none. */
+   *  its probe saw a player, only under SIGNUPS=invite with FRIENDS_LINKING on (docs/FRIENDS.md §6,
+   *  §10). Absent: none. */
   deliverHeld?: (uid: Uid, add: (uri: string) => Promise<void>, deadline: number) => Promise<unknown>;
   config: TickConfig;
 };
@@ -334,7 +338,7 @@ async function serve(
               queue: { lastHarvestAt: u.lastHarvestAt, quotaDay: u.quotaDay, rpCalls: u.rpCalls, tabAt: u.tabAt, countRpCall: (day) => queue.countRpCall(u.uid, day) },
               dormant: asleep(u),
               deliverHeld:
-                deps.deliverHeld && config.signups === "invite"
+                deps.deliverHeld && config.signups === "invite" && config.friendsLinking === true
                   ? (add, dl) => deps.deliverHeld!(u.uid, add, dl)
                   : undefined,
             },

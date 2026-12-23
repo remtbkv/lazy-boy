@@ -10,8 +10,8 @@ async function main(): Promise<number> {
     console.log(JSON.stringify(r, null, 2));
     return r.pass ? 0 : 1;
   }
-  const { worker, config } = liveWorker(process.env, ({ lease, net, after, signups }) =>
-    workerTickDeps({ tokenFor: (uid) => lease.tokenFor(uid), dropToken: (uid) => lease.drop(uid), net, after, signups }),
+  const { worker, config } = liveWorker(process.env, ({ lease, net, after, signups, friendsLinking }) =>
+    workerTickDeps({ tokenFor: (uid) => lease.tokenFor(uid), dropToken: (uid) => lease.drop(uid), net, after, signups, friendsLinking }),
   );
   let stopping = false;
   process.on("SIGTERM", () => (stopping = true));

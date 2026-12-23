@@ -264,7 +264,10 @@ who sent it, when, and what happened.
    re-checks the link, both users' status and DND at that moment, and SIGNUPS in code. Before each POST
    it checks the step's deadline. 404 and 429 count an attempt and leave it held; Premium refuses it; a
    timeout or 5xx fails it; the fifth attempt drops it (`failed`). The query runs only on a step that
-   saw a player, through the `(to_uid, status)` index.
+   saw a player, through the `(to_uid, status)` index. The tick hands a step this delivery only under
+   SIGNUPS=invite with FRIENDS_LINKING on (tick.ts; §10): Vercel's route reads both from its own
+   environment, the Zenbook worker from each lease reply (`signups`, `friendsLinking`), never from
+   its tick.env. With the switch off nothing is delivered and held songs stay held.
    **Latency bound:** a user's step runs every 2 minutes while they have played in the last 30 minutes
    and every 5 minutes when idle (harvest-policy.ts PROBE_EVERY_MS, IDLE_PROBE_EVERY_MS), on ticks about
    a minute apart; an open Lazy Boy tab claims a step at load. So, in normal running, a held song reaches
@@ -381,8 +384,12 @@ accepting in `answerFriendAction` answer "Linking with friends opens soon." on t
 cancelling, unlinking and Do not disturb still work); `linkedFriend` answers null and `linkedFriends`
 an empty list, so no compare, playlist list, save or queue reads anyone else, pairs already linked
 included (none exist in production); the Friends page shows "Linking with friends opens soon." in
-place of the link controls and disables Accept. Turning it on is the last step of the rollout.
-tests/isolation/friends-linking-switch.test.ts covers both states.
+place of the link controls and disables Accept. Held songs are not delivered: the tick hands no step
+its delivery (TickConfig.friendsLinking, which the Zenbook worker takes from the lease reply and an
+older deployment's reply leaves false), so they stay `held` until the switch is on or the 7-day
+sweep expires them. Turning it on is the last step of the rollout.
+tests/isolation/friends-linking-switch.test.ts covers both states, tests/friends-linking-delivery.test.ts
+the delivery on Vercel's step and the worker's.
 
 ## 11. Review of the first draft (fresh context, Dec 22)
 

@@ -5,7 +5,7 @@ import { meteredAfter, meterTickCounts } from "@/lib/budget/request-meter";
 import { currentMode } from "@/lib/budget/mode";
 import { cronCaller } from "@/lib/cron-auth";
 import { forUserAt, type UserStore } from "@/lib/db";
-import { ownerUid, signupsMode } from "@/lib/identity";
+import { friendsLinkingOn, ownerUid, signupsMode } from "@/lib/identity";
 import { recordRecentPlays } from "@/lib/sync/history";
 import { LIBRARY_SCAN_PACE_MS, leasedSyncLibrary, takeScanLease } from "@/lib/sync/library";
 import type { StepStore } from "@/lib/sync/step";
@@ -61,7 +61,7 @@ export function liveTickDeps(dailyChores: TickDeps["dailyChores"] = async () => 
     dailyChores,
     budgetMode: currentMode,
     deliverHeld,
-    config: { ...PHASE3_TICK, signups: signupsMode() },
+    config: { ...PHASE3_TICK, signups: signupsMode(), friendsLinking: friendsLinkingOn() },
   };
 }
 

@@ -18,6 +18,9 @@ export type WorkerDepsOptions = {
   after: TickDeps["after"];
   /** Vercel's SIGNUPS from the lease reply (LeaseClient.signups). */
   signups: "owner" | "invite";
+  /** Vercel's FRIENDS_LINKING from the lease reply (LeaseClient.friendsLinking): held songs are
+   *  delivered only when true (docs/FRIENDS.md §10). */
+  friendsLinking?: boolean;
   /** Tests and the dry run hand in their own; production passes nothing. */
   queue?: TickQueue;
   storeFor?: TickDeps["storeFor"];
@@ -67,6 +70,6 @@ export function workerTickDeps(o: WorkerDepsOptions): TickDeps {
     },
     budgetMode: o.budgetMode ?? currentMode,
     deliverHeld: o.deliverHeld ?? (o.queue ? undefined : deliverHeld),
-    config: { ...PHASE3_TICK, signups: o.signups },
+    config: { ...PHASE3_TICK, signups: o.signups, friendsLinking: o.friendsLinking === true },
   };
 }
