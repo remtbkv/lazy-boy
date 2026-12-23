@@ -24,14 +24,12 @@ class Base(unittest.TestCase):
         line) and, for copy, uploads as before or exits `copy_rc`. lsf names one copy inside the
         retention, so prune's delete runs (lane 71803, finding 71802-2)."""
         self.args = os.path.join(self.tmp.name, "rclone.args")
-        rclone = os.path.join(self.tmp.name, "bin", "rclone")
-        with open(rclone, "w") as f:
-            f.write('#!/bin/sh\n%s -c \'import json,sys; print(json.dumps(sys.argv[1:]))\' "$@" >> "%s"\n'
-                    '[ "$1" = lsf ] && { echo fresh.db.gz; exit 0; }\n'
-                    '[ "$1" = copy ] || exit 2\n[ %d = 0 ] || { echo upload refused >&2; exit %d; }\n'
-                    'cp "$2" "%s/"\n' % (os.path.realpath(sys.executable), self.args,
-                                         copy_rc, copy_rc, self.remote))
-        os.chmod(rclone, os.stat(rclone).st_mode | stat.S_IXUSR)
+        tb.install_stub(os.path.join(self.tmp.name, "bin"),
+                        '%s -c \'import json,sys; print(json.dumps(sys.argv[1:]))\' "$@" >> "%s"\n'
+                        '[ "$1" = lsf ] && { echo fresh.db.gz; exit 0; }\n'
+                        '[ "$1" = copy ] || exit 2\n[ %d = 0 ] || { echo upload refused >&2; exit %d; }\n'
+                        'cp "$2" "%s/"\n' % (os.path.realpath(sys.executable), self.args,
+                                             copy_rc, copy_rc, self.remote))
 
     def rclone_calls(self):
         with open(self.args) as f:
