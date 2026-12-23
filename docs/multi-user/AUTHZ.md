@@ -879,7 +879,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 - File: `src/app/(app)/friends/page.tsx`. Gate today: `src/app/(app)/friends/page.tsx:14`.
 - Does, when allowed: reads the gated user's own friend rows (their pairs, code, Do not disturb, songs sent and received; app-db readFriendsView); nothing of a friend's library.
-- Calls (from the source): via `readFriendsView`, `signupsMode`, `requirePageUser`.
+- Calls (from the source): via `readFriendsView`, `friendsLinkingOn`, `signupsMode`, `requirePageUser`.
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -890,9 +890,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action createFriendCodeAction
 
-- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:40`.
+- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:43`.
 - Does, when allowed: replaces the gated user's friend code (its keyed hash) under SIGNUPS=invite.
-- Calls (from the source): via `setFriendCode`, `friendCodeHash`, `newFriendCode`, `friendName`, `signupsMode`, `requireActionUser`.
+- Calls (from the source): via `setFriendCode`, `friendCodeHash`, `newFriendCode`, `friendName`, `friendsLinkingOn`, `signupsMode`, `requireActionUser`.
 - `anon`: D — requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -903,9 +903,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action redeemFriendCodeAction
 
-- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:61`.
+- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:65`.
 - Does, when allowed: a pending link from the gated user to a code's maker, under SIGNUPS=invite.
-- Calls (from the source): via `redeemFriendCode`, `friendCodeHash`, `newCheckNo`, `friendName`, `normalizeCode`, `signupsMode`, `requireActionUser`.
+- Calls (from the source): via `redeemFriendCode`, `friendCodeHash`, `newCheckNo`, `friendName`, `normalizeCode`, `friendsLinkingOn`, `signupsMode`, `requireActionUser`.
 - `anon`: D — requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -916,9 +916,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action answerFriendAction
 
-- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:85`.
+- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:90`.
 - Does, when allowed: accepts (with the asker's number) or declines a request made to the gated user.
-- Calls (from the source): via `acceptFriend`, `removeFriend`, `signupsMode`, `requireActionUser`.
+- Calls (from the source): via `acceptFriend`, `removeFriend`, `friendsLinkingOn`, `signupsMode`, `requireActionUser`.
 - `anon`: D — requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -929,7 +929,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action removeFriendAction
 
-- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:110`.
+- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:116`.
 - Does, when allowed: deletes the gated user's pair with another and the songs queued between them.
 - Calls (from the source): via `removeFriend`, `requireActionUser`.
 - `anon`: D — requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read
@@ -942,7 +942,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action setDoNotDisturbAction
 
-- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:123`.
+- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:129`.
 - Does, when allowed: the gated user's own friend_prefs row; on drops songs held for them.
 - Calls (from the source): via `setDoNotDisturb`, `requireActionUser`.
 - `anon`: D — requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read
@@ -955,7 +955,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action compareLibrariesAction
 
-- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:145`.
+- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:151`.
 - Does, when allowed: cross.ts: the diff of the gated user's library and a linked friend's.
 - Calls (from the source): via `compareWithFriend`, `requireActionUser`.
 - `anon`: D — requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read
@@ -968,7 +968,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action friendPlaylistsAction
 
-- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:156`.
+- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:162`.
 - Does, when allowed: cross.ts: a linked friend's owned playlists' names and counts, and the gated user's.
 - Calls (from the source): via `friendPlaylists`, `requireActionUser`.
 - `anon`: D — requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read
@@ -981,7 +981,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action comparePlaylistsAction
 
-- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:167`.
+- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:173`.
 - Does, when allowed: cross.ts: the diff of one of the gated user's playlists and one a linked friend owns.
 - Calls (from the source): via `compareWithFriend`, `requireActionUser`.
 - `anon`: D — requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read
@@ -994,7 +994,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action saveFriendDiffAction
 
-- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:187`.
+- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:193`.
 - Does, when allowed: cross.ts recomputes a diff; creates a playlist on the gated user's account.
 - Calls (from the source): store `forUser`; Spotify `createFromUris`; via `friendDiffUris`, `friendName`, `requireActionUser`, `getSpotify`, `allowUserCall`.
 - `anon`: D — requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read
@@ -1007,7 +1007,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action queueForFriendAction
 
-- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:216`.
+- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:222`.
 - Does, when allowed: cross.ts: one of the gated user's songs held for a linked friend, sent with the friend's stored token.
 - Calls (from the source): via `queueForFriend`, `requireActionUser`, `allowUserCall`.
 - `anon`: D — requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read
@@ -1020,7 +1020,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action linkedFriendsAction
 
-- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:233`.
+- File: `src/app/(app)/friends/actions.ts`. Gate today: `src/app/(app)/friends/actions.ts:239`.
 - Does, when allowed: the gated user's linked friends' uids and names.
 - Calls (from the source): via `linkedFriends`, `requireActionUser`.
 - `anon`: D — requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read
