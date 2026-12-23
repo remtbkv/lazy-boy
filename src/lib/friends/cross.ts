@@ -19,8 +19,10 @@ export const LIST_CAP = 2000;
 
 export const NOT_LINKED = "You're not linked with this person.";
 export const READ_FAILED = "Couldn't read your friend's library. Try again in a moment.";
-/** How old a friend's last playlist scan may be before nothing of theirs is served: a playlist they
- *  made private shows until a scan stores the new flag, and the tick skips the rescan for a dormant
+/** How old a friend's last complete library scan may be before nothing of theirs is served
+ *  (library_synced_at, which library.ts stamps only when a scan reaches the end; a scan cut short or
+ *  stopped by an error has stored the playlist list but leaves it): a playlist they made private
+ *  shows until a scan stores the new flag, and the tick skips the rescan for a dormant
  *  user (no sign-in for 30 days) and in freeze. The scheduled rescan comes every 30 minutes for an
  *  active user and every 150 for an idle one (tick.ts RESCAN_ACTIVE_MS, RESCAN_IDLE_MS; economy's
  *  floor is 120, budget/modes.ts), so 6 hours is more than twice the longest interval: one missed or
@@ -28,8 +30,9 @@ export const READ_FAILED = "Couldn't read your friend's library. Try again in a 
 export const FRIEND_SCAN_MAX_AGE_MS = 6 * 3_600_000;
 const notSynced = (name: string) => `${name}'s playlists haven't synced recently.`;
 const scanFresh = async (store: UserStore) => {
-  const at = await store.getPlaylistsSyncedAt();
-  return at !== null && Date.now() - at <= FRIEND_SCAN_MAX_AGE_MS;
+  const v = await store.getLibrarySyncedAt();
+  const at = v === null ? NaN : Date.parse(v);
+  return Number.isFinite(at) && Date.now() - at <= FRIEND_SCAN_MAX_AGE_MS;
 };
 
 export const READS_SPENT = "Too many comparisons with this friend today. Try again tomorrow.";

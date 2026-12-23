@@ -91,9 +91,13 @@ database gains `playlists.is_public` (user schema 4, additive, db.ts migratePlay
 before step 4 until the next scan, or a playlist Spotify sent without the field). Only 1 counts as
 public. A flip either way is a structural change in store-diff.ts, so the next library scan
 rewrites the list and the friend's view follows. Until then the friend sees the last scanned state,
-for at most 6 hours: cross.ts serves a friend's playlists or compare data only while the friend's
-`playlists_synced_at` meta value (stamped by every scan, an unchanged list included) is under
-FRIEND_SCAN_MAX_AGE_MS = 6 h old, and otherwise answers "<name>'s playlists haven't synced recently."
+for no longer than 6 hours after their last complete scan: cross.ts serves a friend's playlists or compare data
+only while the friend's `library_synced_at` meta value is under FRIEND_SCAN_MAX_AGE_MS = 6 h old.
+library.ts writes that stamp only when a scan reaches the end; `playlists_synced_at` would not do,
+because storePlaylists writes it at the start of every scan, one later cut short or stopped by a 429
+included. The list a complete scan stored was read at that scan's start, so a playlist made private
+just before can show for 6 hours plus that scan's length. Past the bound it answers "<name>'s playlists
+haven't synced recently."
 The bound comes from the rescan intervals: every 30 minutes for an active user, every 150 for an
 idle one (tick.ts RESCAN_ACTIVE_MS, RESCAN_IDLE_MS), economy's floor 120 (budget/modes.ts); 6 hours
 is more than twice the longest, so one missed or failed rescan does not cut a friend off. It is

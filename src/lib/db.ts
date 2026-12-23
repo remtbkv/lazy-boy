@@ -4103,14 +4103,6 @@ async function getLibraryTracks(u: UserDb,
   return plainRows(res.rows) as unknown as Track[];
 }
 
-/** When the library scan last stored the playlist list (and each playlist's public and
- *  collaborative flags), in ms; null if never. Every scan stamps it, a list that did not change
- *  included. Friends are served a person's playlists only while this is recent (FRIENDS.md §4). */
-async function getPlaylistsSyncedAt(u: UserDb): Promise<number | null> {
-  const v = await getMeta(u, "playlists_synced_at");
-  const ms = v === null ? NaN : Date.parse(v);
-  return Number.isFinite(ms) ? ms : null;
-}
 async function getLibrarySyncedAt(u: UserDb): Promise<string | null> {
   return getMeta(u, "library_synced_at");
 }
@@ -5464,7 +5456,6 @@ const USER_FNS = {
   getLibraryIndex,
   getLibraryIndexVersion,
   getLibrarySyncedAt,
-  getPlaylistsSyncedAt,
   getLibraryTracks,
   getLikedFill,
   getLikedSignals,

@@ -56,6 +56,8 @@ import { BACKUP_PREFIX } from "@/lib/clean/names";
 import { forUserAt } from "@/lib/db";
 import { compareWithFriend, friendDiffUris, friendPlaylists, FRIEND_SCAN_MAX_AGE_MS, NOT_LINKED, playlistHandle, queueForFriend, READS_SPENT } from "@/lib/friends/cross";
 import { readFileSync } from "node:fs";
+import { DeadlineError, SpotifyError } from "@/lib/spotify";
+import { syncLibrary } from "@/lib/sync/library";
 import { mintUid, type Uid } from "@/lib/identity";
 import type { Track } from "@/lib/spotify/types";
 import { A, B, nameDb, useUserFiles } from "./user-dbs";
@@ -88,6 +90,7 @@ async function seed(uid: Uid, tag: string): Promise<void> {
   await s.storePlaylistTracks(`${tag}-unknown`, [tr(`${tag}u`, `${tag} UNKNOWN-SECRET`, tag)]);
   await s.storePlaylistTracks(`${tag}-followed`, [tr(`${tag}f`, `${tag} FOLLOWED-SECRET`, tag)]);
   await s.storeSavedTracks([tr(`${tag}2`, `${tag} LIKED-SECRET`, tag)]);
+  await s.setLibrarySyncedAt(); // a scan that reached the end
 }
 /** Nothing of B's but its public owned playlist: no private, unknown or followed playlist, no Liked. */
 const NOT_SHARED = ["BACKUP-SECRET", "BACKUP-NAME", "B-backup", "COLLAB-SECRET", "COLLAB-NAME", "B-collab", "PRIVATE-SECRET", "PRIVATE-NAME", "UNKNOWN-SECRET", "UNKNOWN-NAME", "FOLLOWED-SECRET", "LIKED-SECRET", "B-private", "B-unknown", "spotify:track:B2", "spotify:track:Bp"];
@@ -296,7 +299,7 @@ describe("a linked pair (the positive control)", () => {
   it(`nothing of theirs is served once their last playlist scan is older than ${FRIEND_SCAN_MAX_AGE_MS / 3_600_000} hours`, async () => {
     const p = await friendPlaylists(A, B);
     if (!p.ok) throw new Error(p.error);
-    // Seven hours on: B's last scan (seed's storePlaylists) is past the bound.
+    // Six hours and a minute on: B's last finished scan (seed's stamp) is past the bound.
     const later = Date.now() + FRIEND_SCAN_MAX_AGE_MS + 60_000;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(later);
@@ -307,9 +310,49 @@ describe("a linked pair (the positive control)", () => {
       expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(stale);
       expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: p.theirs[0].id })).toEqual(stale);
       expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toEqual(stale);
-      // A new scan of B's playlists, at that time, serves again.
-      const b = forUserAt(B, DB(B));
-      await b.storePlaylists(await b.getStoredPlaylists(), "me-B");
+      // A scan of B's library that reaches the end, at that time, serves again.
+      await forUserAt(B, DB(B)).setLibrarySyncedAt();
+      expect(await friendPlaylists(A, B)).toMatchObject({ ok: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a scan cut short or stopped by a 429 refreshes nothing; only a scan that finishes serves again", async () => {
+    const b = forUserAt(B, DB(B));
+    const listed = (await b.getStoredPlaylists()).map((p) => ({ ...p, public: p.isPublic, snapshot: "moved" }));
+    const scan = (read: () => Promise<Track[]>) =>
+      syncLibrary(
+        {
+          me: async () => ({ id: "me-B" }),
+          myPlaylistsAll: async () => listed,
+          savedTracksHead: async () => ({ total: 0, topAddedAt: null }),
+          savedTracksPage: async () => ({ tracks: [], total: 0, topAddedAt: null, next: null }),
+          playlistTracks: read,
+        } as unknown as Parameters<typeof syncLibrary>[0],
+        b,
+        undefined,
+        { meId: "me-B" },
+      );
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + FRIEND_SCAN_MAX_AGE_MS + 60_000);
+    try {
+      const stale = { ok: false, error: "name-of-b's playlists haven't synced recently." };
+      // Both scans store the playlist list first (playlists_synced_at moves), then stop.
+      expect(
+        await scan(async () => {
+          throw new DeadlineError("playlist tracks");
+        }),
+      ).toBe(false);
+      expect(await friendPlaylists(A, B)).toEqual(stale);
+      await expect(
+        scan(async () => {
+          throw new SpotifyError(429, '{"error":{"status":429,"message":"API rate limit exceeded"}}');
+        }),
+      ).rejects.toThrow();
+      expect(await friendPlaylists(A, B)).toEqual(stale);
+      expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(stale);
+      expect(await scan(async () => [SHARED])).toBe(true);
       expect(await friendPlaylists(A, B)).toMatchObject({ ok: true });
     } finally {
       vi.useRealTimers();

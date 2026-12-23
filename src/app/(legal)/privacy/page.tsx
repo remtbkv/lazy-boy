@@ -171,8 +171,8 @@ export default function PrivacyPage() {
         song&apos;s title, artist, album and cover-art link), with those playlists&apos; names and
         song counts; never your Liked Songs, your private playlists, or playlists you only follow or
         collaborate on. A playlist you make private stops being shown after Lazy Boy&apos;s next
-        scan of your playlists, and within 6 hours at most: when your playlists have not been
-        scanned for 6 hours, your friends are shown none of them. They can compare
+        complete scan of your library: when no scan of your library has finished in the last 6
+        hours, your friends are shown none of your playlists. They can compare
         these with their own and save the
         songs either of you has, or both have, as a playlist on their own Spotify account; that
         playlist is theirs, and stays on their account after you unlink or leave. They can add
