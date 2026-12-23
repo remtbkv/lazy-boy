@@ -88,8 +88,8 @@ export class TickWorker {
     private readonly o: {
       lease: LeaseClient;
       net: WorkerNet;
-      /** One tick's deps; `signups` is Vercel's, from the lease reply. */
-      deps: (after: TickDeps["after"], signups: "owner" | "invite") => TickDeps;
+      /** One tick's deps; `signups` and `friendsLinking` are Vercel's, from the lease reply. */
+      deps: (after: TickDeps["after"], signups: "owner" | "invite", friendsLinking: boolean) => TickDeps;
       /** Any HTTP answer from Spotify's API host: true. */
       probeSpotify: () => Promise<boolean>;
       log?: (line: string) => void;
@@ -127,7 +127,7 @@ export class TickWorker {
     }
 
     const later: Promise<unknown>[] = [];
-    const r = await runTick(this.o.deps((w) => void later.push(w), signups), null);
+    const r = await runTick(this.o.deps((w) => void later.push(w), signups, lease.friendsLinking), null);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const capped = await Promise.race([
       Promise.allSettled(later).then(() => false),
@@ -164,7 +164,7 @@ export async function probeSpotify(doFetch: typeof fetch = fetch): Promise<boole
  *  hook set. `makeDeps` is deps.ts's workerTickDeps over the lease and the watch. */
 export function liveWorker(
   env: Record<string, string | undefined>,
-  makeDeps: (o: { lease: LeaseClient; net: WorkerNet; after: TickDeps["after"]; signups: "owner" | "invite" }) => TickDeps,
+  makeDeps: (o: { lease: LeaseClient; net: WorkerNet; after: TickDeps["after"]; signups: "owner" | "invite"; friendsLinking: boolean }) => TickDeps,
 ): { worker: TickWorker; config: WorkerConfig } {
   const { config, secret } = readConfig(env);
   delete env.TICK_SECRET;
@@ -172,7 +172,7 @@ export function liveWorker(
   const net = new WorkerNet(() => lease.lastFailAt);
   globalThis.fetch = net.wrap(globalThis.fetch.bind(globalThis)) as typeof fetch;
   setStoreAuth(storeAuthFor(lease, config.telemetryUrl));
-  const worker = new TickWorker({ lease, net, deps: (after, signups) => makeDeps({ lease, net, after, signups }), probeSpotify: () => probeSpotify() });
+  const worker = new TickWorker({ lease, net, deps: (after, signups, friendsLinking) => makeDeps({ lease, net, after, signups, friendsLinking }), probeSpotify: () => probeSpotify() });
   return { worker, config };
 }
 

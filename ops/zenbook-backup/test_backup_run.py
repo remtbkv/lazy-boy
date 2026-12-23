@@ -123,6 +123,17 @@ APP_SCHEMA = [
     "INSERT INTO app_meta VALUES ('daily_at', '1'), ('health_red:5', 'isolation'), ('lock:daily', 'x'), "
     "('lock:spotify_refresh:%s', 'y'), ('deleted_telemetry:%s', '1'), ('token_copy:%s', 'copied:1')" % (FRIEND, FRIEND, ADMIN),
     "INSERT INTO requests VALUES ('r1', 'friend@example.test', 'FRIEND-name', 'claimed', '%s')" % FRIEND,
+    # docs/FRIENDS.md §7: every friend row goes, Rem's own link and choices included.
+    "CREATE TABLE friend_links (lo_uid TEXT, hi_uid TEXT, state TEXT, asker TEXT, lo_name TEXT, hi_name TEXT)",
+    "CREATE TABLE friend_codes (code_hash TEXT PRIMARY KEY, uid TEXT, name TEXT, expires_at INTEGER)",
+    "CREATE TABLE friend_prefs (uid TEXT PRIMARY KEY, dnd INTEGER)",
+    "CREATE TABLE friend_queue (id TEXT PRIMARY KEY, from_uid TEXT, to_uid TEXT, uri TEXT, title TEXT, artist TEXT)",
+    "CREATE TABLE friend_reads (uid TEXT PRIMARY KEY, day TEXT, n INTEGER)",
+    "INSERT INTO friend_links VALUES ('%s', '%s', 'linked', '%s', 'Rem', 'FRIEND-link-name')" % (ADMIN, FRIEND, FRIEND),
+    "INSERT INTO friend_codes VALUES ('h1', '%s', 'FRIEND-code-name', 1)" % FRIEND,
+    "INSERT INTO friend_prefs VALUES ('%s', 1), ('%s', 0)" % (ADMIN, FRIEND),
+    "INSERT INTO friend_queue VALUES ('q1', '%s', '%s', 'spotify:track:x', 'FRIEND-song', 'a')" % (FRIEND, ADMIN),
+    "INSERT INTO friend_reads VALUES ('%s', '2026-12-22', 3)" % FRIEND,
 ]
 CORE_SCHEMA = [
     "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)",
@@ -294,6 +305,8 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(rows(raw, "SELECT uid, code FROM events"), [(ADMIN, "drift")])
         self.assertEqual(rows(raw, "SELECT count(*) FROM requests"), [(0,)])
         self.assertEqual(sorted(k for (k,) in rows(raw, "SELECT key FROM app_meta")), ["daily_at", "health_red:5", "token_copy:" + ADMIN])
+        for t in ("friend_links", "friend_codes", "friend_prefs", "friend_queue", "friend_reads"):
+            self.assertEqual(rows(raw, "SELECT count(*) FROM %s" % t), [(0,)], t)
         with open(raw, "rb") as f:
             self.assertNotIn(b"FRIEND", f.read(), "no free page keeps a friend's row")
 

@@ -174,8 +174,8 @@ describe("app schema step 3", () => {
                        VALUES ('abcdefghijkl', 'old@example.com', 'A friend', 'pending', 1, 1, 'v')`);
       await ensureAppSchema(c, true);
       const meta = Object.fromEntries((await c.execute("SELECT key, value FROM app_meta")).rows.map((r) => [r.key, r.value]));
-      expect(APP_SCHEMA_VERSION).toBe(5); // step 5 on converge: 71805 tab_at is 3, 71738 row 7 index is 4
-      expect(meta).toEqual({ schema_version: "5", min_reader: "1" });
+      expect(APP_SCHEMA_VERSION).toBe(6); // step 5 on converge: 71805 tab_at is 3, 71738 row 7 index is 4; 6 the friend tables (FRIENDS.md)
+      expect(meta).toEqual({ schema_version: "6", min_reader: "1" });
       expect((await c.execute("SELECT id, email, client_key FROM requests")).rows.map((r) => ({ ...r }))).toEqual([
         { id: "abcdefghijkl", email: "old@example.com", client_key: null },
       ]);

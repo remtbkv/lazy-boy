@@ -139,6 +139,14 @@ export async function getValidAccessTokenFor(uid: Uid): Promise<OwnedToken | nul
   return t ? { uid: t.uid, accessToken: t.accessToken } : null;
 }
 
+/** A friend's stored access token while it is fresh, else null; it NEVER refreshes (the refresh
+ *  belongs to the token's owner's own paths). Only the friends gate's immediate send reads it
+ *  (docs/FRIENDS.md §6; static.test.ts). Rejects when the store cannot be read. */
+export async function freshStoredAccessToken(uid: Uid): Promise<OwnedToken | null> {
+  const t = await core.getStored(uid);
+  return t && isFresh(t) ? { uid: t.uid, accessToken: t.accessToken } : null;
+}
+
 /** The cron tick's token read (PLAN.md §5.4, §7.2): src/lib/sync/tick.ts's token getter. Unlike
  *  getValidAccessTokenFor it throws every failure, a dead grant after stopping the user and
  *  discarding the row (token-core.ts). */

@@ -16,7 +16,7 @@
 // Prints what it found and what it wrote; never a token, never more of the URL than its host.
 //
 // The schema below is a COPY of src/lib/db.ts (CORE_SCHEMA, migrateCore, migrateListenedMs,
-// migrateCatalogIndex, USER_SCHEMA_VERSION, MIN_READER_WRITTEN): db.ts imports "server-only", react and @/ aliases,
+// migrateCatalogIndex, migratePlaylistPublic, USER_SCHEMA_VERSION, MIN_READER_WRITTEN): db.ts imports "server-only", react and @/ aliases,
 // which plain node cannot load. tests/lane71505-provision-store.test.ts fails when the copy and
 // db.ts's own provisioning differ; a new schema step in db.ts goes here too.
 import { randomBytes } from "node:crypto";
@@ -24,7 +24,7 @@ import { pathToFileURL } from "node:url";
 import { createClient } from "@libsql/client";
 import { scriptUserOrExit, withoutUser } from "./script-user.mjs";
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 const MIN_READER = 1;
 
 const CORE_SCHEMA = `
@@ -107,6 +107,15 @@ async function migrateCatalogIndex(client) {
   await client.execute(
     "CREATE INDEX IF NOT EXISTS idx_plays_catalog ON plays (played_at) WHERE context_type = 'backfill'",
   );
+}
+
+// Schema 4 (db.ts migratePlaylistPublic; friends, docs/FRIENDS.md §4): whether Spotify says a playlist is public. 1 public, 0 not,
+// NULL unknown (stored before this step, or Spotify sent no value); only 1 counts as public.
+async function migratePlaylistPublic(client) {
+  const cols = await client.execute("PRAGMA table_info(playlists)");
+  for (const col of ["is_public", "is_collab"]) {
+    if (!cols.rows.some((r) => String(r.name) === col)) await client.execute(`ALTER TABLE playlists ADD COLUMN ${col} INTEGER`);
+  }
 }
 
 const KEYS = ["owner_uid", "schema_version", "min_reader", "store_epoch"];
@@ -192,6 +201,7 @@ async function main() {
     await migrateCore(client);
     await migrateListenedMs(client);
     await migrateCatalogIndex(client);
+    await migratePlaylistPublic(client);
     await client.batch(
       Object.entries(write).map(([key, value]) => ({ sql: "INSERT INTO meta (key, value) VALUES (?, ?)", args: [key, value] })),
       "write",

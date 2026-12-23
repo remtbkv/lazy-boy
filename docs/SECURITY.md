@@ -244,7 +244,9 @@ and the app follows `users.db_name` on every request, so a new name is safe.
   for it): set their row `disabled` with
   `db_name` a `lb-u-<uid>-r<N>` that `turso db list` does not show (the copy the job destroyed),
   which the job passes over, and run `node scripts/user.mjs --remove <uid>`; bump every
-  `session_epoch` (sessions ended since the copy stay ended), then resume. Point
+  `session_epoch` (sessions ended since the copy stay ended), delete every row of `friend_links`,
+  `friend_codes`, `friend_prefs`, `friend_queue` and `friend_reads` (the copy would revive links either side
+  ended, and DND choices since changed; everyone links again, docs/FRIENDS.md §7), then resume. Point
   `APP_DATABASE_URL` at the new name and redeploy. Its `user_tokens` blobs need the same
   `TOKEN_KEYS`.
 - **Restore `lazyboy-app` from Turso's point-in-time history** (one day on the free plan): it

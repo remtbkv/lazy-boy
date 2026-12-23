@@ -43,8 +43,9 @@ export default function PrivacyPage() {
           less than 40% of the song) and your listening totals;
         </li>
         <li>
-          a copy of your playlists (names, covers, their owners&apos; Spotify IDs, songs, their
-          order and when each was added) and your Liked Songs (and when each was added);
+          a copy of your playlists (names, covers, their owners&apos; Spotify IDs, whether each is
+          public or collaborative on Spotify, songs, their order and when each was added) and your Liked Songs (and
+          when each was added);
         </li>
         <li>song details: title, artist, album, cover-art link and length;</li>
         <li>
@@ -52,6 +53,18 @@ export default function PrivacyPage() {
           asking you to sign in again every hour;
         </li>
         <li>your timezone (its name and offset), so your days start at your midnight;</li>
+        <li>
+          if you use Friends: the name you type for a friend to see; a friend code you make, kept
+          only as a code made from it that cannot be turned back into it, which stops working after
+          24 hours and is deleted within 2 days of being made; each link between you and a friend
+          (which of you asked, when, a four-digit number for checking who asked, and when each of
+          you last compared with the other&apos;s public playlists); your Do not disturb choice; how many
+          times your friends compared with your public playlists today; and each song queued between you
+          and a friend (its Spotify link, title and artist, who sent it to whom, when, and whether
+          it reached the queue), kept until 7 days after it reached the queue or was not delivered,
+          and its link, title and artist deleted at once if you unlink (who sent one to whom, and
+          when, stay a day, so the sending limits still count it);
+        </li>
         <li>
           diagnostic logs, tagged with your account&apos;s random ID and kept 30 days: each call
           the app makes to Spotify (time, address, result and which part of the app made it); what
@@ -81,7 +94,8 @@ export default function PrivacyPage() {
       <p>
         Only to run the app for you: to show your history, listening time and library back to
         you, to search them, and to do what you ask (merge, clean or compare playlists, queue or
-        play songs). Each person sees only their own data.
+        play songs). Each person sees only their own data, apart from what a friend they linked
+        with sees (below, under Who it is shared with).
       </p>
 
       <h2>Cookies and browser storage</h2>
@@ -112,7 +126,9 @@ export default function PrivacyPage() {
           database in AWS&apos;s US East region. Lazy Boy&apos;s accounts database (who has an
           account, your request, your encrypted sign-in tokens, your place in the sync schedule,
           and dated notes about your account, tagged with its random ID, such as when your Spotify
-          access stopped working or a safety check caught one person&apos;s data headed to another)
+          access stopped working or a safety check caught one person&apos;s data headed to another;
+          and your friend links, codes, Do not disturb choice, today&apos;s count of comparisons
+          and the songs queued between friends)
           is on Turso too. Turso keeps
           one day of point-in-time history of each database, so for up to a day after any change,
           including a deletion, the earlier version still exists there, your encrypted tokens
@@ -146,9 +162,33 @@ export default function PrivacyPage() {
 
       <h2>Who it is shared with</h2>
       <p>
-        No one. Lazy Boy shows no ads, sells nothing, passes nothing to advertisers or data
-        brokers, and never uses your Spotify data to train an AI model. The services listed above
-        hold or carry it only to run the app.
+        No one, unless you link with a friend on the Friends page. Linking takes both of you: one
+        makes a code, the other enters it, and the one who made the code accepts. Nobody is linked
+        until they do this.
+      </p>
+      <p>
+        A linked friend sees the songs in every playlist you own that is public on Spotify (each
+        song&apos;s title, artist, album and cover-art link), with those playlists&apos; names and
+        song counts; never your Liked Songs, your private playlists, or playlists you only follow or
+        collaborate on. A playlist you make private stops being shown after Lazy Boy&apos;s next
+        complete scan of your library: when no scan of your library has finished in the last 6
+        hours, your friends are shown none of your playlists. They can compare
+        these with their own and save the
+        songs either of you has, or both have, as a playlist on their own Spotify account; that
+        playlist is theirs, and stays on their account after you unlink or leave. They can add
+        songs to your Spotify queue unless you turn on Do not disturb: Lazy Boy adds each one with
+        your sign-in token, at once or the next time it sees you playing something, and you see
+        every song sent to you. They learn whether a song they sent reached you only when it did
+        not, and why (Do not disturb, an account without Spotify Premium, or nothing played on
+        your Spotify for 7 days). They never see your listening history, your e-mail address, your
+        Spotify ID or your sign-in tokens. You see the name they typed and when they last compared
+        with your public playlists. Either of you can unlink at any time, and that ends the sharing at once
+        and deletes the songs queued between you.
+      </p>
+      <p>
+        Lazy Boy shows no ads, sells nothing, passes nothing to advertisers or data brokers, and
+        never uses your Spotify data to train an AI model. The services listed above hold or carry
+        it only to run the app.
       </p>
 
       <h2>How long it is kept</h2>
@@ -168,8 +208,9 @@ export default function PrivacyPage() {
       <p>
         Signed in, choose <strong>Disconnect</strong> (at <Link href="/disconnect">/disconnect</Link>):
         download your history first if you want a copy, then confirm. Your database, your encrypted
-        tokens, your request and your diagnostic logs are deleted, most of it at once and all of it
-        within five days; Lazy Boy keeps your Spotify account ID and its own random ID for your
+        tokens, your request, your friend links and the songs queued between you and a friend, and
+        your diagnostic logs are deleted, most of it at once and all of it within five days (a
+        playlist a friend saved from comparing with you is on their Spotify account, and stays); Lazy Boy keeps your Spotify account ID and its own random ID for your
         account, with when you joined and when the account was deleted, for at most five days, so
         a later sign-in can be told. After that it keeps only the random ID, with no link to you,
         on a record of the deletion, so a restored backup cannot bring the account back.

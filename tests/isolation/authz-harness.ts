@@ -345,7 +345,7 @@ async function appRaw(): Promise<Client> {
  *  the runtime's copy marked done. The key's sentinel and the schema keys survive a reseed. */
 async function seedApp(tokens: { accessToken: string; refreshToken: string; expiresAt: number }): Promise<void> {
   const a = await appRaw();
-  for (const t of ["user_tokens", "sync_state", "events", "users"]) await a.execute(`DELETE FROM ${t}`);
+  for (const t of ["user_tokens", "sync_state", "events", "users", "friend_links", "friend_codes", "friend_prefs", "friend_queue", "friend_reads"]) await a.execute(`DELETE FROM ${t}`);
   await a.execute("DELETE FROM app_meta WHERE key NOT IN ('schema_version', 'min_reader') AND key NOT LIKE 'sentinel:%'");
   await a.execute({
     sql: `INSERT INTO users (uid, account_id, spotify_id, db_name, status, status_at, is_admin, session_epoch, invited_at)

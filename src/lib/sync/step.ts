@@ -60,6 +60,9 @@ export type StepContext = {
   queue: StepQueue;
   /** No sign-in for 30 days (harvest-policy.ts dormant): no probe, the backstop alone. */
   dormant?: boolean;
+  /** Songs friends queued for this user (docs/FRIENDS.md §6 step 3), sent with this user's own
+   *  client when the probe saw a player. Absent: none (SIGNUPS=owner, or a caller without friends). */
+  deliverHeld?: (add: (uri: string) => Promise<void>, deadline: number) => Promise<unknown>;
 };
 
 /** The tick's view, the same for every step: app-wide scalars, no user's data. */
@@ -208,6 +211,10 @@ export async function runStep(ctx: StepContext, view: StepView): Promise<StepOut
       // the plays before it, and its track changes fire nothing (lane 71784 F1).
       obs = seen && !seen.privateSession ? { trackId: seen.trackId, isPlaying: seen.isPlaying, progressMs: seen.progressMs } : null;
       probeOk = true;
+      if (seen && ctx.deliverHeld) {
+        const sp = spotifyClient(ctx.uid, ctx.token, "tick", "friend-queue");
+        await ctx.deliverHeld((uri) => sp.addToQueue(uri), ctx.deadline).catch(() => {});
+      }
     } catch (e) {
       const code = spotifyFailure(e) ?? tokenFailure(e);
       if (code === "quota") cooldown = { bucket: "player", until: quotaCooldownUntil(now) };

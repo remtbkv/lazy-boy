@@ -6,6 +6,7 @@
 import { currentMode } from "@/lib/budget/mode";
 import type { Uid } from "@/lib/identity";
 import { workerQueue, type NetWatch } from "@/lib/sync/handoff";
+import { deliverHeld } from "@/lib/friends/deliver";
 import { appQueue, PHASE3_TICK, type TickDeps, type TickQueue } from "@/lib/sync/tick";
 import { storeForClaimed } from "@/lib/sync/tick-deps";
 
@@ -17,11 +18,17 @@ export type WorkerDepsOptions = {
   after: TickDeps["after"];
   /** Vercel's SIGNUPS from the lease reply (LeaseClient.signups). */
   signups: "owner" | "invite";
+  /** Vercel's FRIENDS_LINKING from the lease reply (LeaseClient.friendsLinking): held songs are
+   *  delivered only when true (docs/FRIENDS.md §10). */
+  friendsLinking?: boolean;
   /** Tests and the dry run hand in their own; production passes nothing. */
   queue?: TickQueue;
   storeFor?: TickDeps["storeFor"];
   budgetMode?: TickDeps["budgetMode"];
   now?: () => number;
+  /** Friends' held songs (friends/deliver.ts). Production: the app database's; a caller that hands
+   *  in its own queue gets none unless it passes one (the dry run touches no app database). */
+  deliverHeld?: TickDeps["deliverHeld"];
 };
 
 export function workerTickDeps(o: WorkerDepsOptions): TickDeps {
@@ -62,6 +69,7 @@ export function workerTickDeps(o: WorkerDepsOptions): TickDeps {
       throw new Error("the daily chores run on Vercel");
     },
     budgetMode: o.budgetMode ?? currentMode,
-    config: { ...PHASE3_TICK, signups: o.signups },
+    deliverHeld: o.deliverHeld ?? (o.queue ? undefined : deliverHeld),
+    config: { ...PHASE3_TICK, signups: o.signups, friendsLinking: o.friendsLinking === true },
   };
 }

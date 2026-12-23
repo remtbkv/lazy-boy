@@ -7,7 +7,7 @@ import { TERMS_DATE, TERMS_VERSION } from "@/lib/terms";
 
 describe("71727 row 10: the policy's date", () => {
   it("is the day of the last /privacy change", () => {
-    expect(TERMS_VERSION).toBe("2026-12-20");
+    expect(TERMS_VERSION).toBe("2026-12-22"); // feat/friends moved it (docs/FRIENDS.md §9)
   });
   it("TERMS_DATE is TERMS_VERSION's long form", () => {
     const long = new Date(`${TERMS_VERSION}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });

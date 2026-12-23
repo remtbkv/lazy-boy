@@ -280,7 +280,7 @@ describe("invite.mjs stands alone", () => {
     await friend.execute("UPDATE meta SET value = '9' WHERE key = 'min_reader'");
     friend.close();
     const r = await run(["--approve", rid]);
-    expect(r.error).toMatch(/needs schema 9 code \(min_reader\).*writes schema 3: refusing/);
+    expect(r.error).toMatch(/needs schema 9 code \(min_reader\).*writes schema 4: refusing/);
   });
 });
 
@@ -472,7 +472,7 @@ describe("invite.mjs's own Hrana client (the path without node_modules)", () => 
     expect(u.status).toBe("invited");
     const friend = clientFor(`lb-u-${u.uid}-remtbkv.example`);
     const meta = Object.fromEntries((await friend.execute("SELECT key, value FROM meta")).rows.map((r) => [r.key, r.value]));
-    expect(meta).toMatchObject({ owner_uid: u.uid, schema_version: "3", min_reader: "1" });
+    expect(meta).toMatchObject({ owner_uid: u.uid, schema_version: "4", min_reader: "1" });
     expect((await q("SELECT join_hash FROM requests"))[0].join_hash).toBe(joinTokenHash(linkToken()!));
     expect(await invite.main(["--list"], d)).toBe(0);
     expect(logs.join("\n")).toContain(`${rid}  approved (uid ${u.uid}, invited)  sam@example.com  "Sam"`);

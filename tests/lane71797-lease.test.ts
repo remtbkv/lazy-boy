@@ -29,6 +29,7 @@ function deps(over: Partial<LeaseDeps> = {}): LeaseDeps {
     now: () => NOW,
     authorized: leaseAuthorized,
     signups: () => "invite",
+    friendsLinking: () => false,
     leasable: leasableUids,
     tokenFor: async (uid) => ({ uid, accessToken: `at-${uid}`, refreshToken: `rt-${uid}`, expiresAt: NOW / 1000 + 3600 }),
     mintStoreToken: async () => "store-jwt",
@@ -158,6 +159,13 @@ describe("revocation and dead grants", () => {
     const r = (await runLease(deps({ signups: () => "owner" }), BEARER, body({ uids: [A, B] }))).body as LeaseReply;
     expect(r.tokens.map((t) => t.uid)).toEqual([A]);
     expect(r.refused).toEqual([{ uid: B, code: "not-leasable" }]);
+  });
+
+  it("names Vercel's FRIENDS_LINKING, as it names SIGNUPS, for the worker's delivery (docs/FRIENDS.md §10)", async () => {
+    for (const on of [true, false]) {
+      const r = (await runLease(deps({ friendsLinking: () => on }), BEARER, body({ uids: [A] }))).body as LeaseReply;
+      expect(r.friendsLinking).toBe(on);
+    }
   });
 
   it("each token failure is coded as the step would code it", async () => {

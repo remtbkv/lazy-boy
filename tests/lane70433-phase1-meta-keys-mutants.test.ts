@@ -47,7 +47,7 @@ const SCHEMA1_TABLES = ["tracks", "plays", "contexts", "meta", "playlists", "pla
 // What the app's later additive steps add on those tables, which schema 1 (the script's check)
 // does not have: step 2, plays.listened_ms and its index (lane 71480); step 3, idx_plays_catalog
 // (lane 71525).
-const AFTER_SCHEMA1_COLS = ["plays.listened_ms"];
+const AFTER_SCHEMA1_COLS = ["plays.listened_ms", "playlists.is_public", "playlists.is_collab"];
 const AFTER_SCHEMA1_INDEXES = ["idx_plays_listened_null", "idx_plays_catalog"];
 
 /** A store as it is before Phase 1, made once by the app: the whole schema, none of the four keys. */

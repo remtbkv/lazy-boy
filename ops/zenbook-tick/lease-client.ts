@@ -59,6 +59,9 @@ export class LeaseClient {
   /** Vercel's SIGNUPS as the last lease that answered named it; null when it named none (an older
    *  deployment). The worker's claim runs under it (lane 71798, finding 1). */
   signups: "owner" | "invite" | null = null;
+  /** Vercel's FRIENDS_LINKING as the last lease that answered named it; false when it named none.
+   *  The worker's ticks deliver held songs only when true (docs/FRIENDS.md §10). */
+  friendsLinking = false;
 
   constructor(o: LeaseClientOptions) {
     this.url = o.url;
@@ -200,6 +203,7 @@ export class LeaseClient {
     }
     this.lastOkAt = this.now();
     this.signups = json.signups === "owner" || json.signups === "invite" ? json.signups : null;
+    this.friendsLinking = json.friendsLinking === true;
     return json;
   }
 

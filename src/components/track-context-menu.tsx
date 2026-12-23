@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { CircleMinus, CirclePlus, ExternalLink, ListPlus, ListMusic, Play } from "lucide-react";
+import { CircleMinus, CirclePlus, ExternalLink, ListPlus, ListMusic, Play, Send } from "lucide-react";
 import { toast } from "@/lib/toast";
 import {
   addToQueueAction,
@@ -15,6 +15,8 @@ import { useNowPlaying } from "@/components/now-playing-context";
 import { settleAction } from "@/lib/home-recovery";
 import { playThenShow } from "@/lib/np-change";
 import { spotifyTrackUrl } from "@/lib/spotify-brand";
+import { queueForFriendAction } from "@/app/(app)/friends/actions";
+import { QueueForFriend } from "@/components/queue-for-friend";
 
 // "Play from <playlist>" lists at most this many before it stops being a menu.
 const PLAY_FROM_MAX = 3;
@@ -202,6 +204,18 @@ export function TrackContextMenu({
         disabled={pending}
         onClick={() => run(() => addToQueueAction(track.uri), "Added to queue", "Adding to queue…")}
       />
+      {/* Friends (docs/FRIENDS.md §6): one item per linked friend. */}
+      <QueueForFriend>
+        {(f) => (
+          <Item
+            key={f.uid}
+            icon={<Send className="size-4" />}
+            label={`Queue for ${f.name}`}
+            disabled={pending}
+            onClick={() => run(() => queueForFriendAction(f.uid, { uri: track.uri, title: track.title, artist: track.artist }), `Sent to ${f.name}`, "Sending…")}
+          />
+        )}
+      </QueueForFriend>
       {playOnly ? null : (
         <Item
           icon={<CirclePlus className="size-4" />}

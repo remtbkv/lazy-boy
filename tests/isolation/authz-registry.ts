@@ -210,6 +210,15 @@ async function action(name: string, ...args: unknown[]): Promise<unknown> {
   return mod[name](...args);
 }
 
+async function friendsAction(name: string, ...args: unknown[]): Promise<unknown> {
+  const mod = (await import("@/app/(app)/friends/actions")) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+  return mod[name](...args);
+}
+/** The friends actions' gate refusal: requireActionUser's own answers only. */
+const friendsActionRefused = (o: Outcome) =>
+  o.kind === "value" && (o.value as { ok?: unknown; error?: unknown; retry?: unknown } | null)?.ok === false &&
+  ((o.value as { error?: unknown }).error === "Not authenticated" || (o.value as { retry?: unknown }).retry === true);
+
 async function historyAction(name: string, ...args: unknown[]): Promise<unknown> {
   const mod = (await import("@/app/(app)/history-actions")) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
   return mod[name](...args);
@@ -1011,13 +1020,45 @@ export const ENTRIES: Entry[] = [
   },
   {
     id: "page /friends",
+    reaches: false,
     file: "src/app/(app)/friends/page.tsx",
     kind: "page",
-    gate: null,
-    does: "a constant placeholder; no data, no session read (prerendered)",
-    cells: publicCells("a constant with no data (page comment); reached through the (app) layout, which redirects a missing session"),
+    gate: "const { uid } = await requirePageUser();",
+    does: "reads the gated user's own friend rows (their pairs, code, Do not disturb, songs sent and received; app-db readFriendsView); nothing of a friend's library",
+    cells: userCells("requirePageUser: no session → redirect('/login') before any read"),
     invoke: async () => (await import("@/app/(app)/friends/page")).default(),
   },
+  // Server actions: friends/actions.ts (docs/FRIENDS.md §5). Only the gate's answer counts as a
+  // refusal: past the gate, SIGNUPS=owner (the harness) answers "Friends are off right now." or
+  // "You're not linked with this person.", the cross-user gate's own refusals, which
+  // friends-cross.test.ts covers with three linked and unlinked users.
+  ...(
+    [
+      ["createFriendCodeAction", "replaces the gated user's friend code (its keyed hash) under SIGNUPS=invite", ["Rem"]],
+      ["redeemFriendCodeAction", "a pending link from the gated user to a code's maker, under SIGNUPS=invite", ["0123456789", "Rem"]],
+      ["answerFriendAction", "accepts (with the asker's number) or declines a request made to the gated user", ["bbbbbbbbbbbb", "4071"]],
+      ["removeFriendAction", "deletes the gated user's pair with another and the songs queued between them", ["bbbbbbbbbbbb"]],
+      ["setDoNotDisturbAction", "the gated user's own friend_prefs row; on drops songs held for them", [true]],
+      ["compareLibrariesAction", "cross.ts: the diff of the gated user's library and a linked friend's", ["bbbbbbbbbbbb"]],
+      ["friendPlaylistsAction", "cross.ts: a linked friend's owned playlists' names and counts, and the gated user's", ["bbbbbbbbbbbb"]],
+      ["comparePlaylistsAction", "cross.ts: the diff of one of the gated user's playlists and one a linked friend owns", ["bbbbbbbbbbbb", REM_PLAYLIST, "b-pl"]],
+      ["saveFriendDiffAction", "cross.ts recomputes a diff; creates a playlist on the gated user's account", ["bbbbbbbbbbbb", { kind: "library" }, "onlyTheirs", "x"]],
+      ["queueForFriendAction", "cross.ts: one of the gated user's songs held for a linked friend, sent with the friend's stored token", ["bbbbbbbbbbbb", { uri: "spotify:track:rem-t1", title: "t", artist: "a" }]],
+      ["linkedFriendsAction", "the gated user's linked friends' uids and names", []],
+    ] as const
+  ).map(
+    ([name, does, args]): Entry => ({
+      id: `action ${name}`,
+      file: "src/app/(app)/friends/actions.ts",
+      kind: "action",
+      gate: "const user = await requireActionUser();",
+      reaches: false,
+      does,
+      cells: userCells("requireActionUser: no session → { ok: false, error: 'Not authenticated' } before any read"),
+      refused: friendsActionRefused,
+      invoke: async () => friendsAction(name, ...(args as readonly unknown[])),
+    }),
+  ),
   {
     id: "layout (app)",
     reaches: false,
