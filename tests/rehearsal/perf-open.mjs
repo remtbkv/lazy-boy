@@ -230,7 +230,7 @@ async function measurePage(p, cpu, errors) {
     }
     return false;
   };
-  return { page, reqs };
+  return { page, reqs, cdp };
 }
 
 function searchReady(marks, after = -1) {
@@ -241,13 +241,27 @@ function searchReady(marks, after = -1) {
 }
 
 
-async function openHome(p, cpu, errors, at = "/home") {
-  const { page, reqs } = await measurePage(p, cpu, errors);
+// --profile (lane 72717): each measured open's main-thread CPU profile, written beside --out as
+// <out>.<label>.<n>.cpuprofile (Chrome's format; DevTools opens it).
+const profile = argv.includes("--profile");
+let profiles = 0;
+
+async function openHome(p, cpu, errors, at = "/home", label = "open") {
+  const { page, reqs, cdp } = await measurePage(p, cpu, errors);
+  if (profile) {
+    await cdp.send("Profiler.enable");
+    await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
+    await cdp.send("Profiler.start");
+  }
   const t0 = Date.now();
   await page.goto(at, { waitUntil: "commit" });
   await page.waitForFunction(READY, null, { timeout: 60_000, polling: 50 }).catch(() => errors.push("search never ready"));
   if (!(await page.__quiet())) errors.push("open: network never quiet");
   const m = await page.evaluate(COLLECT);
+  if (profile) {
+    const { profile: prof } = await cdp.send("Profiler.stop");
+    writeFileSync(`${outFile}.${label}.${++profiles}.cpuprofile`, JSON.stringify(prof));
+  }
   const sr = searchReady(m.marks);
   const sum = (f) => m.res.filter(f).reduce((s, x) => s + (x.tx || 0), 0);
   return {
@@ -267,6 +281,8 @@ async function openHome(p, cpu, errors, at = "/home") {
       nowPlayingReady: m.marks["lb:now-playing-ready"]?.[0] ?? null,
       dockReady: m.marks["lb:dock-ready"]?.[0] ?? null,
       marks: m.marks,
+      // Each loopback resource's path, start and response end (ms from the navigation), in start order.
+      resTimes: m.res.map((x) => [x.p, x.start, x.end]).sort((a, b) => a[1] - b[1]),
       indexIdb: m.marks["lb:index-idb"]?.[0] ?? null,
       longTaskMs: m.lt.reduce((s, [, d]) => s + d, 0),
       longTasks: m.lt.length,
@@ -412,9 +428,9 @@ async function oneRun(S, cpu, blocked) {
   const p = await newProfile(browser, S.srv, blocked, { timezoneId: "America/New_York", locale: "en-US" });
   await p.ctx.addCookies([{ name: "authjs.session-token", value: S.cookie, url: S.srv.origin }]);
   await p.ctx.addInitScript(INIT);
-  const first = await openHome(p, cpu, errors);
+  const first = await openHome(p, cpu, errors, "/home", "first");
   await first.page.close();
-  const repeat = await openHome(p, cpu, errors);
+  const repeat = await openHome(p, cpu, errors, "/home", "repeat");
   const back = await tabBack(repeat.page, repeat.reqs, errors);
   const k = await keys(repeat.page);
   const many = keyReps > 0 ? await manyKeys(repeat.page) : null;
