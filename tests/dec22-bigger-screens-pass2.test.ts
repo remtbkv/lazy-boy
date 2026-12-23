@@ -53,7 +53,8 @@ describe("Dec 22: the playlist page's header", () => {
     const { default: Page } = await import("@/app/(app)/playlists/[id]/page");
     const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: "p-dec22" }) }));
     expect(html).not.toContain(OTHER);
-    expect(html).not.toContain("Listen on Spotify");
+    // The cover carries the link back as an aria-label; no visible button text.
+    expect(html.replace(/aria-label="Listen on Spotify"/g, "")).not.toContain("Listen on Spotify");
     const head = html.slice(html.indexOf("<h1"), html.indexOf("</h1>") + 400);
     const lines = [...head.matchAll(/<p\b[^>]*>([^<]*)<\/p>/g)].map((m) => m[1]);
     expect(lines.slice(0, 2)).toEqual(["65 tracks", "4h 20m"]);
@@ -90,18 +91,19 @@ describe("Dec 22: den.css sizes the app by screen", () => {
   const den = read("src/app/(app)/den.css");
   it("grows the root font-size from 1480 px (a 13\" laptop stays 100%) and stops at 125%", () => {
     expect(den).toMatch(
-      /@media \(min-width: 1480px\) \{\s*html:has\(#den-root\) \{\s*font-size: clamp\(100%, calc\(100% \+ \(100vw - 1480px\) \/ 230\), 125%\);/,
+      /@media \(min-width: 1480px\) \{\s*html:has\(#den-root\) \{[^}]*font-size: clamp\(100%, min\(calc\(100% \+ \(100vw - 1480px\) \/ 230\), calc\(100% \+ \(100vh - 760px\) \/ 125\)\), 125%\);/,
     );
-    // Known answers for the ramp: 16 px + (w - 1480) / 230, clamped to [16, 20].
-    const px = (w: number) => Math.min(20, Math.max(16, 16 + (w - 1480) / 230));
-    expect(px(1470)).toBe(16);
-    expect(px(1710)).toBe(17);
-    expect(px(1920)).toBeCloseTo(17.91, 2);
-    expect(px(2400)).toBe(20);
-    expect(px(2560)).toBe(20);
+    // Known answers for the ramp: 16 px + the smaller of (w - 1480) / 230 and (h - 760) / 125,
+    // clamped to [16, 20]; h is the browser window's height.
+    const px = (w: number, h: number) => Math.min(20, Math.max(16, 16 + Math.min((w - 1480) / 230, (h - 760) / 125)));
+    expect(px(1470, 830)).toBe(16); // 13" laptop
+    expect(px(1710, 1000)).toBe(17); // 15" laptop: width decides
+    expect(px(1920, 970)).toBeCloseTo(17.68, 2); // 24" monitor: height decides, about 110%
+    expect(px(2560, 1300)).toBe(20); // 27" monitor
+    expect(px(2560, 950)).toBeCloseTo(17.52, 2); // 2560x1080 ultrawide: about 110%, not 125%
   });
   it("keeps the 72rem column on a 24\" monitor and defines the pill unit", () => {
-    expect(den).toMatch(/@media \(min-width: 1900px\) \{\s*#den-root \{\s*--container-5xl: 72rem;/);
+    expect(den).toMatch(/@media \(min-width: 118\.75rem\) \{\s*#den-root \{\s*--container-5xl: 72rem;/);
     expect(den).toContain("--pill-u: min(1rem, calc(0.25rem + 13px));");
   });
 });
