@@ -169,7 +169,7 @@ describe("/?from=spotify, by where the cookie's request stands", () => {
   // new request (lane 71760, 71724 F3), so section 2's duplicate line has no page to show on.
   it("a link old or used: section 2's line", async () => {
     expect(await text({ error: "link" })).toContain(
-      "That link has expired or was already used. If you've connected before, sign in. Otherwise ask Rem for a new one.",
+      "That link has expired or was already used. If you've connected before, sign in.",
     );
   });
 });

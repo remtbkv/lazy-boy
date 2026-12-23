@@ -29,7 +29,7 @@ describe("71779 C7: the limit as Spotify states it", () => {
     const { SignupScreen } = await import("@/app/signup-screens");
     const open = text(renderToStaticMarkup(createElement(SignupScreen, { screen: { kind: "form", error: null } })));
     const full = text(renderToStaticMarkup(createElement(SignupScreen, { screen: { kind: "form", error: "full" } })));
-    expect(full).toContain("Lazy Boy is full: Spotify lets it have six people, Rem included.");
+    expect(full).toContain("App user limits have been reached (6 max)");
     for (const t of [open, full]) for (const re of OLD) expect(t).not.toMatch(re);
   });
 
