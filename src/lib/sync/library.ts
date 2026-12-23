@@ -1,8 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { DeadlineError, SpotifyError, spotifyClient } from "@/lib/spotify";
-import type { Track } from "@/lib/spotify/types";
-import { type UserStore } from "@/lib/db";
+import type { Playlist, Track } from "@/lib/spotify/types";
+import { type StoredPlaylist, type UserStore } from "@/lib/db";
 import { likedFillRead, likedFillStep, likedHead, newLikedFill, type LikedFill, type LikedRow } from "@/lib/liked-diff";
 
 type Spotify = ReturnType<typeof spotifyClient>;
@@ -32,6 +32,20 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  *  syncLibrary's `paceMs`. */
 export const LIBRARY_SCAN_PACE_MS = 500;
 
+/** One /me/playlists entry as the store keeps it. Only Spotify's explicit true is public; a missing
+ *  value stays unknown, which friends treat as not public (docs/FRIENDS.md §4). */
+export function storedPlaylistOf(p: Playlist): StoredPlaylist {
+  const pub = (p as { public: boolean | null }).public;
+  return {
+    id: p.id,
+    name: p.name,
+    ownerId: p.ownerId,
+    image: p.image,
+    trackCount: p.trackCount,
+    isPublic: pub === true ? true : pub === false ? false : null,
+  };
+}
+
 export async function syncLibrary(
   sp: Spotify,
   store: UserStore,
@@ -59,19 +73,7 @@ export async function syncLibrary(
     known ? Promise.resolve(known) : sp.me().then((m) => m.id),
     sp.myPlaylistsAll(),
   ]);
-  await store.storePlaylists(
-    playlists.map((p) => ({
-      id: p.id,
-      name: p.name,
-      ownerId: p.ownerId,
-      image: p.image,
-      trackCount: p.trackCount,
-      // Only Spotify's explicit true is public; null (no value) stays unknown, which friends treat
-      // as not public (docs/FRIENDS.md §4).
-      isPublic: p.public === true ? true : p.public === false ? false : null,
-    })),
-    meId,
-  );
+  await store.storePlaylists(playlists.map(storedPlaylistOf), meId);
 
   // Probe Liked up front so we know the full song total for progress.
   const head = await sp.savedTracksHead();
