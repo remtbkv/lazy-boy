@@ -94,6 +94,11 @@ export const DELETION_SQL = {
   dropTokens: `DELETE FROM user_tokens WHERE uid = :uid AND ${IF_DELETING}`,
   dropLock: `DELETE FROM app_meta WHERE key = :lock AND ${IF_DELETING}`,
   dropRequest: `DELETE FROM requests WHERE uid = :uid AND ${IF_DELETING}`,
+  // Friends (docs/FRIENDS.md §7): every row naming the uid, in step 1 and again in step 5.
+  dropFriendLinks: `DELETE FROM friend_links WHERE (lo_uid = :uid OR hi_uid = :uid) AND ${IF_DELETING}`,
+  dropFriendCode: `DELETE FROM friend_codes WHERE uid = :uid AND ${IF_DELETING}`,
+  dropFriendPrefs: `DELETE FROM friend_prefs WHERE uid = :uid AND ${IF_DELETING}`,
+  dropFriendSongs: `DELETE FROM friend_queue WHERE (from_uid = :uid OR to_uid = :uid) AND ${IF_DELETING}`,
   readMark: "SELECT value FROM app_meta WHERE key = :mark",
   // Only while the row is `deleting`: a run that overlapped one which already finished and
   // dropped the mark sets nothing (lane 71712 finding 8).
@@ -173,6 +178,12 @@ export async function readOwner(execute: (sql: string) => Promise<{ rows: ArrayL
 // Each statement gets exactly the names its SQL uses: Turso refuses an arg it does not name
 // (docs/GOTCHAS.md).
 const s = (sql: string, args: Stmt["args"]): Stmt => ({ sql, args });
+const friendRows = (uid: string): Stmt[] => [
+  s(DELETION_SQL.dropFriendLinks, { uid }),
+  s(DELETION_SQL.dropFriendCode, { uid }),
+  s(DELETION_SQL.dropFriendPrefs, { uid }),
+  s(DELETION_SQL.dropFriendSongs, { uid }),
+];
 
 type Row = { db: string; admin: boolean; status: string; statusAt: number };
 async function readRow(deps: DeletionDeps, uid: string): Promise<Row | null> {
@@ -249,6 +260,7 @@ export async function runDeletion(uid: string, deps: DeletionDeps, from?: string
       s(DELETION_SQL.dropLock, { uid, lock: lockKey(uid) }),
       s(DELETION_SQL.dropRequest, { uid }),
       s(DELETION_SQL.clearStalled, { uid }),
+      ...friendRows(uid),
       // The request row just dropped held the friend's e-mail, and Spotify's allowlist still holds
       // it: the health check reports `friend-left` (`event`) so Rem frees the seat (71802-1).
       s(DELETION_SQL.leftEvent, { uid, now }),
@@ -288,6 +300,7 @@ export async function runDeletion(uid: string, deps: DeletionDeps, from?: string
     s(DELETION_SQL.dropTokens, { uid }),
     s(DELETION_SQL.dropLock, { uid, lock }),
     s(DELETION_SQL.remaining, { uid, lock }),
+    ...friendRows(uid),
   ]);
   if (Number(left.rows[0].n) !== 0) throw new Error(`deletion ${uid}: rows remain after the lease window`);
   await deps.exec([s(DELETION_SQL.markDeleted, { uid, now: t }), s(DELETION_SQL.dropMark, { mark })]);

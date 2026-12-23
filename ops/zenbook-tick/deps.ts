@@ -6,6 +6,7 @@
 import { currentMode } from "@/lib/budget/mode";
 import type { Uid } from "@/lib/identity";
 import { workerQueue, type NetWatch } from "@/lib/sync/handoff";
+import { deliverHeld } from "@/lib/friends/deliver";
 import { appQueue, PHASE3_TICK, type TickDeps, type TickQueue } from "@/lib/sync/tick";
 import { storeForClaimed } from "@/lib/sync/tick-deps";
 
@@ -62,6 +63,7 @@ export function workerTickDeps(o: WorkerDepsOptions): TickDeps {
       throw new Error("the daily chores run on Vercel");
     },
     budgetMode: o.budgetMode ?? currentMode,
+    deliverHeld,
     config: { ...PHASE3_TICK, signups: o.signups },
   };
 }

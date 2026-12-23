@@ -129,6 +129,9 @@ export type TickDeps = {
   dailyChores: () => Promise<void>;
   /** The budget's app-wide mode (src/lib/budget/mode.ts currentMode, CAPACITY §6). */
   budgetMode: () => Promise<Mode>;
+  /** friends/deliver.ts deliverHeld: songs friends queued for a user, run by that user's step when
+   *  its probe saw a player, only under SIGNUPS=invite (docs/FRIENDS.md §6). Absent: none. */
+  deliverHeld?: (uid: Uid, add: (uri: string) => Promise<void>, deadline: number) => Promise<unknown>;
   config: TickConfig;
 };
 
@@ -330,6 +333,10 @@ async function serve(
               deadline,
               queue: { lastHarvestAt: u.lastHarvestAt, quotaDay: u.quotaDay, rpCalls: u.rpCalls, tabAt: u.tabAt, countRpCall: (day) => queue.countRpCall(u.uid, day) },
               dormant: asleep(u),
+              deliverHeld:
+                deps.deliverHeld && config.signups === "invite"
+                  ? (add, dl) => deps.deliverHeld!(u.uid, add, dl)
+                  : undefined,
             },
             view,
           ),

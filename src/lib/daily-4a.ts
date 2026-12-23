@@ -21,7 +21,7 @@
 //   - the telemetry store's lifecycle log, each line deleted as a `deleted` row is (lane 71737 F2);
 //   - re-enabling the two cron-job.org jobs.
 import "server-only";
-import { dailyCandidates, dailySweeps, moveStatus } from "@/lib/app-db";
+import { dailyCandidates, dailySweeps, friendSweeps, moveStatus } from "@/lib/app-db";
 import { ensureCronJobsEnabled } from "@/lib/cronjob-jobs";
 import { DELETED_ROW_SWEEP_MS, LEASE_WINDOW_MS, LIFECYCLE_LOG_SWEEP_MS, type DeletionOutcome } from "@/lib/deletion";
 import { deleteAccount, purgeDeparted, withdrawExpiredInvite } from "@/lib/deletion-runtime";
@@ -118,6 +118,9 @@ export function phase4aChores(deps: DailyDeps = runtime): Chore[] {
       },
     ],
     ["sweeps", async () => JSON.stringify(await dailySweeps(deps.now(), DELETED_ROW_SWEEP_MS))],
+    // Friends (docs/FRIENDS.md §2, §6): expired codes, old pending rows, held songs past 7 days, a
+    // song stuck in sending, final rows past 7 days, rows naming a uid with no live users row.
+    ["friendSweeps", async () => JSON.stringify(await friendSweeps(deps.now()))],
     ["lifecycleLog", async () => (deps.pruneLifecycle ? `pruned ${await deps.pruneLifecycle(deps.now() - LIFECYCLE_LOG_SWEEP_MS)}` : "skipped")],
     ["cronJobs", async () => JSON.stringify(await deps.reenableJobs())],
   ];

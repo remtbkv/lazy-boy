@@ -68,6 +68,9 @@ FRIEND_DB = "lb-u-"  # every friend's database is lb-u-<uid> (invite.mjs, deleti
 UID_RE = re.compile(r"[a-z2-7]{12}")
 # The app database's tables (src/lib/app-schema.ts) and the column that names whose row it is.
 APP_TABLES = {"users": "uid", "user_tokens": "uid", "sync_state": "uid", "events": "uid", "requests": "uid", "app_meta": None}
+# The friend tables (docs/FRIENDS.md §7): every row names two people, or one person's choice about
+# others, so the copy keeps none of them, Rem's included.
+APP_DROP_ALL = ("friend_codes", "friend_links", "friend_prefs", "friend_queue")
 # Whose rows each other copy holds: every table, by name, mapped to its user column, or to None when
 # it has none. A copy keeps the rows whose column is the admin's uid or names no user (NULL, or
 # cpu_meter's "-"); a table not named here fails the copy, so a new per-user table cannot pass a
@@ -245,10 +248,13 @@ def local_counts(path):
 def keep_admin_app_rows(c, admin_uid):
     """The `lazyboy-app` copy: only the admin's rows. Unknown tables fail the copy. Returns the rows
     deleted as other users' (lock rows not counted)."""
-    unknown = [t for t in tables(c) if t not in APP_TABLES]
+    unknown = [t for t in tables(c) if t not in APP_TABLES and t not in APP_DROP_ALL]
     if unknown:
         raise RuntimeError("unreviewed app table(s) %s: add each to APP_TABLES with its uid column" % ",".join(unknown))
     gone = 0
+    for t in APP_DROP_ALL:
+        if t in tables(c):
+            gone += c.execute('DELETE FROM "%s"' % t).rowcount
     for t, col in APP_TABLES.items():
         if col and t in tables(c):
             gone += c.execute('DELETE FROM "%s" WHERE "%s" IS NULL OR "%s" <> ?' % (t, col, col), (admin_uid,)).rowcount

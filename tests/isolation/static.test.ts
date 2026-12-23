@@ -97,9 +97,21 @@ describe("S2: a Uid is minted in one place", () => {
   // forUserAt names the database as well as the user: only what read the users row may call it,
   // with the db_name it read: Phase 2's identity read and adminStore (identity-read.ts), and
   // Phase 3's tick, which opens each claimed user's store at the db_name the claim read from the
-  // users row that leased them (src/lib/sync/tick-deps.ts). The tests do too.
-  it("forUserAt is imported only by the identity read and the tick's store lookup", () => {
-    expect(importersOf("forUserAt").sort()).toEqual(["src/lib/identity-read.ts", "src/lib/sync/tick-deps.ts"]);
+  // users row that leased them (src/lib/sync/tick-deps.ts). The tests do too. Friends
+  // (docs/FRIENDS.md §4): src/lib/friends/cross.ts, at the db_name linkedFriend read, after the
+  // link check in the same request.
+  it("forUserAt is imported only by the identity read, the tick's store lookup and the friends gate", () => {
+    expect(importersOf("forUserAt").sort()).toEqual([
+      "src/lib/friends/cross.ts",
+      "src/lib/identity-read.ts",
+      "src/lib/sync/tick-deps.ts",
+    ]);
+  });
+
+  // A friend's token is read only by the friends gate's immediate send, which never refreshes it.
+  it("freshStoredAccessToken and linkedFriend are imported only by the friends gate", () => {
+    expect(importersOf("freshStoredAccessToken")).toEqual(["src/lib/friends/cross.ts"]);
+    expect(importersOf("linkedFriend")).toEqual(["src/lib/friends/cross.ts"]);
   });
 
 });
@@ -311,6 +323,36 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     // rule leases, minted from their users rows; and the lease's log, uids and times only.
     "leasableUids (function)",
     "recordLeases (function)",
+    // Friends (docs/FRIENDS.md). Each takes the acting user's uid and touches only rows of pairs
+    // that include it; linkedFriend is THE cross-user gate (linked, both active, SIGNUPS=invite)
+    // and only src/lib/friends/cross.ts calls it with intent to open the friend's database. The
+    // delivery trio (heldFriendSongs, claimFriendSong, settleFriendSong) is the receiver's own
+    // step; friendSweeps takes no uid and deletes or drops only (friends-cross.test.ts,
+    // friends-queue.test.ts).
+    "EnqueueRefusal (type)",
+    "FRIEND_CAP (const)",
+    "FRIEND_PENDING_TTL_MS (const)",
+    "FRIEND_SEND_LIMITS (const)",
+    "FRIEND_SONG_TTL_MS (const)",
+    "FriendLinkView (type)",
+    "FriendsView (type)",
+    "ReceivedSong (type)",
+    "RedeemResult (type)",
+    "SentSong (type)",
+    "acceptFriend (function)",
+    "claimFriendSong (function)",
+    "enqueueFriendSong (function)",
+    "friendSweeps (function)",
+    "heldFriendSongs (function)",
+    "linkedFriend (function)",
+    "linkedFriends (function)",
+    "readFriendsView (function)",
+    "redeemFriendCode (function)",
+    "removeFriend (function)",
+    "setDoNotDisturb (function)",
+    "setFriendCode (function)",
+    "settleFriendSong (function)",
+    "stampFriendRead (function)",
   ];
 
   it("lists every export", () => {

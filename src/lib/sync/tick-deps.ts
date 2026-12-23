@@ -10,6 +10,7 @@ import { recordRecentPlays } from "@/lib/sync/history";
 import { LIBRARY_SCAN_PACE_MS, leasedSyncLibrary, takeScanLease } from "@/lib/sync/library";
 import type { StepStore } from "@/lib/sync/step";
 import { standbyQueue } from "@/lib/sync/handoff";
+import { deliverHeld } from "@/lib/friends/deliver";
 import { appQueue, PHASE3_TICK, type TickDeps } from "@/lib/sync/tick";
 import { rollbackOn } from "@/lib/token-move";
 import { tokensFromBlob } from "@/lib/token-store-app";
@@ -59,6 +60,7 @@ export function liveTickDeps(dailyChores: TickDeps["dailyChores"] = async () => 
     countTick: meterTickCounts,
     dailyChores,
     budgetMode: currentMode,
+    deliverHeld,
     config: { ...PHASE3_TICK, signups: signupsMode() },
   };
 }

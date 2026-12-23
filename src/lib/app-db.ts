@@ -20,7 +20,7 @@ import { quotaDay } from "@/lib/brake";
 import { DELETION_HOLD_PREFIX, DELETION_SQL, type ExecResult as DeletionExecResult, type Stmt as DeletionStmt } from "@/lib/deletion";
 import { confirmedDeadGrant, GRANT_WIDE_HOLD_MS, type GrantVerdict } from "@/lib/grant-policy";
 import type { AppHealth } from "@/lib/health";
-import { mintUid, newUid, signupsMode, type IdentityRow, type Uid } from "@/lib/identity";
+import { isUidShape, mintUid, newUid, signupsMode, type IdentityRow, type Uid } from "@/lib/identity";
 import { isRequestState, nextRequestState, OPEN_WAITING, type RequestAction, type RequestStatus } from "@/lib/request-states";
 import { makeStoreFetch, type FetchLike } from "@/lib/store-fetch";
 import { TERMS_VERSION } from "@/lib/terms";
@@ -1481,4 +1481,396 @@ export async function grantFailuresSince(since: number): Promise<{ users: number
     args: { since },
   });
   return { users: Number(r.rows[0].n), admin: Number(r.rows[0].admin) === 1 };
+}
+
+// ── friends (docs/FRIENDS.md) ─────────────────────────────────────────────────────────────
+// Every statement takes the acting user's uid (the gate's) and, where it names another person, is
+// written so that a row that does not include the actor changes nothing. Each move of the consent
+// rule (src/lib/friends/links.ts linkStep) is one statement whose WHERE clause is that rule.
+
+/** At most this many rows (pending or linked) per person. */
+export const FRIEND_CAP = 5;
+/** A pending row this old is swept (FRIENDS.md §2). */
+export const FRIEND_PENDING_TTL_MS = 14 * 86_400_000;
+/** A held song this old is dropped, and a final row this old deleted (§6 step 4). */
+export const FRIEND_SONG_TTL_MS = 7 * 86_400_000;
+/** A song stuck in `sending` this long was cut off between the claim and Spotify's answer. */
+const FRIEND_SENDING_STALE_MS = 10 * 60_000;
+/** The send limits (§6 step 1). */
+export const FRIEND_SEND_LIMITS = { perHour: 10, perDay: 30, heldPerReceiver: 20, attempts: 5 } as const;
+
+const pairOf = (a: string, b: string) => (a < b ? { lo: a, hi: b } : { lo: b, hi: a });
+const ACTIVE = (uid: string) => `EXISTS (SELECT 1 FROM users WHERE uid = ${uid} AND status = 'active')`;
+// The pair (from the queue row's own columns) is linked and both are active.
+const QUEUE_ROW_LIVE = `EXISTS (SELECT 1 FROM friend_links l
+    WHERE l.lo_uid = min(friend_queue.from_uid, friend_queue.to_uid) AND l.hi_uid = max(friend_queue.from_uid, friend_queue.to_uid)
+      AND l.state = 'linked')
+  AND ${ACTIVE("friend_queue.from_uid")} AND ${ACTIVE("friend_queue.to_uid")}
+  AND NOT EXISTS (SELECT 1 FROM friend_prefs p WHERE p.uid = friend_queue.to_uid AND p.dnd = 1)`;
+
+/** Make (or replace) `uid`'s code: its keyed hash, the name they typed, its expiry. Only for an
+ *  active user. */
+export async function setFriendCode(uid: Uid, codeHash: string, name: string, expiresAt: number): Promise<boolean> {
+  const rs = await (await appClient()).batch(
+    [
+      { sql: "DELETE FROM friend_codes WHERE uid = :uid", args: { uid } },
+      {
+        sql: `INSERT INTO friend_codes (code_hash, uid, name, expires_at)
+              SELECT :hash, :uid, :name, :exp WHERE ${ACTIVE(":uid")}`,
+        args: { hash: codeHash, uid, name, exp: expiresAt },
+      },
+    ],
+    "write",
+  );
+  return rs[1].rowsAffected === 1;
+}
+
+export type RedeemResult = { ok: true; other: string } | { ok: false; why: "refused" | "my-cap" };
+
+/** `me` enters a code (FRIENDS.md §2): one pending row with `me` as the asker, and the code gone, in
+ *  one transaction; anything else changes nothing. Every refusal about the code's maker is the one
+ *  answer "refused", so a stranger learns nothing about them. */
+export async function redeemFriendCode(me: Uid, codeHash: string, name: string, checkNo: string, now: number): Promise<RedeemResult> {
+  const c = await appClient();
+  const mine = await c.execute({
+    sql: "SELECT count(*) AS n FROM friend_links WHERE lo_uid = :me OR hi_uid = :me",
+    args: { me },
+  });
+  if (Number(mine.rows[0].n) >= FRIEND_CAP) return { ok: false, why: "my-cap" };
+  const rs = await c.batch(
+    [
+      {
+        sql: `INSERT INTO friend_links (lo_uid, hi_uid, state, asker, lo_name, hi_name, check_no, created_at, state_at)
+              SELECT min(c.uid, :me), max(c.uid, :me), 'pending', :me,
+                     CASE WHEN c.uid < :me THEN c.name ELSE :name END,
+                     CASE WHEN c.uid < :me THEN :name ELSE c.name END,
+                     :check, :now, :now
+              FROM friend_codes c
+              WHERE c.code_hash = :hash AND c.expires_at > :now AND c.uid <> :me
+                AND ${ACTIVE("c.uid")} AND ${ACTIVE(":me")}
+                AND (SELECT count(*) FROM friend_links WHERE lo_uid = c.uid OR hi_uid = c.uid) < :cap
+                AND (SELECT count(*) FROM friend_links WHERE lo_uid = :me OR hi_uid = :me) < :cap
+              ON CONFLICT (lo_uid, hi_uid) DO NOTHING`,
+        args: { me, name, check: checkNo, now, hash: codeHash, cap: FRIEND_CAP },
+      },
+      {
+        sql: `SELECT c.uid FROM friend_codes c
+              WHERE c.code_hash = :hash AND EXISTS (SELECT 1 FROM friend_links l
+                WHERE l.lo_uid = min(c.uid, :me) AND l.hi_uid = max(c.uid, :me)
+                  AND l.asker = :me AND l.state = 'pending' AND l.created_at = :now)`,
+        args: { hash: codeHash, me, now },
+      },
+      {
+        sql: `DELETE FROM friend_codes WHERE code_hash = :hash AND EXISTS (SELECT 1 FROM friend_links l
+                WHERE l.lo_uid = min(friend_codes.uid, :me) AND l.hi_uid = max(friend_codes.uid, :me)
+                  AND l.asker = :me AND l.state = 'pending' AND l.created_at = :now)`,
+        args: { hash: codeHash, me, now },
+      },
+    ],
+    "write",
+  );
+  const other = rs[1].rows[0]?.uid;
+  return rs[0].rowsAffected === 1 && other != null ? { ok: true, other: String(other) } : { ok: false, why: "refused" };
+}
+
+/** The one who did not ask accepts a pending row; both must be active. */
+export async function acceptFriend(me: Uid, other: string, now: number): Promise<boolean> {
+  if (!isUidShape(other) || other === me) return false;
+  const { lo, hi } = pairOf(me, other);
+  const r = await one({
+    sql: `UPDATE friend_links SET state = 'linked', state_at = :now
+          WHERE lo_uid = :lo AND hi_uid = :hi AND state = 'pending' AND asker <> :me
+            AND ${ACTIVE(":lo")} AND ${ACTIVE(":hi")}`,
+    args: { now, lo, hi, me },
+  });
+  return r.rowsAffected === 1;
+}
+
+/** Decline, cancel or unlink: `me`'s pair with `other` goes, with every song queued between them. */
+export async function removeFriend(me: Uid, other: string): Promise<boolean> {
+  if (!isUidShape(other) || other === me) return false;
+  const { lo, hi } = pairOf(me, other);
+  const rs = await (await appClient()).batch(
+    [
+      { sql: "DELETE FROM friend_links WHERE lo_uid = :lo AND hi_uid = :hi", args: { lo, hi } },
+      {
+        sql: "DELETE FROM friend_queue WHERE (from_uid = :me AND to_uid = :other) OR (from_uid = :other AND to_uid = :me)",
+        args: { me, other },
+      },
+    ],
+    "write",
+  );
+  return rs[0].rowsAffected === 1;
+}
+
+/** Do not disturb on or off; on drops every song held for `me`, which their senders see. */
+export async function setDoNotDisturb(me: Uid, on: boolean, now: number): Promise<void> {
+  const stmts: InStatement[] = [
+    {
+      sql: "INSERT INTO friend_prefs (uid, dnd) VALUES (:uid, :dnd) ON CONFLICT (uid) DO UPDATE SET dnd = excluded.dnd",
+      args: { uid: me, dnd: on ? 1 : 0 },
+    },
+  ];
+  if (on) {
+    stmts.push({
+      sql: "UPDATE friend_queue SET status = 'dropped', reason = 'dnd', status_at = :now WHERE to_uid = :uid AND status = 'held'",
+      args: { now, uid: me },
+    });
+  }
+  await (await appClient()).batch(stmts, "write");
+}
+
+export type FriendLinkView = {
+  other: string;
+  state: "pending" | "linked";
+  askedByMe: boolean;
+  otherName: string;
+  myName: string;
+  checkNo: string;
+  /** False while the friend's account is not active (disabled, reconnecting, leaving). */
+  otherActive: boolean;
+  /** When the friend last compared against my library or playlists; null if never. */
+  theyReadAt: number | null;
+};
+/** A song I sent, as the sender may see it (FRIENDS.md §6): sent, or not delivered and why. Never
+ *  whether or when it reached the queue. */
+export type SentSong = { id: string; to: string; title: string; artist: string; at: number; state: "sent" | "not-delivered"; reason: string | null };
+/** A song sent to me, in full. */
+export type ReceivedSong = { id: string; from: string; title: string; artist: string; uri: string; at: number; status: string; reason: string | null; statusAt: number };
+export type FriendsView = {
+  code: { name: string; expiresAt: number } | null;
+  dnd: boolean;
+  links: FriendLinkView[];
+  sent: SentSong[];
+  received: ReceivedSong[];
+};
+
+/** Everything the Friends page shows `me`: their own code, DND, their pairs, the songs they sent and
+ *  the songs sent to them. Rows of pairs `me` is not in are never read. */
+export async function readFriendsView(me: Uid, now: number): Promise<FriendsView> {
+  const rs = await (await appClient()).batch(
+    [
+      { sql: "SELECT name, expires_at FROM friend_codes WHERE uid = :me AND expires_at > :now", args: { me, now } },
+      { sql: "SELECT dnd FROM friend_prefs WHERE uid = :me", args: { me } },
+      {
+        sql: `SELECT l.*, (SELECT status FROM users WHERE uid = CASE WHEN l.lo_uid = :me THEN l.hi_uid ELSE l.lo_uid END) AS other_status
+              FROM friend_links l WHERE l.lo_uid = :me OR l.hi_uid = :me ORDER BY l.created_at`,
+        args: { me },
+      },
+      {
+        sql: `SELECT id, to_uid, title, artist, status, reason, created_at FROM friend_queue
+              WHERE from_uid = :me ORDER BY created_at DESC LIMIT 30`,
+        args: { me },
+      },
+      {
+        sql: `SELECT id, from_uid, title, artist, uri, status, reason, created_at, status_at FROM friend_queue
+              WHERE to_uid = :me ORDER BY created_at DESC LIMIT 30`,
+        args: { me },
+      },
+    ],
+    "read",
+  );
+  const [code, prefs, links, sent, received] = rs;
+  return {
+    code: code.rows[0] ? { name: String(code.rows[0].name), expiresAt: Number(code.rows[0].expires_at) } : null,
+    dnd: Number(prefs.rows[0]?.dnd ?? 0) === 1,
+    links: links.rows.map((l) => {
+      const iAmLo = String(l.lo_uid) === me;
+      return {
+        other: String(iAmLo ? l.hi_uid : l.lo_uid),
+        state: String(l.state) === "linked" ? "linked" : "pending",
+        askedByMe: String(l.asker) === me,
+        otherName: String(iAmLo ? l.hi_name : l.lo_name),
+        myName: String(iAmLo ? l.lo_name : l.hi_name),
+        checkNo: String(l.check_no),
+        otherActive: String(l.other_status) === "active",
+        theyReadAt: num(iAmLo ? l.hi_read_at : l.lo_read_at),
+      };
+    }),
+    sent: sent.rows.map((s) => {
+      const final = ["refused", "dropped"].includes(String(s.status));
+      return {
+        id: String(s.id),
+        to: String(s.to_uid),
+        title: String(s.title),
+        artist: String(s.artist),
+        at: Number(s.created_at),
+        state: final ? "not-delivered" : "sent",
+        reason: final && s.reason != null ? String(s.reason) : null,
+      };
+    }),
+    received: received.rows.map((s) => ({
+      id: String(s.id),
+      from: String(s.from_uid),
+      title: String(s.title),
+      artist: String(s.artist),
+      uri: String(s.uri),
+      at: Number(s.created_at),
+      status: String(s.status),
+      reason: s.reason == null ? null : String(s.reason),
+      statusAt: Number(s.status_at),
+    })),
+  };
+}
+
+/** THE cross-user gate (FRIENDS.md §4): `other`, minted, with the database their row names and the
+ *  name they gave me, only while the pair is linked, both are active and sign-ups are open
+ *  (SIGNUPS=invite). Null for anything else, before any read of `other`. */
+export async function linkedFriend(me: Uid, other: unknown): Promise<{ uid: Uid; dbName: string; name: string } | null> {
+  if (signupsMode() !== "invite" || !isUidShape(other) || other === me) return null;
+  const { lo, hi } = pairOf(me, other);
+  const r = await one({
+    sql: `SELECT u.uid, u.db_name, CASE WHEN l.lo_uid = :me THEN l.hi_name ELSE l.lo_name END AS name
+          FROM friend_links l JOIN users u ON u.uid = :other
+          WHERE l.lo_uid = :lo AND l.hi_uid = :hi AND l.state = 'linked'
+            AND u.status = 'active' AND ${ACTIVE(":me")}`,
+    args: { me, other, lo, hi },
+  });
+  const x = r.rows[0];
+  return x ? { uid: mintUid(String(x.uid)), dbName: String(x.db_name), name: String(x.name) } : null;
+}
+
+/** `me`'s linked, active friends, for the track menu. */
+export async function linkedFriends(me: Uid): Promise<{ uid: string; name: string }[]> {
+  if (signupsMode() !== "invite") return [];
+  const r = await one({
+    sql: `SELECT CASE WHEN l.lo_uid = :me THEN l.hi_uid ELSE l.lo_uid END AS other,
+                 CASE WHEN l.lo_uid = :me THEN l.hi_name ELSE l.lo_name END AS name
+          FROM friend_links l JOIN users u ON u.uid = CASE WHEN l.lo_uid = :me THEN l.hi_uid ELSE l.lo_uid END
+          WHERE (l.lo_uid = :me OR l.hi_uid = :me) AND l.state = 'linked' AND u.status = 'active'
+          ORDER BY name`,
+    args: { me },
+  });
+  return r.rows.map((x) => ({ uid: String(x.other), name: String(x.name) }));
+}
+
+/** When `me` last read `other`'s data, shown to `other` (the audit its owner can read). */
+export async function stampFriendRead(me: Uid, other: Uid, now: number): Promise<void> {
+  const { lo, hi } = pairOf(me, other);
+  await one({
+    sql: `UPDATE friend_links SET lo_read_at = CASE WHEN lo_uid = :me THEN :now ELSE lo_read_at END,
+                                  hi_read_at = CASE WHEN hi_uid = :me THEN :now ELSE hi_read_at END
+          WHERE lo_uid = :lo AND hi_uid = :hi AND state = 'linked'`,
+    args: { me, now, lo, hi },
+  });
+}
+
+export type EnqueueRefusal = "not-linked" | "dnd" | "limit" | "held-cap";
+
+/** A song `me` sends to `to`, held (FRIENDS.md §6 step 1): one insert whose WHERE clause is the
+ *  link, both users' status, DND and the limits; when it inserts nothing, one read says why. */
+export async function enqueueFriendSong(
+  me: Uid,
+  to: Uid,
+  song: { id: string; uri: string; title: string; artist: string },
+  now: number,
+): Promise<{ ok: true } | { ok: false; why: EnqueueRefusal }> {
+  const { lo, hi } = pairOf(me, to);
+  const L = FRIEND_SEND_LIMITS;
+  const linked = `EXISTS (SELECT 1 FROM friend_links WHERE lo_uid = :lo AND hi_uid = :hi AND state = 'linked')
+    AND ${ACTIVE(":me")} AND ${ACTIVE(":to")}`;
+  const c = await appClient();
+  const ins = await c.execute({
+    sql: `INSERT INTO friend_queue (id, from_uid, to_uid, uri, title, artist, status, reason, attempts, created_at, status_at)
+          SELECT :id, :me, :to, :uri, :title, :artist, 'held', NULL, 0, :now, :now
+          WHERE ${linked}
+            AND NOT EXISTS (SELECT 1 FROM friend_prefs WHERE uid = :to AND dnd = 1)
+            AND (SELECT count(*) FROM friend_queue WHERE from_uid = :me AND created_at > :hour) < :perHour
+            AND (SELECT count(*) FROM friend_queue WHERE from_uid = :me AND created_at > :day) < :perDay
+            AND (SELECT count(*) FROM friend_queue WHERE to_uid = :to AND status = 'held') < :held`,
+    args: {
+      id: song.id, me, to, uri: song.uri, title: song.title, artist: song.artist, now, lo, hi,
+      hour: now - 3_600_000, perHour: L.perHour, day: now - 86_400_000, perDay: L.perDay, held: L.heldPerReceiver,
+    },
+  });
+  if (ins.rowsAffected === 1) return { ok: true };
+  const why = await c.execute({
+    sql: `SELECT (${linked}) AS linked,
+                 EXISTS (SELECT 1 FROM friend_prefs WHERE uid = :to AND dnd = 1) AS dnd,
+                 (SELECT count(*) FROM friend_queue WHERE from_uid = :me AND created_at > :hour) AS hour_n,
+                 (SELECT count(*) FROM friend_queue WHERE from_uid = :me AND created_at > :day) AS day_n`,
+    args: { lo, hi, me, to, hour: now - 3_600_000, day: now - 86_400_000 },
+  });
+  const w = why.rows[0];
+  if (!Number(w.linked)) return { ok: false, why: "not-linked" };
+  if (Number(w.dnd)) return { ok: false, why: "dnd" };
+  if (Number(w.hour_n) >= L.perHour || Number(w.day_n) >= L.perDay) return { ok: false, why: "limit" };
+  return { ok: false, why: "held-cap" };
+}
+
+/** The oldest songs held for `uid` (their own step's delivery reads these; the claim re-checks). */
+export async function heldFriendSongs(uid: Uid, limit: number): Promise<{ id: string; uri: string }[]> {
+  const r = await one({
+    sql: "SELECT id, uri FROM friend_queue WHERE to_uid = :uid AND status = 'held' ORDER BY created_at LIMIT :n",
+    args: { uid, n: limit },
+  });
+  return r.rows.map((x) => ({ id: String(x.id), uri: String(x.uri) }));
+}
+
+/** Claim one held song for sending (§6 step 2), only while its pair is linked, both are active and
+ *  the receiver's DND is off, and only if `to` is its receiver. False: send nothing. */
+export async function claimFriendSong(id: string, to: Uid, now: number): Promise<boolean> {
+  const r = await one({
+    sql: `UPDATE friend_queue SET status = 'sending', status_at = :now
+          WHERE id = :id AND to_uid = :to AND status = 'held' AND ${QUEUE_ROW_LIVE}`,
+    args: { now, id, to },
+  });
+  return r.rowsAffected === 1;
+}
+
+/** What Spotify answered for a claimed song. `retry`: back to held with one more attempt, dropped
+ *  as failed at the last. */
+export async function settleFriendSong(
+  id: string,
+  outcome: "delivered" | "retry" | "premium" | "failed",
+  now: number,
+): Promise<void> {
+  if (outcome === "retry") {
+    await one({
+      sql: `UPDATE friend_queue SET attempts = attempts + 1, status_at = :now,
+              status = CASE WHEN attempts + 1 >= :max THEN 'dropped' ELSE 'held' END,
+              reason = CASE WHEN attempts + 1 >= :max THEN 'failed' ELSE NULL END
+            WHERE id = :id AND status = 'sending'`,
+      args: { now, max: FRIEND_SEND_LIMITS.attempts, id },
+    });
+    return;
+  }
+  await one({
+    sql: "UPDATE friend_queue SET status = :status, reason = :reason, status_at = :now WHERE id = :id AND status = 'sending'",
+    args: {
+      status: outcome === "delivered" ? "delivered" : outcome === "premium" ? "refused" : "dropped",
+      reason: outcome === "delivered" ? null : outcome,
+      now,
+      id,
+    },
+  });
+}
+
+/** The daily chores' friend sweeps (FRIENDS.md §2, §6, §7). Counts per sweep. */
+export async function friendSweeps(now: number): Promise<Record<string, number>> {
+  const names = ["codes", "pending", "expired", "stuck", "finalRows", "orphanLinks", "orphanCodes", "orphanPrefs", "orphanSongs"];
+  const rs = await (await appClient()).batch(
+    [
+      { sql: "DELETE FROM friend_codes WHERE expires_at <= :now", args: { now } },
+      { sql: "DELETE FROM friend_links WHERE state = 'pending' AND created_at <= :before", args: { before: now - FRIEND_PENDING_TTL_MS } },
+      {
+        sql: "UPDATE friend_queue SET status = 'dropped', reason = 'expired', status_at = :now WHERE status = 'held' AND created_at <= :before",
+        args: { now, before: now - FRIEND_SONG_TTL_MS },
+      },
+      {
+        sql: "UPDATE friend_queue SET status = 'dropped', reason = 'failed', status_at = :now WHERE status = 'sending' AND status_at <= :before",
+        args: { now, before: now - FRIEND_SENDING_STALE_MS },
+      },
+      {
+        sql: "DELETE FROM friend_queue WHERE status IN ('delivered', 'refused', 'dropped') AND status_at <= :before",
+        args: { before: now - FRIEND_SONG_TTL_MS },
+      },
+      "DELETE FROM friend_links WHERE lo_uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted') OR hi_uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted')",
+      "DELETE FROM friend_codes WHERE uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted')",
+      "DELETE FROM friend_prefs WHERE uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted')",
+      "DELETE FROM friend_queue WHERE from_uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted') OR to_uid NOT IN (SELECT uid FROM users WHERE status <> 'deleted')",
+    ],
+    "write",
+  );
+  return Object.fromEntries(names.map((n, i) => [n, rs[i].rowsAffected]));
 }
