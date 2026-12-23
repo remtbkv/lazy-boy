@@ -40,6 +40,17 @@ the same in both.
   `<input>`s (Base UI's controlled inputs do not work here, GOTCHAS.md); and Home's dock sheets
   are their own `role="dialog"` surface (`dock.tsx`, den.css "The dock's motion"), not a shadcn
   Dialog. A new control matches the controls beside it.
+- **Tap targets are at least 44px** on a phone (iOS's guideline too), and what hover reveals on
+  desktop stays reachable on touch. docs/design/AUDIT_v2.md F2 lists the phone controls still
+  under it.
+- **No chip-pills:** no rows of rounded pill buttons (evenly spaced icon+label chips) that wrap
+  into ragged rows on a phone.
+- **No uniform gray cards.** The app should read as designed, not as the default dark-shadcn
+  look: "uniform gray cards, evenly spaced icon+label chips, one font at one weight,
+  decoration-free sameness".
+- These three rules come from the July 2026 /draft brief (mission 1, mission 2 and Rem's
+  standing taste), moved here when docs/DRAFT_BRIEF.md was deleted (70525-1, Dec 2026); the
+  design audits in docs/design/ cite them.
 - **Selection vs hover (cards):** a selected card gets a subtle fill (`bg-white/[0.05]`) and a
   bamboo-tinted border; hover changes the border only (`color-mix` of border and
   muted-foreground), no fill (day strip, all-time card: `home/day-cards.tsx`). **Rows** follow

@@ -84,7 +84,7 @@ data ("Fork 34.9k", "Star 143k"); Spotify's outlined pills are filters of the li
 glyphs are a developer's vocabulary (`GitMerge` for Merge, `Diff` for Subtract, `Eraser` for Clean). Rem's verdict on
 CoachNow's feed, "this looks like pretty AI", came as he pointed at "that lightning thing in the top right", a glyph
 whose meaning (pending uploads) it does not signal (obs/v2 §2.12), and the July brief names "evenly spaced icon+label
-chips" as the default dark-shadcn look (`docs/DRAFT_BRIEF.md`). On a phone the row scrolls and Merge is cut mid-word
+chips" as the default dark-shadcn look (`docs/DRAFT_BRIEF.md`, now `docs/CONVENTIONS.md`). On a phone the row scrolls and Merge is cut mid-word
 at the edge, Subtract off screen. Where these actions could live instead: §6.
 
 ### 1.3 Boxes inside a box, rounder than anything in the references
@@ -289,7 +289,7 @@ standing as an AI tell changed; "dropped" means a reference does the same thing 
 | §1.6 | Copy that is a draft | Reframed | Vercel's notice and empty-state copy; Rem's Heja verdict | Hand-made, not generated; the error page is stock and moves up (1.5) |
 | §1.7 | Motion without a system (~20 durations vs 6) | Reframed | Spotify's own CSS carries more values than its six tokens (300, 100, 200, 500, 150 commonest across 84 sheets) | Count dropped; F12's jump and F13's panel origin stand |
 | F1 | Translucent header and pill, glows | Reframed | as §1.5 | Rule breach, his call; shadow-2xl is a default |
-| F2 | Phone controls under 44px | Kept | GitHub's and Vercel's phone buttons are 32–36px too | Rem's 44px rule (DRAFT_BRIEF) and iOS's; not a look issue |
+| F2 | Phone controls under 44px | Kept | GitHub's and Vercel's phone buttons are 32–36px too | Rem's 44px rule (DRAFT_BRIEF, now CONVENTIONS.md) and iOS's; not a look issue |
 | F3 | Now-playing chip is a label | Kept | Spotify's mini player is a control | Product gap |
 | F4 | Account menu: name and Log out | Kept, ruled | Settled by Rem's ruling, not by a reference | Rem ruled Log out + Disconnect; logging out stops capture and says so |
 | F5 | Two token files | Dropped | Vercel's lines come out as five near-identical greys (translucent white on two surfaces) | Invisible; hygiene only |

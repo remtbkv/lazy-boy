@@ -16,7 +16,7 @@ this audit are in `audit/renders/`. Every point names the capture that shows it.
 
 **The bar it is judged against.** Rem's own recorded rules (the memory files `lazyboy-draft-redesign.md`,
 `spotify-ui-taste.md`, `spotify-minimal-green-aesthetic.md`, `lazyboy-panda-brand.md`,
-`rem-design-taste-and-mindset.md`; `docs/DRAFT_BRIEF.md`, `docs/CONVENTIONS.md`), DiveLoop's design study
+`rem-design-taste-and-mindset.md`; `docs/DRAFT_BRIEF.md` (deleted Dec 2026; its rules moved to `docs/CONVENTIONS.md`), `docs/CONVENTIONS.md`), DiveLoop's design study
 (`mobile/design-study/SYNTHESIS.md` and its 8-question test, `README.md`, `APP_AUDIT.md`, `mobile/DESIGN_CARD.md`,
 `web/docs/DESIGN_RULES.md`) for the mechanisms, and the measured registers of Spotify, ChatGPT, Apple Music and
 Last.fm.
@@ -139,7 +139,7 @@ header; Rem's rules: "no backdrop-blur / translucent chrome, no ambient gradient
 anything, its floating player. Direction: opaque bars, one shadow at most. Drift.
 
 **F2 · The phone bar is all undersized controls.** Measured hit areas on a 390px phone: nav links 32px tall, the
-avatar 27×27, the now-playing art 39×39, the mark 31×31. `docs/DRAFT_BRIEF.md` mission 1 sets tap targets at ≥44px.
+avatar 27×27, the now-playing art 39×39, the mark 31×31. `docs/DRAFT_BRIEF.md` mission 1 (now `docs/CONVENTIONS.md`) sets tap targets at ≥44px.
 (`audit/measured/extra.json`; `captures/066_…`) Direction: 44px boxes around the same glyphs. Drift.
 
 **F3 · The now-playing chip is a label, not a door.** Desktop: a small cover, title 12px, artist 11px, a 2px progress
@@ -167,14 +167,14 @@ first; check that ink and size rank it first". His call (§9, C1).
 on the phone), 1px border, card fill, a lucide icon on each at stroke 1.9 (the other icons on Home draw at 2). The
 icons are a developer's vocabulary: `GitMerge` for Merge, `Diff` for Subtract, `Eraser` for Clean. The redesign's own
 brief names this exact pattern as the generated look: "uniform gray cards, evenly spaced icon+label chips"
-(`docs/DRAFT_BRIEF.md`, mission 2). On the phone the row scrolls, so Merge is cut at the edge and Subtract is off
+(`docs/DRAFT_BRIEF.md`, mission 2, now `docs/CONVENTIONS.md`). On the phone the row scrolls, so Merge is cut at the edge and Subtract is off
 screen. (`captures/021_home_dock-button-hover_desktop-chromium.png`, `066_…`) Direction: see §6 for where these live;
 the pill shape itself is C2. Drift (icons, chip row) and his call (pill shape).
 
 **F8 · A framed tray of framed cards.** The day strip is a bordered, faintly tinted tray holding bordered cards, with
 All time as one more bordered card outside it. Desktop cards are 143×106 with label 14/600, number 20/600, unit 12px,
 radius 16.8px; on the phone 104×78 with the unit and time at 10.2px. Rem's taste memo: "no little info things in boxes
-… a border must earn its place" (`rem-design-taste-and-mindset.md`); DRAFT_BRIEF's "uniform gray cards".
+… a border must earn its place" (`rem-design-taste-and-mindset.md`); DRAFT_BRIEF's "uniform gray cards" (now `docs/CONVENTIONS.md`).
 (`captures/003_…`, `067_…`) Direction: separate cards by surface step, not by line, or drop the tray's frame. Drift.
 
 **F9 · Three anatomies for one object, a song, and a fourth in a panel.** Measured on desktop: the day row is 59px,
@@ -479,7 +479,7 @@ The reasons, failures and partials only:
   skeleton moves every band (F16); zero listening reads "<1m". 8: next to Playlists, a different header, row and
   radius.
 - **Playlists.** 1: 12px tiles, a radius shared only with the playlist table's frame. 3: a border on all 26 tiles. 4: covers bleed through the header
-  (F23). 5: "songs" here, "tracks" one tap later. 8: "uniform gray cards", DRAFT_BRIEF's own definition of generated;
+  (F23). 5: "songs" here, "tracks" one tap later. 8: "uniform gray cards", DRAFT_BRIEF's own definition of generated (now `docs/CONVENTIONS.md`);
   10.2–11.9px text on the phone.
 - **A playlist.** 1: 30px/700 title, 4px art, a 10px pill badge — each found only here. 3: a bordered table frame
   and caps header. 4: a third header species, a 28px back pill on the phone. 5: "tracks"; the owner's id for a
@@ -517,7 +517,7 @@ order I'd fix them, by what shows most:
   subline repeating Today's numbers), and its lines are his. Against it: the attention plan, a friend's first visit,
   and his own Oct 14 verdict. Measured cost in §5.
 - **C2, pills.** Three written rules say no pills — "avoid pill-shaped containers (rounded-full chips)"
-  (`spotify-ui-taste.md`), "no chip-pills" (`docs/DRAFT_BRIEF.md`), "bordered … rounded-lg … still not pills"
+  (`spotify-ui-taste.md`), "no chip-pills" (`docs/DRAFT_BRIEF.md`, now `docs/CONVENTIONS.md`), "bordered … rounded-lg … still not pills"
   (`lazyboy-draft-redesign.md`; the July 4 draft had `rounded-lg`) — but the dock became pills before the July 13
   port, which Rem shipped as "the draft, exactly", and the references he now holds up are pill-heavy: Spotify's
   every button and filter chip, ChatGPT's every button. Today pills are the dock, the search, the Songs/Artists
