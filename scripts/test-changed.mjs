@@ -214,8 +214,8 @@ export function changedSince(base) {
   return { mergeBase: mb, files: [...files].sort() };
 }
 
-function run(cmd, env = {}) {
-  console.log(`\n$ ${cmd.join(" ")}`);
+function run(cmd, env = {}, shown = cmd.join(" ")) {
+  console.log(`\n$ ${shown}`);
   const r = spawnSync(cmd[0], cmd.slice(1), { cwd: ROOT, stdio: "inherit", env: { ...process.env, ...env } });
   return r.status === 0;
 }
@@ -227,8 +227,10 @@ function main(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--base") base = argv[++i];
     else if (argv[i] === "--list") list = true;
-    else if (argv[i] === "--") extra.push(...argv.slice(i + 1)), (i = argv.length);
-    else extra.push(argv[i]);
+    else if (argv[i] === "--") {
+      extra.push(...argv.slice(i + 1));
+      break;
+    } else extra.push(argv[i]);
   }
   const { mergeBase, files } = changedSince(base);
   const sel = selectTests(files);
@@ -242,7 +244,8 @@ function main(argv) {
 
   let ok = run(["npx", "tsc", "--noEmit", "-p", "tsconfig.tests.json"]);
   if (sel.vitest.length) {
-    ok = run(["npx", "vitest", "run", ...extra, ...sel.vitest.map((v) => path.join(ROOT, v.file))]) && ok;
+    const files = sel.vitest.map((v) => path.join(ROOT, v.file));
+    ok = run(["npx", "vitest", "run", ...extra, ...files], {}, `npx vitest run ${extra.join(" ")} <the ${files.length} files above>`) && ok;
   }
   for (const t of sel.tail) ok = run(t.cmd, { PYTHONDONTWRITEBYTECODE: "1" }) && ok;
   console.log(ok ? "\ntest:changed passed (npm test is still the gate before a merge)" : "\ntest:changed FAILED");
