@@ -99,11 +99,14 @@ export async function friendDiffUris(
   return { ok: true, name: r.name, uris: all.slice(0, LIST_CAP).map((t) => t.uri), total: all.length };
 }
 
+export type PickPlaylist = { id: string; name: string; trackCount: number };
+export type FriendPlaylists = { name: string; theirs: PickPlaylist[]; mine: PickPlaylist[] };
+
 /** The friend's owned playlists (names and counts), and mine, for the playlist picker. */
 export async function friendPlaylists(
   me: Uid,
   other: unknown,
-): Promise<Answer<{ name: string; theirs: { id: string; name: string; trackCount: number }[]; mine: { id: string; name: string; trackCount: number }[] }>> {
+): Promise<Answer<FriendPlaylists>> {
   const f = await linkedFriend(me, other);
   if (!f) return { ok: false, error: NOT_LINKED };
   let mine;
