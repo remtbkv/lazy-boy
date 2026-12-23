@@ -37,10 +37,6 @@ the same in both.
   muted-foreground), no fill (day strip, all-time card: `home/day-cards.tsx`). **Rows** follow
   den.css's `.den-rowstate`: a 7% white wash on hover, 16% while selected (Rem, 2026-08-16),
   so the row a context menu acts on stays marked.
-- **Counts animate, they don't jolt.** Numbers that update live (plays, listened time on the
-  day + all-time cards) roll from the old value to the new via `AnimatedNumber` (ease-out,
-  reduced-motion aware, no count-up on first paint). Use it for any number that changes under
-  the user.
 - **Motion comes from the press.** A surface an action opens (Home's dock: the action sheet,
   the Save-queue bubble, the "Tidying up…" pill) grows out of the control that was pressed and
   shrinks back into it, on transform and opacity only, with one duration and easing
