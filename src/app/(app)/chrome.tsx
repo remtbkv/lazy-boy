@@ -22,6 +22,7 @@ import { choose, commit, IDLE, press, tabOf, type TabNav } from "@/lib/tab-nav";
 import { clearStored, idbKV } from "@/lib/search-cache";
 import { clearThisBrowser, markLeaving, userStorageName } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
+import { appPath } from "@/lib/app-path";
 
 // App chrome: ONE top bar, both sizes (the mobile bottom tab bar is gone — two bars ate
 // too much of a phone screen; Rem, 2026-08-12). Mark, quiet nav (Home / Playlists /
@@ -55,7 +56,10 @@ function useActiveTab(): TabKey {
 
 export function DenChrome({ name, image }: { name: string; image: string | null }) {
   const active = useActiveTab();
-  const pathname = usePathname();
+  // `/` is Home (next.config's rewrite keeps `/` in the address bar), so it is a tab route, the
+  // Home tab's press there clears the search as on /home, and a choice of /home made on `/` is
+  // not a page left behind.
+  const pathname = appPath(usePathname());
   const { playing } = useNowPlaying();
   const awake = !!playing?.isPlaying;
   const router = useRouter();
@@ -74,13 +78,16 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
   // The page on screen is one the person has left: their choice is still on its way.
   const isLeaving = target !== null && target !== pathname;
 
-  useEffect(() => {
-    TABS.forEach((t) => router.prefetch(t.href));
-  }, [active, router]);
+  // The tabs to prefetch (lane 71782's C5; pending Rem, 71782 For Rem 3). None at mount: the
+  // three full-route prefetches used to land in the first second of every open, each a server
+  // render on the function's one vCPU (Playlists' with four store reads). A tab is prefetched,
+  // in full, once a pointer rests on it, a finger touches it or it takes focus; an arrow key's
+  // move prefetches the new tab's neighbors, so a run of arrow presses waits only on the first.
+  const [wanted, setWanted] = useState<Partial<Record<TabKey, true>>>({});
+  const want = (k: TabKey) => setWanted((w) => (w[k] ? w : { ...w, [k]: true }));
 
-  // ←/→ move between the top tabs. Neighboring routes are prefetched so the switch is
-  // instant. Ignored while typing (search field) or with a dialog/sheet open, and when a
-  // modifier is held (browser shortcuts), so it only fires on a bare arrow press.
+  // ←/→ move between the top tabs. Ignored while typing (search field) or with a dialog/sheet
+  // open, and when a modifier is held (browser shortcuts), so it only fires on a bare arrow press.
   //
   // Each press moves from the tab the LAST press chose, never the committed route: a press while
   // a navigation is still loading used to repeat it or be dropped, and the stale one landed later
@@ -94,7 +101,7 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
       if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
       if (document.querySelector('[role="dialog"]')) return;
       // Off the tabs (/usage) the arrows belong to the page (the ledger's day pager).
-      const at = window.location.pathname;
+      const at = appPath(window.location.pathname);
       if (tabOf(TAB_HREFS, at) < 0) return;
       const { state, go } = press(nav.current, TAB_HREFS, at, e.key === "ArrowRight" ? 1 : -1);
       if (go === null) return;
@@ -104,6 +111,12 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
       // stays where it was scrolled.
       if (go === at) router.replace(at + window.location.search, { scroll: false });
       else router.push(go);
+      const goTab = tabOf(TAB_HREFS, go);
+      setWanted((w) => {
+        const n = { ...w };
+        for (const j of [goTab - 1, goTab + 1]) if (TABS[j]) n[TABS[j].key] = true;
+        return n;
+      });
       // Move DOM focus with the selection. Without this, the tab you clicked keeps
       // browser focus after the route changes — and since the keydown itself is what
       // upgrades the browser's :focus-visible heuristic, its ring reappears on the
@@ -119,10 +132,11 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
       if (!a || a.target || a.hasAttribute("download")) return;
       const url = new URL(a.href);
       if (url.origin !== window.location.origin) return;
-      apply(tabOf(TAB_HREFS, url.pathname) >= 0 ? choose(nav.current, url.pathname) : IDLE);
+      const to = appPath(url.pathname);
+      apply(tabOf(TAB_HREFS, to) >= 0 ? choose(nav.current, to) : IDLE);
     };
     const onPop = () => {
-      const at = window.location.pathname;
+      const at = appPath(window.location.pathname);
       apply(tabOf(TAB_HREFS, at) >= 0 ? choose(nav.current, at) : IDLE);
     };
     window.addEventListener("keydown", onKey);
@@ -207,6 +221,10 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
             a slow breathe while nothing plays, the slight sway while something does. */}
         <Link
           href="/home"
+          prefetch={wanted.home === true}
+          onMouseEnter={() => want("home")}
+          onTouchStart={() => want("home")}
+          onFocus={() => want("home")}
           className="-m-[7px] flex items-center p-[7px] sm:m-0 sm:p-0"
           aria-label="Lazy Boy"
           // The mark is a Home link too, so it clears Home's search for the same reason the
@@ -223,16 +241,20 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
           />
         </Link>
 
-        {/* Nav — quiet text, active = full-strength foreground, no boxes. prefetch(true)
-            pulls the FULL route (a dynamic route's default prefetch stops at its loading
-            boundary), so a tab tap paints from cache instead of waiting out a server
-            render — the Friends page is constant text and still took a round trip. */}
+        {/* Nav — quiet text, active = full-strength foreground, no boxes. prefetch(true),
+            set once the tab is wanted (above), pulls the FULL route (a dynamic route's
+            default prefetch stops at its loading boundary), so a tab tap paints from cache
+            instead of waiting out a server render — the Friends page is constant text and
+            still took a round trip. Until then prefetch(false): no prefetch on sight. */}
         <nav className="flex items-center gap-0.5 sm:gap-1">
           {TABS.map((t) => (
             <Link
               key={t.key}
               href={t.href}
-              prefetch={true}
+              prefetch={wanted[t.key] === true}
+              onMouseEnter={() => want(t.key)}
+              onTouchStart={() => want(t.key)}
+              onFocus={() => want(t.key)}
               ref={(el) => {
                 tabRefs.current[t.key] = el ?? undefined;
               }}

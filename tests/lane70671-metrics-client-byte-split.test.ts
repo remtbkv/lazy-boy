@@ -147,13 +147,14 @@ describe("metrics-client's byte cap sits at the route's 16,384 (lane 70678, 7067
   }
 
   /** The pad that makes the client's own serialized batch exactly `target` bytes, measured from an
-   *  unpadded batch: a dash adds one byte to each of the 50 events, an `extra` character one byte. */
+   *  one-dash batch: a dash adds one byte to each of the 50 events, an `extra` character one byte.
+   *  One dash, not none: a bare `/` is Home and is filed as `/home` (C7, lib/app-path.ts). */
   async function padFor(target: number) {
-    const base = await batch(0, 0);
+    const base = await batch(1, 0);
     expect(base).toHaveLength(1);
     const d = target - bytes(base[0]);
     expect(d).toBeGreaterThan(0);
-    return { pad: Math.floor(d / 50), extra: d % 50 };
+    return { pad: 1 + Math.floor(d / 50), extra: d % 50 };
   }
 
   /** The batch's body before any split: the client's JSON.stringify of the session and all events. */

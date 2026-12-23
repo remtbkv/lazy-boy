@@ -6,7 +6,7 @@
 // non-loopback request, and every store is a throwaway file under the run directory.
 //
 //   node tests/rehearsal/perf-open.mjs --dir <run dir> --out <file.json> [--runs 3] [--port 3140] [--cpu 1,4] [--b <dir>]
-//     [--keyreps N]
+//     [--keyreps N] [--root]
 //
 // Build first (`npm run build`); this script does not. Per CPU rate (CDP Emulation.setCPUThrottlingRate) and run,
 // a fresh browser profile holding only the session cookie, then:
@@ -15,6 +15,8 @@
 //   tabback  from that tab: the header's Playlists link, then its Home link
 //   keys     in the Home search box: "a", "e", then "the night" typed one character at a time; each keystroke
 //            timed from its input event to the frame after the results list shows that query
+//   root     with --root, last: `/` in a new tab of the same profile, the bare-domain open, with the navigation's
+//            redirect count and time (redirectEnd - redirectStart) and the path it ends on
 // Search is ready when the set is in memory: the first `lb:index-idb` (built from the browser's copy) or
 // `lb:history-ready` (the network pair landed) or `lb:index-memo` (a set this tab already built) mark, whichever comes
 // first.
@@ -171,6 +173,9 @@ const COLLECT = () => {
     .filter((x) => new URL(x.name).hostname === "127.0.0.1")
     .map((x) => ({ p: new URL(x.name).pathname, start: Math.round(x.startTime), end: Math.round(x.responseEnd), tx: x.transferSize, body: x.decodedBodySize, type: x.initiatorType }));
   return {
+    redirects: nav ? nav.redirectCount : null,
+    redirectMs: nav ? Math.round(nav.redirectEnd - nav.redirectStart) : null,
+    path: location.pathname,
     ttfb: nav ? Math.round(nav.responseStart) : null,
     dcl: nav ? Math.round(nav.domContentLoadedEventEnd) : null,
     load: nav ? Math.round(nav.loadEventEnd) : null,
@@ -230,10 +235,10 @@ function searchReady(marks, after = -1) {
 }
 
 
-async function openHome(p, cpu, errors) {
+async function openHome(p, cpu, errors, at = "/home") {
   const { page, reqs } = await measurePage(p, cpu, errors);
   const t0 = Date.now();
-  await page.goto("/home", { waitUntil: "commit" });
+  await page.goto(at, { waitUntil: "commit" });
   await page.waitForFunction(READY, null, { timeout: 60_000, polling: 50 }).catch(() => errors.push("search never ready"));
   if (!(await page.__quiet())) errors.push("open: network never quiet");
   const m = await page.evaluate(COLLECT);
@@ -243,6 +248,9 @@ async function openHome(p, cpu, errors) {
     page,
     reqs,
     row: {
+      redirects: m.redirects,
+      redirectMs: m.redirectMs,
+      path: m.path,
       ttfb: m.ttfb,
       fcp: m.fcp,
       dcl: m.dcl,
@@ -401,14 +409,23 @@ async function oneRun(S, cpu, blocked) {
   const back = await tabBack(repeat.page, repeat.reqs, errors);
   const k = await keys(repeat.page);
   const many = keyReps > 0 ? await manyKeys(repeat.page) : null;
+  // --root (lane 71799, C7): last, in a new tab of the same profile, a bare-domain open of `/`, so the steps above
+  // run as they always did.
+  let root = null;
+  if (rootOpen) {
+    const r = await openHome(p, cpu, errors, "/");
+    root = r.row;
+    await r.page.close();
+  }
   await p.ctx.close();
-  return { first: first.row, repeat: repeat.row, tabback: back, keys: k, ...(many ? { manyKeys: many } : {}), errors };
+  return { first: first.row, repeat: repeat.row, tabback: back, keys: k, ...(many ? { manyKeys: many } : {}), ...(root ? { root } : {}), errors };
 }
 
 // --keyreps N: after the standard steps, N more rounds of one keystroke per query below on the same Home tab, each
 // from an empty box on a quiet network, for a median over many keystrokes (a few-ms change in matching is otherwise
 // lost in a loaded machine's noise).
 const keyReps = Number(opt("--keyreps", 0));
+const rootOpen = argv.includes("--root");
 const MANY = ["a", "e", "o", "i", "s", "t", "l", "n"];
 
 async function manyKeys(page) {
@@ -455,6 +472,15 @@ function summarize(rs) {
     key_e: pick((r) => r.keys.e),
     key_typedMedian: pick((r) => r.keys.typedMedian),
     key_typedMax: pick((r) => r.keys.typedMax),
+    ...(rootOpen
+      ? {
+          root_redirects: pick((r) => r.root?.redirects),
+          root_redirectMs: pick((r) => r.root?.redirectMs),
+          root_ttfb: pick((r) => r.root?.ttfb),
+          root_fcp: pick((r) => r.root?.fcp),
+          root_dataRendered: pick((r) => r.root?.dataRendered),
+        }
+      : {}),
     ...(keyReps > 0 ? { key_many_median: median(rs.flatMap((r) => r.manyKeys?.ms ?? [])), key_many_n: rs.reduce((s, r) => s + (r.manyKeys?.n ?? 0), 0) } : {}),
     errors: rs.reduce((s, r) => s + r.errors.length, 0),
   };

@@ -1,4 +1,5 @@
 import { onCLS, onFCP, onINP, onLCP, onTTFB } from "web-vitals";
+import { appPath } from "./app-path";
 
 // Self-hosted RUM: what the browser actually measured on this page load, posted to
 // /api/metrics and stored in `client_metrics` (db.ts, "Client performance metrics"). No
@@ -95,9 +96,10 @@ function sessionId(): string {
 
 /** Collapse the id-bearing routes (/playlists/<22-char id>) onto one key, or the summary
  *  gets one row per playlist ever opened and says nothing about the page. Also the (app)
- *  error boundary's js-error beacon (error.tsx), so its rows share this key (70155-10). */
+ *  error boundary's js-error beacon (error.tsx), so its rows share this key (70155-10). `/` is
+ *  Home (the rewrite in next.config.ts), so its views count under /home, where /usage reads them. */
 export function normalizePage(path: string): string {
-  return path.replace(/\/[A-Za-z0-9]{16,}(?=\/|$)/g, "/[id]");
+  return appPath(path).replace(/\/[A-Za-z0-9]{16,}(?=\/|$)/g, "/[id]");
 }
 
 /** Short, per-view, and only ever compared to itself — no need for a uuid's guarantees. */
