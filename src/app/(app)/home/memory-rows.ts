@@ -101,6 +101,13 @@ export function buildAllTime(hist: HistoryPayload, limit: number = ALL_TIME_LIMI
     .slice(0, limit);
 }
 
+/** buildAllTime(hist, limit), built at the first call and the same array at every later one (lane 72717): den-home
+ *  makes one per payload, so a history landing or a patch costs no build until All time is asked for. */
+export function lazyAllTime(hist: HistoryPayload, limit: number = ALL_TIME_LIMIT): () => TrackStats[] {
+  let built: TrackStats[] | null = null;
+  return () => (built ??= buildAllTime(hist, limit));
+}
+
 /** A view's rows out of memory, or null when the click has to fetch: the payload hasn't
  *  loaded, or it's the payload's own newest day (which can be short the last few minutes; that
  *  day is the one den-home's `cache` always holds, because the server rendered it and the
