@@ -14,8 +14,8 @@ Next.js 16 API deltas it must respect. Project overview is in `CLAUDE.md`; deep 
 1. Read `CLAUDE.md` + the relevant `docs/*.md`. Don't re-derive what's already written.
 2. For Spotify behavior, read `docs/FEATURES.md` (algorithms) before touching `src/lib/spotify/`.
 3. Implement the smallest change that satisfies the task. Keep domain logic pure.
-4. `npm run build`, `npm run lint` and `npm test` must pass before you call something done (CLAUDE.md,
-   Build / run).
+4. While working, run the type check (`npx tsc --noEmit`) and the tests the change touches. Before a push to main,
+   run `npm run build`, `npm run lint` and `npm test` once (CLAUDE.md, Build / run).
 5. Update `docs/ROADMAP.md` status when you finish a backlog item.
 
 ## Roles to adopt

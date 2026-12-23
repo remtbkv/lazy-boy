@@ -35,15 +35,21 @@ export function workerAlive(workerAt: number | null, now: number): boolean {
 
 /** The route's queue (tick-deps.ts liveTickDeps): the standby rule above. One per request, since
  *  the stamp's verdict carries to that tick's claim. A `worker_at` read that fails throws, as a
- *  failed stamp does, and the tick ends with `skipped: store`. */
+ *  failed stamp does, and the tick ends with `skipped: store`. Each pinger's own stamp
+ *  (`tick_at:zenbook`, `tick_at:ext`, which the health check reads) is written on every call, in
+ *  standby too, where it is the only write; one that fails there is logged and the standby goes on.
+ *  Lane 71774: this wrapper dropped `pinger`, so the route stamped neither pinger. */
 export function standbyQueue(q: TickQueue): TickQueue {
   let standby = false;
   return {
     ...q,
-    stampTick: async (now, windowMs) => {
+    stampTick: async (now, windowMs, pinger) => {
       standby = workerAlive(Number(await q.getAppMeta(WORKER_AT)) || null, now);
-      if (standby) return true;
-      return q.stampTick(now, windowMs);
+      if (!standby) return q.stampTick(now, windowMs, pinger);
+      if (pinger) {
+        await q.setAppMeta(`tick_at:${pinger}`, String(now)).catch((e) => console.error(`[tick] tick_at:${pinger}: ${String(e)}`));
+      }
+      return true;
     },
     claimDueUsers: (o) => q.claimDueUsers(standby ? { ...o, overdueMs: STANDBY_OVERDUE_MS } : o),
   };
