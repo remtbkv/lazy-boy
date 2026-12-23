@@ -118,7 +118,9 @@ describe("70173: the playlist detail page's paths and header", () => {
     expect(calls).toEqual([]);
     expect(list?.props.canRemove).toBe(true);
     expect(sync?.props.snapshot).toBe("snap-1");
-    expect(subtitle).toBe("1 tracks · 3m");
+    // The count and the length are two lines since Dec 22 (Rem: the length on its own line, no dot).
+    expect(subtitle).toBe("1 tracks");
+    expect(tagText(root, "p")[1]).toBe("3m");
   });
 
   it("one track cached with no snapshot: still the cached path, no Spotify call (D8 at main's condition)", async () => {
@@ -141,14 +143,14 @@ describe("70173: the playlist detail page's paths and header", () => {
     expect(calls).toEqual(["/playlists/gone"]);
   });
 
-  it("cached visit, someone else's playlist: owner shown, no remove (D6, D13 control)", async () => {
+  it("cached visit, someone else's playlist: no remove (D6, D13 control); the owner id is no longer shown (Rem, Dec 22)", async () => {
     await store.storePlaylists([{ id: "fol", name: "Fol", ownerId: "them", image: null, trackCount: 2 }], "me");
     await store.storePlaylistTracks("fol", [track("A"), track("B")], "snap-2");
     spotify("fol");
     const root = await page("fol");
     const list = withProp(root, "canRemove").find((e) => "tracks" in e.props);
     expect(list?.props.canRemove).toBe(false);
-    expect(tagText(root, "p")[0]).toBe("them · 2 tracks · 7m");
+    expect(tagText(root, "p").slice(0, 2)).toEqual(["2 tracks", "7m"]);
   });
 
   it("tracks cached with no stored row and no me id: nobody owns it, so no remove (D5)", async () => {
@@ -170,7 +172,7 @@ describe("70173: the playlist detail page's paths and header", () => {
     const cold = withProp(root, "load")[0];
     console.log(`[70173 stored-cold] h1="${h1}" subtitle="${subtitle}" coldTracks=${!!cold} calls=${JSON.stringify(calls)}`);
     expect(h1).toBe("Followed");
-    expect(subtitle).toBe("them · 7 tracks");
+    expect(subtitle).toBe("7 tracks");
     expect(cold).toBeTruthy();
     const done = await (cold.props.load as Promise<{ tracks: unknown; status: number }>);
     expect(done.status).toBe(500);
@@ -186,6 +188,6 @@ describe("70173: the playlist detail page's paths and header", () => {
     console.log(`[70173 nothing-stored] calls=${JSON.stringify(calls)} loaded=${done.tracks?.length} stored=${JSON.stringify(stored)} snapshot=${snap} subtitle="${tagText(root, "p")[0]}"`);
     expect(stored).toEqual(["A", "B", "C"]);
     expect(snap).toBe("live-9");
-    expect(tagText(root, "p")[0]).toBe("them · 3 tracks");
+    expect(tagText(root, "p")[0]).toBe("3 tracks");
   });
 });
