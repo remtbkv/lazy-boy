@@ -25,7 +25,7 @@ import { appTokenStore } from "@/lib/token-store-app";
 const PENDING_TITLE = "Sent!";
 const PENDING_NOTE = "I have to manually whitelist you, per spotify api rules. Will do at my earliest convenience.";
 const CONSENT =
-  "By connecting your Spotify account you agree to the Terms and the Privacy Policy. Lazy Boy is responsible for what happens with your Spotify data. It goes nowhere. But rest assured your data stays with you.";
+  "By connecting your Spotify account you agree to the Terms and the Privacy Policy. Lazy Boy is responsible for what happens with your Spotify data. Not that it does anything.";
 
 let db: ReturnType<typeof freshAppDb>;
 const q = async (sql: string, args: Record<string, string | number> = {}) => (await db.raw().execute({ sql, args })).rows;

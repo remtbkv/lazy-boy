@@ -114,3 +114,6 @@ approves, as recommended to him on Oct 15:
   data, stop being so pedantic with wording there". So linking a friend, who then sees the public playlists the other
   person owns, does not make "It goes nowhere" or "your data stays with you" inaccurate, and no lane raises that
   wording again. /privacy and /terms carry the detail of friend sharing.
+- **1:35 AM, Rem's own new wording (T4):** "By connecting your Spotify account you agree to the Terms and the
+  Privacy Policy. Lazy Boy is responsible for what happens with your Spotify data. Not that it does anything." It
+  replaces "It goes nowhere. But rest assured your data stays with you." Only Rem changes this line.
