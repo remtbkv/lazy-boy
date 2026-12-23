@@ -369,10 +369,11 @@ function DiffView({ friend, name, diff }: { friend: string; name: string; diff: 
   const [saving, start] = useTransition();
   const labels = SIDE_LABEL(name);
   const list: FriendList = diff[side];
+  const defaultName = { onlyMine: `Mine, not ${name}'s`, onlyTheirs: `${name}'s, not mine`, shared: `Both me and ${name}` }[side];
   const save = () => {
     setNote(null);
     start(async () => {
-      const r = await settleAction(saveFriendDiffAction(friend, diff.spec, side, title || `${labels[side]} (${name})`));
+      const r = await settleAction(saveFriendDiffAction(friend, diff.spec, side, title || defaultName));
       setNote(r.ok ? `Saved ${r.count} songs to a new playlist on your account.${r.cut ? " Only the first 2,000 fit." : ""}` : r.error);
     });
   };
@@ -395,7 +396,7 @@ function DiffView({ friend, name, diff }: { friend: string; name: string; diff: 
       >
         <label className="block text-sm text-muted-foreground">
           New playlist name
-          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} placeholder={`${labels[side]} (${name})`} className={FIELD} />
+          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} placeholder={defaultName} className={FIELD} />
         </label>
         <Button type="submit" size="sm" disabled={saving || list.count === 0}>
           Save as a playlist
