@@ -958,6 +958,12 @@ export function DenHome({
       // A held body with no plays asks from minute 0, so the first plays a new user's harvest
       // stores reach this tab's search and day list at the next refresh (lane 71740 A3); null,
       // as before, only when nothing is held.
+      // Inside the library half's retry window a refetch the pair holds still sends the held head, so after a
+      // historyBehind each refresh in that window reads the delta again (the 1-row head, 50 and 1,000 rows, and the
+      // manifest), where the dropped half once sent null. Accepted (finding 71631-2, lane 72714, under Rem's Dec 18
+      // rule, display first): sending null while held would stop a moved-segments hold patching new plays into
+      // search and the day list for that window. tests/lane71610-search-pair-hold-history-in-lib-window.test.ts pins
+      // held() answering the held payload there.
       const since = held ? (held.plays[0]?.[1] ?? 0) : null;
       // A tab catching up (visible again) asks for the segment manifest too: what the minute patch
       // below cannot reconcile (a late insert below the held head, a play ruled skipped, a renamed
