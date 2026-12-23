@@ -5,7 +5,8 @@
 // "Added to Liked Songs". Known answers, from the real components rendered with react-dom/server:
 // - every song menu (a playlist row's, a plain one, Home's play-only one) ends with one Listen on
 //   Spotify link to open.spotify.com/track/<id> in a new tab (lane 71028's 70992-1 cases, as on main);
-// - the playlist page links to open.spotify.com/playlist/<id>, and so does each grid tile, from
+// - each grid tile links to open.spotify.com/playlist/<id> (the playlist page's own button was removed
+//   on Rem's word, Dec 22), from
 //   outside the tile's own link (a link cannot hold one);
 // - the now-playing chip, on a pointer device, links to its song;
 // - every cover is 4px-cornered and object-contain, and no source file still crops with object-cover;
@@ -99,14 +100,15 @@ describe("71779 C2: every song menu links the song on Spotify", () => {
 });
 
 describe("71779 C2: playlists link back to Spotify", () => {
-  it("the playlist page has a Listen on Spotify link to the playlist", async () => {
+  // Rem had the playlist page's Listen on Spotify button removed (Dec 22, 2026). The header's Spotify
+  // logo (chrome.tsx), each song menu's Listen on Spotify link (above) and each grid tile's link
+  // (below) still carry the attribution; this test used to require the button.
+  it("the playlist page itself carries no Listen on Spotify button (Rem, Dec 22)", async () => {
     const { default: Page } = await import("@/app/(app)/playlists/[id]/page");
     const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: PLAYLIST_ID }) }));
     const links = anchors(html).filter((a) => a.attrs.href?.startsWith("https://open.spotify.com"));
-    expect(links).toHaveLength(1);
-    expect(links[0].attrs.href).toBe(`https://open.spotify.com/playlist/${PLAYLIST_ID}`);
-    expect(links[0].inner).toContain("Listen on Spotify");
-    expectNewTab(links[0].attrs);
+    expect(links).toHaveLength(0);
+    expect(html).not.toContain("Listen on Spotify");
   });
 
   it("each grid tile links its playlist on Spotify, beside the tile's own link, not inside it", async () => {

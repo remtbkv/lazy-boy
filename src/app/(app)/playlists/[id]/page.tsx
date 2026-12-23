@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
@@ -13,7 +13,6 @@ import { PlaylistThumb } from "@/components/playlist-thumb";
 import { PlaylistTracksSync } from "@/components/playlist-tracks-sync";
 import { TrackList } from "@/components/track-list";
 import { Skeleton } from "@/components/ui/skeleton";
-import { spotifyPlaylistUrl } from "@/lib/spotify-brand";
 
 export default async function PlaylistDetailPage({
   params,
@@ -124,23 +123,14 @@ export default async function PlaylistDetailPage({
             <h1 className="truncate text-3xl font-bold tracking-tight select-text">
               {name}
             </h1>
-            <p className="mt-1.5 text-sm text-muted-foreground">
-              {isMine || !ownerId ? null : <>{ownerId} · </>}
-              {trackCount} tracks
-              {totalMs > 0 ? ` · ${formatListenTime(totalMs)}` : null}
-            </p>
-            {/* The link back the cover and name must carry (Developer Policy II.4; Design
-                guidelines "Linking to Spotify", whose words these are; 71779 C2). */}
-            <a
-              href={spotifyPlaylistUrl(id)}
-              target="_blank"
-              rel="noopener noreferrer"
-              data-listen-on-spotify
-              className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
-            >
-              <ExternalLink className="size-4" />
-              Listen on Spotify
-            </a>
+            {/* The track count, and the total length on its own line under it: no owner id (a
+                Spotify user id read as noise) and no separator dot (Rem, Dec 22). Rem also had
+                the Listen on Spotify button removed here; the header's Spotify logo and every
+                song menu's Listen on Spotify link stay (71779 C1, C2). */}
+            <p className="mt-1.5 text-sm text-muted-foreground">{trackCount} tracks</p>
+            {totalMs > 0 ? (
+              <p className="text-sm text-muted-foreground">{formatListenTime(totalMs)}</p>
+            ) : null}
           </div>
         </div>
 
