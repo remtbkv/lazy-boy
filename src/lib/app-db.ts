@@ -1647,7 +1647,7 @@ export type FriendsView = {
 
 /** Everything the Friends page shows `me`: their own code, DND, their pairs, the songs they sent and
  *  the songs sent to them. Rows of pairs `me` is not in are never read. */
-export async function readFriendsView(me: Uid, now: number): Promise<FriendsView> {
+export async function readFriendsView(me: Uid, now: number = Date.now()): Promise<FriendsView> {
   const rs = await (await appClient()).batch(
     [
       { sql: "SELECT name, expires_at FROM friend_codes WHERE uid = :me AND expires_at > :now", args: { me, now } },

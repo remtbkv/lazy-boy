@@ -5,5 +5,6 @@
 // what a person can do about cookies) and C7 (six people, Rem included).
 // Dec 20, 2026 (lane 71758, continued by 71830; 71727 row 10): the /privacy wording of rows 1, 2, 3, 5
 // and 11, on the day converge/final moved; the deploy lane (71774) moves it again if the deploy lands later.
-export const TERMS_VERSION = "2026-12-20";
-export const TERMS_DATE = "December 20, 2026";
+// Dec 22, 2026 (feat/friends, docs/FRIENDS.md §9): Friends, what a linked friend sees and can do.
+export const TERMS_VERSION = "2026-12-22";
+export const TERMS_DATE = "December 22, 2026";

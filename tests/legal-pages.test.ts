@@ -172,6 +172,21 @@ describe("/privacy says what the code stores and logs", () => {
     expect(t).toContain("your timezone (its name and offset)"); // db.ts user_tz and user_tz_offset (api/sync)
     expect(t).toContain("two cookies holding your timezone"); // timezone-cookie.tsx: tzoffset and tzname
   });
+
+  // docs/FRIENDS.md §9: "Who it is shared with" names exactly what a linked friend sees and does.
+  it("says what a linked friend sees and can do, and that nobody is linked until both act", async () => {
+    const t = await text();
+    expect(t).not.toContain("Who it is shared with No one. Lazy Boy"); // the old unqualified answer
+    expect(t).toContain("No one, unless you link with a friend on the Friends page"); // friend_links, linkedFriend
+    expect(t).toContain("Nobody is linked until they do this"); // no row by default; redeem + accept
+    expect(t).toContain("sees your Liked Songs and the songs in every playlist you own, private ones included"); // cross.ts getLibraryTracks
+    expect(t).toContain("as a playlist on their own Spotify account"); // saveFriendDiffAction
+    expect(t).toContain("unless you turn on Do not disturb"); // friend_prefs.dnd
+    expect(t).toContain("They never see your listening history"); // cross.ts reads no plays
+    expect(t).toContain("deletes the songs queued between you"); // app-db removeFriend
+    expect(t).toContain("only as a code made from it that cannot be turned back into it"); // friends/code.ts HMAC
+    expect(t).toContain("your friend links and the songs queued between you and a friend"); // deletion.ts friendRows
+  });
 });
 
 describe("/login consent line", () => {
