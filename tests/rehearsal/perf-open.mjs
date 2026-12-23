@@ -266,6 +266,7 @@ async function openHome(p, cpu, errors, at = "/home") {
       historyReady: m.marks["lb:history-ready"]?.[0] ?? null,
       nowPlayingReady: m.marks["lb:now-playing-ready"]?.[0] ?? null,
       dockReady: m.marks["lb:dock-ready"]?.[0] ?? null,
+      marks: m.marks,
       indexIdb: m.marks["lb:index-idb"]?.[0] ?? null,
       longTaskMs: m.lt.reduce((s, [, d]) => s + d, 0),
       longTasks: m.lt.length,
