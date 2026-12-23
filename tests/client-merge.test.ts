@@ -2,7 +2,7 @@
 // an audit finding (grace-window false confirms, day scoping, identity dedupe, the
 // same-minute boundary).
 import { describe, expect, it } from "vitest";
-import { addPlay, reconcilePlays, type PlayRow, type Provisional } from "@/lib/optimistic-play";
+import { addPlay, PROVISIONAL_TTL_MS, reconcilePlays, type PlayRow, type Provisional } from "@/lib/optimistic-play";
 import { patchHistoryPayload } from "@/lib/history-patch";
 import { fuzzyFilter } from "@/lib/filter";
 import { formatDuration, timeAgo } from "@/lib/format";
@@ -53,7 +53,7 @@ describe("reconcilePlays", () => {
   });
 
   it("expired provisionals drop silently", () => {
-    const { remaining } = reconcilePlays([], [prov("Old", T)], T + 6 * 60_000);
+    const { remaining } = reconcilePlays([], [prov("Old", T)], T + PROVISIONAL_TTL_MS + 60_000);
     expect(remaining.length).toBe(0);
   });
 

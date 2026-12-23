@@ -44,9 +44,13 @@ export type PlayRow = {
 export type Provisional = { row: PlayRow; at: number; day: string; basePlays: number; runMs: number };
 
 /** How long an unconfirmed provisional keeps being re-applied before it is presumed a
- *  play Spotify never recorded. Sync attempts run every ~4s–2min while the tab is open,
- *  so five minutes is several chances to confirm. */
-export const PROVISIONAL_TTL_MS = 5 * 60 * 1000;
+ *  play Spotify never recorded. Since Phase 3 the tab no longer harvests: a play reaches the
+ *  store when a tick lists it (end to stored p50 72 s, p95 300 s, max 644 s; multi-user PLAN
+ *  §7.4) and the screen at Home's next refresh, up to one sync interval (2 min) later. Five
+ *  minutes dropped a p95 play from the list and brought it back one refresh later; ten cover
+ *  the p95 and the refresh (NOW_PLAYING_2S §3, lane 72713). A pending row the store never
+ *  lists now stays up to ten minutes. */
+export const PROVISIONAL_TTL_MS = 10 * 60 * 1000;
 
 const identity = (name: string, artist: string) =>
   `${artist.toLowerCase()}\n${name.toLowerCase()}`;
