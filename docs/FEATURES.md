@@ -74,6 +74,12 @@ Podcast episodes and local files in the queue are skipped over and not saved; th
 on to the end of the queue (finding 7909-1, lane 8315).
 A second Save queue while one walks answers `Save queue is already running.`: one account has one device queue (finding 7898-2).
 
+### 7a. Friends (branch `feat/friends`, docs/FRIENDS.md)
+Compare libraries or one playlist each with a linked friend (only you, only them, both; any of the
+three saved as a new playlist on your account), and queue a song for a friend from a track's menu.
+Both people's data comes from their own stores (src/lib/friends/cross.ts), so the development-mode
+403 below does not arise. The spec is the contract.
+
 ### 7. Compare another user's playlists  →  `Service.compareUser(userId)`  [HIGH PRIORITY]
 Not wired to the UI: `Service.compareUser` exists and is unit-shaped, but no page or action calls
 it; the Friends page lists "Compare libraries" as coming. Spotify's development mode answers 403

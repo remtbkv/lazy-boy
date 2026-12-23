@@ -12,7 +12,7 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       `_ensure_token()` smell from `future.txt` low-priority item)
 - [x] Typed Spotify service layer with pagination + 429/Retry-After handling
 - [x] Pure domain logic (dedupe/merge/clean/compare) — unit-testable
-- [x] Header tabs: **Home**, **Playlists** (management), **Friends** (placeholder)
+- [x] Header tabs: **Home**, **Playlists** (management), **Friends** (docs/FRIENDS.md, branch feat/friends)
       — from `future.txt` "User behavior: tabs in header"
 - [x] Background-task registry + progress polling seam (for clean playlist)
 
@@ -81,6 +81,12 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       on it yet.)
 - [ ] **Tasks survive refresh** — clean-playlist progress persists across reloads. The task
       registry interface is the swap point (move from in-memory Map to Redis/DB).
+- [x] **Friends, queue a song and compare** (branch feat/friends, Dec 22, 2026; docs/FRIENDS.md,
+      not deployed): a mutual link by code, number and accept; compare libraries and playlists
+      with a linked friend and save a difference as a playlist; queue a song for a friend, held
+      in the app database until their own tick step sees a player; Do not disturb. The two items
+      below are what it builds. The BLOCKER below does not apply to it: each person's data is read
+      from their own store with their own token (FRIENDS.md §1).
 - [ ] **Friends** — let them queue songs for you; the song is held server-side and
       delivered to your Spotify queue when you next have an active device (works even
       if you're offline when they send it). DND toggle to block modifications.
