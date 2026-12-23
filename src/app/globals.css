@@ -150,6 +150,23 @@
 /* iOS Safari zooms the whole page when you focus an input whose font-size is < 16px — and
    stays zoomed after you leave the field. Force ≥16px on phone-width screens so focusing any
    search/text field never triggers that zoom. Desktop keeps the components' smaller text. */
+/* Bigger screens show the sign-in, sign-up and legal pages bigger (Rem, Dec 22: "the same size from
+   phone to laptop ... really doesn't make sense"). The root font-size scales every rem-derived size
+   together (type, paddings, control heights, the column's max-width), as den.css's phone 85% does
+   the other way. Phones stay at 100%; a 13" laptop (about 1470 px wide) gets 112.5%; from a 15"
+   laptop (about 1710 px) up it is 125% and stops there (Rem: "cap it at a particular size"). The
+   signed-in app (#den-root) has its own steps in den.css: Rem liked its size on laptops. */
+@media (min-width: 1280px) {
+  html:not(:has(#den-root)) {
+    font-size: 112.5%;
+  }
+}
+@media (min-width: 1600px) {
+  html:not(:has(#den-root)) {
+    font-size: 125%;
+  }
+}
+
 @media (max-width: 639px) {
   input:not([type="checkbox"]):not([type="radio"]),
   textarea,

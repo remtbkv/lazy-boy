@@ -23,6 +23,17 @@
   }
 }
 
+/* ---- Big screens ---------------------------------------------------------------------
+   Laptops keep the 1024 px column (Rem, Dec 22: 13" and 15" look right). A 24" monitor (about
+   1920 px) gets a wider column, 72rem, so Home's day strip shows one more day and the Album and
+   From columns get room. max-w-5xl reads --container-5xl, so one variable widens every page and
+   the header together. */
+@media (min-width: 1900px) {
+  #den-root {
+    --container-5xl: 72rem;
+  }
+}
+
 /* iOS paints the status-bar / Dynamic Island area (and rubber-band overscroll) with the
    html/body background, which is the MAIN app's palette (#0a0a0c) — two shades off this
    skin's #0b0b0e, so the strip above the header read as a disjoint band on the phone.

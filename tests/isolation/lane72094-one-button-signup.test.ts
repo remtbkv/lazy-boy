@@ -168,7 +168,7 @@ describe("3. the pending view on /", () => {
     const h = html(await home());
     expect(text(h)).toBe(`${PENDING_TITLE} ${PENDING_NOTE}`);
     expect(h).toMatch(new RegExp(`<h1[^>]*>${PENDING_TITLE}</h1>`));
-    expect(h).toMatch(/<p class="[^"]*text-\[12\.5px\][^"]*">I have to manually whitelist you/);
+    expect(h).toMatch(/<p class="[^"]*text-\[0\.78125rem\][^"]*">I have to manually whitelist you/);
     expect(h).not.toContain("jo@example.com");
     expect(h).not.toContain("<form");
   });

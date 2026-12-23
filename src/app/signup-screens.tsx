@@ -12,7 +12,7 @@ import { SIGNUP_COPY as C } from "@/lib/signup-copy";
 import { AutoConnect, PendingPoll } from "./signup-client";
 
 // /login's Connect Spotify (its off-white, Dec 20).
-const PILL = "h-[44px] w-full bg-[#fafafa] font-medium text-[#0a0a0c] hover:bg-[#fafafa]/85";
+const PILL = "h-[44px] sm:h-11 w-full bg-[#fafafa] font-medium text-[#0a0a0c] hover:bg-[#fafafa]/85";
 const FIELD = "mt-[5px] block h-10 w-full rounded-lg border border-border bg-[#0f0f12] px-3 text-sm text-foreground";
 
 function Frame({ children }: { children: ReactNode }) {
@@ -22,15 +22,15 @@ function Frame({ children }: { children: ReactNode }) {
           does (lane 71737 F3), so a shared browser does not keep the last person's library and history. */}
       <ClearUserStorage />
       <div className="flex w-full max-w-sm flex-col gap-4 text-center">
-        <img src="/lazyboy-recliner.svg" alt="Lazy Boy" className="mx-auto w-[120px]" />
+        <img src="/lazyboy-recliner.svg" alt="Lazy Boy" className="mx-auto w-[7.5rem]" />
         {children}
       </div>
     </main>
   );
 }
 
-const Title = ({ children }: { children: ReactNode }) => <h1 className="text-[22px] font-semibold tracking-tight">{children}</h1>;
-const Small = ({ children }: { children: ReactNode }) => <p className="text-[12.5px] text-muted-foreground">{children}</p>;
+const Title = ({ children }: { children: ReactNode }) => <h1 className="text-[1.375rem] font-semibold tracking-tight">{children}</h1>;
+const Small = ({ children }: { children: ReactNode }) => <p className="text-justify text-pretty text-[0.78125rem] text-muted-foreground [text-align-last:center]">{children}</p>;
 const Alert = ({ children }: { children: ReactNode }) => (
   <p role="alert" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">
     {children}
@@ -56,11 +56,11 @@ function RequestForm() {
   return (
     <form method="post" action="/api/join" className="flex flex-col gap-4 text-left">
       <input type="hidden" name="agree" value="on" />
-      <label className="block text-[13px]">
+      <label className="block text-[0.8125rem]">
         {C.form.name}
         <input name="name" required maxLength={80} autoComplete="name" className={FIELD} />
       </label>
-      <label className="block text-[13px]">
+      <label className="block text-[0.8125rem]">
         {C.form.email}
         <input name="email" type="email" required maxLength={254} autoComplete="email" className={FIELD} />
       </label>

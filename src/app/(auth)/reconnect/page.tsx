@@ -22,7 +22,7 @@ export default function ReconnectPage() {
           Spotify&apos;s recently played list reaches: your last 50.
         </p>
         <form action={login}>
-          <Button type="submit" size="lg" className="h-[44px] w-full font-medium">
+          <Button type="submit" size="lg" className="h-[44px] sm:h-11 w-full font-medium">
             Sign in again
           </Button>
         </form>
