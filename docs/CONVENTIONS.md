@@ -31,7 +31,15 @@ the same in both.
 
 - The accent is for **primary CTAs and active state only** — don't flood the UI with it.
 - Prefer neutral surfaces + one accent per view.
-- Use shadcn components; don't hand-roll buttons/inputs/dialogs.
+- **Controls are the den skin's.** `src/components/ui/` keeps a few shadcn-style primitives on
+  Base UI, not Radix (GOTCHAS.md): `Button` (the sign-in, sign-up, error, Disconnect and admin
+  screens, the header, `sort-menu`, the Friends forms), `DropdownMenu` (the header's menu, `sort-menu`),
+  `Skeleton` (the loading shells), `Avatar`, `Badge` and the sonner `Toaster`. The rest of the
+  signed-in app styles native elements with Tailwind classes and den.css: plain `<button>`s on
+  Home's dock and day cards, the search pill, the now-playing bar and the track rows; native
+  `<input>`s (Base UI's controlled inputs do not work here, GOTCHAS.md); and Home's dock sheets
+  are their own `role="dialog"` surface (`dock.tsx`, den.css "The dock's motion"), not a shadcn
+  Dialog. A new control matches the controls beside it.
 - **Selection vs hover (cards):** a selected card gets a subtle fill (`bg-white/[0.05]`) and a
   bamboo-tinted border; hover changes the border only (`color-mix` of border and
   muted-foreground), no fill (day strip, all-time card: `home/day-cards.tsx`). **Rows** follow
