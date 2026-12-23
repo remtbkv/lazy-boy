@@ -106,3 +106,11 @@ approves, as recommended to him on Oct 15:
   functionality and security on the backend, as well as performance with our database and make sure it's bounded
   for [V]ercel so we can have up to like five accounts, you know, at maximum ... realistic usage, make sure that
   still doesn't flip over and we have [a] way enough room to spare."
+
+## Dec 23, 2026, 1:24 AM
+
+- **The /login consent line stays word for word, friend features included.** Rem: "\"goes nowhere\" means obviously
+  in normal terms like I'm not selling data, like public playlists are public ... nothing special happening with that
+  data, stop being so pedantic with wording there". So linking a friend, who then sees the public playlists the other
+  person owns, does not make "It goes nowhere" or "your data stays with you" inaccurate, and no lane raises that
+  wording again. /privacy and /terms carry the detail of friend sharing.
