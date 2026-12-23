@@ -391,8 +391,8 @@ cancelling, unlinking and Do not disturb still work); `linkedFriend` answers nul
 an empty list, so no compare, playlist list, save or queue reads anyone else, pairs already linked
 included (none exist in production); the Friends page shows "Linking with friends opens soon." in
 place of the link controls, disables Accept and each linked pair's Compare controls. Held songs
-are not delivered: the tick hands no step
-its delivery (TickConfig.friendsLinking, which the Zenbook worker takes from the lease reply and an
+are not delivered: the tick hands no step its delivery
+(TickConfig.friendsLinking, which the Zenbook worker takes from the lease reply and an
 older deployment's reply leaves false), so they stay `held` until the switch is on or the 7-day
 sweep expires them. Turning it on is the last step of the rollout.
 tests/isolation/friends-linking-switch.test.ts covers both states, tests/friends-linking-delivery.test.ts
