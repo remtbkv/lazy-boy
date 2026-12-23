@@ -123,7 +123,7 @@ export function PlaylistsGrid({
       ) : (
         // Same grid + boxed card as the live library: 4 columns on desktop, 5 on the 24" column
         // (den.css, Rem, Dec 22), art in a bordered box.
-        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 min-[1900px]:grid-cols-5">
+        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 min-[118.75rem]:grid-cols-5">
           {shown.map((p, i) => (
             <li key={p.id} className="relative">
               <Link

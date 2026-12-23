@@ -1645,7 +1645,7 @@ export function DenHome({
                         <span className="px-1.5 text-muted-foreground/40">·</span>
                         <SortHead k="artist" label="Artist" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
-                      <th className="hidden w-56 py-2 pr-4 font-medium md:table-cell min-[1900px]:w-60">
+                      <th className="hidden w-56 py-2 pr-4 font-medium md:table-cell min-[118.75rem]:w-60">
                         <SortHead k="album" label="Album" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                       <th className="hidden w-16 py-2 pr-6 text-right font-medium sm:table-cell">
@@ -1663,7 +1663,7 @@ export function DenHome({
                           onSort={sortBy}
                         />
                       </th>
-                      <th className="hidden w-20 py-2 text-right font-medium lg:table-cell min-[1900px]:w-24">
+                      <th className="hidden w-20 py-2 text-right font-medium lg:table-cell min-[118.75rem]:w-24">
                         <SortHead k="source" label="From" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                     </tr>

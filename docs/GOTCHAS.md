@@ -744,6 +744,17 @@ are easy to break:
   lasts 30 days; the hourly Spotify token refreshes server-side (Runtime / dev environment).
 - Save screenshots to `~/.claude/screenshots/` (user rule), never the project.
 
+## Sizing the signed-in app by screen (Dec 22, 2026)
+
+- den.css grows the root font-size from 1480 px to 125% (2400 px and up), so only rem sizes grow.
+  A px size the phone keeps (its 85% root would shrink a rem one) needs an `sm:` rem twin, e.g.
+  `text-[13px] sm:text-[0.8125rem]`; `tests/dec22-bigger-screens-pass2.test.ts` fails on a px text
+  size left without one. CSS `zoom` on `<html>` was tried and dropped: it scales `100dvh` too, so
+  Home and Friends ran taller than the window.
+- Write an arbitrary breakpoint in rem (`min-[118.75rem]:`), never px: Tailwind v4 places
+  `min-[1900px]:` before the theme's rem breakpoints in the built CSS, so `lg:grid-cols-4` beat
+  `min-[1900px]:grid-cols-5` at 1920 px. Media-query rem is the browser's 16 px, not the root's.
+
 ## Player simulation (now-playing + track menu)
 
 - **Now-playing must never show stale data.** Use live player state, NOT `recently-played`

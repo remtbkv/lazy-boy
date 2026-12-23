@@ -73,8 +73,16 @@ describe("Dec 22: the Playlists stats line", () => {
     expect(stats).toEqual(["1 playlists", "1 created by you", "6,533 unique songs"]);
   });
 
+  it("uses no px arbitrary breakpoint (Tailwind v4 sorts min-[1900px] BEFORE lg:, so lg won)", () => {
+    // Seen in the built CSS on Dec 22: min-[1900px]:grid-cols-5 came earlier in the file than
+    // lg:grid-cols-4 and lost to it at 1920 px; min-[118.75rem] sorts after the rem breakpoints.
+    for (const f of ["src/app/(app)/playlists/playlists-grid.tsx", "src/app/(app)/home/den-home.tsx"]) {
+      expect(read(f)).not.toMatch(/\bmin-\[\d+(\.\d+)?px\]:/);
+    }
+  });
+
   it("goes 5 across on the 24\" column", () => {
-    expect(read("src/app/(app)/playlists/playlists-grid.tsx")).toContain("lg:grid-cols-4 min-[1900px]:grid-cols-5");
+    expect(read("src/app/(app)/playlists/playlists-grid.tsx")).toContain("lg:grid-cols-4 min-[118.75rem]:grid-cols-5");
   });
 });
 
