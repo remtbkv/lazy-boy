@@ -202,7 +202,7 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
       ref={headerRef}
       className="sticky top-0 z-40 border-b border-border/70 bg-background/70 backdrop-blur-xl"
     >
-      <div className="mx-auto flex h-16 w-full max-w-5xl items-center gap-4 px-4 sm:gap-6 sm:px-6">
+      <div className="mx-auto flex h-16 w-full max-w-5xl items-center gap-4 px-4 max-[24.375rem]:gap-3 sm:gap-6 sm:px-6">
         {/* Just the mark — the tab title already says the name. Gentle idle motion:
             a slow breathe while nothing plays, the slight sway while something does. */}
         <Link
@@ -249,7 +249,7 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
                 // Full 15px on the phone too (Rem, 2026-08-13): the single bar has the
                 // room, and 13px read as desktop-shrunk. Home is a real tab everywhere —
                 // panda-as-home was too implicit.
-                "flex min-h-[44px] items-center rounded-md px-2.5 py-1.5 text-[15px] font-medium transition-colors outline-none focus-visible:outline-none sm:min-h-0 sm:px-3 sm:text-[0.9375rem]",
+                "flex min-h-[44px] items-center rounded-md px-2.5 py-1.5 max-[24.375rem]:px-2 text-[15px] font-medium transition-colors outline-none focus-visible:outline-none sm:min-h-0 sm:px-3 sm:text-[0.9375rem]",
                 t.key === shown
                   ? "text-foreground"
                   : "text-muted-foreground/70 hover:text-foreground",
