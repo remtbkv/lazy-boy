@@ -788,7 +788,12 @@ async function migrateCatalogIndex(client: Client): Promise<void> {
 async function migratePlaylistPublic(client: Client): Promise<void> {
   const cols = await client.execute("PRAGMA table_info(playlists)");
   if (!cols.rows.some((r) => String(r.name) === "is_public")) {
-    await client.execute("ALTER TABLE playlists ADD COLUMN is_public INTEGER");
+    // Two cold instances can both read no column; the second ALTER finds it there (as step 2).
+    try {
+      await client.execute("ALTER TABLE playlists ADD COLUMN is_public INTEGER");
+    } catch (e) {
+      if (!/duplicate column name/i.test(String(e))) throw e;
+    }
   }
 }
 
