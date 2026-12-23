@@ -81,6 +81,7 @@ const bStep = (deadline = Date.now() + 15_000) => {
 beforeEach(async () => {
   useUserFiles();
   vi.stubEnv("SIGNUPS", "invite");
+  vi.stubEnv("FRIENDS_LINKING", "on");
   vi.stubGlobal("fetch", fetchFake);
   fetchFake.mockClear();
   script = {};

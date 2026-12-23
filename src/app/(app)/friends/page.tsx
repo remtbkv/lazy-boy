@@ -1,5 +1,5 @@
 import { readFriendsView } from "@/lib/app-db";
-import { signupsMode } from "@/lib/identity";
+import { friendsLinkingOn, signupsMode } from "@/lib/identity";
 import { requirePageUser } from "@/lib/require-user";
 import { FriendsClient } from "./friends-client";
 
@@ -16,7 +16,7 @@ export default async function FriendsPage() {
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pt-9">
       <h1 className="den-display text-4xl leading-tight tracking-tight sm:text-5xl">Friends</h1>
-      <FriendsClient view={view} on={signupsMode() === "invite"} />
+      <FriendsClient view={view} on={signupsMode() === "invite"} linking={friendsLinkingOn()} />
     </main>
   );
 }

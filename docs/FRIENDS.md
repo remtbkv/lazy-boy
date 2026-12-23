@@ -374,6 +374,16 @@ true for someone who links (their public playlists are shown to the friend they 
 7. Development mode: friends are already among the app's allowlisted users; nothing new on Spotify's
    dashboard.
 
+**The switch: `FRIENDS_LINKING`** (identity.ts `friendsLinkingOn`), off unless exactly `on`. It stays
+off in production until Rem picks new wording for the /login consent line (consent-line.tsx, which
+still says the data "goes nowhere"). Off: `createFriendCodeAction`, `redeemFriendCodeAction` and
+accepting in `answerFriendAction` answer "Linking with friends opens soon." on the server (declining,
+cancelling, unlinking and Do not disturb still work); `linkedFriend` answers null and `linkedFriends`
+an empty list, so no compare, playlist list, save or queue reads anyone else, pairs already linked
+included (none exist in production); the Friends page shows "Linking with friends opens soon." in
+place of the link controls and disables Accept. Turning it on is the last step of the rollout.
+tests/isolation/friends-linking-switch.test.ts covers both states.
+
 ## 11. Review of the first draft (fresh context, Dec 22)
 
 Fixed in this version: the sender learned when the friend was playing (F1: one "Sent" answer, no

@@ -137,6 +137,7 @@ const tagOf = (u: Uid) => (u === A ? "A" : u === B ? "B" : "C");
 beforeEach(async () => {
   useUserFiles();
   vi.stubEnv("SIGNUPS", "invite");
+  vi.stubEnv("FRIENDS_LINKING", "on");
   vi.stubEnv("AUTH_SECRET", "friends-cross-test-secret-0123456789");
   spies.afterRead = null;
   for (const u of [A, B, C]) await nameDb(u, DB(u));

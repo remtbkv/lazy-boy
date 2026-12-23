@@ -16,7 +16,7 @@ import { forUser } from "@/lib/db";
 import { friendCodeHash, newCheckNo, newFriendCode } from "@/lib/friends/code";
 import { compareWithFriend, friendDiffUris, friendPlaylists, queueForFriend, type DiffSpec, type FriendDiff, type FriendPlaylists } from "@/lib/friends/cross";
 import { CODE_TTL_MS, friendName, normalizeCode } from "@/lib/friends/links";
-import { signupsMode, type Uid } from "@/lib/identity";
+import { friendsLinkingOn, signupsMode, type Uid } from "@/lib/identity";
 import { requireActionUser } from "@/lib/require-user";
 import { getSpotify } from "@/lib/session";
 import { allowUserCall, LIBRARY_WRITE_LIMIT, PLAYER_LIMIT } from "@/lib/user-bucket";
@@ -24,6 +24,9 @@ import { allowUserCall, LIBRARY_WRITE_LIMIT, PLAYER_LIMIT } from "@/lib/user-buc
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string; retry?: true };
 
 const OFF = { ok: false, error: "Friends are off right now." } as const;
+/** FRIENDS_LINKING off (identity.ts friendsLinkingOn): no code made, entered or accepted. */
+const LINKING_SOON = "Linking with friends opens soon.";
+const LINKING_OFF = { ok: false, error: LINKING_SOON } as const;
 const BUSY = { ok: false, error: "Too many tries in a minute. Wait a moment and try again." } as const;
 const NO_NAME = { ok: false, error: "Type the name your friend will see." } as const;
 const CODE_REFUSED = { ok: false, error: "That code didn't work. Check it, or ask your friend for a new one." } as const;
@@ -40,6 +43,7 @@ export async function createFriendCodeAction(name: string): Promise<Result<{ cod
     const user = await requireActionUser();
     if ("ok" in user) return user;
     if (signupsMode() !== "invite") return OFF;
+    if (!friendsLinkingOn()) return LINKING_OFF;
     if (!windowed("friend-code", user.uid, 5)) return BUSY;
     const n = friendName(name);
     if (!n) return NO_NAME;
@@ -61,6 +65,7 @@ export async function redeemFriendCodeAction(code: string, name: string): Promis
     const user = await requireActionUser();
     if ("ok" in user) return user;
     if (signupsMode() !== "invite") return OFF;
+    if (!friendsLinkingOn()) return LINKING_OFF;
     if (!windowed("friend-code", user.uid, 5)) return BUSY;
     const n = friendName(name);
     if (!n) return NO_NAME;
@@ -89,6 +94,7 @@ export async function answerFriendAction(other: string, checkNo: string | null):
     if (checkNo === null) {
       if (!(await removeFriend(user.uid, other))) return NOT_OPEN;
     } else {
+      if (!friendsLinkingOn()) return LINKING_OFF;
       const r = await acceptFriend(user.uid, other, typeof checkNo === "string" ? checkNo.trim() : "", Date.now());
       if (r === "wrong") return { ok: false, error: "That number doesn't match. Ask your friend to read it again." };
       if (r === "dead") {

@@ -105,3 +105,11 @@ export async function checkIdentity(
 export function signupsMode(): "owner" | "invite" {
   return process.env.SIGNUPS === "invite" ? "invite" : "owner";
 }
+
+/** FRIENDS_LINKING (docs/FRIENDS.md §10): friend linking is on only when it is exactly "on". Off,
+ *  no code is made, entered or accepted, and no read of another user goes through (linkedFriend
+ *  answers null), whatever pairs exist. Off by default until the /login consent line's wording
+ *  covers friend sharing. */
+export function friendsLinkingOn(): boolean {
+  return process.env.FRIENDS_LINKING === "on";
+}

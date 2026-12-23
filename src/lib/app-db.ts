@@ -20,7 +20,7 @@ import { quotaDay } from "@/lib/brake";
 import { DELETION_HOLD_PREFIX, DELETION_SQL, type ExecResult as DeletionExecResult, type Stmt as DeletionStmt } from "@/lib/deletion";
 import { confirmedDeadGrant, GRANT_WIDE_HOLD_MS, type GrantVerdict } from "@/lib/grant-policy";
 import type { AppHealth } from "@/lib/health";
-import { isUidShape, mintUid, newUid, signupsMode, type IdentityRow, type Uid } from "@/lib/identity";
+import { friendsLinkingOn, isUidShape, mintUid, newUid, signupsMode, type IdentityRow, type Uid } from "@/lib/identity";
 import { isRequestState, nextRequestState, OPEN_WAITING, type RequestAction, type RequestStatus } from "@/lib/request-states";
 import { makeStoreFetch, type FetchLike } from "@/lib/store-fetch";
 import { TERMS_VERSION } from "@/lib/terms";
@@ -1745,7 +1745,7 @@ export async function readFriendsView(me: Uid, now: number = Date.now()): Promis
  *  name they gave me, only while the pair is linked, both are active and sign-ups are open
  *  (SIGNUPS=invite). Null for anything else, before any read of `other`. */
 export async function linkedFriend(me: Uid, other: unknown): Promise<{ uid: Uid; dbName: string; name: string } | null> {
-  if (signupsMode() !== "invite" || !isUidShape(other) || other === me) return null;
+  if (signupsMode() !== "invite" || !friendsLinkingOn() || !isUidShape(other) || other === me) return null;
   const { lo, hi } = pairOf(me, other);
   const r = await one({
     sql: `SELECT u.uid, u.db_name, CASE WHEN l.lo_uid = :me THEN l.hi_name ELSE l.lo_name END AS name
@@ -1760,7 +1760,7 @@ export async function linkedFriend(me: Uid, other: unknown): Promise<{ uid: Uid;
 
 /** `me`'s linked, active friends, for the track menu. */
 export async function linkedFriends(me: Uid): Promise<{ uid: string; name: string }[]> {
-  if (signupsMode() !== "invite") return [];
+  if (signupsMode() !== "invite" || !friendsLinkingOn()) return [];
   const r = await one({
     sql: `SELECT CASE WHEN l.lo_uid = :me THEN l.hi_uid ELSE l.lo_uid END AS other,
                  CASE WHEN l.lo_uid = :me THEN l.hi_name ELSE l.lo_name END AS name

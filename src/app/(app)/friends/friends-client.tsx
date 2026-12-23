@@ -101,7 +101,7 @@ const RECEIVED: Record<string, string> = {
   refused: "Not added: your Spotify account can't take songs from apps",
 };
 
-export function FriendsClient({ view, on }: { view: FriendsView; on: boolean }) {
+export function FriendsClient({ view, on, linking }: { view: FriendsView; on: boolean; linking: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -166,14 +166,15 @@ export function FriendsClient({ view, on }: { view: FriendsView; on: boolean }) 
                   </Button>
                 </li>
               ) : (
-                <AcceptRow key={l.other} link={l} busy={pending} on={on} act={act} />
+                <AcceptRow key={l.other} link={l} busy={pending} on={on && linking} act={act} />
               ),
             )}
           </ul>
         </section>
       ) : null}
 
-      {on ? <LinkForms code={view.code} busy={pending} act={act} /> : null}
+      {on && linking ? <LinkForms code={view.code} busy={pending} act={act} /> : null}
+      {on && !linking ? <p className={`mt-10 max-w-2xl ${MUTED}`}>Linking with friends opens soon.</p> : null}
 
       <section className={SECTION} aria-labelledby="h-dnd">
         <h2 id="h-dnd" className={H2}>
