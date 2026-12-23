@@ -40,6 +40,7 @@ const outFile = path.resolve(opt("--out", path.join(dir, "perf.json")));
 const runs = Number(opt("--runs", 3));
 const port = Number(opt("--port", 3140));
 const cpus = opt("--cpu", "1,4").split(",").map(Number);
+const latency = Number(opt("--latency", 0));
 mkdirSync(dir, { recursive: true });
 const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a);
 
@@ -194,6 +195,11 @@ async function measurePage(p, cpu, errors) {
   const page = await p.ctx.newPage();
   const cdp = await p.ctx.newCDPSession(page);
   if (cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
+  // --latency <ms> (lane 72717): every request's round trip, as production's network adds it (the loopback has none).
+  if (latency > 0) {
+    await cdp.send("Network.enable");
+    await cdp.send("Network.emulateNetworkConditions", { offline: false, latency, downloadThroughput: -1, uploadThroughput: -1 });
+  }
   const reqs = [];
   page.on("request", (rq) => {
     const u = new URL(rq.url());
@@ -258,6 +264,8 @@ async function openHome(p, cpu, errors, at = "/home") {
       searchReady: sr?.ms ?? null,
       searchVia: sr?.via ?? null,
       historyReady: m.marks["lb:history-ready"]?.[0] ?? null,
+      nowPlayingReady: m.marks["lb:now-playing-ready"]?.[0] ?? null,
+      dockReady: m.marks["lb:dock-ready"]?.[0] ?? null,
       indexIdb: m.marks["lb:index-idb"]?.[0] ?? null,
       longTaskMs: m.lt.reduce((s, [, d]) => s + d, 0),
       longTasks: m.lt.length,
@@ -452,6 +460,9 @@ function summarize(rs) {
     first_fcp: pick((r) => r.first.fcp),
     first_dataRendered: pick((r) => r.first.dataRendered),
     first_searchReady: pick((r) => r.first.searchReady),
+    first_historyReady: pick((r) => r.first.historyReady),
+    first_nowPlayingReady: pick((r) => r.first.nowPlayingReady),
+    first_dockReady: pick((r) => r.first.dockReady),
     first_requests: pick((r) => r.first.requests),
     first_actions: pick((r) => r.first.actions),
     first_searchBytes: pick((r) => r.first.searchBytes),
@@ -460,6 +471,9 @@ function summarize(rs) {
     repeat_fcp: pick((r) => r.repeat.fcp),
     repeat_dataRendered: pick((r) => r.repeat.dataRendered),
     repeat_searchReady: pick((r) => r.repeat.searchReady),
+    repeat_historyReady: pick((r) => r.repeat.historyReady),
+    repeat_nowPlayingReady: pick((r) => r.repeat.nowPlayingReady),
+    repeat_dockReady: pick((r) => r.repeat.dockReady),
     repeat_requests: pick((r) => r.repeat.requests),
     repeat_searchBytes: pick((r) => r.repeat.searchBytes),
     repeat_longTaskMs: pick((r) => r.repeat.longTaskMs),
