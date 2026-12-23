@@ -109,6 +109,10 @@ try {
         // These totals carry no throughId, so mark them for the recompute from the stored
         // columns (the same SQL as scripts/import-tail.mjs and db.ts ALLTIME_DIRTY_STMT). No
         // alltime_at: only a build without P2 reads it, and this build's recompute deletes it.
+        // The missing throughId costs that recompute one chain walk (db.ts reopenAfterOlderBuild), and is kept on
+        // purpose: deleting the totals or writing throughId here would hide an older build's off-chain listened_ms
+        // from the walk, and the all-time hours would stay wrong (finding 71649-1, lane 72714,
+        // tests/lane72714-migrate-skip-rule-keeps-walk-71649-1.test.ts).
         {
           sql: `INSERT INTO meta (key, value) VALUES ('alltime_dirty', '1')
                 ON CONFLICT(key) DO UPDATE SET value = '1'`,
