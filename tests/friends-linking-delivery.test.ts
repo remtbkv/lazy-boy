@@ -61,7 +61,7 @@ describe("Vercel's step", () => {
 
 describe("the Zenbook worker", () => {
   function worker(friendsLinking: boolean | undefined, delivered: string[]) {
-    let clock = T0;
+    const clock = T0;
     const lease = new LeaseClient({
       url: "https://v.example/api/cron/lease",
       secret: "s".repeat(32),
