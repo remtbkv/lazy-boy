@@ -74,7 +74,7 @@ export default async function PlaylistDetailPage({
             ? "Couldn't load this playlist right now — Spotify rate-limited the request. Refresh to try again."
             : "Couldn't load this playlist right now. Refresh to try again.";
       return (
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-20 sm:pt-6">
+        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-6 sm:pt-6">
           <div className="space-y-6">
             <Link
               href="/playlists"
@@ -104,9 +104,11 @@ export default async function PlaylistDetailPage({
     cachedTracks.length === 0 && cachedSnapshot === null ? loadColdTracks(store, id, coldLive) : null;
 
   // The (app) layout no longer wraps children in a <main> — each page owns its own, because
-  // Home needs a viewport lock and the others don't. This is the standard page container.
+  // Home needs a viewport lock and the others don't. This is the standard page container, except
+  // its bottom from sm up: sm:pb-6, not sm:pb-20 (room for a search pill this page has none of), so
+  // the page around the list's capped box (track-list.tsx) fits the window (lane 72712).
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-20 sm:pt-6">
+    <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-6 sm:pt-6">
       <div className="space-y-6">
         <Link
           href="/playlists"
