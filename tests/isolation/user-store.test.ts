@@ -67,6 +67,7 @@ const FIXTURES: Record<string, Fixture> = {
   getLibraryIndex: { kind: "marker", call: async (s) => s.getLibraryIndex(await s.getLibraryIndexVersion()) },
   getLibraryIndexVersion: { kind: "read", call: (s) => s.getLibraryIndexVersion() },
   getLibrarySyncedAt: { kind: "read", call: (s) => s.getLibrarySyncedAt() },
+  getPlaylistsSyncedAt: { kind: "read", call: (s) => s.getPlaylistsSyncedAt() },
   getLibraryTracks: { kind: "marker", call: (s) => s.getLibraryTracks() },
   getLikedFill: { kind: "read", call: (s) => s.getLikedFill() },
   getLikedSignals: { kind: "read", call: (s) => s.getLikedSignals() },
