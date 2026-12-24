@@ -31,7 +31,8 @@ export default async function LoginPage({
           <img
             src="/lazyboy-recliner.svg"
             alt="Lazy Boy"
-            className="mx-auto w-44"
+            // The height too (the drawing is 220x200): without it the block moved up 80 px as the logo loaded.
+            className="mx-auto h-40 w-44"
           />
           <h1 className="text-2xl font-semibold tracking-tight">
             Lazy Boy
