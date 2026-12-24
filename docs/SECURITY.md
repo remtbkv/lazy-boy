@@ -374,9 +374,9 @@ again.]
 
 ## Deleting a friend's data (PLAN §12.3; decision 21 as ruled: never Rem's)
 
-- **Their choice**: `/disconnect` (the export first, the typed word, a sign-in within ten
-  minutes). The job runs at once; its last step waits out the 50-s lease window and finishes in
-  `after()` or at the next daily run.
+- **Their choice**: `/disconnect` (the export first, the typed word; Rem removed the sign-in
+  within ten minutes it also asked for on Dec 24, 2026). The job runs at once; its last step
+  waits out the 50-s lease window and finishes in `after()` or at the next daily run.
 - **Rem's**: `node scripts/user.mjs --remove <uid>` with `TELEMETRY_DATABASE_URL` and
   `TELEMETRY_AUTH_TOKEN` in the shell (after a friend asks by e-mail, or after the health check
   reports them `removed` from the allowlist for a week). `--disable` / `--enable` end and restore

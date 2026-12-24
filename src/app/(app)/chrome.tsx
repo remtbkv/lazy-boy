@@ -437,7 +437,7 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
             </DropdownMenuItem>
           </form>
           {/* Disconnect (RULINGS Oct 15 1:17 PM): its page offers the export first, then asks for
-              the typed word and a fresh sign-in; for Rem it says his account is never deleted. */}
+              the typed word; for Rem it says his account is never deleted. */}
           <DropdownMenuItem
             render={<Link href="/disconnect" />}
             className="w-full cursor-pointer gap-2 px-1.5 py-1.5 text-muted-foreground"

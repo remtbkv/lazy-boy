@@ -809,12 +809,12 @@ export const ENTRIES: Entry[] = [
     id: "action disconnectAction",
     file: "src/app/(app)/actions.ts",
     kind: "action",
-    gate: "const g = gateFromSession(session);",
-    does: "removes the gated user's account through the deletion job (account.ts disconnect): the typed word, a sign-in within 10 minutes, never the admin",
+    gate: "const g = gateFromSession(await auth());",
+    does: "removes the gated user's account through the deletion job (account.ts disconnect): the typed word, never the admin",
     cells: userCells("the session gate refuses → { ok: false } before anything is read", {
       rem: {
         target: "deny",
-        rule: "decision 21 as ruled: nothing deletes Rem's data; disconnect() refuses the admin before the deletion job, with the word typed and a fresh sign-in",
+        rule: "decision 21 as ruled: nothing deletes Rem's data; disconnect() refuses the admin before the deletion job, with the word typed",
       },
       friendA: { target: "isolated", rule: "a friend's own account only (the job takes only the caller's uid's databases, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>`); the harness runs SIGNUPS=owner, so the identity read refuses the cookie" },
       friendB: { target: "isolated", rule: "a friend's own account only (the job takes only the caller's uid's databases, `lb-u-<uid>` and a restore's `lb-u-<uid>-r<N>`); the harness runs SIGNUPS=owner, so the identity read refuses the cookie" },
@@ -823,17 +823,11 @@ export const ENTRIES: Entry[] = [
     invoke: async () => {
       const fd = new FormData();
       fd.set("confirm", "disconnect");
+      // The uid the page renders for the session (disconnect-form.tsx), as the form posts it.
+      const uid = (await (await import("@/lib/auth")).auth().catch(() => null))?.uid;
+      if (uid) fd.set("uid", uid);
       return action("disconnectAction", fd);
     },
-  },
-  {
-    id: "action reauthForDisconnect",
-    file: "src/app/(app)/actions.ts",
-    kind: "action",
-    gate: null,
-    does: "starts OAuth (signIn('spotify')) back to /disconnect: the fresh sign-in Disconnect asks for",
-    cells: publicCells("public: starting a sign-in reads and writes nothing"),
-    invoke: async () => action("reauthForDisconnect"),
   },
   ...(
     [
@@ -1013,7 +1007,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(app)/disconnect/page.tsx",
     kind: "page",
     gate: "const gate = await requirePageUser();",
-    does: "the export button, the typed word and the fresh sign-in for a friend; for the admin, a note that his account is never deleted and Log out only",
+    does: "the export button and the typed word for a friend; for the admin, a note that his account is never deleted and Log out only",
     cells: userCells("requirePageUser: no session → redirect('/login') before any read", {
       rem: { target: "allow", rule: "Rem's page: Log out only (decision 21 as ruled)" },
     }),

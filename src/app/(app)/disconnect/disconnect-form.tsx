@@ -63,6 +63,7 @@ export function DisconnectForm() {
       }}
       className="space-y-3"
     >
+      <input type="hidden" name="uid" value={uid} />
       <label className="block text-sm">
         {rich(account, "AC18", { word: <strong>{DISCONNECT_WORD}</strong> })}
         <input name="confirm" autoComplete="off" className="mt-1 w-full rounded-md border px-3 py-2" />

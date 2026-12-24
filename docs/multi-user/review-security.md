@@ -193,7 +193,7 @@ six-month clock, so an active user never reaches it" also assumes a monthly sign
 Fix: an `auth_time` claim written at sign-in only, and the jwt callback returns null once
 `now − auth_time` passes 30 days. T5 adds that known answer. Correct decision 1: the pre-guard
 session ends when `AUTH_SECRET` rotates, not on Nov 13, which makes Phase 0 more urgent. `auth_time`
-also gives R11 its recent-sign-in check.
+also gives R11 its recent-sign-in check (which Rem removed on Dec 24, 2026).
 
 ### R6 (Medium-Low). The plan never says the identity check fails closed, and today's code fails open
 
@@ -294,7 +294,8 @@ cost, and what a stolen cookie can do.
 
 Fix: removal and disabling run only from scripts on the Mac, as invites do (§12.1), so the runtime
 holds no admin mutation. "Disconnect and delete" asks for a typed confirmation and a sign-in within
-the last 10 minutes (R5's `auth_time`; otherwise a fresh Spotify consent first).
+the last 10 minutes (R5's `auth_time`; otherwise a fresh Spotify consent first). [Dec 24, 2026: Rem
+removed the sign-in half; Disconnect asks for the typed word only.]
 
 ### R12 (Low). Immutable segment URLs leave a year of a user's history in a shared browser's HTTP cache
 
