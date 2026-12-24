@@ -1948,8 +1948,11 @@ export async function settleFriendSong(
   });
 }
 
-/** The daily chores' friend sweeps (FRIENDS.md §2, §6, §7). Counts per sweep. */
+/** The daily chores' friend sweeps (FRIENDS.md §2, §6, §7). Counts per sweep. A held song expires
+ *  only while the tick delivers held songs (SIGNUPS=invite and FRIENDS_LINKING on, tick.ts): while
+ *  delivery is paused, none does (lane 72716; FRIENDS.md §6 step 4). */
 export async function friendSweeps(now: number): Promise<Record<string, number>> {
+  const delivering = signupsMode() === "invite" && friendsLinkingOn() ? 1 : 0;
   const names = [
     "codes", "pending", "expired", "stuck", "finalRows", "unlinkedRows", "oldReads",
     "orphanLinks", "orphanCodes", "orphanPrefs", "orphanSongs", "orphanReads",
@@ -1959,8 +1962,8 @@ export async function friendSweeps(now: number): Promise<Record<string, number>>
       { sql: "DELETE FROM friend_codes WHERE expires_at <= :now", args: { now } },
       { sql: "DELETE FROM friend_links WHERE state = 'pending' AND created_at <= :before", args: { before: now - FRIEND_PENDING_TTL_MS } },
       {
-        sql: "UPDATE friend_queue SET status = 'dropped', reason = 'expired', status_at = :now WHERE status = 'held' AND created_at <= :before",
-        args: { now, before: now - FRIEND_SONG_TTL_MS },
+        sql: "UPDATE friend_queue SET status = 'dropped', reason = 'expired', status_at = :now WHERE :delivering = 1 AND status = 'held' AND created_at <= :before",
+        args: { now, before: now - FRIEND_SONG_TTL_MS, delivering },
       },
       {
         sql: "UPDATE friend_queue SET status = 'dropped', reason = 'failed', status_at = :now WHERE status = 'sending' AND status_at <= :before",

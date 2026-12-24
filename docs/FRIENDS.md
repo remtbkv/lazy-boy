@@ -145,7 +145,8 @@ friend_reads (uid TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)
 ```
 
 `friend_queue` holds a song's uri, title and artist only while it is needed: held at most 7 days, and
-every row deleted 7 days after it reached a final status. When the pair unlinks, the pair's rows lose
+every row deleted 7 days after it reached a final status. [Lane 72716: the 7 days run only while
+held songs are delivered; while delivery is paused (§6 step 4) a song stays held past them.] When the pair unlinks, the pair's rows lose
 their uri, title and artist at once and leave both pages (`reason = 'unlinked'`); the bare rows (two
 uids, two times) stay until the daily sweep after they are a day old, because the send limits count
 them, so unlinking and linking again does not reset a sender's 10 an hour and 30 a day
@@ -313,6 +314,15 @@ who sent it, when, and what happened.
 4. Held 7 days → `dropped`/`expired` (the daily sweep). A row stuck in `sending` for 10 minutes (a
    crash between the claim and the answer) → `dropped`/`failed`. Every final row is deleted 7 days
    later.
+   **While delivery is paused, no held song expires** (lane 72716). The rule: the sweep expires held
+   songs only when the tick would deliver them, SIGNUPS=invite and FRIENDS_LINKING on (the same two
+   checks as tick.ts's; friendSweeps reads both from Vercel's environment, where the daily chores
+   run). The 7 days still count from the send, so a song held across a pause longer than that
+   expires at the first daily sweep after delivery resumes, which gives the receiver's step until
+   that sweep (at most about a day) to deliver it. Chosen over a clock that stops during a pause
+   because that needs a column or a record of when the switch moved, and the send limits read
+   `created_at`. With the switch off no new song can be queued (linkedFriend answers null), so the
+   rows that wait are only those queued before it went off.
 
 **Do not disturb** (receiver): on, new sends are refused ("<name> isn't taking songs right now") and
 held songs to them are dropped (`dnd`), which the sender sees as not delivered. Off by default.
@@ -425,7 +435,8 @@ included (none exist in production); the Friends page shows "Linking with friend
 place of the link controls, disables Accept and each linked pair's Compare controls. Held songs
 are not delivered: the tick hands no step its delivery
 (TickConfig.friendsLinking), so they stay `held` until the switch is on or the 7-day
-sweep expires them. The Zenbook worker takes the switch from Vercel (lane 72716): every call of
+sweep expires them [lane 72716: the sweep no longer expires them while the switch is off (§6 step
+4), so they stay `held` until the switch is on]. The Zenbook worker takes the switch from Vercel (lane 72716): every call of
 `/api/cron/sync`, standby included, stamps app_meta `friends_linking` (`on:<ms>`, rewritten when over
 a minute old, or `off`; app-db stampFriendsLinking), and each worker tick's claim reads it in the
 batch it already sends. The worker delivers only while the stamp is on and under 10 minutes old

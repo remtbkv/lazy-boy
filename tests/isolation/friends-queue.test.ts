@@ -281,6 +281,22 @@ describe("limits and sweeps", () => {
     expect(JSON.stringify(r)).not.toContain("Bee");
   });
 
+  it.each([
+    ["FRIENDS_LINKING off", { FRIENDS_LINKING: "off" }],
+    ["SIGNUPS=owner", { SIGNUPS: "owner" }],
+  ])("no held song expires while delivery is paused (%s), and the 7 days still count from the send once it resumes (lane 72716)", async (_, env) => {
+    await queueForFriend(A, B, song(0));
+    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
+    const paused = await friendSweeps(Date.now() + 30 * 86_400_000);
+    expect(paused.expired).toBe(0);
+    expect(await rowsTo(B)).toEqual([{ status: "held", reason: null, attempts: 0 }]);
+    vi.stubEnv("SIGNUPS", "invite");
+    vi.stubEnv("FRIENDS_LINKING", "on");
+    expect((await friendSweeps(Date.now() + 6 * 86_400_000)).expired).toBe(0);
+    expect((await friendSweeps(Date.now() + 7 * 86_400_000 + 1000)).expired).toBe(1);
+    expect(await rowsTo(B)).toEqual([{ status: "dropped", reason: "expired", attempts: 0 }]);
+  });
+
   it("a song held 7 days expires, a stuck send fails, a final row goes 7 days later", async () => {
     await queueForFriend(A, B, song(0));
     const out = await friendSweeps(Date.now() + 7 * 86_400_000 + 1000);
