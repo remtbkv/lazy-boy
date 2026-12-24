@@ -51,8 +51,9 @@ interop settings host-wide is a separate decision (DiveLoop's lanes use interop)
 ```bash
 sudo systemctl status lazyboy-sqld lazyboy-meter          # not `systemctl --user` any more
 journalctl -u lazyboy-meter -n 20
-# deploy a new meter (test first: node --test ops/zenbook-meter/meter-proxy.test.mjs)
-scp ops/zenbook-meter/meter-proxy.mjs ubuntu:lazyboy-sqld/meter-proxy.mjs
+# deploy a new meter (test first: node --test ops/zenbook-meter/*.test.mjs)
+# and its report, which must be able to read the lines the new meter writes (null rows, lane 72747)
+scp ops/zenbook-meter/meter-proxy.mjs ops/zenbook-meter/meter-report.py ubuntu:lazyboy-sqld/
 ssh ubuntu 'sudo install -o root -g root -m 0644 ~/lazyboy-sqld/meter-proxy.mjs /opt/lazyboy-store/meter-proxy.mjs && sudo systemctl restart lazyboy-meter'
 ```
 

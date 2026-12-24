@@ -954,6 +954,11 @@ list (also after a join's `ON` or `USING (…)` constraint, `JOIN c ON 1 = 1, pl
 `ON CONFLICT`, `ON DELETE` or `ON UPDATE` starts no list) or `table_info(`, the schema and name quoted or not (stored SQL resolved, comments and
 string values stripped, so `'--'` in a string is text and `'rows from plays'` is not a table;
 an unresolvable `sql_id` is fenced too) and logs it as `fenced` in the query log.
+Stored SQL is followed across a stream's requests by baton, so an id is judged by the text it
+holds when it runs; a stream opened before the meter restarted is unknown and its ids are refused.
+A POST body the fence cannot read (malformed, a shape hrana does not document, over 175,000
+protobuf fields or JSON objects and arrays, or over 256K characters of SQL) is answered 503 as well. With the fence on or off, a
+body over 8 MiB is answered 413 (the largest flush the app can send is 3.1 MB).
 Telemetry passes; `client_metrics.meta` is a column, but a bare `meta` or a single-quoted bare
 word (`'plays'`) right after `ON` or `DISTINCT FROM` reads as a table and is fenced
 (`JOIN client_metrics c ON meta = a.path`), so write `c.meta` there. `touch` turns

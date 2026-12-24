@@ -238,8 +238,8 @@ test("fence on: a protobuf cursor with a telemetry step passes and its step is m
     await res.arrayBuffer();
     const [line] = await logLines((ls) => ls.length >= 1);
     assert.equal(line.meterError, undefined);
-    // sqld's protobuf StepEndEntry carries no counters (proto.rs), so the step's rows are 0
-    assert.deepEqual(line.stmts.map(({ sql, rr, rw }) => ({ sql, rr, rw })), [{ sql: TEL, rr: 0, rw: 0 }]);
+    // sqld's StepEndEntry carries no counters (proto.rs), so the step's rows are unknown: null, not 0
+    assert.deepEqual(line.stmts.map(({ sql, rr, rw }) => ({ sql, rr, rw })), [{ sql: TEL, rr: null, rw: null }]);
   });
 });
 
