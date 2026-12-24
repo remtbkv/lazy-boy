@@ -7,6 +7,8 @@
 // reads alltime_stats FAIL. The rehearsal measured 18 minutes (out/rb-sD1-notab.log); with Home open, the
 // tab's load sync harvests at once and the totals are right a minute after the deploy (out/rb-sD1-tab.log).
 // The first case states the checklist's claim and fails; the control, the open tab, passes.
+// Lane 72738: step 10 now waits for the first harvest (open Home, or 22 minutes with no tab;
+// docs/multi-user/DEPLOY_CHECKLIST.md), so the first case states that claim and passes.
 import "./lane71762-env";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -68,19 +70,23 @@ beforeEach(async () => {
 });
 
 describe("71763-1: runbook step 10, verify-derived one tick after the deploy", () => {
-  // Lane 72726: expected to fail until finding 71763-1 is fixed. Lane 71718's DEPLOY_CHECKLIST.md step 10
-  // (~/.claude/broke/scratch/backfill/71718_*/out/) still says "after one sync tick", and today's code still
-  // recomputes only inside a harvest that a tab-less track change defers for the 20-minute batch. When the
-  // checklist and the code agree (the step waits for the batch, or the first tick after a deploy recomputes),
-  // this turns red as a pass and goes back to it().
-  it.fails("as the checklist says: one tick after the deploy (no tab open), the stored totals equal the recompute", async () => {
+  // Lane 72726 marked this it.fails while the checklist said "after one sync tick". Lane 72738 fixed the step's
+  // wording (docs/multi-user/DEPLOY_CHECKLIST.md step 10): with no tab open, wait 22 minutes after the deploy for
+  // the 20-minute batch harvest. The case checks that claim, and that one tick alone still leaves the totals stale.
+  it("as the checklist says: no tab open, the stored totals equal the recompute 22 minutes after the deploy, not one tick after", async () => {
     vi.setSystemTime(T0);
     await tick(); // the harvest before the deploy (production's last)
     await deployState();
     vi.setSystemTime(T0 + 4 * MIN);
-    const step = await tick(); // the deploy's first tick; step 10 runs verify-derived after it
+    await tick(); // the deploy's first tick
+    const early = await totals();
+    expect(early.stored).not.toEqual(early.recomputed);
+    for (let m = 6; m <= 22; m += 2) {
+      vi.setSystemTime(T0 + m * MIN); // the pingers' ticks, one every two minutes at most
+      await tick();
+    }
     const t = await totals();
-    console.info(`71763-1 step=${JSON.stringify(step)} ${JSON.stringify(t)}`);
+    console.info(`71763-1 after 22 min ${JSON.stringify(t)}`);
     expect(t.stored).toEqual(t.recomputed);
   });
 
