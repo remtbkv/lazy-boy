@@ -220,8 +220,13 @@ describe("skip verdicts and listened time come from the previous play (C1)", () 
       play(new Date(cutoff - 300_000).toISOString(), { trackId: "p", durationMs: 1_200_000 }),
       play(new Date(cutoff + 300_000).toISOString(), { trackId: "q", durationMs: 1_200_000 }),
     ]);
+    // Lane 72720 (call 2 A): a play is filed under the day it started on. q ran from p's end, 5 min
+    // before the window, so it belongs to the day before, which a one-day read does not hold.
     const daily = await store.getDailyStats(0, 1);
-    expect(daily.reduce((s, d) => s + d.plays, 0)).toBe(1);
-    expect(daily.reduce((s, d) => s + d.durationMs, 0)).toBe(600_000);
+    expect(daily.reduce((s, d) => s + d.plays, 0)).toBe(0);
+    // A two-day read holds that day: p in full (no play before it) and q's 600 s, not its 1,200.
+    const two = await store.getDailyStats(0, 2);
+    expect(two.reduce((s, d) => s + d.plays, 0)).toBe(2);
+    expect(two.reduce((s, d) => s + d.durationMs, 0)).toBe(1_800_000);
   });
 });

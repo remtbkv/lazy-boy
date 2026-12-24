@@ -32,14 +32,23 @@ export type NewPlayRow = {
   lastPlayed: string; // this play's ISO timestamp (searchHistory returns one row per play)
   source: string | null;
   /** The play's plays.listened_ms (the refresh delta selects it, lane 71486): a number makes the patched play
-   *  [t, m, s, 0, listenedS] like a merged month play; null (not yet ruled) makes it [t, m, s, 0], pending, with no
-   *  seconds; absent keeps the three-slot play. */
+   *  [t, m, s, 0, listenedS] like a merged month play; null (not yet ruled) takes the run the store gives a play with
+   *  no predecessor, the song's length (skip-rule.ts listenedMs; 600 s when unknown, 0 under 5 s), so it is filed by
+   *  that start rather than by its end until the next load (review of lane 72720, item 6); absent keeps the
+   *  three-slot play. */
   listenedMs?: number | null;
 };
 
 /** The most rows the refresh's delta carries (history-actions.ts refreshHistoryAction, searchHistory("", DELTA_ROWS)).
  *  A shorter delta is every real play at minutes >= the `since` it answered (finding 71783-F7). */
 export const DELTA_ROWS = 50;
+
+/** skip-rule.ts listenedMs for a play with no predecessor, in whole seconds: the song's length (LISTEN_FALLBACK_MS,
+ *  600 s, when unknown), 0 under LISTEN_MIN_MS (5 s). Copied, not imported, so this file stays import-free. */
+function fullRunS(durationMs: number): number {
+  const ms = durationMs > 0 ? durationMs : 600_000;
+  return ms < 5_000 ? 0 : Math.round(ms / 1000);
+}
 
 /** Returns a NEW payload with `newPlays` (newest-first, as searchHistory returns them)
  *  merged in, newest first; plays already present — matched on (track identity, epoch minute),
@@ -217,7 +226,7 @@ export function patchHistoryPayload(
     const play: HistoryPayloadShape["plays"][number] = [t, minute, intern(out.sources, p.source)];
     if (h !== undefined && hist.plays[h][3] === 1) play.push(1);
     else if (typeof p.listenedMs === "number") play.push(0, Math.round(p.listenedMs / 1000));
-    else if (p.listenedMs === null) play.push(0);
+    else if (p.listenedMs === null) play.push(0, fullRunS(out.tracks[t][4]));
     fresh.push(play);
   });
   // Newest-first is a CONTRACT every consumer leans on (buildDays derives latestSource,

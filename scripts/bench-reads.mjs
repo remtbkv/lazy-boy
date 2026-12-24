@@ -62,7 +62,7 @@ const HIST_ARGS = ["%the%", "%the%", 300];
 
 const DAILY = (join) =>
   `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs,
-                 p.skipped AS skipped
+                 p.skipped AS skipped, p.listened_ms AS listenedMs
           FROM plays p ${join} JOIN tracks t ON t.id = p.track_id
           WHERE ${NOT_BACKFILL}
             AND p.played_at >= COALESCE(
@@ -72,7 +72,8 @@ const DAILY = (join) =>
                   :cutoff)
           ORDER BY p.played_at ASC, p.track_id ASC`;
 // readDailyStats(offsetMin = 0, days = 14) → cutoff = the local midnight of the day days + 2 back
-// (finding 70115-1); the fetch reaches back to the last real play before it.
+// (finding 70115-1); the fetch reaches back to the last real play before it. db.ts reads it through
+// lib/play-day.ts since lane 72720 (a zone or an offset); for an offset it is this same instant.
 const dailyArgs = (offsetMin = 0, days = 14) => {
   const edgeOffMs = Math.max(-720, Math.min(840, Math.round(offsetMin) || 0)) * 60_000;
   const edgeDay = new Date(Date.now() - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);
@@ -94,9 +95,18 @@ const ALLTIME = `${SELECT_TRACK("LEFT")} WHERE ${NOT_SKIPPED} GROUP BY t.id
 // db.ts recomputeUniqueSongCount(): the GROUP BY (artist, title) scan with its per-song count,
 // whose sum is `members` (7842e30c). tests/lane70949-bench-reads-unique-copy.test.ts pins this
 // text to db.ts's.
-const UNIQUE_SONG = `SELECT COUNT(*) AS n, coalesce(sum(k), 0) AS members FROM (
-       SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(*) AS k
-       FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+const UNIQUE_SONG = `SELECT COUNT(CASE WHEN mine = 1 THEN 1 END) AS n, coalesce(sum(k), 0) AS members,
+            coalesce(sum(j), 0) - coalesce(sum(k), 0) AS saved FROM (
+       SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(x.pid) AS k, COUNT(*) AS j, MAX(x.mine) AS mine
+       FROM (
+         SELECT pt.track_id AS tid, pt.playlist_id AS pid,
+                CASE WHEN (SELECT value FROM meta WHERE key = 'me_id') IS NULL THEN 1
+                     ELSE EXISTS (SELECT 1 FROM playlists p WHERE p.id = pt.playlist_id
+                                  AND p.owner_id = (SELECT value FROM meta WHERE key = 'me_id')) END AS mine
+         FROM playlist_tracks pt
+         UNION ALL
+         SELECT s.track_id, NULL, 1 FROM saved_tracks s
+       ) x JOIN tracks t ON t.id = x.tid
        GROUP BY a, m
      )`;
 

@@ -80,12 +80,13 @@ beforeAll(async () => {
   await c.batch(stmts, "write");
   c.close();
   await ledgerAdd("lane70713_open", 0);
-  expect(await owner.recomputeUniqueSongCount()).toBe(0); // records members 0
+  // Records members 0. The count is the Liked Songs since lane 72720 (own playlists plus Liked Songs, call 25 C).
+  expect(await owner.recomputeUniqueSongCount()).toBe(SAVED);
 });
 
 describe("70713: modeledLibraryMembers keeps the calibration default", () => {
   it("control: the recorded members 0 is charged at 0 memberships", async () => {
-    expect(await owner.recomputeUniqueSongCount()).toBe(0);
+    expect(await owner.recomputeUniqueSongCount()).toBe(SAVED); // Liked Songs since lane 72720 (call 25 C)
     expect(await charge()).toEqual({ calls: 1, rows: libraryTracksRows(0, SAVED) });
   });
   it("a failed meta read charges the calibration's memberships, not 0", async () => {

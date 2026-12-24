@@ -36,8 +36,8 @@ describe("lane 8592 controls: the code facts the reworded docs state", () => {
     expect(telemetryTables()).toEqual(["api_log", "usage_ledger", "client_metrics", "cpu_meter", "budget_days", "budget_db_days"]);
     expect(db).toMatch(/async function getAllTimePlays[\s\S]{0,400}const seq = await slowSeq\(u\);/);
     expect(db).toMatch(/async function getHistoryIndexVersion\(u: UserDb\): Promise<string \| null> \{\n {2}return slowSeq\(u\);/);
-    expect(db).toMatch(/playsByDayFrozen\(u\.uid, epoch, u\.dbName, day, offsetMin, seq\)/);
-    expect(db).toContain("return day <= cutoff;");
+    expect(db).toMatch(/playsByDayFrozen\(u\.uid, epoch, u\.dbName, day, zone, seq\)/);
+    expect(db).toContain("return day <= addDays(todayIn(zone), -FROZEN_AFTER_DAYS);"); // lane 72720, call 2 A
     expect(fnBody(db, "async function readDailyStats(")).not.toContain("orderedRealPlays(");
     // production's daily route calls runDailyChores; the chores are in daily-chores.ts (lane 71710)
     const daily = read("src/lib/daily-chores.ts");

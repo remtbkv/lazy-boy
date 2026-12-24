@@ -85,11 +85,13 @@ describe("70188 in file order", { shuffle: false }, () => {
   });
 
   describe("70146-3: unique_song_count and playlist_rewrite are priced at this store", () => {
-    it("unique_song_count charges 2 x 100 memberships = 200 (main charged the calibration's 30,654)", async () => {
+    // Since lane 72720 (call 25 C: own playlists plus Liked Songs) each membership also probes `playlists` for its
+    // owner and Liked Songs is walked with a tracks probe each: 3 x 100 + 2 x 30 = 360.
+    it("unique_song_count charges 3 x 100 memberships + 2 x 30 saved = 360 (main charged the calibration's 30,654)", async () => {
       const from = await ledger("unique_song_count");
       await owner.recomputeUniqueSongCount();
       const got = await chargedSince("unique_song_count", from);
-      expect(got).toEqual({ calls: 1, rows: 2 * MEMBERS });
+      expect(got).toEqual({ calls: 1, rows: 3 * MEMBERS + 2 * SAVED });
     });
 
     it("control: the stored count is the distinct songs, 40, with d0 and d1 folded into t00 and t01", async () => {

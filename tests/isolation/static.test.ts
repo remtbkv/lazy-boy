@@ -443,6 +443,9 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/search-perf.ts: enabled": BROWSER,
     // Lane 71484 (P3, buildDay): each song's newest "From", derived from the keyed payload's own arrays only.
     "src/lib/history-days.ts: latestMemo": "WeakMap keyed by a history payload's plays array, checked against its tracks array",
+    "src/lib/play-day.ts: formats": "Intl formatters keyed by IANA zone name; no user data (lane 72720)",
+    "src/lib/play-day.ts: offsets": "a zone's UTC offset per half hour, keyed by zone name and instant; the same answer for every user, no user data (lane 72720)",
+    "src/lib/play-day.ts: canonical": "a zone name as asked → Intl's spelling of it, capped at 256; the same answer for every user, no user data (lane 72733)",
     // Set by the sign-out form for the rest of that page load; signing in again is a navigation.
     "src/lib/search-cache.ts: ended": BROWSER,
     // Set by clearThisBrowser (sign-out, the signed-out 401, another user's sign-in) for the rest of that page load.

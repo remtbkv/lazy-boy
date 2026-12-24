@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Client, InStatement } from "@libsql/client";
+import { addDays, dayStartSec, todayIn } from "@/lib/play-day";
 import { ownerStore } from "./owner-store";
 import { rawClient, resetStore } from "./adversarial/helpers";
 
@@ -110,15 +111,21 @@ describe("bench-reads.mjs's copies against db.ts", () => {
   it("71432-2 a backfill play and a play 20 days back: the bench's DAILY fetches what readDailyStats fetches", async () => {
     // db.ts's cutoff lines and fetch, sliced from readDailyStats and run at the same pinned now.
     const src = dbSrc();
-    const clamp = src.match(/function clampOffset\(offsetMin: number\): number \{\s*(return [^;]+;)/);
-    // Ends at readDailyFrom since 71754 row 2 split the fetch out of readDailyStats (lane 71758).
-    const dbCut = slice(src, "  const edgeOffMs = clampOffset(offsetMin) * 60_000;", "  return readDailyFrom(", "db.ts readDailyStats cutoff");
+    // Ends at readDailyFrom since 71754 row 2 split the fetch out of readDailyStats (lane 71758). Since lane 72720
+    // (call 2 A) the cutoff is lib/play-day.ts's day start in the user's zone, an offset here.
+    const dbCut = slice(src, "  const edgeDay = addDays(todayIn(zone), -(days + 2));", "  return readDailyFrom(", "db.ts readDailyStats cutoff");
+    expect(src).toContain("  return readDailyFrom(u, zone, isoAt(dayStartSec(edgeDay, zone)), days);");
     const dbSql = src.match(/sql: `(SELECT p\.played_at AS playedAt, p\.track_id AS trackId, t\.duration_ms AS durationMs,\s*p\.skipped AS skipped[\s\S]*?)`,/);
     const notBackfill = src.match(/const NOT_BACKFILL = `([^`]*)`;/);
-    if (!clamp || !dbSql || !notBackfill) throw new Error("db.ts: readDailyStats pieces not found");
-    const clampOffset = new Function("offsetMin", clamp[1]);
-    const dbCutoff = (offsetMin: number, days: number) =>
-      new Function("clampOffset", "offsetMin", "days", `${dbCut}\nreturn cutoff;`)(clampOffset, offsetMin, days) as string;
+    if (!dbSql || !notBackfill) throw new Error("db.ts: readDailyStats pieces not found");
+    const dbCutoff = (zone: number, days: number) =>
+      new Function("addDays", "todayIn", "dayStartSec", "zone", "days", `${dbCut}\nreturn new Date(dayStartSec(edgeDay, zone) * 1000).toISOString();`)(
+        addDays,
+        todayIn,
+        dayStartSec,
+        zone,
+        days,
+      ) as string;
     const dbDaily = new Function("NOT_BACKFILL", "return `" + dbSql[1] + "`;")(notBackfill[1]) as string;
 
     const now = Date.parse("2026-12-18T06:41:17.847Z"); // lane 71432's run

@@ -97,9 +97,11 @@ describe("71486: the widened patch", () => {
     name: "Song A", artist: "Artist 1", album: null, albumImage: null, durationMs: 200_000, lastPlayed, source: null,
     ...(listenedMs === undefined ? {} : { listenedMs }),
   });
-  it("a pending play (listened_ms NULL) is patched as [t, m, s, 0], with no listened seconds", () => {
+  // Lane 72733 (review of lane 72720, item 6): it was [t, m, s, 0], with no listened seconds, so it stayed filed by its
+  // end; it now takes the run the store gives a play with no predecessor, the song's length (200 s here).
+  it("a pending play (listened_ms NULL) is patched as [t, m, s, 0, the song's length in seconds]", () => {
     const p = patchHistoryPayload(EMPTY, [row("2026-11-15T10:00:00.000Z", null)]);
-    expect(p.plays).toEqual([[0, MIN("2026-11-15T10:00:00Z"), -1, 0]]);
+    expect(p.plays).toEqual([[0, MIN("2026-11-15T10:00:00Z"), -1, 0, 200]]);
   });
   it("a row without the field (the old delta) keeps the three-slot play", () => {
     const p = patchHistoryPayload(EMPTY, [row("2026-11-15T10:00:00.000Z")]);

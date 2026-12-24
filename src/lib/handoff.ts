@@ -13,6 +13,13 @@
 // listening on both sides. Within HANDOFF_PENDING_BAND_MS of the bar the two clocks cannot be
 // told apart (the store's stamps carry ~0.5 s of noise), so the row shows as pending until the
 // store lists the play.
+//
+// Home follows the store's rule where the two used to part (Rem, Dec 23, 2026, call 1 A; lane
+// 70966's findings 2-4): when the next answer does not date the change (nothing playing, the next
+// song paused at the first look, or seeked before it), the song stopped somewhere in a window up
+// to a poll wide, and a bar inside that window rules pending; a song first seen after nothing was
+// playing starts at the previous song's end, as the store's run does (skip-rule.ts: a play ran
+// from the previous play's end); and repeat-one first seen paused is a new play.
 import { SKIP_FRACTION } from "@/lib/skip-rule";
 
 export type HandoffObservation = {
@@ -91,9 +98,17 @@ export type HandoffTrack = Omit<HandoffObservation, "startAt" | "privateSession"
   endAt: number | null;
   /** When the song became current; null until it is seen playing. */
   startAt: number | null;
-  /** When this tab watched the song replace the one before it (that song's end, the fold's
-   *  lastChangeAt); null when nothing was on the bar before it (an empty answer, or the mount). */
+  /** When the song before it stopped being current (the fold's lastChangeAt): the instant the
+   *  store's run starts from, after the song before it or after an empty stretch this tab watched
+   *  (call 1 A); null at the mount, or after this tab went hidden with nothing playing. */
   changedAt: number | null;
+  /** The window `changedAt` lies in when no answer dated it (the song before it ended into an
+   *  empty answer, or this song was first seen paused or seeked): [earliest, latest]. Null or
+   *  absent when dated. */
+  changedSpan?: [number, number] | null;
+  /** The window `startAt` lies in, likewise; judgeFinished judges the shortest and longest runs
+   *  it allows (finding 70966-2, call 1 A). */
+  startSpan?: [number, number] | null;
   privateSession: boolean;
   /** The receipt of the last answer that showed this song, paused included. */
   lastObservedAt: number;
@@ -120,10 +135,16 @@ export type HandoffAnswer = {
 export type HandoffFold = {
   /** The song on the bar after this answer, or null. */
   current: HandoffTrack | null;
-  /** The song this answer ended, and the instant it stopped being current. */
-  finished: { p: HandoffTrack; endedAt: number } | null;
+  /** The song this answer ended, and the instant it stopped being current. `earliest` and
+   *  `latest` bound that instant when the answer does not date it (nothing playing, the next song
+   *  paused at the first look, or seeked before it: up to a poll apart); otherwise both are
+   *  `endedAt`. judgeFinished rules pending when the bar falls between them. */
+  finished: { p: HandoffTrack; endedAt: number; earliest: number; latest: number } | null;
   /** When the last song this tab watched stopped being current. */
   lastChangeAt: number | null;
+  /** The window that instant lies in when no answer dated it, else null (the finish's
+   *  [earliest, latest]). den-home passes it back with lastChangeAt. */
+  lastChangeSpan: [number, number] | null;
 };
 
 /** Fold one answer, received at `receivedAt` on this tab's clock, into Home's observation of
@@ -133,7 +154,8 @@ export type HandoffFold = {
  *  when the provider took the state (never after its receipt); its progress is already aged to
  *  the receipt. `held`: the state the provider already held when Home mounted, whose progress is
  *  as of its sample, not of the mount, so the sample is its receipt (lane 7644, F4: mount −
- *  progress dated the start late by the state's age, and the same-song branch kept it). */
+ *  progress dated the start late by the state's age, and the same-song branch kept it).
+ *  `lastChangeSpan`: the last fold's, kept with `lastChangeAt`. */
 export function foldHandoff(
   prev: HandoffTrack | null,
   playing: HandoffAnswer,
@@ -141,25 +163,38 @@ export function foldHandoff(
   lastChangeAt: number | null,
   sampledAt: number = receivedAt,
   held = false,
+  lastChangeSpan: [number, number] | null = null,
 ): HandoffFold {
+  const span = (a: number, b: number): [number, number] | null => (a < b ? [a, b] : null);
   if (held) receivedAt = Math.min(sampledAt, receivedAt);
   const sampled = Math.min(sampledAt, receivedAt);
   // The previous song stopped being current at `changeAt` (the next song's start, or now):
   // never before it started, never in the future.
   const stop = (p: HandoffTrack, changeAt: number) => Math.min(receivedAt, Math.max(changeAt, p.startAt ?? changeAt));
   if (!playing?.track) {
-    if (!prev) return { current: null, finished: null, lastChangeAt };
+    if (!prev) return { current: null, finished: null, lastChangeAt, lastChangeSpan };
+    // It stopped after it was last seen current and by this answer's sample (finding 70966-2).
     const endedAt = stop(prev, sampled);
-    return { current: null, finished: { p: prev, endedAt }, lastChangeAt: endedAt };
+    const earliest = stop(prev, prev.lastSampledAt);
+    return {
+      current: null,
+      finished: { p: prev, endedAt, earliest, latest: endedAt },
+      lastChangeAt: endedAt,
+      lastChangeSpan: span(earliest, endedAt),
+    };
   }
   // Repeat-one: the same song, back under 3 s once it was due to end, is a new play (a
   // natural end, which Spotify lists). A jump back mid-song stays a seek. "Due to end" is the
   // last observed position, moved on only if it was playing: a pause past the old predicted
   // end followed by "previous" is a seek (review 0156 L-a).
+  // A repeat first seen paused is a new play too (finding 70966-4, call 1 A): it used to fold into
+  // the old play, so Home finished one play where the store lists two. Only when the song was last
+  // seen playing, so it ran out: a pause near the end followed by "previous" ends no play Spotify is
+  // known to list, and stays a seek, as before call 1 A (review of lane 72720, item 6).
   const restarted =
     !!prev &&
     prev.id === playing.track.id &&
-    playing.isPlaying &&
+    (playing.isPlaying || prev.lastWasPlaying) &&
     prev.durationMs > 0 &&
     prev.lastProgressMs + (prev.lastWasPlaying ? receivedAt - prev.lastObservedAt : 0) >= prev.durationMs - 2_000 &&
     playing.progressMs < 3_000;
@@ -184,21 +219,32 @@ export function foldHandoff(
       next.seenAt = receivedAt;
       next.sawPlaying = true;
       next.endAt = playing.durationMs > 0 ? receivedAt + playing.durationMs - playing.progressMs : null;
-      // A song first seen paused became current when it replaced the song before it, and its
-      // paused lead-in counts (finding 70966-1). After an empty answer this tab did not see when
-      // it became current, so its first playing look dates it (finding 70966-3 is Rem's call).
-      next.startAt ??= prev.changedAt ?? Math.max(receivedAt - playing.progressMs, lastChangeAt ?? -Infinity);
+      // A song first seen paused became current when the song before it stopped, and its paused
+      // lead-in counts (finding 70966-1); after an empty answer, at that song's end, as the
+      // store's run does (finding 70966-3, call 1 A). With no such instant (the mount), its first
+      // playing look dates it.
+      if (next.startAt === null) {
+        next.startAt = prev.changedAt ?? Math.max(receivedAt - playing.progressMs, lastChangeAt ?? -Infinity);
+        next.startSpan = prev.changedAt === null ? null : (prev.changedSpan ?? null);
+      }
     }
-    return { current: next, finished: null, lastChangeAt };
+    return { current: next, finished: null, lastChangeAt, lastChangeSpan };
   }
   let finished: HandoffFold["finished"] = null;
   if (prev) {
     // The new song's progress dates the change, but a seek before this first look moves that
     // date back, past the moment the previous song was last seen current (review 0156 H1: the
     // previous song's run went to the new one). Bounded by it, the error is one poll interval.
-    const endedAt = stop(prev, Math.max(receivedAt - playing.progressMs, prev.lastSampledAt));
-    finished = { p: prev, endedAt };
+    const dated = receivedAt - playing.progressMs;
+    const endedAt = stop(prev, Math.max(dated, prev.lastSampledAt));
+    // Undated (finding 70966-2): a paused next song's progress has not aged, so the change lies
+    // between the last look at this song and `dated`; a seek before the first look (playing or
+    // paused) leaves it between that look and this receipt. A playing, unseeked next song dates it.
+    const earliest = !playing.isPlaying ? stop(prev, prev.lastSampledAt) : endedAt;
+    const latest = dated < prev.lastSampledAt ? stop(prev, receivedAt) : endedAt;
+    finished = { p: prev, endedAt, earliest, latest };
     lastChangeAt = endedAt;
+    lastChangeSpan = span(earliest, latest);
   }
   const current: HandoffTrack = {
     id: playing.track.id,
@@ -219,22 +265,38 @@ export function foldHandoff(
     sawPlaying: !!playing.isPlaying,
     endAt: playing.isPlaying && playing.durationMs > 0 ? receivedAt + playing.durationMs - playing.progressMs : null,
     // Never before the previous song stopped: a seek before our first look would otherwise
-    // date the start earlier.
-    startAt: playing.isPlaying ? Math.max(receivedAt - playing.progressMs, lastChangeAt ?? -Infinity) : null,
-    changedAt: prev ? lastChangeAt : null,
+    // date the start earlier. After an empty answer, at the previous song's end: the store's run
+    // counts the silence between (finding 70966-3, call 1 A).
+    startAt: playing.isPlaying
+      ? prev || lastChangeAt === null
+        ? Math.max(receivedAt - playing.progressMs, lastChangeAt ?? -Infinity)
+        : lastChangeAt
+      : null,
+    changedAt: lastChangeAt,
+    changedSpan: lastChangeAt === null ? null : lastChangeSpan,
+    startSpan: playing.isPlaying && lastChangeAt !== null ? lastChangeSpan : null,
     privateSession: !!playing.privateSession,
   };
-  return { current, finished, lastChangeAt };
+  return { current, finished, lastChangeAt, lastChangeSpan };
 }
 
 /** Home's verdict on a song the fold finished. A song never seen playing has no start; it is
- *  judged on its end alone (judgeHandoff rules it never-played first). */
+ *  judged on its end alone (judgeHandoff rules it never-played first). When its start or its
+ *  stop is only bounded (`startSpan`, `earliest` to `latest`) and the shortest and the longest
+ *  run they allow rule differently, the bar lies inside the window: pending, as inside the band
+ *  (finding 70966-2, call 1 A). */
 export function judgeFinished(
-  f: { p: HandoffTrack; endedAt: number },
+  f: { p: HandoffTrack; endedAt: number; earliest?: number; latest?: number },
   now: number,
   dailyHeadIsToday: boolean,
 ): HandoffVerdict {
-  return judgeHandoff({ ...f.p, startAt: f.p.startAt ?? f.endedAt }, f.endedAt, now, dailyHeadIsToday);
+  const at = (start: number | null, end: number) =>
+    judgeHandoff({ ...f.p, startAt: start ?? end }, end, now, dailyHeadIsToday);
+  const v = at(f.p.startAt, f.endedAt);
+  if (f.p.durationMs <= 0 || f.p.startAt === null) return v;
+  const [s0, s1] = f.p.startSpan ?? [f.p.startAt, f.p.startAt];
+  if (at(s1, f.earliest ?? f.endedAt) === at(s0, f.latest ?? f.endedAt)) return v;
+  return dailyHeadIsToday ? "pending" : "no-today";
 }
 
 /** The handoff beacon's meta (client_metrics "handoff"). The machine fields lead (meta is cut

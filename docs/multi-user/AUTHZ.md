@@ -695,7 +695,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action dockDataAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:31`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:32`.
 - Does, when allowed: reads every stored playlist, me_id, the clean-backup preference and the sync stamp.
 - Calls (from the source): store `forUser`; via `requireActionUser`.
 - `anon`: D — gatedRead(): requireActionUser refused → an empty answer before any read
@@ -708,9 +708,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action dayTracksAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:31`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:32`.
 - Does, when allowed: reads one day's plays.
-- Calls (from the source): store `forUser`; via `requireActionUser`, `tzOffsetMinutes`.
+- Calls (from the source): store `forUser`; via `requireActionUser`, `tzDayZone`.
 - `anon`: D — gatedRead(): requireActionUser refused → an empty answer before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -721,9 +721,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action dailyStatsAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:31`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:32`.
 - Does, when allowed: reads per-day play counts for every day; any width but the one Home sends is refused (PLAN §6.6).
-- Calls (from the source): store `forUser`; via `requireActionUser`, `tzOffsetMinutes`.
+- Calls (from the source): store `forUser`; via `requireActionUser`, `tzDayZone`.
 - `anon`: D — gatedRead(): requireActionUser refused → an empty answer before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -734,7 +734,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action allTimePlaysAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:31`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:32`.
 - Does, when allowed: reads the 300 most-played tracks.
 - Calls (from the source): store `forUser`; via `requireActionUser`.
 - `anon`: D — gatedRead(): requireActionUser refused → an empty answer before any read
@@ -747,7 +747,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action searchPlaysAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:31`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:32`.
 - Does, when allowed: LIKE-searches every play by name or artist, ten a minute per user.
 - Calls (from the source): store `forUser`; via `requireActionUser`, `allowUserCall`.
 - `anon`: D — gatedRead(): requireActionUser refused → an empty answer before any read
@@ -760,9 +760,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action refreshHistoryAction
 
-- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:21`.
+- File: `src/app/(app)/history-actions.ts`. Gate today: `src/app/(app)/history-actions.ts:22`.
 - Does, when allowed: re-reads the strip, the all-time totals, the visible day and the plays the client's index is missing from Rem's store; no Spotify call (decision 15).
-- Calls (from the source): store `forUser`, `ledgerAdd (w)`; via `afterResponse`, `requireActionUser`, `tzOffsetMinutes`.
+- Calls (from the source): store `forUser`, `ledgerAdd (w)`; via `afterResponse`, `requireActionUser`, `tzDayZone`.
 - `anon`: D — gated(): requireActionUser refused → NO_REFRESH before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -773,9 +773,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### page /home
 
-- File: `src/app/(app)/home/page.tsx`. Gate today: `src/app/(app)/home/page.tsx:77`.
+- File: `src/app/(app)/home/page.tsx`. Gate today: `src/app/(app)/home/page.tsx:78`.
 - Does, when allowed: renders the day strip, all-time card and the opening day's rows from the Home payload.
-- Calls (from the source): store `forUser`; via `afterResponse`, `readCapture`, `requirePageUser`, `cookieTzOffsetMinutes`, `tzOffsetMinutes`.
+- Calls (from the source): store `forUser`; via `afterResponse`, `readCapture`, `requirePageUser`, `cookieTzOffsetMinutes`, `tzDayZone`, `todayIn`.
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read

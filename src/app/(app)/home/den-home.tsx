@@ -17,6 +17,7 @@ import {
   handoffPredToken,
   handoffRun,
   judgeFinished,
+  type HandoffFold,
   type HandoffTrack,
 } from "@/lib/handoff";
 import { hanFold } from "@/lib/han-fold";
@@ -29,9 +30,10 @@ import {
 } from "@/lib/home-recovery";
 import { SearchPair, SegmentHistory } from "@/lib/search-pair";
 import type { HistoryManifest } from "@/lib/history-segments";
-import { keepOlderCards } from "@/lib/day-strip";
+import { keepOlderCards, refreshWindowStart } from "@/lib/day-strip";
+import { addDays, dayStartSec, finishedPlayDay, playStartSec, runtimeZone, type DayZone } from "@/lib/play-day";
 import { toast } from "@/lib/toast";
-import { addPlay, bumpToday, reconcilePlays, songPlays, type Provisional } from "@/lib/optimistic-play";
+import { addPlay, bumpToday, mergeSongsMax, mintBase, reconcilePlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { historyOk, idbKV, libraryOk, PayloadCopy, readStoredCopy, slotFor, writeStored } from "@/lib/search-cache";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
@@ -107,7 +109,7 @@ function compareTracks(a: TrackStats, b: TrackStats, sort: Sort): number {
 // strings already in the form the query is folded into.
 /** `catalog` marks a catalog (backfill) play, the history payload's fourth slot: not listening
  *  (db.ts NOT_BACKFILL), so a day-scoped search drops it as Home's day lists do. */
-type Play = { minute: number; source: string | null; catalog?: true };
+type Play = { minute: number; source: string | null; catalog?: true; listenedS?: number };
 type Entry = {
   key: string;
   name: string;
@@ -240,8 +242,10 @@ export function buildEntries(lib: LibraryPayload | null, hist: HistoryPayload | 
       add(name, artist, pick(hist.images, img), pick(hist.albums, alb)),
     );
     // Plays arrive newest-first and are pushed in order, so each song's list stays that way.
-    for (const [track, minute, source, catalog] of hist.plays) {
+    for (const [track, minute, source, catalog, listenedS] of hist.plays) {
       const play: Play = { minute, source: pick(hist.sources, source) };
+      // The seconds it ran, so the day scope files it by its start (scopeToDay).
+      if (listenedS) play.listenedS = listenedS;
       // A catalog (backfill) play: search lists it, the day scope drops it (scopeToDay).
       if (catalog === 1) play.catalog = true;
       byIndex[track]?.plays.push(play);
@@ -250,15 +254,19 @@ export function buildEntries(lib: LibraryPayload | null, hist: HistoryPayload | 
   return entries;
 }
 
-/** The search's day scope: an entry's plays narrowed to the LOCAL day `day` under the fixed
- *  offset `offMin` (minutes east of UTC, buildDays' bucket); an entry with none left is null.
- *  Catalog plays drop out here, as buildDays skips them, so a scoped count matches the day list;
- *  an unscoped search keeps them. */
-export function scopeToDay(day: string, offMin: number): (e: Entry) => Entry | null {
-  const m0 = Date.parse(`${day}T00:00:00Z`) / 60000 - offMin;
-  const m1 = m0 + 1440;
+/** The search's day scope: an entry's plays narrowed to those filed on the LOCAL day `day` in
+ *  `zone` (buildDays' bucket: the day each play started, lib/play-day.ts); an entry with none left
+ *  is null. Catalog plays drop out here, as buildDays skips them, so a scoped count matches the
+ *  day list; an unscoped search keeps them. */
+export function scopeToDay(day: string, zone: DayZone): (e: Entry) => Entry | null {
+  const s0 = dayStartSec(day, zone);
+  const s1 = dayStartSec(addDays(day, 1), zone);
   return (e) => {
-    const plays = e.plays.filter((p) => !p.catalog && p.minute >= m0 && p.minute < m1);
+    const plays = e.plays.filter((p) => {
+      if (p.catalog) return false;
+      const at = playStartSec(p.minute, p.listenedS);
+      return at >= s0 && at < s1;
+    });
     return plays.length ? { ...e, plays } : null;
   };
 }
@@ -277,12 +285,13 @@ export function scopeToDay(day: string, offMin: number): (e: Entry) => Entry | n
 // the seconds before the payload lands (and for the day the payload can't be complete for).
 //
 // Two things this has to reproduce, or the two paths would disagree on screen:
-//   • the DAY BUCKET. The server buckets with a fixed offset — the `tzoffset` cookie the
-//     browser publishes, applied to every historical play (db.ts localDay). So this uses the
-//     same fixed offset rather than per-instant local time: across a DST change the two agree
-//     with EACH OTHER, which is the only thing a user comparing a day card's count against its
-//     rows can see. (Per-instant local time would be the more "correct" bucket and would put a
-//     handful of plays on a different day than the strip counted them under.)
+//   • the DAY BUCKET. Both sides file a play under the local day it STARTED on, read off that
+//     instant in the user's zone (lib/play-day.ts; Rem, Dec 23, 2026, call 2 A). Until then the
+//     server bucketed with one fixed offset, the `tzoffset` cookie's, applied to every historical
+//     play (db.ts localDay, now gone), and this used the same offset so the two agreed with EACH
+//     OTHER across a DST change; per-instant local time was the more "correct" bucket and would
+//     have put a handful of plays on a different day than the strip counted them under. Both now
+//     take it, and the start: the end minute minus the seconds listened (the segments' fifth slot).
 //   • the ROW SHAPE and the initial ORDER: plays DESC then lastPlayed DESC, the order
 //     getPlaysByDay returns, so the list's default sort lands on the same sequence whichever
 //     path produced it.
@@ -1055,8 +1064,10 @@ export function DenHome({
       // The answer is a calendar window, so on a history with days off it holds fewer cards
       // than "Show more days" / "See all" put up: keep the held cards older than its oldest
       // (frozen days, no store read; finding 7919-1). `cur`, not `daily`, so an extend that
-      // landed while this refresh was in flight keeps its cards too.
-      setDaily((cur) => keepOlderCards(strip, cur));
+      // landed while this refresh was in flight keeps its cards too. An empty answer keeps the
+      // held cards older than its window (finding 70155-12).
+      const windowStart = refreshWindowStart(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10));
+      setDaily((cur) => keepOlderCards(strip, cur, windowStart));
       setAllTime(r.allTime);
       // The strip moved; the newest day's rows in `cache` moved with it only when this answer carried them.
       latestRowsBehind.current = !(r.tracks && r.day && r.day === r.daily[0]?.day);
@@ -1121,13 +1132,29 @@ export function DenHome({
   // When the last song this tab watched stopped being current. The next song cannot have
   // started before it; a seek before our first look would otherwise date its start earlier.
   const lastChangeAtRef = useRef<number | null>(null);
+  // The window that instant lies in when no answer dated it (handoff.ts lastChangeSpan).
+  const lastChangeSpanRef = useRef<[number, number] | null>(null);
+  // A song first seen after nothing was playing starts at that instant, as the store's run does
+  // (handoff.ts, call 1 A), which holds only while this tab watched the whole empty stretch. A
+  // tab that went hidden or came back with nothing on the bar may have missed songs played
+  // elsewhere, so the next song starts at its first look instead.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (lastPlayingRef.current) return;
+      lastChangeAtRef.current = null;
+      lastChangeSpanRef.current = null;
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
   // False until the fold's first run, Home's mount: the state the provider holds then is as old
   // as playingAt(), and its progress with it (handoff.ts foldHandoff `held`; lane 7644, F4).
   const foldedRef = useRef(false);
   // The last song this tab finished, for the handoff beacon's `pred`.
   const predIdRef = useRef<string | null>(null);
   useEffect(() => {
-    const finish = (p: HandoffTrack, endedAt: number) => {
+    const finish = (f: NonNullable<HandoffFold["finished"]>) => {
+      const { p, endedAt } = f;
       const ran = p.startAt === null ? null : handoffRun({ startAt: p.startAt, durationMs: p.durationMs }, endedAt);
       // Every verdict this shortcut reaches is beaconed to client_metrics ("handoff"): the
       // mint happens purely in the browser, so a wrong row on screen is undiagnosable from
@@ -1146,8 +1173,14 @@ export function DenHome({
         .slice(0, 10);
       const predId = predIdRef.current;
       predIdRef.current = handoffPredToken(p);
-      const ruled = judgeFinished({ p, endedAt }, Date.now(), daily[0]?.day === localToday);
+      const ruled = judgeFinished(f, Date.now(), daily[0]?.day === localToday);
       if (ruled !== "commit" && ruled !== "pending") return verdict(ruled);
+      // A play is filed under the local day it started on (lib/play-day.ts, call 2 A): one that
+      // started before midnight belongs to yesterday's card, which the sync's refresh brings. The
+      // start is the store's (its end minute less the run it measures), not the instant this tab
+      // dated: an idle tab's start from last night would drop the morning's first song (review of
+      // lane 72720, item 1).
+      if (finishedPlayDay(p.startAt, endedAt, p.durationMs, runtimeZone()) !== localToday) return verdict("no-today");
       // Only mint while the TODAY view is actually on screen: that's the one universe
       // where `basePlays` (the song's current today-count, confirmation's baseline) is
       // known, and the whole point of the shortcut is instant feedback on the visible
@@ -1157,7 +1190,17 @@ export function DenHome({
       const today = daily[0]?.day;
       if (!today || selRef.current !== today) return verdict("not-viewing");
       // Every row of the song, as the confirmation counts: one song can be two rows (8040-2).
-      const basePlays = songPlays(tracks, p.title, p.artist);
+      // Counted from the server's last answer when the screen is behind it (a play that ended
+      // during a search or on an earlier day; call 21 A, optimistic-play.ts mintBase).
+      const base = mintBase(
+        tracks,
+        memoryDays?.rows.get(today) ?? null,
+        provisionalsRef.current.filter((q) => q.day === localToday),
+        p.title,
+        p.artist,
+        Date.now(),
+      );
+      const basePlays = base.basePlays;
       const nowIso = new Date().toISOString();
       const row = {
         id: p.id,
@@ -1179,7 +1222,8 @@ export function DenHome({
       setDaily((d) => bumpToday(d, [prov]));
       if (today && selRef.current === today) {
         setTracks((ts) => {
-          const next = addPlay(ts, row);
+          // Per song: the server's rows only for a song it counts higher (mergeSongsMax).
+          const next = addPlay(base.rows ? mergeSongsMax(ts, base.rows) : ts, row);
           cache.current.set(today, next);
           return next;
         });
@@ -1195,10 +1239,19 @@ export function DenHome({
     // ended with the instant it stopped. On mount the held state's sample is its receipt.
     const held = !foldedRef.current;
     foldedRef.current = true;
-    const fold = foldHandoff(lastPlayingRef.current, playing, Date.now(), lastChangeAtRef.current, playingAt(), held);
+    const fold = foldHandoff(
+      lastPlayingRef.current,
+      playing,
+      Date.now(),
+      lastChangeAtRef.current,
+      playingAt(),
+      held,
+      lastChangeSpanRef.current,
+    );
     lastPlayingRef.current = fold.current;
     lastChangeAtRef.current = fold.lastChangeAt;
-    if (fold.finished) finish(fold.finished.p, fold.finished.endedAt);
+    lastChangeSpanRef.current = fold.lastChangeSpan;
+    if (fold.finished) finish(fold.finished);
     // `daily` is deliberately not a dep: the effect must fire exactly on player movement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
@@ -1276,8 +1329,8 @@ export function DenHome({
   }, [entries, fallback, answered]);
 
   // The search-mode day scope: when a day is picked on the strip while searching, results
-  // narrow to plays from that LOCAL day. Same fixed-offset day bucket as buildDays, so the
-  // scoped counts agree with the day cards.
+  // narrow to plays from that LOCAL day. Same day bucket as buildDays (the day each play
+  // started, in the user's zone), so the scoped counts agree with the day cards.
   const scopeDay = searchMode && selected !== "all" ? selected : null;
 
   // Matching, ranking and grouping, all in memory. `total` is what matched before the display
@@ -1292,7 +1345,7 @@ export function DenHome({
 
     // Scope an entry's plays to the picked day; an entry with none left drops out. The
     // copy keeps `entries` itself untouched — the scope is a view, not a mutation.
-    const scope = scopeDay ? scopeToDay(scopeDay, -new Date().getTimezoneOffset()) : null;
+    const scope = scopeDay ? scopeToDay(scopeDay, runtimeZone()) : null;
 
     if (mode === "songs") {
       let hits: Entry[];
