@@ -76,6 +76,15 @@ export const CDN_REQUESTS_PER_INVOCATION = 1.1;
 /** A projection made in a month's first minutes extrapolates from at least this much of it. */
 const MIN_ELAPSED_MS = H;
 
+/** No measured dimension moves the app to economy or freeze before the month is this old (Rem's
+ *  call Q24 A, Dec 23, 2026; F6). The daily record runs at 09:00 UTC, so on the 1st it judged a
+ *  31-day month from about 9 hours (x ~83: one busy evening could slow the app for a day). Three
+ *  days: the first record that can slow it is the 4th's, from 3 days 9 hours (x ~9), and the
+ *  week's Turso pace it also projects from (projectFromPace) is then mostly this month's days. A
+ *  mode carried in from last month is lifted with the month's reset quotas; the projections are
+ *  still recorded. A dimension that could not be measured keeps its rule below. */
+export const MONTH_WARMUP_MS = 3 * 24 * H;
+
 /** The UTC calendar month `now` is in (Turso resets on it; CAPACITY §6 uses it for Vercel). */
 export function monthSpan(now: number): { start: number; end: number } {
   const d = new Date(now);
@@ -175,7 +184,8 @@ export function budgetReport(
     const projected =
       (week === null ? pace : Math.max(pace, projectFromPace(used, week, now))) * factor + OTHER_PROJECTS[dimension];
     const fraction = projected / limit;
-    return { dimension, used, projected, limit, fraction, mode: nextMode(was, fraction) };
+    const young = now - monthSpan(now).start < MONTH_WARMUP_MS;
+    return { dimension, used, projected, limit, fraction, mode: young ? "normal" : nextMode(was, fraction) };
   });
   return { dims, mode: worstMode(dims.map((d) => d.mode)) };
 }
