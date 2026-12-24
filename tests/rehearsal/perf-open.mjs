@@ -6,7 +6,7 @@
 // non-loopback request, and every store is a throwaway file under the run directory.
 //
 //   node tests/rehearsal/perf-open.mjs --dir <run dir> --out <file.json> [--runs 3] [--port 3140] [--cpu 1,4] [--b <dir>]
-//     [--keyreps N] [--root]
+//     [--keyreps N] [--root] [--hist]
 //
 // Build first (`npm run build`); this script does not. Per CPU rate (CDP Emulation.setCPUThrottlingRate) and run,
 // a fresh browser profile holding only the session cookie, then:
@@ -19,7 +19,8 @@
 //            redirect count and time (redirectEnd - redirectStart) and the path it ends on
 // Search is ready when the set is in memory: the first `lb:index-idb` (built from the browser's copy) or
 // `lb:history-ready` (the network pair landed) or `lb:index-memo` (a set this tab already built) mark, whichever comes
-// first.
+// first. With --hist (lane 72727) an open also waits, up to 60 s, for `lb:history-ready` before its marks are read,
+// so a history that lands after search is ready is still measured.
 //
 // Data (seeded, the same every run): docs/multi-user/01d-search.md §2.1's sizes, as lane 71782's bench used them:
 // 13,960 identities, 6,457 in 114 playlists, 11,358 played, 21,559 plays of which 7,529 are catalog (backfill).
@@ -190,6 +191,8 @@ const COLLECT = () => {
 };
 
 const READY = () => ["lb:index-idb", "lb:history-ready", "lb:index-memo"].some((n) => performance.getEntriesByName(n).length > 0);
+const HIST_READY = () => performance.getEntriesByName("lb:history-ready").length > 0;
+const waitHist = argv.includes("--hist");
 
 async function measurePage(p, cpu, errors) {
   const page = await p.ctx.newPage();
@@ -256,6 +259,9 @@ async function openHome(p, cpu, errors, at = "/home", label = "open") {
   const t0 = Date.now();
   await page.goto(at, { waitUntil: "commit" });
   await page.waitForFunction(READY, null, { timeout: 60_000, polling: 50 }).catch(() => errors.push("search never ready"));
+  if (waitHist) {
+    await page.waitForFunction(HIST_READY, null, { timeout: 60_000, polling: 50 }).catch(() => errors.push("history never ready"));
+  }
   if (!(await page.__quiet())) errors.push("open: network never quiet");
   const m = await page.evaluate(COLLECT);
   if (profile) {
