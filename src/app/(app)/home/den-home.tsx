@@ -48,7 +48,7 @@ import {
   searchPlaysAction,
 } from "../history-actions";
 import { DayCards } from "./day-cards";
-import { buildAllTime, lazyDays, refreshWant, rowsFromMemory, shownRows } from "./memory-rows";
+import { lazyAllTime, lazyDays, refreshWant, rowsFromMemory, shownRows } from "./memory-rows";
 
 import { SearchIsland } from "../search-island";
 
@@ -359,11 +359,14 @@ export function DenHome({
   const [history, setHistory] = useState<HistoryPayload | null>(memoAtMount?.history ?? null);
   const memoryDays = useMemo(() => (history ? lazyDays(history) : null), [history]);
   // All time out of the same payload, so its first click is no fetch either (70992-5).
-  const memoryAllTime = useMemo(() => (history ? buildAllTime(history) : null), [history]);
+  // Built at its first use (a click on All time, or All time on screen), once per payload: building it on every
+  // landing and patch cost the history-ready path ~105 ms at 4x CPU on a repeat open (lane 72717's lab), for a view
+  // most opens never show. memory-rows.ts lazyAllTime.
+  const memoryAllTime = useMemo(() => (history ? lazyAllTime(history) : null), [history]);
   /** A day's rows (or All time's) out of memory, or null when the payload cannot answer for
    *  that day (memory-rows.ts rowsFromMemory). */
   const fromMemory = (day: string): TrackStats[] | null =>
-    rowsFromMemory(memoryDays, memoryAllTime, day);
+    rowsFromMemory(memoryDays, day === "all" && memoryAllTime ? memoryAllTime() : null, day);
 
   // Two performance marks, and nothing else: when this component is on screen with the server's
   // data, and when day slides + search stopped needing the server at all. They are read by a
@@ -664,6 +667,9 @@ export function DenHome({
     lib: null,
     hist: null,
   });
+  /** The mount's read of the stored library, which fills `stored.lib`: the pair's settles wait for it (search-pair.ts
+   *  storedLibRead, lane 72727). */
+  const storedLibRead = useRef<Promise<void> | null>(null);
   /** Set once the network pair has built `entries`; a slower IndexedDB read must not undo it. */
   // A set from this tab's memo was built by the network pair too.
   const fresh = useRef(memoAtMount !== null);
@@ -735,6 +741,7 @@ export function DenHome({
         return seg ? seg.fetch() : (c.hist as PayloadCopy<HistoryPayload>).fetch("/api/search/history", uidRef.current);
       },
       stored: () => stored.current,
+      storedLibRead: () => storedLibRead.current,
       // A set built from the browser's copy is already answering; it stays "idb" until this lands.
       onStart: (libStarting) => {
         if (libStarting && indexStatus.current !== "idb") indexStatus.current = "fetching";
@@ -806,7 +813,13 @@ export function DenHome({
       setPlaysKnown(b.k);
       setEntries(entriesFromSet(b));
     });
-    void Promise.all([c.lib.read(), c.hist.read()]).then(([l, h]) => {
+    const libRead = c.lib.read();
+    // The library's copy is in `stored` as soon as it is read, before the history's idle parse: a pair that settles
+    // on a history landing with that parse builds with it (lane 72727).
+    storedLibRead.current = libRead.then((l) => {
+      stored.current = { ...stored.current, lib: l };
+    });
+    void Promise.all([libRead, c.hist.read()]).then(([l, h]) => {
       stored.current = { lib: l, hist: h };
       // Same rules as the network pair: nothing or nothing but empties → no set from it.
       const s = settlePayloads(l, h);
@@ -1433,7 +1446,7 @@ export function DenHome({
   };
 
   // All time follows the payload's list once it is in (memory-rows.ts shownRows, 71204-3).
-  const viewTracks = shownRows(selected, memoryAllTime, tracks);
+  const viewTracks = shownRows(selected, selected === "all" && memoryAllTime ? memoryAllTime() : null, tracks);
   const dayRows = useMemo(() => {
     const f = dir === "asc" ? 1 : -1;
     return [...viewTracks].sort((a, b) => f * compareTracks(a, b, sort));

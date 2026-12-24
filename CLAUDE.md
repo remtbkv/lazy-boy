@@ -227,6 +227,10 @@ src/lib/build-skew.ts    when a tab running an old bundle reloads itself (deboun
 src/lib/np-change.ts     the np-change beacon (change → render bound per song change, docs/NOW_PLAYING_2S.md on branch plan/0136_nowplay_2s, not on main,
                          §4.1) and playThenShow for in-app plays; handoff.ts is Home's verdict on a
                          finished song (how long it was current, the store's rule)
+src/lib/np-early.ts      the document's first /api/now-playing request, sent by an inline script in the
+                         (app) layout's HTML; the provider's first poll takes its answer once, under 5 s
+                         old, its progress aged by the wait (lane 72717); stamped with its send time, it is
+                         applied only after the state the tab holds, and a fresh poll drops it (lane 72727)
 src/lib/dock-motion.ts   Home's dock motion: the pressed control as transform-origin, the exit's end
                          (den.css "The dock's motion"; tests/dock-motion.test.ts)
 src/lib/tab-nav.ts       the top tabs' ←/→ and click navigation as pure steps (chrome.tsx): a press
