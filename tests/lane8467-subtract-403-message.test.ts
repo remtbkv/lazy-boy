@@ -5,15 +5,15 @@
 // subtractPreviewAction's catch is fail(e), which answers SpotifyError.message: the toast was Spotify's
 // raw body, `{"error":{"status":403,...}}`. A 403 on that live read now answers the sentence the
 // playlist page and Merge show for the same refusal (FORBIDDEN_PLAYLIST). Controls: owned cached picks
-// subtract with no Spotify call, and a 404 on the live read keeps today's answer (Spotify's body).
-// Lane 8579, finding 8472-1: a 500 and a 429 on the live read keep Spotify's body too, so a check
-// widened past 403 (`e.status === 403 || e.status === 429`, `e.status !== 404`) fails a case. The 429
-// case runs last: it leaves client.ts's module-scoped cooldown set.
+// subtract with no Spotify call, and a 404, a 500 and a 429 on the live read answer their own
+// sentences, never the another-account one (lane 8579, finding 8472-1). Since Rem's call 3 (Dec 23,
+// 2026) none of them is Spotify's body. The 429 case runs last: it leaves client.ts's module-scoped
+// cooldown set.
 //
 // Real subtractPreviewAction -> getSpotify -> Service -> Resources -> HttpClient over a scripted fetch;
 // the store is the throwaway SQLite file from tests/setup.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
+import { FORBIDDEN_PLAYLIST, PLAYLIST_GONE, SOMETHING_WENT_WRONG, TRY_AGAIN_SHORTLY } from "@/lib/spotify/messages";
 import { ownerStore } from "./owner-store";
 
 vi.mock("next/server", () => ({ after: () => {} }));
@@ -114,25 +114,25 @@ describe("8388-1: Subtract with another account's playlist", () => {
     expect(out).toEqual({ ok: false, error: FORBIDDEN_PLAYLIST });
   });
 
-  it("control: a 404 on the live read keeps Spotify's answer", async () => {
+  it("control: a 404 on the live read says the playlist no longer exists", async () => {
     scriptedSpotify({ l8467gone: 404 });
     const out = await preview("l8467base", [{ id: "l8467gone", name: "Gone" }]);
     console.log(`[8467 404] outcome=${JSON.stringify(out)}`);
-    expect(out).toEqual({ ok: false, error: notFoundBody });
+    expect(out).toEqual({ ok: false, error: PLAYLIST_GONE });
   });
 
-  it("control: a 500 on the live read keeps Spotify's answer", async () => {
+  it("control: a 500 on the live read answers the vague sentence", async () => {
     scriptedSpotify({ l8467err: 500 });
     const out = await preview("l8467base", [{ id: "l8467err", name: "Err" }]);
     console.log(`[8579 500] outcome=${JSON.stringify(out)}`);
-    expect(out).toEqual({ ok: false, error: body(500) });
+    expect(out).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
   });
 
   // Last: a 429 leaves client.ts's module-scoped cooldown set.
-  it("control: a 429 on the live read keeps the rate-limit answer", async () => {
+  it("control: a 429 on the live read says to try again shortly", async () => {
     const calls = scriptedSpotify({ l8467busy: 429 });
     const out = await preview("l8467base", [{ id: "l8467busy", name: "Busy" }]);
     console.log(`[8579 429] outcome=${JSON.stringify(out)} calls=${calls.length}`);
-    expect(out).toEqual({ ok: false, error: body(429) });
+    expect(out).toEqual({ ok: false, error: TRY_AGAIN_SHORTLY });
   });
 });

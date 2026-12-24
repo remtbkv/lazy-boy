@@ -104,7 +104,7 @@ describe("71787-6: two cleans at once both report", () => {
     writeCleanActive(UID, { taskId: "task-b", playlistId: "pb" });
     await pass(5_000);
     expect(toasts).toContain("ok: Tidied \"B\" after refresh — added 1, removed 2");
-    expect(toasts).toContain("err: Couldn't finish tidying the cleaned playlist after refresh (boom) — check it and its backup.");
+    expect(toasts).toContain("err: Couldn't finish tidying the cleaned playlist after refresh — check it and its backup.");
     expect(readCleanActives(UID)).toEqual([]);
     expect(localStorage.getItem(cleanActiveKey(UID))).toBeNull();
   });

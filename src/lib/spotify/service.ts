@@ -3,7 +3,7 @@
 
 import { Resources } from "./resources";
 import { SpotifyError, type Patience, type TokenSource } from "./client";
-import { FORBIDDEN_PLAYLIST } from "./messages";
+import { FORBIDDEN_PLAYLIST, PLAYLIST_GONE } from "./messages";
 import {
   dedupeByKey,
   findDuplicates,
@@ -200,6 +200,8 @@ export class Service {
         // followed ones); without this the toast was Spotify's raw body (8362-2). The writes below
         // are not wrapped, so their 403s never claim another account.
         if (e instanceof SpotifyError && e.status === 403) throw new SpotifyError(403, FORBIDDEN_PLAYLIST);
+        // A 404 is a deleted source; the toast says so (Rem's call 3, 8472-3).
+        if (e instanceof SpotifyError && e.status === 404) throw new SpotifyError(404, PLAYLIST_GONE);
         throw e;
       }
     }

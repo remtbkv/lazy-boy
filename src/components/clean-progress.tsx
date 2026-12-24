@@ -111,10 +111,9 @@ export function CleanProgressWatcher() {
       } else if (task.status === "error") {
         // Phase 1 already succeeded, but a failed reconcile can leave the cleaned playlist
         // stale or its backup half-rewritten (replaceItems clears before it refills), so
-        // say so instead of failing silently (burn lazyboy-review, L1).
-        toast.error(
-          `Couldn't finish tidying the cleaned playlist after refresh${task.error ? ` (${task.error})` : ""} — check it and its backup.`,
-        );
+        // say so instead of failing silently (burn lazyboy-review, L1). The task's error is not
+        // shown: the server logs a Spotify refusal's text, and the toast never carries it (Rem's call 3).
+        toast.error("Couldn't finish tidying the cleaned playlist after refresh — check it and its backup.");
         clearCleanActive(uid, taskId);
       }
     }

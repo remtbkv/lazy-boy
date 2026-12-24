@@ -81,7 +81,9 @@ describe("the clean watcher on a failed reconcile", () => {
     CleanProgressWatcher();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(state.error).toHaveLength(1);
-    expect(state.error[0]).toContain("Couldn't finish tidying the cleaned playlist after refresh (Spotify said no)");
+    // The task's error is not shown (Rem's call 3, Dec 23, 2026).
+    expect(state.error[0]).toContain("Couldn't finish tidying the cleaned playlist after refresh — check it");
+    expect(state.error[0]).not.toContain("Spotify said no");
     expect(local.getItem(KEY)).toBeNull();
     CleanProgressWatcher(); // the page reloads while the registry still holds the error task
     await vi.advanceTimersByTimeAsync(5_000);
