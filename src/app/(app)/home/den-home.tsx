@@ -1119,7 +1119,6 @@ export function DenHome({
     if (!gone || !head || daily.some((d) => d.day === gone)) return;
     openedFrom.current = null;
     if (prevSel.current === gone) prevSel.current = head;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the view's card is gone: one move, once
     if (selected === gone) select(searchScope ? "all" : head);
     // The strip losing the day is the one trigger; the rest is read as of that render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
