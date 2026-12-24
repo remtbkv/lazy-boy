@@ -44,11 +44,12 @@ export function RequestRow(p: { id: string; name: string; email: string; stateLi
       </div>
       <p className="text-muted-foreground">{p.stateLine}</p>
       <div className="flex gap-2">
-        {p.decisions.map((d) => (
+        {/* The first decision is the row's main one, so it alone is the filled button. */}
+        {p.decisions.map((d, i) => (
           <Button
             key={d}
             type="button"
-            variant={d === "decline" ? "outline" : "default"}
+            variant={i === 0 ? "default" : "outline"}
             disabled={pending}
             onClick={() =>
               start(async () => {
