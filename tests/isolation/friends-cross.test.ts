@@ -44,6 +44,7 @@ import {
   EMPTY_FRIENDS_VIEW,
   FRIEND_ACCEPT_TRIES,
   FRIEND_READS_PER_DAY,
+  FRIEND_STALE_RECHECK_MS,
   linkedFriend,
   linkedFriends,
   readFriendsView,
@@ -290,13 +291,41 @@ describe("a linked pair (the positive control)", () => {
     spies.opened.length = 0;
     expect(await compareWithFriend(A, B, { kind: "library" })).toEqual({ ok: false, error: READS_SPENT });
     expect(await friendPlaylists(C, B)).toEqual({ ok: false, error: READS_SPENT });
-    // Only the freshness stamp was read (the check comes first, so a stale refusal spends no read).
-    expect(spies.opened).toEqual([B, B]);
+    // A spent cap is refused from the app database, before B's store is opened (lane 72716).
+    expect(spies.opened).toEqual([]);
     // Another friend's allowance is separate, and yesterday's count does not carry over.
     expect(await compareWithFriend(B, A, { kind: "library" })).toMatchObject({ ok: true });
     await sql("UPDATE friend_reads SET day = '2000-01-01' WHERE uid = :u", { u: B });
     expect(await compareWithFriend(A, B, { kind: "library" })).toMatchObject({ ok: true });
     expect(await sql("SELECT n FROM friend_reads WHERE uid = :u", { u: B })).toEqual([expect.objectContaining({ n: 1 })]);
+  });
+
+  it("a refused read of a stale friend opens their store at most once per recheck, and spends none of the 40 (lane 72716)", async () => {
+    const later = Date.now() + FRIEND_SCAN_MAX_AGE_MS + 60_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(later);
+    try {
+      await link(B, C);
+      const stale = (name: string) => ({ ok: false, error: `${name}'s playlists aren't available right now.` });
+      for (let i = 0; i < 20; i++) {
+        expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(stale("name-of-b"));
+        expect(await friendPlaylists(C, B)).toEqual(stale("name-of-b"));
+      }
+      expect(spies.opened).toEqual([B]);
+      vi.setSystemTime(later + FRIEND_STALE_RECHECK_MS + 1_000);
+      expect(await friendPlaylists(A, B)).toEqual(stale("name-of-b"));
+      expect(spies.opened).toEqual([B, B]);
+      // Forty refusals and more, and none of them counted: once B scans, all 40 reads are there.
+      expect(await sql("SELECT n FROM friend_reads WHERE uid = :u", { u: B })).toEqual([expect.objectContaining({ n: 0 })]);
+      await forUserAt(B, DB(B)).setLibrarySyncedAt();
+      vi.setSystemTime(later + 2 * FRIEND_STALE_RECHECK_MS + 2_000);
+      for (let i = 0; i < FRIEND_READS_PER_DAY; i++) expect(await friendPlaylists(i % 2 ? A : C, B)).toMatchObject({ ok: true });
+      spies.opened.length = 0;
+      expect(await friendPlaylists(A, B)).toEqual({ ok: false, error: READS_SPENT });
+      expect(spies.opened).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("the save recomputes the uris server-side, from their public playlists only", async () => {
@@ -322,8 +351,11 @@ describe("a linked pair (the positive control)", () => {
       expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toEqual(stale);
       // The refusals spent none of B's daily reads: only the first answer counted.
       expect(await sql("SELECT sum(n) AS n FROM friend_reads WHERE uid = :u", { u: B })).toEqual([expect.objectContaining({ n: 1 })]);
-      // A scan of B's library that reaches the end, at that time, serves again.
+      // Only the first refusal opened B's store; the rest were refused from its stale stamp (lane 72716).
+      expect(spies.opened).toEqual([B]);
+      // A scan of B's library that reaches the end, at that time, serves again once the recheck is due.
       await forUserAt(B, DB(B)).setLibrarySyncedAt();
+      vi.setSystemTime(later + FRIEND_STALE_RECHECK_MS + 1_000);
       expect(await friendPlaylists(A, B)).toMatchObject({ ok: true });
     } finally {
       vi.useRealTimers();
@@ -347,7 +379,8 @@ describe("a linked pair (the positive control)", () => {
         { meId: "me-B" },
       );
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + FRIEND_SCAN_MAX_AGE_MS + 60_000);
+    const later = Date.now() + FRIEND_SCAN_MAX_AGE_MS + 60_000;
+    vi.setSystemTime(later);
     try {
       const stale = { ok: false, error: "name-of-b's playlists aren't available right now." };
       // Both scans store the playlist list first (playlists_synced_at moves), then stop.
@@ -364,6 +397,7 @@ describe("a linked pair (the positive control)", () => {
       ).rejects.toThrow();
       expect(await friendPlaylists(A, B)).toEqual(stale);
       expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(stale);
+      vi.setSystemTime(later + FRIEND_STALE_RECHECK_MS + 1_000); // past the stale recheck (lane 72716)
       expect(await scan(async () => [SHARED])).toBe(true);
       expect(await friendPlaylists(A, B)).toMatchObject({ ok: true });
     } finally {

@@ -5,7 +5,16 @@
 // name the friend's database host). Static checks: tests/isolation/static.test.ts.
 import "server-only";
 import { createHmac, hkdfSync, randomUUID } from "node:crypto";
-import { claimFriendSong, enqueueFriendSong, linkedFriend, stampFriendRead, takeFriendRead, type EnqueueRefusal } from "@/lib/app-db";
+import {
+  claimFriendSong,
+  enqueueFriendSong,
+  friendReadRefusal,
+  linkedFriend,
+  markFriendStale,
+  stampFriendRead,
+  takeFriendRead,
+  type EnqueueRefusal,
+} from "@/lib/app-db";
 import { freshStoredAccessToken } from "@/lib/auth";
 import { forUser, forUserAt, type UserStore } from "@/lib/db";
 import { sendClaimed } from "@/lib/friends/deliver";
@@ -36,15 +45,31 @@ const scanFresh = async (store: UserStore) => {
   return Number.isFinite(at) && Date.now() - at <= FRIEND_SCAN_MAX_AGE_MS;
 };
 /** The linked friend's store once its last complete scan is recent, or the refusal. It runs before
- *  takeFriendRead, so a refusal spends none of the friend's daily reads; a spent cap then costs
- *  one meta read of their store. */
+ *  takeFriendRead, so a refusal spends none of the friend's daily reads. Before it opens their store,
+ *  one read of the app database (friendReadRefusal) refuses a friend whose 40 reads today are spent,
+ *  or whose scan a read found too old in the last 5 minutes, without opening it; a stale verdict is
+ *  recorded (markFriendStale), so the stale refusals that open the store are at most about one per
+ *  friend every 5 minutes, from all their friends together (lane 72716). */
 const freshFriendStore = async (f: { uid: Uid; dbName: string; name: string }): Promise<UserStore | string> => {
+  let held: "spent" | "stale" | null;
   try {
-    const store = forUserAt(f.uid, f.dbName);
-    return (await scanFresh(store)) ? store : notAvailable(f.name);
+    held = await friendReadRefusal(f.uid, Date.now());
   } catch {
     return READ_FAILED;
   }
+  if (held === "spent") return READS_SPENT;
+  if (held === "stale") return notAvailable(f.name);
+  let fresh: boolean;
+  let store: UserStore;
+  try {
+    store = forUserAt(f.uid, f.dbName);
+    fresh = await scanFresh(store);
+  } catch {
+    return READ_FAILED;
+  }
+  if (fresh) return store;
+  await markFriendStale(f.uid, Date.now()).catch(() => {});
+  return notAvailable(f.name);
 };
 
 export const READS_SPENT = "Too many comparisons with this friend today. Try again tomorrow.";

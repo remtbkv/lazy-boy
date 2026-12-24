@@ -333,12 +333,17 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     // step; friendSweeps takes no uid and deletes or drops only (friends-cross.test.ts,
     // friends-queue.test.ts). takeFriendRead counts reads of one uid's database (a number, no
     // data) for the per-friend cap; EMPTY_FRIENDS_VIEW is what every page gets under SIGNUPS=owner.
+    // friendReadRefusal and markFriendStale read and write that row's count and stale stamp (a
+    // time, no data), so a refused read opens no database (lane 72716).
     "AcceptResult (type)",
     "EMPTY_FRIENDS_VIEW (const)",
     "EnqueueRefusal (type)",
     "FRIEND_ACCEPT_TRIES (const)",
     "FRIEND_READS_PER_DAY (const)",
     "takeFriendRead (function)",
+    "FRIEND_STALE_RECHECK_MS (const)",
+    "friendReadRefusal (function)",
+    "markFriendStale (function)",
     "FRIEND_CAP (const)",
     "FRIEND_PENDING_TTL_MS (const)",
     "FRIEND_SEND_LIMITS (const)",

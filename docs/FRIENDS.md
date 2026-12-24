@@ -124,6 +124,8 @@ friend_queue (id TEXT PRIMARY KEY, from_uid TEXT NOT NULL, to_uid TEXT NOT NULL,
               + index (to_uid, status), index (from_uid, created_at)
 friend_reads (uid TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)
               -- friends' reads of uid's database on one UTC day (§4's cap); only today's row is kept
+              + stale_at INTEGER   -- app schema step 7 (lane 72716): when a read last found uid's
+                                   -- scan too old to serve (§4); NULL until then
 ```
 
 `friend_queue` holds a song's uri, title and artist only while it is needed: held at most 7 days, and
@@ -193,6 +195,15 @@ comparisons with this friend today. Try again tomorrow." The sentence tells a re
 was read a lot today, possibly by others; it names nobody, and the cap is the friend's protection.
 A read is counted only after the 6-hour freshness check passes, so that refusal spends none of
 the 40; with the cap spent, a read costs the friend's database one meta row (the freshness stamp).
+[Lane 72716: neither refusal opens the friend's database without a bound any more. Before it opens
+their store, cross.ts reads their `friend_reads` row in the app database (`friendReadRefusal`): with
+today's 40 spent it answers the cap's sentence and opens nothing, so a spent cap costs the friend's
+database no row, only the reads already under way when the 40th landed. A read that finds the
+friend's scan too old records `stale_at` (`markFriendStale`, which leaves `n` as it is), and for the
+next 5 minutes (FRIEND_STALE_RECHECK_MS) every friend's read of them answers the 6-hour sentence
+without opening their store: about one meta row per friend every 5 minutes, from all their friends
+together, at most 288 a day plus the reads already under way. The cost: a friend whose scan lands
+inside those 5 minutes is refused until they pass. No refusal counts toward the 40.]
 
 No match score, percentage or other metric is computed or shown (Developer Policy III.13, §8). The
 comparison's tabs show one count, on the selected tab only: the length of the list on screen, which the
@@ -368,12 +379,15 @@ true for someone who links (their public playlists are shown to the friend they 
    once, empty; the old backup.py reads table names from sqlite_master and refuses any it does not name,
    so the next nightly copy after the tables exist fails until the new script is in place.
 2. Deploy: the production build applies schema step 6 (additive; older code ignores the tables).
+   [Lane 72716: and step 7, `friend_reads.stale_at`, additive; older code names the table's other
+   columns only.]
    It also applies user schema 4 (playlists.is_public, additive) to each user's database at its first
    production open. Every stored playlist's flag is unknown until that user's next library scan, so
    until then a friend sees none of their playlists (unknown counts as not public).
 3. At the deploy, switch scripts: scripts/invite.mjs checks the app database's exact schema version
    (`schemaGuard`), so this branch's copy (APP_SCHEMA_VERSION 6) refuses the database until step 2 has
-   applied step 6, and the old copy (5) refuses it after. scripts/user.mjs runs deletion.ts's SQL, which
+   applied step 6, and the old copy (5) refuses it after. [Lane 72716's invite.mjs is at 7: the same
+   switch at the deploy that applies step 7.] scripts/user.mjs runs deletion.ts's SQL, which
    names the friend tables, so this branch's `--remove` fails before step 2 (no such table); an old
    `--remove` after it leaves friend rows that the daily sweep's orphan deletes remove.
 4. Only after the deploy: the Zenbook tick worker (ops/zenbook-tick) is rebuilt from this branch and

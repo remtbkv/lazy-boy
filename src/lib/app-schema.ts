@@ -185,6 +185,15 @@ export const APP_SCHEMA: readonly SchemaStep[] = [
       `CREATE TABLE IF NOT EXISTS friend_reads (uid TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)`,
     ],
   },
+  {
+    // When a friend's read last found this user's library scan too old to serve (FRIENDS.md §4, lane
+    // 72716): for FRIEND_STALE_RECHECK_MS after it, friends' reads are refused without opening the
+    // user's database, so a stale refusal is bounded and spends none of the 40 a day. NULL until a
+    // stale verdict. Additive: older code names friend_reads' other columns only.
+    version: 7,
+    kind: "additive",
+    statements: [`ALTER TABLE friend_reads ADD COLUMN stale_at INTEGER`],
+  },
 ];
 
 export const APP_SCHEMA_VERSION = APP_SCHEMA[APP_SCHEMA.length - 1].version;

@@ -59,7 +59,9 @@ export default function PrivacyPage() {
           24 hours and is deleted within 2 days of being made; each link between you and a friend
           (which of you asked, when, a four-digit number for checking who asked, and when each of
           you last compared with the other&apos;s public playlists); your Do not disturb choice; how many
-          times your friends compared with your public playlists today; and each song queued between you
+          times your friends compared with your public playlists today, and when a friend&apos;s
+          comparison last found your library not scanned recently enough to be shown (both kept
+          until the next day); and each song queued between you
           and a friend (its Spotify link, title and artist, who sent it to whom, when, and whether
           it reached the queue), kept until 7 days after it reached the queue or was not delivered,
           and its link, title and artist deleted at once if you unlink (who sent one to whom, and

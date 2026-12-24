@@ -1820,6 +1820,32 @@ export async function stampFriendRead(me: Uid, other: Uid, now: number): Promise
 export const FRIEND_READS_PER_DAY = 40;
 const utcDay = (now: number) => new Date(now).toISOString().slice(0, 10);
 
+/** After a read found `target`'s last scan too old to serve (markFriendStale), friends' reads of them
+ *  are refused for this long without opening their database (FRIENDS.md §4). */
+export const FRIEND_STALE_RECHECK_MS = 5 * 60_000;
+
+/** Why a read of `target` is refused before their database is opened, or null to go on: "spent",
+ *  today's FRIEND_READS_PER_DAY are used; "stale", a read found their scan too old within the last
+ *  FRIEND_STALE_RECHECK_MS. One read of the app database; it counts nothing. */
+export async function friendReadRefusal(target: Uid, now: number): Promise<"spent" | "stale" | null> {
+  const r = await one({ sql: "SELECT day, n, stale_at FROM friend_reads WHERE uid = :uid", args: { uid: target } });
+  const x = r.rows[0];
+  if (!x) return null;
+  if (String(x.day) === utcDay(now) && Number(x.n) >= FRIEND_READS_PER_DAY) return "spent";
+  if (x.stale_at != null && Number(x.stale_at) > now - FRIEND_STALE_RECHECK_MS) return "stale";
+  return null;
+}
+
+/** A read found `target`'s last scan too old to serve: record when, leaving today's count as it is. */
+export async function markFriendStale(target: Uid, now: number): Promise<void> {
+  await one({
+    sql: `INSERT INTO friend_reads (uid, day, n, stale_at) VALUES (:uid, :day, 0, :now)
+          ON CONFLICT (uid) DO UPDATE SET stale_at = excluded.stale_at,
+            n = CASE WHEN friend_reads.day = excluded.day THEN friend_reads.n ELSE 0 END, day = excluded.day`,
+    args: { uid: target, day: utcDay(now), now },
+  });
+}
+
 /** Count one read of `target`'s database today; false (nothing counted) once today's cap is reached. */
 export async function takeFriendRead(target: Uid, now: number): Promise<boolean> {
   const r = await one({
