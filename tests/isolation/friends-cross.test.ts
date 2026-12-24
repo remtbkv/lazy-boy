@@ -74,22 +74,22 @@ async function seed(uid: Uid, tag: string): Promise<void> {
   const me = `me-${tag}`;
   await s.storePlaylists(
     [
-      { id: `${tag}-own`, name: `${tag} own mix`, ownerId: me, image: null, trackCount: 2, isPublic: true, collaborative: false },
+      { id: `${tag}-own`, snapshot: `${tag}-own-v1`, name: `${tag} own mix`, ownerId: me, image: null, trackCount: 2, isPublic: true, collaborative: false },
       // Public and collaborative: Spotify says it cannot be, but a friend never sees one anyway.
-      { id: `${tag}-collab`, name: `${tag} COLLAB-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: true, collaborative: true },
-      { id: `${tag}-backup`, name: `${BACKUP_PREFIX}${tag} BACKUP-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: true, collaborative: false },
-      { id: `${tag}-private`, name: `${tag} PRIVATE-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: false },
-      { id: `${tag}-unknown`, name: `${tag} UNKNOWN-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: null },
-      { id: `${tag}-followed`, name: `${tag} followed`, ownerId: "someone-else", image: null, trackCount: 1, isPublic: true },
+      { id: `${tag}-collab`, snapshot: `${tag}-collab-v1`, name: `${tag} COLLAB-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: true, collaborative: true },
+      { id: `${tag}-backup`, snapshot: `${tag}-backup-v1`, name: `${BACKUP_PREFIX}${tag} BACKUP-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: true, collaborative: false },
+      { id: `${tag}-private`, snapshot: `${tag}-private-v1`, name: `${tag} PRIVATE-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: false },
+      { id: `${tag}-unknown`, snapshot: `${tag}-unknown-v1`, name: `${tag} UNKNOWN-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: null },
+      { id: `${tag}-followed`, snapshot: `${tag}-followed-v1`, name: `${tag} followed`, ownerId: "someone-else", image: null, trackCount: 1, isPublic: true },
     ],
     me,
   );
-  await s.storePlaylistTracks(`${tag}-own`, [SHARED, tr(`${tag}1`, `${tag} only one`, tag)]);
-  await s.storePlaylistTracks(`${tag}-collab`, [tr(`${tag}c`, `${tag} COLLAB-SECRET`, tag)]);
-  await s.storePlaylistTracks(`${tag}-backup`, [tr(`${tag}k`, `${tag} BACKUP-SECRET`, tag)]);
-  await s.storePlaylistTracks(`${tag}-private`, [tr(`${tag}p`, `${tag} PRIVATE-SECRET`, tag)]);
-  await s.storePlaylistTracks(`${tag}-unknown`, [tr(`${tag}u`, `${tag} UNKNOWN-SECRET`, tag)]);
-  await s.storePlaylistTracks(`${tag}-followed`, [tr(`${tag}f`, `${tag} FOLLOWED-SECRET`, tag)]);
+  await s.storePlaylistTracks(`${tag}-own`, [SHARED, tr(`${tag}1`, `${tag} only one`, tag)], `${tag}-own-v1`);
+  await s.storePlaylistTracks(`${tag}-collab`, [tr(`${tag}c`, `${tag} COLLAB-SECRET`, tag)], `${tag}-collab-v1`);
+  await s.storePlaylistTracks(`${tag}-backup`, [tr(`${tag}k`, `${tag} BACKUP-SECRET`, tag)], `${tag}-backup-v1`);
+  await s.storePlaylistTracks(`${tag}-private`, [tr(`${tag}p`, `${tag} PRIVATE-SECRET`, tag)], `${tag}-private-v1`);
+  await s.storePlaylistTracks(`${tag}-unknown`, [tr(`${tag}u`, `${tag} UNKNOWN-SECRET`, tag)], `${tag}-unknown-v1`);
+  await s.storePlaylistTracks(`${tag}-followed`, [tr(`${tag}f`, `${tag} FOLLOWED-SECRET`, tag)], `${tag}-followed-v1`);
   await s.storeSavedTracks([tr(`${tag}2`, `${tag} LIKED-SECRET`, tag)]);
   await s.setLibrarySyncedAt(); // a scan that reached the end
 }
@@ -432,6 +432,77 @@ describe("a linked pair (the positive control)", () => {
     expect(lib).toMatchObject({ ok: true, onlyTheirs: { count: 0 }, shared: { count: 0 } });
     expect(JSON.stringify(lib)).not.toContain("B only one");
     expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toMatchObject({ ok: true, uris: [], total: 0 });
+  });
+
+  // Lane 72730 (review of 72716, the blocker): the public flag comes from the newest list read, the
+  // songs from the last tracks read. B removes a song from a private playlist, then makes the
+  // playlist public; the scan that lists it public is cut before it re-reads the songs. The stored
+  // songs are the private era's and must never reach a friend.
+  it("a playlist made public is served only from songs read at the snapshot the list reports, never its private era's (lane 72730)", async () => {
+    const b = forUserAt(B, DB(B));
+    const stored = await b.getStoredPlaylists();
+    const listedAs = (privateSnap: string) =>
+      stored.map((p) =>
+        p.id === "B-private" ? { ...p, public: true, collaborative: false, snapshot: privateSnap } : { ...p, public: p.isPublic, snapshot: `${p.id}-v1` },
+      );
+    const scan = (privateSnap: string, read: (id: string) => Promise<Track[]>) =>
+      syncLibrary(
+        {
+          me: async () => ({ id: "me-B" }),
+          myPlaylistsAll: async () => listedAs(privateSnap),
+          savedTracksHead: async () => ({ total: 0, topAddedAt: null }),
+          savedTracksPage: async () => ({ tracks: [], total: 0, topAddedAt: null, next: null }),
+          playlistTracks: read,
+        } as unknown as Parameters<typeof syncLibrary>[0],
+        b,
+        undefined,
+        { meId: "me-B" },
+      );
+    const neverPrivateEra = async (served = false) => {
+      const lib = await compareWithFriend(A, B, { kind: "library" });
+      if (!lib.ok) throw new Error(lib.error);
+      expect(JSON.stringify(lib)).not.toContain("B PRIVATE-SECRET");
+      const uris = await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs");
+      if (!uris.ok) throw new Error(uris.error);
+      expect(uris.uris).not.toContain("spotify:track:Bp");
+      const p = await friendPlaylists(A, B);
+      if (!p.ok) throw new Error(p.error);
+      const one = await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: playlistHandle(A, B, "B-private")! });
+      if (served) expect(one).toMatchObject({ ok: true, onlyTheirs: { count: 1 } });
+      else expect(one).toEqual({ ok: false, error: "That playlist isn't available." });
+      expect(JSON.stringify(one)).not.toContain("B PRIVATE-SECRET");
+      return { lib, playlists: p };
+    };
+
+    // The scan that reads the list (B-private now public, at a new snapshot) is cut before its songs.
+    let reads = 0;
+    expect(
+      await scan("B-private-v3", async () => {
+        reads++;
+        throw new DeadlineError("playlist tracks");
+      }),
+    ).toBe(false);
+    expect(reads).toBe(1);
+    expect((await b.getStoredPlaylists()).find((p) => p.id === "B-private")?.isPublic).toBe(true);
+    // Left out, with no error: the rest of B's public library is still served.
+    const cut = await neverPrivateEra();
+    expect(cut.lib.onlyTheirs.songs.map((s) => s.title)).toEqual(["B only one"]);
+    expect(cut.playlists.theirs.map((p) => p.name)).toEqual(["B own mix"]);
+
+    // A list stored with the flag and no snapshot at all (a playlist row written outside a scan) is
+    // left out too.
+    await b.storePlaylists(
+      (await b.getStoredPlaylists()).map((p) => ({ ...p, snapshot: p.id === "B-private" ? undefined : `${p.id}-v1` })),
+      "me-B",
+    );
+    await neverPrivateEra();
+
+    // The next scan reads the songs at the snapshot the list reports: the current songs are served.
+    const now = tr("Bn", "B now public", "B");
+    expect(await scan("B-private-v3", async (id) => (id === "B-private" ? [now] : []))).toBe(true);
+    const done = await neverPrivateEra(true);
+    expect(done.lib.onlyTheirs.songs.map((s) => s.title).sort()).toEqual(["B now public", "B only one"]);
+    expect(done.playlists.theirs.map((p) => p.name).sort()).toEqual(["B PRIVATE-NAME", "B own mix"]);
   });
 
   it("each side's view holds only its own pairs", async () => {

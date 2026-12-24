@@ -74,6 +74,8 @@ const FIXTURES: Record<string, Fixture> = {
   getMeId: { kind: "marker", call: (s) => s.getMeId() },
   getPlaylistSnapshot: { kind: "marker", call: (s) => s.getPlaylistSnapshot("pl-1") },
   getPlaylistSnapshots: { kind: "marker", call: async (s) => [...(await s.getPlaylistSnapshots()).values()] },
+  // Lane 72730: meta `public_snaps`, the seed's list carries no snapshot, so it reads empty.
+  getPublicSnapshots: { kind: "read", call: async (s) => [...(await s.getPublicSnapshots()).entries()] },
   getPlaylistTrackOrder: { kind: "marker", call: (s) => s.getPlaylistTrackOrder("pl-1") },
   getPlaylistTracks: { kind: "marker", call: (s) => s.getPlaylistTracks("pl-1") },
   getPlaysByDay: { kind: "marker", call: (s) => s.getPlaysByDay(PLAY_DAY, 0) },

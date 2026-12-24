@@ -34,7 +34,8 @@ export const LIBRARY_SCAN_PACE_MS = 500;
 
 /** One /me/playlists entry as the store keeps it. Only Spotify's explicit true is public and only
  *  an explicit false is not collaborative; a missing value stays unknown, which friends treat as
- *  not shareable (docs/FRIENDS.md §4). */
+ *  not shareable (docs/FRIENDS.md §4). `snapshot` is the list's snapshot_id, which friends compare
+ *  with the snapshot the stored tracks were read at (lane 72730). */
 export function storedPlaylistOf(p: Playlist): StoredPlaylist {
   const pub = (p as { public: boolean | null }).public;
   const collab = (p as { collaborative: boolean | null }).collaborative;
@@ -46,6 +47,7 @@ export function storedPlaylistOf(p: Playlist): StoredPlaylist {
     trackCount: p.trackCount,
     isPublic: pub === true ? true : pub === false ? false : null,
     collaborative: collab === true ? true : collab === false ? false : null,
+    snapshot: p.snapshot ?? null,
   };
 }
 

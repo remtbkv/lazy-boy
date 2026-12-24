@@ -95,17 +95,36 @@ const list = (ts: Track[]): FriendList => ({ songs: ts.slice(0, LIST_CAP).map(so
  *  `publicOnly`, only those Spotify marks public (`isPublic === true`; unknown counts as not
  *  public) and not collaborative (only an explicit false): everything a friend sees of another
  *  person comes from these (FRIENDS.md §4). The app's own Clean backups are left out, as the
- *  library union (db.ts getLibraryTracks) leaves them out. */
+ *  library union (db.ts getLibraryTracks) leaves them out.
+ *  Lane 72730: with `publicOnly`, also only a playlist whose stored tracks were read at the
+ *  snapshot_id the last stored list reported it public at (db.ts getPublicSnapshots against
+ *  `plsnap:<id>`). The list carries the flag and the tracks read can be older: a playlist edited
+ *  while private, then made public, holds its private-era songs until a scan re-reads them (a cut
+ *  scan, or one not yet run). Such a playlist is left out of every answer, with no error, until then. */
 async function ownedPlaylists(store: UserStore, publicOnly: boolean): Promise<{ id: string; name: string; trackCount: number }[]> {
-  const [meId, all] = await Promise.all([store.getMeId(), store.getStoredPlaylists()]);
+  const [meId, all, listed, read] = await Promise.all([
+    store.getMeId(),
+    store.getStoredPlaylists(),
+    publicOnly ? store.getPublicSnapshots() : null,
+    publicOnly ? store.getPlaylistSnapshots() : null,
+  ]);
   if (!meId) return [];
+  const current = (id: string) => {
+    const at = listed?.get(id);
+    return !!at && read?.get(id) === at;
+  };
   return all
-    .filter((p) => p.ownerId === meId && (!publicOnly || (p.isPublic === true && p.collaborative === false && !p.name.startsWith(BACKUP_PREFIX))))
+    .filter(
+      (p) =>
+        p.ownerId === meId &&
+        (!publicOnly || (p.isPublic === true && p.collaborative === false && !p.name.startsWith(BACKUP_PREFIX) && current(p.id))),
+    )
     .map((p) => ({ id: p.id, name: p.name, trackCount: Number(p.trackCount ?? 0) }));
 }
 
 /** The friend's side of a library compare: the songs of their public owned playlists, each once.
- *  Never their Liked Songs (private on Spotify) or a private or followed playlist. */
+ *  Never their Liked Songs (private on Spotify) or a private or followed playlist, nor a public one
+ *  whose stored songs predate the list's snapshot (ownedPlaylists, lane 72730). */
 async function publicLibrary(store: UserStore): Promise<Track[]> {
   const seen = new Map<string, Track>();
   for (const p of await ownedPlaylists(store, true)) {
