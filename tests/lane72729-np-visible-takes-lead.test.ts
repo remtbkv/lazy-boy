@@ -116,7 +116,6 @@ function memoryStorage() {
 }
 
 const T0 = 1_000_000;
-const TEN_MIN = 10 * 60_000;
 // A song with no end in the window: every poll is the steady (or floored) one.
 const playing = { track: { id: "a", title: "a", artist: "x", albumImage: null }, isPlaying: true, progressMs: 10_000, durationMs: 3_600_000, context: null };
 
