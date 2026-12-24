@@ -1,7 +1,7 @@
 // Log out and Disconnect as ruled (RULINGS Oct 15 1:17 PM and 1:33 PM; PLAN.md §5.4): Log out signs
 // the person out of every browser and stops recording their listening, Rem included, and the page
-// after it says so; Disconnect needs the typed word and a sign-in within ten minutes, never runs for
-// the admin, and its page sends the person to spotify.com/account/apps.
+// after it says so; Disconnect needs the typed word, whatever the sign-in's age (Rem, Dec 24, 2026),
+// never runs for the admin, and its pages send the person to spotify.com/account/apps.
 import { randomBytes } from "node:crypto";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -103,22 +103,20 @@ describe("Log out", () => {
 });
 
 describe("Disconnect", () => {
-  const fresh = { typed: "disconnect", authTime: NOW_S - 60, nowMs: NOW };
-  it("needs the word and a sign-in within ten minutes, and is never the admin's", () => {
-    expect(disconnectRefusal(gate(B), fresh)).toBeNull();
-    expect(disconnectRefusal(gate(B), { ...fresh, typed: " Disconnect " })).toBeNull();
-    expect(disconnectRefusal(gate(B), { ...fresh, typed: "delete" })).toBe("word");
-    expect(disconnectRefusal(gate(B), { ...fresh, authTime: NOW_S - 601 })).toBe("stale");
-    expect(disconnectRefusal(gate(B), { ...fresh, authTime: undefined })).toBe("stale");
-    expect(disconnectRefusal(gate(A, true), fresh)).toBe("admin");
+  it("needs the word, and is never the admin's", () => {
+    expect(disconnectRefusal(gate(B), "disconnect")).toBeNull();
+    expect(disconnectRefusal(gate(B), " Disconnect ")).toBeNull();
+    expect(disconnectRefusal(gate(B), "delete")).toBe("word");
+    expect(disconnectRefusal(gate(B), "")).toBe("word");
+    expect(disconnectRefusal(gate(A, true), "disconnect")).toBe("admin");
   });
 
   it("runs the deletion job only when allowed", async () => {
     const run = vi.fn(async () => ({ kind: "done" as const }));
-    expect(await disconnect(gate(A, true), fresh, run)).toEqual({ ok: false, reason: "admin" });
-    expect(await disconnect(gate(B), { ...fresh, authTime: NOW_S - 3600 }, run)).toEqual({ ok: false, reason: "stale" });
+    expect(await disconnect(gate(A, true), "disconnect", run)).toEqual({ ok: false, reason: "admin" });
+    expect(await disconnect(gate(B), "delete", run)).toEqual({ ok: false, reason: "word" });
     expect(run).not.toHaveBeenCalled();
-    expect(await disconnect(gate(B), fresh, run)).toEqual({ ok: true, outcome: { kind: "done" } });
+    expect(await disconnect(gate(B), "disconnect", run)).toEqual({ ok: true, outcome: { kind: "done" } });
     expect(run).toHaveBeenCalledWith(B);
   });
 

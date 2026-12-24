@@ -180,8 +180,7 @@ describe("Disconnect's own run (account.ts disconnect, its default run)", () => 
   // -r1 and left the original, and the person was told the account was closed.
   it("changes nothing but one deletion-stalled event when the original's look up answers a 503 page", async () => {
     failing.set(`GET lb-u-${B}`, page503);
-    const now = Date.now();
-    const o = await disconnect({ uid: mintUid(B), admin: false }, { typed: DISCONNECT_WORD, authTime: Math.floor(now / 1000) - 60, nowMs: now });
+    const o = await disconnect({ uid: mintUid(B), admin: false }, DISCONNECT_WORD);
     expect(o).toEqual({ ok: true, outcome: { kind: "pending", step: "check" } });
     expect(await rowOf(B)).toEqual({ status: "active", db_name: `lb-u-${B}-r1` });
     expect(left(B)).toEqual([`lb-u-${B}`, `lb-u-${B}-r1`]);

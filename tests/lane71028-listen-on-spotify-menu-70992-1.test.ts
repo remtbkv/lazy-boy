@@ -72,8 +72,8 @@ describe("70992-1: Listen on Spotify on every song menu", () => {
     const html = await render({ withPlay: true, playOnly: true, playFrom: [{ id: "p1", name: "Mix" }] });
     expect(html).not.toContain("Save to Liked Songs");
     // No Share on the playOnly menu, track-context-menu.tsx:72 (71257-2); control: a full menu offers it.
-    expect(html).not.toMatch(/>Share<\/button>/);
-    expect(await render({})).toMatch(/>Share<\/button>/);
+    expect(html).not.toMatch(/>Share<\/span><\/button>/);
+    expect(await render({})).toMatch(/>Share<\/span><\/button>/);
     expectOneLink(html);
   });
 });

@@ -5,7 +5,7 @@
 // the user's zone, which callers may inject.
 //
 // A play lands on the local day it STARTED on, in the user's zone (lib/play-day.ts; Rem, Dec 23,
-// 2026, call 2 A), as the server files it: its end minute minus the seconds it ran (the fifth slot, which the
+// 2026, call 2 A), as the server files it: its end minute minus the seconds back to its start (the fifth slot, which the
 // segments and, since shape v4, the single body carry; a play without one, ruled 0 s or not yet ruled, is filed by
 // its end, as the store's SQL files it).
 
@@ -22,7 +22,7 @@ export type HistoryPayload = {
   tracks: [string, string, number, number, number][];
   /** [track, minute, source, catalog?, listenedS?] — the fourth slot is 1 on a catalog (backfill) play. A play
    *  merged from the monthly segments (history-segments.ts) is [t, m, s, 0, listenedS], with the seconds
-   *  listened in the fifth slot; the single body's real plays carry it too since shape v4 (three slots when 0). */
+   *  from its start to its minute (play-day.ts startBackSec) in the fifth slot; the single body's real plays carry it too since shape v4 (three slots when 0). */
   plays: [track: number, minute: number, source: number, catalog?: 0 | 1, listenedS?: number][];
 };
 

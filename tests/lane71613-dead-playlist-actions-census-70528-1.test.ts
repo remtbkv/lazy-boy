@@ -19,7 +19,6 @@ const ACTIONS_TS = path.resolve(__dirname, "../src/app/(app)/actions.ts");
 
 const EXPECTED = [
   "login",
-  "reauthForDisconnect", // production's Disconnect (lane 71710)
   "logout",
   "disconnectAction", // production's Disconnect (lane 71710)
   "mergeAction",

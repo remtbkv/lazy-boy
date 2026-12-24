@@ -169,7 +169,8 @@ the Data Cache by tag). Keep one of each; the rehearsal passes with either. `539
   confirming `CRON_SECRET` is not set for Preview.
 - **On 127.0.0.1 only**, Auth.js sees the OAuth callback as `localhost`, so it drops `redirectTo`: Disconnect's fresh
   sign-in lands on `/home` instead of back on `/disconnect` (the harness goes back itself). Production's single host
-  is not affected; a dev sign-in is.
+  is not affected; a dev sign-in is. [Dec 24, 2026: Rem removed Disconnect's fresh sign-in, so check 7 no longer
+  signs B in again.]
 - **A freeze keeps friends' cookies**: under `SIGNUPS=owner` a friend's requests are refused and their sync stops,
   and lifting it lets the same cookie in again without a new sign-in (check 8). That matches PLAN §13.6's "unfreeze";
   a freeze for a suspected exposure that must end sessions needs a `session_epoch` bump as well.

@@ -688,7 +688,8 @@ token. Vercel KMS only signs; AWS KMS brings the AWS dependency Rem ruled out (0
   browser's stores and cookie, and capture continues; *sign out everywhere* bumps `session_epoch`;
   *disconnect and delete* offers a download of the user's history first (the segments the browser
   already holds, §12.3), asks for the account name typed out and a sign-in within the last 10 minutes
-  by `auth_time` (otherwise a fresh Spotify sign-in first, security R11), runs the deletion job
+  by `auth_time` (otherwise a fresh Spotify sign-in first, security R11; Rem removed this sign-in rule
+  on Dec 24, 2026: a session of any age disconnects with the word typed), runs the deletion job
   (§12.3), and tells the user to remove Lazy Boy at spotify.com/account/apps, since the app cannot
   revoke a grant. Today's `logout` deletes the only token row, which stops capture and signs out every
   device (`actions.ts:63-69`).
@@ -3065,7 +3066,7 @@ quotes them; the other columns use §18's.
 | R8 the platform token in `.env.local` | Fixed. It lives in the macOS Keychain, read by the scripts only; dev gets a fresh `lazyboy`-only token in Phase 2, checked to get a 401 from a throwaway `lb-u-test` | §5.5, §11.4 |
 | R9 the production token key leaves Vercel | Fixed. Phase 2's runtime encrypts Rem's row on its first tick; the daily chores re-encrypt blobs under an old key; a rollback flag has the runtime write the plaintext row back. Rotation after each deletion is dropped from the recommendation, so the only copy outside Vercel is the password-manager backup | §5.3, §11.4, decision 23 |
 | R10 the Funnel-facing Zenbook holds a read credential for every friend | Fixed as a gate before the canary: sqld and the meter run under their own Unix account with no read access to the backup directory, the rclone config or the recorder. An ops change, Rem's go | §13.2, decision 27 |
-| R11 irreversible actions need only a session | Fixed. Removing and disabling a user run only from `scripts/user.mjs` on the Mac; "Disconnect and delete" needs a typed confirmation and a sign-in within the last 10 minutes (`auth_time`) | §5.4, §12.3 |
+| R11 irreversible actions need only a session | Fixed. Removing and disabling a user run only from `scripts/user.mjs` on the Mac; "Disconnect and delete" needs a typed confirmation and a sign-in within the last 10 minutes (`auth_time`); Rem removed the sign-in rule on Dec 24, 2026, and the typed confirmation stays | §5.4, §12.3 |
 | R12 immutable segment URLs leave a year of history in a shared browser | Fixed. Segments and the library body are `private, no-store`; IndexedDB is the repeat-visit store; the uid leaves the URL path, since the server takes the user from the session. Cost: a device without the IndexedDB copy (Safari after seven days away) pays a first visit | §6.2, §9.1, §14.1 |
 | R13 now-playing and the player actions have no server bound | Fixed. A per-uid memo on `/api/now-playing` (~5 s) and a per-uid token bucket on the player actions, both in-process | §6.2, §6.6, §7.6 |
 | R14 cron hardening | Fixed. The tick stamp is a compare-and-set that doubles as the rate limit; `CRON_SECRET_EXT` opens `/api/cron/sync` and `/api/cron/health` only; cron-job.org gets a bare `{"ok":true}`; T13 | §5.5, §7.2, §6.4 |

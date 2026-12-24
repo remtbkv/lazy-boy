@@ -20,6 +20,7 @@ import { playThenShow } from "@/lib/np-change";
 import { settleAction } from "@/lib/home-recovery";
 import { countText, leftOutNote, scanNote } from "@/lib/format";
 import { toast } from "@/lib/toast";
+import { switchSide } from "@/lib/switch-side";
 import { cn } from "@/lib/utils";
 import type { DockData } from "../history-actions";
 
@@ -55,7 +56,7 @@ const ACTIONS: {
   { key: "merge", label: "Merge", icon: GitMerge, select: "ordered",
     blurb: "Combines the playlists you pick into one, kept in the order you pick them." },
   { key: "subtract", label: "Subtract", icon: Diff, select: "subtract",
-    blurb: "Pick a base playlist, then the playlists to subtract from it — see which songs are unique vs. shared." },
+    blurb: "Pick base playlist, then the one(s) to subtract from it. See which songs are unique vs. shared." },
 ];
 
 // The action dock. Desktop: a quiet row of text buttons — hover reveals the surface
@@ -565,7 +566,7 @@ function ActionSheet({
                 aria-pressed={group === key}
                 className={cn(
                   "h-10 rounded-lg px-4 text-[15px] font-medium tabular-nums sm:h-8 sm:px-3 sm:text-[0.8125rem]",
-                  group === key ? "bg-secondary text-foreground" : "text-muted-foreground",
+                  switchSide(group === key),
                 )}
               >
                 {label}
@@ -619,7 +620,9 @@ function ActionSheet({
               // The scan ran and found none: "Loading" here never ended (lane 71787, finding 2).
               <p className="px-5 py-6 text-sm text-muted-foreground">No playlists yet.</p>
             ) : playlists.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-muted-foreground">Loading your playlists…</p>
+              // As tall as the sheet can be, so the sheet opens at the height the list gives it: opened
+              // before the list landed, it grew 374 px on a phone and its X moved (lane 72746).
+              <p className="min-h-[78dvh] px-5 py-6 text-sm text-muted-foreground">Loading your playlists…</p>
             ) : null}
             {playlists.map((p) => {
               const sel = action.select!; // narrowed by the outer conditional
