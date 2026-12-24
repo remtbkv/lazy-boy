@@ -46,10 +46,10 @@ import {
   addDays,
   canonicalZone,
   dayOf,
-  listenedSec,
   dayStartSec,
   MAX_RUN_S,
   playStartOf,
+  startBackSec,
   todayIn,
   zoneOffsetAt,
   type DayZone,
@@ -2344,16 +2344,17 @@ async function checkPlayedAtConvention(u: UserDb): Promise<ReturnType<typeof pla
 // reads used to shift every play by one offset, the one in force now, through SQLite's date(), so a play within an
 // hour of a past clock change landed a day off ("acceptable for personal history", the note said), and a play that
 // ran past midnight landed on the day it ended.
-// A play's start as an epoch second, in SQL: its end minute minus its whole seconds listened, at most MAX_RUN_S,
-// lib/play-day.ts playStartOf, the same numbers the history segments carry, so the browser files it on the same day.
-const PLAY_START_SQL = `((CAST(strftime('%s', p.played_at) AS INTEGER) / 60) * 60 - MIN(CAST(ROUND(COALESCE(p.listened_ms, 0) / 1000.0) AS INTEGER), ${MAX_RUN_S}))`;
+// A play's start as an epoch second, in SQL: its end minute minus its startBackSec, at most MAX_RUN_S, lib/play-day.ts
+// playStartOf, the same numbers the history segments carry, so the browser files it on the same day. '%f' is the end's
+// SS.SSS inside its minute; + 999 and the integer division round up.
+const PLAY_START_SQL = `((CAST(strftime('%s', p.played_at) AS INTEGER) / 60) * 60 - MIN(MAX((COALESCE(p.listened_ms, 0) - CAST(ROUND(strftime('%f', p.played_at) * 1000) AS INTEGER) + 999) / 1000, 0), ${MAX_RUN_S}))`;
 // How far past a day's end a play that started on it can end, for the index range on played_at: MAX_RUN_S, the most a
 // start is read back from its end, so the range holds every play filed on the day (review of lane 72720, item 6: one
 // bound everywhere; a song over six hours used to be filed by its start in the day strip and missed by the day read).
 const PLAY_RUN_MARGIN_MS = MAX_RUN_S * 1000;
 // The day reads' cache keys name the rule they file by: a numeric zone's key was the same as the old build's, which
-// filed each play by its end, so its entries were served on (review of lane 72720, item 6).
-const DAY_RULE = "start1";
+// filed each play by its end, so its entries were served on (review of lane 72720, item 6). start2: lane 72745.
+const DAY_RULE = "start2";
 const isoAt = (sec: number) => new Date(sec * 1000).toISOString();
 
 const dailyStatsCached = userCache(
@@ -2584,7 +2585,8 @@ async function readPlaysByDay(u: UserDb, day: string, zone: DayZone = 0): Promis
 // that resolves a context name rebuilds too, so for `source` the bound holds only for a name
 // the now-playing route records; `ctx_orphan` keeps it.
 // v3 (lane 72720, call 2 A): `dayZone`, and every day bucket filed by the play's start in that zone.
-export const HOME_PAYLOAD_SHAPE = "v3";
+// v4 (lane 72745): the start is exact to the second, so a play started just after midnight moves to its own day.
+export const HOME_PAYLOAD_SHAPE = "v4";
 const HOME_PAYLOAD_KEY = "home_payload";
 // The strip width Home renders on first paint; it extends on demand from dailyStatsAction.
 const HOME_DAILY_DAYS = 14;
@@ -2919,8 +2921,8 @@ export type HistoryTrack = [
  *  HistoryIndex.sources, -1 when the play has none). A catalog play (context_type =
  *  'backfill', see NOT_BACKFILL) carries a fourth slot, 1: search keeps it, Home's day lists
  *  skip it as getPlaysByDay does. Real plays stay three slots, so the mark costs bytes only
- *  where there is a catalog. A real play with listened seconds (plays.listened_ms, rounded, over
- *  0) is [t, m, s, 0, listenedS], as a segment's merged play, so Home files it on the day it
+ *  where there is a catalog. A real play that started before the minute it ended (play-day.ts
+ *  startBackSec, over 0) is [t, m, s, 0, listenedS], as a segment's merged play, so Home files it on the day it
  *  started (shape v4; review of lane 72720, item 2). */
 export type HistoryPlay = [track: number, minute: number, source: number, catalog?: 0 | 1, listenedS?: number];
 export type HistoryIndex = {
@@ -3165,12 +3167,14 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
         Number(r.durationMs) || 0,
       ]);
     }
-    const play: HistoryPlay = [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), sources.put(r.source)];
+    const endMs = Date.parse(String(r.playedAt));
+    const play: HistoryPlay = [i, Math.floor(endMs / 60000), sources.put(r.source)];
+    const back = startBackSec(endMs, r.listenedMs as number | null);
     if (Number(r.catalog) === 1) play.push(1);
-    // The seconds it ran, so Home files it on the day it started (call 2 A; review of lane 72720, item 2), as a
-    // segment's play carries them. A play ruled 0 s or not yet ruled stays three slots, filed by its end as the
-    // store's SQL files it (COALESCE 0).
-    else if (listenedSec(r.listenedMs as number | null) > 0) play.push(0, listenedSec(r.listenedMs as number | null));
+    // The seconds back to its start, so Home files it on the day it started (call 2 A; review of lane 72720, item 2), as a
+    // segment's play carries them. A play at 0 (ruled 0 s, not yet ruled, or started in its end's minute) stays
+    // three slots, filed by its end's minute as the store's SQL files it (COALESCE 0).
+    else if (back > 0) play.push(0, back);
     return play;
   });
   // The scan reads every plays row; only the rows NOT_SKIPPED keeps came back and were probed,
@@ -3274,8 +3278,8 @@ async function readHistorySegment(u: UserDb, segment: string): Promise<HistorySe
       at.set(key, (i = tracks.length));
       tracks.push([String(r.name), String(r.artist), images.put(r.image), albums.put(r.album), Number(r.durationMs) || 0]);
     }
-    const listenedS = r.listenedMs == null ? 0 : Math.round(Number(r.listenedMs) / 1000);
-    return [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), sources.put(r.source), listenedS];
+    const endMs = Date.parse(String(r.playedAt));
+    return [i, Math.floor(endMs / 60000), sources.put(r.source), startBackSec(endMs, r.listenedMs as number | null)];
   });
   // A month reads its range (its n rows, skipped ones included, plus any catalog row dated in
   // it) and probes tracks and contexts per returned row; the catalog reads its n rows through
