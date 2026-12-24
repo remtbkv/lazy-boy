@@ -20,6 +20,8 @@ vi.mock("next/headers", async () => (await import("./lane71762-world")).nextHead
 vi.mock("next/server", async (orig) => (await import("./lane71762-world")).nextServerMock(await orig()));
 vi.mock("@libsql/client", async (orig) => (await import("./lane71762-meter")).meteredLibsql(await orig()));
 vi.mock("next/cache", async () => await import("./stubs/next-cache-faithful"));
+// Lane 72726: "/"'s waiting screen polls through useRouter (signup-client.tsx), as lane 72094's test stubs it.
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next/navigation")>()), useRouter: () => ({ refresh() {} }) }));
 vi.setConfig({ testTimeout: 600_000 });
 vi.mock("@/lib/turso-platform", async (orig) => ({ ...(await orig<Record<string, unknown>>()), userDatabaseOwner: (await import("./lane71762-world")).fileOwner }));
 
@@ -55,6 +57,7 @@ import {
 } from "./lane71762-world";
 import type { HistorySegment } from "@/lib/history-segments";
 import { HISTORY_SEGMENT_SHAPE } from "@/lib/search-shape";
+import { SIGNUP_COPY } from "@/lib/signup-copy";
 
 const H = 3_600_000;
 const OTHERS = ["REM", "F1", "F2", "F3", "F4"] as const;
@@ -75,14 +78,32 @@ const statusOf = async (u: string) => (await appQuery("SELECT status, status_at 
 const playsOf = async (p: Person) => Number((await dbQuery(dbOf(p), "SELECT count(*) AS n FROM plays"))[0].n);
 const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
-/** /join as the browser sees it: the page's state and its rendered text. */
-async function joinScreen(b: Browser, error?: string) {
+/** "/" as the browser sees it (lane 72726: the one-button join of Dec 21, 4937c2da, moved /join's
+ *  screens there; /join only redirects): the sign-up screen's kind and its rendered text, or where
+ *  the page redirected. `q` is the query: from=spotify after Spotify's 403, error= after a refusal. */
+async function rootScreen(b: Browser, q: { from?: string; error?: string } = {}) {
   return inBrowser(b, async () => {
-    const el = (await (await import("@/app/(auth)/join/page")).default({ searchParams: Promise.resolve(error ? { error } : {}) })) as ReactElement<Record<string, unknown>>;
+    let el: ReactElement<{ screen: { kind: string } }>;
+    try {
+      el = (await (await import("@/app/page")).default({ searchParams: Promise.resolve(q) })) as ReactElement<{ screen: { kind: string } }>;
+    } catch (e) {
+      const d = (e as { digest?: unknown })?.digest;
+      if (typeof d === "string" && d.startsWith("NEXT_REDIRECT")) return { kind: null, redirect: d.split(";")[2] ?? "", text: "", connectButton: false };
+      throw e;
+    }
     const html = renderToStaticMarkup(el);
-    // The Connect Spotify button, as against the waiting screen's sentence that names it.
-    return { props: el.props, text: text(html), connectButton: /<button[^>]*>\s*Connect Spotify\s*<\/button>/.test(html) };
+    // The Connect Spotify button, as against a sentence that names it.
+    return { kind: el.props.screen.kind, redirect: null, text: text(html), connectButton: /<button[^>]*>\s*Connect Spotify\s*<\/button>/.test(html) };
   });
+}
+
+/** The request the browser's signed cookie names, as "/" reads it (pending-request.ts). */
+async function cookieRequest(b: Browser) {
+  const value = b.jar.get("lb-request");
+  if (!value) return null;
+  const { pendingRequestId, readPendingRequest } = await import("@/lib/pending-request");
+  const rid = await inBrowser(b, async () => pendingRequestId(value, Date.now()));
+  return rid ? { rid, read: await inBrowser(b, async () => readPendingRequest(rid, value)) } : null;
 }
 
 async function tickFor(minutes: number) {
@@ -215,26 +236,46 @@ beforeAll(async () => {
 }, 600_000);
 
 describe("lane 71763: friend one's whole path on converge/final, six users", () => {
-  it("/join without a request: the form and the seat count, 5 of 6 places held (Rem and four friends)", async () => {
-    const s = await joinScreen(browsers.F5);
+  // Lane 72726: since the one-button join (Dec 21, 4937c2da) a friend starts at /login's Connect
+  // Spotify; Spotify's 403 for an account off the allowlist lands on "/?from=spotify", which shows the
+  // request form. The form no longer shows the seat count, so the count is read where /join's counter
+  // read it (app-db seatsHeld).
+  it("the first Connect: Spotify refuses F5 (off the allowlist), \"/\" shows the request form; 5 of 6 places held (Rem and four friends)", async () => {
+    expect(await rootScreen(browsers.F5)).toMatchObject({ kind: null, redirect: "/home" });
+    spotify.notRegistered.add("F5");
+    const loc = await signIn(browsers.F5, "F5");
+    story.firstConnect = loc;
+    expect(loc).toMatch(/\/\?from=spotify$/);
+    expect(browsers.F5.jar.has(SESSION_COOKIE)).toBe(false);
+    expect(await appQuery("SELECT count(*) AS n FROM users WHERE account_id = ?", [accountOf("F5")])).toEqual([{ n: 0 }]);
+    const s = await rootScreen(browsers.F5, { from: "spotify" });
     story.joinForm = s.text;
-    expect(s.props).toMatchObject({ state: null, closed: false, held: 5 });
-    expect(s.text).toContain("Ask to join");
-    expect(s.text).toContain("5 of 6 spots taken");
+    expect(s.kind).toBe("form");
+    expect(s.text).toContain(SIGNUP_COPY.form.title);
+    expect(s.text).toContain(SIGNUP_COPY.form.button);
+    const { seatsHeld } = await import("@/lib/app-db");
+    expect(await seatsHeld()).toBe(5);
     expect(foreign("F5", s.text)).toEqual([]);
   });
 
   it("the request, then the waiting screen; a Connect before approval is refused and writes nothing", async () => {
     const rid = await fileJoinRequest(browsers.F5, "F5");
     expect(await appQuery("SELECT status, uid, email FROM requests WHERE id = ?", [rid])).toEqual([{ status: "pending", uid: null, email: "f5@example.test" }]);
-    const s = await joinScreen(browsers.F5);
+    const s = await rootScreen(browsers.F5);
     story.waiting = s.text;
-    expect(s.props).toMatchObject({ state: "pending" });
-    expect(s.text).toContain("You're on the list.");
+    expect(s.kind).toBe("pending");
+    expect(s.text).toContain(SIGNUP_COPY.pending.title);
     expect(s.connectButton).toBe(false);
+    // Still off the allowlist: Spotify's 403 brings F5 back to "/", which stays on the waiting screen.
     const loc = await signIn(browsers.F5, "F5");
     story.connectBeforeApproval = loc;
-    expect(loc).toMatch(/error=/);
+    expect(loc).toMatch(/\/\?from=spotify$/);
+    expect(await rootScreen(browsers.F5, { from: "spotify" })).toMatchObject({ kind: null, redirect: "/" });
+    // An account Spotify lets through before Rem's approval is refused by the app.
+    spotify.notRegistered.delete("F5");
+    const loc2 = await signIn(browsers.F5, "F5");
+    story.connectBeforeApprovalListed = loc2;
+    expect(loc2).toMatch(/error=/);
     expect(browsers.F5.jar.has(SESSION_COOKIE)).toBe(false);
     expect(await appQuery("SELECT count(*) AS n FROM users WHERE account_id = ?", [accountOf("F5")])).toEqual([{ n: 0 }]);
     expect((await appQuery("SELECT status FROM requests WHERE id = ?", [rid]))[0].status).toBe("pending");
@@ -257,14 +298,20 @@ describe("lane 71763: friend one's whole path on converge/final, six users", () 
     expect(inviteLogs.filter((l) => l.includes("/api/join/link?t="))).toHaveLength(1);
   });
 
+  // Lane 72726: "/"'s approved screen does not name the address (4937c2da), so the address is read
+  // off the request the cookie names.
   it("the join link opened on F5's device, then the approved screen: You're in, the address, Connect Spotify", async () => {
     await openJoinLink(browsers.F5, inviteLogs.find((l) => l.includes("/api/join/link?t="))!);
-    const s = await joinScreen(browsers.F5);
+    const s = await rootScreen(browsers.F5);
     story.approved = s.text;
-    expect(s.props).toMatchObject({ state: "approved", email: "f5@example.test" });
+    expect(s.kind).toBe("approved");
+    const c = await cookieRequest(browsers.F5);
+    expect(c?.read).toBe("approved");
+    const { requestState } = await import("@/lib/app-db");
+    expect(await requestState(c!.rid)).toEqual({ state: "approved", email: "f5@example.test" });
     expect(s.text).toContain("You're in.");
-    expect(s.text).toContain("f5@example.test");
     expect(s.connectButton).toBe(true);
+    expect(foreign("F5", s.text)).toEqual([]);
   });
 
   it("Connect: the claim at sign-in binds F5's account to the invited row; one token row; the request claimed", async () => {
@@ -273,8 +320,9 @@ describe("lane 71763: friend one's whole path on converge/final, six users", () 
     expect((await appQuery("SELECT count(*) AS n FROM user_tokens WHERE uid = ?", [u]))[0].n).toBe(1);
     expect((await appQuery("SELECT status FROM requests WHERE uid = ?", [u]))[0].status).toBe("claimed");
     expect(await appQuery("SELECT status, count(*) AS n FROM users GROUP BY status")).toEqual([{ status: "active", n: 6 }]);
-    const s = await joinScreen(browsers.F5);
-    expect(s.props).toMatchObject({ state: "claimed" });
+    // "/" reads the cookie's request as claimed; with F5's live session it goes on to Home.
+    expect((await cookieRequest(browsers.F5))?.read).toBe("claimed");
+    expect(await rootScreen(browsers.F5)).toMatchObject({ kind: null, redirect: "/home" });
   });
 
   it("the first Home, before any tick: F5's page, no plays, the new-store note, nothing of anyone else's", async () => {
@@ -392,16 +440,21 @@ describe("lane 71763: friend one's whole path on converge/final, six users", () 
     expect(browsers.F5.jar.has(SESSION_COOKIE)).toBe(false);
   });
 
-  it("the return: /join offers the form again, a new request, Rem's approval, Connect over the deleted row, a new empty database, the last 50 again", async () => {
+  // Lane 72726: the deletion reports friend-left so Rem frees F5's place on Spotify's allowlist
+  // (deletion.ts, 71802-1); F5's next Connect then meets the 403 and "/?from=spotify" offers the form.
+  it("the return: \"/\" offers the form again, a new request, Rem's approval, Connect over the deleted row, a new empty database, the last 50 again", async () => {
     const first = uid.F5;
-    const s0 = await joinScreen(browsers.F5);
-    expect(s0.props).toMatchObject({ state: null });
-    expect(s0.text).toContain("Ask to join");
+    spotify.notRegistered.add("F5");
+    expect(await signIn(browsers.F5, "F5")).toMatch(/\/\?from=spotify$/);
+    const s0 = await rootScreen(browsers.F5, { from: "spotify" });
+    expect(s0.kind).toBe("form");
+    expect(s0.text).toContain(SIGNUP_COPY.form.title);
     const rid = await fileJoinRequest(browsers.F5, "F5");
-    expect((await joinScreen(browsers.F5)).props).toMatchObject({ state: "pending" });
+    expect((await rootScreen(browsers.F5)).kind).toBe("pending");
     inviteLogs.length = 0;
     expect(await invite(["--approve", rid])).toBe(0);
-    expect((await joinScreen(browsers.F5)).props).toMatchObject({ state: "approved" });
+    spotify.notRegistered.delete("F5");
+    expect((await rootScreen(browsers.F5)).kind).toBe("approved");
     const u = await connect();
     expect(u).not.toBe(first);
     expect(await appQuery("SELECT account_id FROM users WHERE uid = ?", [first])).toEqual([{ account_id: null }]);

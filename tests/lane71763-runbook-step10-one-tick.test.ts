@@ -68,7 +68,12 @@ beforeEach(async () => {
 });
 
 describe("71763-1: runbook step 10, verify-derived one tick after the deploy", () => {
-  it("as the checklist says: one tick after the deploy (no tab open), the stored totals equal the recompute", async () => {
+  // Lane 72726: expected to fail until finding 71763-1 is fixed. Lane 71718's DEPLOY_CHECKLIST.md step 10
+  // (~/.claude/broke/scratch/backfill/71718_*/out/) still says "after one sync tick", and today's code still
+  // recomputes only inside a harvest that a tab-less track change defers for the 20-minute batch. When the
+  // checklist and the code agree (the step waits for the batch, or the first tick after a deploy recomputes),
+  // this turns red as a pass and goes back to it().
+  it.fails("as the checklist says: one tick after the deploy (no tab open), the stored totals equal the recompute", async () => {
     vi.setSystemTime(T0);
     await tick(); // the harvest before the deploy (production's last)
     await deployState();
