@@ -406,11 +406,14 @@ export class Resources {
     trackId: string | null;
     trackUri: string | null;
     volumePercent: number | null;
+    /** Spotify's `repeat_state`: "off", "track" (repeat one) or "context"; null when absent. */
+    repeatState?: string | null;
   } | null> {
     const data = await this.http.get<
       | {
           is_playing?: boolean;
           progress_ms?: number;
+          repeat_state?: string;
           item?: { id?: string; uri?: string; type?: string } | null;
           device?: { volume_percent?: number | null } | null;
         }
@@ -423,6 +426,7 @@ export class Resources {
       trackId: data.item.id ?? null,
       trackUri: data.item.uri ?? null,
       volumePercent: data.device?.volume_percent ?? null,
+      repeatState: data.repeat_state ?? null,
     };
   }
 

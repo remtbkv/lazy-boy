@@ -223,7 +223,7 @@ export class Service {
    *  original skip-through trick: mute (when the device allows it), queue a rare
    *  sentinel track followed by the current track, then skip forward collecting each
    *  song until the sentinel is immediately followed by the re-queued current track,
-   *  and restore the position + volume. Paced with small sleeps so fast skipping isn't
+   *  and restore the position + volume (and a paused device's pause). Paced with small sleeps so fast skipping isn't
    *  rate-limited. */
   async saveQueue(
     timeZone: string | null = null,
@@ -239,7 +239,16 @@ export class Service {
     }
     const position = start.progressMs;
     const currentUri = start.trackUri;
-    if (!start.isPlaying) await this.resources.resumePlayback();
+    const wasPaused = !start.isPlaying;
+    if (wasPaused) await this.resources.resumePlayback();
+    // Two copies of a song in a row are told from a skip the device dropped by the playback
+    // position: a copy starts near 0, while the song skipped from, still playing, is past
+    // DWELL_MS, which each song is held to before its skip (Rem's call 7, Dec 23, 2026; 71016-3).
+    // Under repeat-one a skip can replay the same song from 0, which looks like a copy, so there
+    // the walk keeps telling items apart by uri alone and a repeat is still read as a stall.
+    // Tradeoff: up to ~1 s more per queued song while muted.
+    const DWELL_MS = 1200;
+    const byPosition = start.repeatState !== "track";
 
     // Mute while skipping so it isn't a blast of song intros. Best-effort: some
     // devices (phones) can't be volume-controlled (403) — just carry on unmuted.
@@ -271,7 +280,7 @@ export class Service {
       // stepped over below and not saved.
       const playingItem = async () => {
         const s = await this.resources.playbackState();
-        return s?.trackUri ? { id: s.trackId, uri: s.trackUri, progressMs: s.progressMs } : null;
+        return s?.trackUri ? { id: s.trackId, uri: s.trackUri, progressMs: s.progressMs, at: Date.now() } : null;
       };
       type Item = NonNullable<Awaited<ReturnType<typeof playingItem>>>;
       // After a skip: wait while the player still reports the song skipped from (`stalled`).
@@ -298,10 +307,14 @@ export class Service {
         }
         return next;
       };
-      const advance = async (prevUri: string): Promise<Item | null> => {
+      const advance = async (prev: Item): Promise<Item | null> => {
+        if (byPosition) {
+          const played = prev.progressMs + (Date.now() - prev.at);
+          if (played < DWELL_MS) await sleep(DWELL_MS - played);
+        }
         await this.resources.nextTrack();
         await sleep(300);
-        return moved((s) => s.uri === prevUri);
+        return moved((s) => s.uri === prev.uri && (!byPosition || s.progressMs >= DWELL_MS / 2));
       };
 
       // The first skip's read waits too (finding 71785-5): the song that was playing, at or
@@ -310,8 +323,13 @@ export class Service {
       // song back near its start is a queued copy of it, and is the first entry. Tradeoff: a
       // walk started in a song's first second cannot tell the two apart, and skips that copy.
       let curr = await moved((s) => s.uri === currentUri && s.progressMs + 1000 >= position);
+      // `n` counts saved songs, the limit; `steps` every item walked, episodes and local files
+      // included, so a queue with episodes is walked to its end (Rem's call 7; 70124-8), and a
+      // walk that never meets the end marker still stops.
       let n = 0;
-      while (curr && n <= MAX + 5) {
+      let steps = 0;
+      while (curr && n <= MAX + 5 && steps <= 2 * (MAX + 5)) {
+        steps++;
         if (curr.uri === SENTINEL_URI) {
           // The sentinel is a real song Rem plays, so it can also be a genuine queue
           // entry. The end marker is the sentinel followed by the re-queued current
@@ -324,24 +342,23 @@ export class Service {
             await sleep(300);
             break;
           }
-          const after = await advance(curr.uri);
+          const after = await advance(curr);
           if (!after || after.uri === currentUri) break;
           collected.push({ id: curr.id, uri: curr.uri });
           n++;
           curr = after;
           continue;
         }
-        if (n === MAX - 7) await sleep(10000); // let the API's queue view catch up
+        if (steps === MAX - 7) await sleep(10000); // let the API's queue view catch up
         if (!curr.uri.startsWith("spotify:track:")) {
           // A podcast episode or local file: step over it without saving it (the walk's
-          // playlist holds songs only, FEATURES.md). It still counts toward the step cap.
-          n++;
-          curr = await advance(curr.uri);
+          // playlist holds songs only, FEATURES.md). It counts toward `steps`, not the song limit.
+          curr = await advance(curr);
           continue;
         }
         collected.push({ id: curr.id, uri: curr.uri });
         n++;
-        curr = await advance(curr.uri);
+        curr = await advance(curr);
       }
       walked = true;
       await this.resources.seek(position);
@@ -351,6 +368,15 @@ export class Service {
       // that matters — don't lose it; fall through and still save what we have.
       if (collected.length === 0) throw e;
     } finally {
+      // A walk started on a paused device leaves it paused, as it found it (Rem's call 7; 7909-3).
+      // Before the volume comes back, so the restore is not heard. Patient, as the restore is.
+      if (wasPaused) {
+        try {
+          await this.patientResources.pausePlayback();
+        } catch {
+          /* ignore */
+        }
+      }
       if (restoreVolume != null) {
         // Patient: after a 429 mid-walk the fast client throws while the shared cooldown is
         // over 5 s, and the device stayed muted (finding 7909-2).

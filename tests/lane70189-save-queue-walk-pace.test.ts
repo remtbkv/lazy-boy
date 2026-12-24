@@ -43,6 +43,8 @@ function scriptedPlayer(current: string, queue: string[], o: { repeatOne?: boole
     setVolume: async (v: number) => {
       p.volume = v;
     },
+    // A walk started paused pauses again after (Rem's call 7, lane 72721).
+    pausePlayback: async () => {},
     createPlaylist: async (name: string) => ({ id: "pl1", name }),
     addItems: async (_id: string, uris: string[]) => {
       p.saved.push(...uris);

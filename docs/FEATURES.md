@@ -67,11 +67,18 @@ Persist the user's current playback queue to a new playlist named `"Saved queue 
 `GET /v1/me/player/queue` answers 403 for many apps, so we walk the queue by skipping tracks, as
 the prototype did: mute (when the device allows it), queue a sentinel track and then the current
 track, skip forward collecting each song until the sentinel is followed by the re-queued current
-track, then restore the position and volume (`saveQueue` in service.ts). Walks at most 106 queue
-entries (the loop runs while its step count is at most `MAX + 5`, `MAX` = 100), so a save holds up
-to 106 songs; a longer queue is cut there. Requires an active device and Premium. Reference: `PlaylistManager.save_queue`.
+track, then restore the position and volume (`saveQueue` in service.ts), and pause again when the
+walk started on a paused device (Rem's call 7, Dec 23, 2026; 7909-3). A save holds up to 106 songs
+(the loop runs while its song count is at most `MAX + 5`, `MAX` = 100, and its walked-entry count,
+episodes and local files included, at most `2 * (MAX + 5)`); a longer queue is cut there. Until call
+7 the one count covered every walked entry, so 106 queue entries. Requires an active device and Premium. Reference: `PlaylistManager.save_queue`.
 Podcast episodes and local files in the queue are skipped over and not saved; the walk carries
-on to the end of the queue (finding 7909-1, lane 8315).
+on to the end of the queue (finding 7909-1, lane 8315), and they count toward no song limit (70124-8).
+Every queued copy of a song is saved as a copy (call 7; 71016-3): each song plays, muted, at least
+1.2 s before its skip, so after a skip a read of the same song near its start is a copy and one past
+0.6 s is a skip the device dropped. Under repeat-one, where a skip can replay the song from 0, the
+walk tells entries apart by uri alone, as before, and a copy right after its twin is not saved.
+Tradeoff: up to about a second more per queued song.
 A second Save queue while one walks answers `Save queue is already running.`: one account has one device queue (finding 7898-2).
 
 ### 7a. Friends (branch `feat/friends`, docs/FRIENDS.md)
