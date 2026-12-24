@@ -3789,6 +3789,23 @@ async function getPlaylistSnapshot(u: UserDb, playlistId: string): Promise<strin
   return getMeta(u, `plsnap:${playlistId}`);
 }
 
+/** The playlist page's header for a playlist with no stored row, as its one Spotify read answered
+ *  it, so a later visit or a refresh does not read it again (review of lane 72721, item 5). Kept
+ *  in `meta` under `plhead:<id>`, never in `playlists`, which is the library the grid lists. */
+export type PlaylistHeader = { name: string; ownerId: string | null; image: string | null; trackCount: number };
+async function getPlaylistHeader(u: UserDb, playlistId: string): Promise<PlaylistHeader | null> {
+  const v = await getMeta(u, `plhead:${playlistId}`);
+  if (v === null) return null;
+  try {
+    return JSON.parse(v) as PlaylistHeader;
+  } catch {
+    return null;
+  }
+}
+async function storePlaylistHeader(u: UserDb, playlistId: string, header: PlaylistHeader): Promise<void> {
+  await setMeta(u, `plhead:${playlistId}`, JSON.stringify(header));
+}
+
 /** Every playlist's stored snapshot_id, in one statement over the `plsnap:` keys: the rescan
  *  reads them once instead of one getMeta per playlist (multi-user PLAN §7.7; ~110 serial
  *  reads for Rem's library, about half of a day's `meta` reads). */
@@ -5460,6 +5477,7 @@ const USER_FNS = {
   getLikedFill,
   getLikedSignals,
   getMeId,
+  getPlaylistHeader,
   getPlaylistSnapshot,
   getPlaylistSnapshots,
   getPlaylistTrackOrder,
@@ -5499,6 +5517,7 @@ const USER_FNS = {
   setSpotifyTokens,
   setUserTz,
   setUserTzOffset,
+  storePlaylistHeader,
   storePlaylists,
   storePlaylistTracks,
   storeLikedFillPage,

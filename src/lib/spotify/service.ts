@@ -3,7 +3,7 @@
 
 import { Resources } from "./resources";
 import { SpotifyError, type Patience, type TokenSource } from "./client";
-import { FORBIDDEN_PLAYLIST, PLAYLIST_GONE } from "./messages";
+import { FORBIDDEN_PLAYLIST, ShownError } from "./messages";
 import {
   dedupeByKey,
   findDuplicates,
@@ -184,7 +184,12 @@ export class Service {
 
   /** Merge sources (in order) into a new playlist without duplicates. */
   /** `leftOut`: the sources' local files and podcast episodes, which the copy cannot hold. */
-  async mergePlaylists(sourceIds: string[]): Promise<{ id: string; name: string; count: number; leftOut: number }> {
+  /** `missing`: the error for a source read's 404 (actions.ts asks the store, lib/missing-playlist.ts);
+   *  without it the 404 itself is thrown. */
+  async mergePlaylists(
+    sourceIds: string[],
+    missing?: (id: string, e: SpotifyError) => Promise<Error>,
+  ): Promise<{ id: string; name: string; count: number; leftOut: number }> {
     const names: string[] = [];
     const lists: Track[][] = [];
     let leftOut = 0;
@@ -200,8 +205,9 @@ export class Service {
         // followed ones); without this the toast was Spotify's raw body (8362-2). The writes below
         // are not wrapped, so their 403s never claim another account.
         if (e instanceof SpotifyError && e.status === 403) throw new SpotifyError(403, FORBIDDEN_PLAYLIST);
-        // A 404 is a deleted source; the toast says so (Rem's call 3, 8472-3).
-        if (e instanceof SpotifyError && e.status === 404) throw new SpotifyError(404, PLAYLIST_GONE);
+        // A 404 is a deleted source when the app knew it; the toast says so (Rem's call 3, 8472-3).
+        // Spotify also answers 404 for a playlist it does not serve this app (review of lane 72721).
+        if (e instanceof SpotifyError && e.status === 404 && missing) throw await missing(id, e);
         throw e;
       }
     }
@@ -232,10 +238,17 @@ export class Service {
     const SENTINEL_URI = `spotify:track:${SENTINEL_ID}`;
     const MAX = 100; // Spotify queues cap around 100
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // The walk stops reading at WALK_BUDGET_MS and saves what it read, as a partial save: each
+    // item takes about 1.5 to 2 s, so the 210 items the step limit allows ran past Vercel's 300-s
+    // function limit and the 5-min action lock, which left the device muted and saved nothing
+    // (review of lane 72721, item 1). The rest (a stall's 15 s, the restore, the write) fits in the
+    // ~100 s left.
+    const WALK_BUDGET_MS = 200_000;
+    const began = Date.now();
 
     const start = await this.resources.playbackState();
     if (!start || !start.trackUri) {
-      throw new Error("No active device — open Spotify and play a song first.");
+      throw new ShownError("No active device — open Spotify and play a song first.");
     }
     const position = start.progressMs;
     const currentUri = start.trackUri;
@@ -280,7 +293,7 @@ export class Service {
       // stepped over below and not saved.
       const playingItem = async () => {
         const s = await this.resources.playbackState();
-        return s?.trackUri ? { id: s.trackId, uri: s.trackUri, progressMs: s.progressMs, at: Date.now() } : null;
+        return s?.trackUri ? { id: s.trackId, uri: s.trackUri, progressMs: s.progressMs } : null;
       };
       type Item = NonNullable<Awaited<ReturnType<typeof playingItem>>>;
       // After a skip: wait while the player still reports the song skipped from (`stalled`).
@@ -307,14 +320,29 @@ export class Service {
         }
         return next;
       };
-      const advance = async (prev: Item): Promise<Item | null> => {
-        if (byPosition) {
-          const played = prev.progressMs + (Date.now() - prev.at);
-          if (played < DWELL_MS) await sleep(DWELL_MS - played);
+      // Before a skip: true once a fresh read shows `prev` played past DWELL_MS. The clock alone
+      // said so for a song that was buffering, whose position stayed near 0, so a skip the device
+      // dropped read as a copy and the song was saved twice (review of lane 72721, item 3). A song
+      // that does not get there within 2 dwells is not told apart by position: a same-song read
+      // after its skip is a stall, and a real copy behind it is skipped, not saved. Tradeoff: one
+      // more /me/player read per song, and on a device whose position never moves each song
+      // takes about 3 s, so the time budget ends the walk after about 70 songs.
+      const heldPastDwell = async (prev: Item): Promise<boolean> => {
+        const giveUpAt = Date.now() + 2 * DWELL_MS;
+        let s: Item | null = prev;
+        while (s && s.uri === prev.uri) {
+          if (s.progressMs >= DWELL_MS) return true;
+          if (Date.now() >= giveUpAt) return false;
+          await sleep(Math.max(DWELL_MS - s.progressMs, 150));
+          s = await playingItem();
         }
+        return false;
+      };
+      const advance = async (prev: Item): Promise<Item | null> => {
+        const byPos = byPosition && (await heldPastDwell(prev));
         await this.resources.nextTrack();
         await sleep(300);
-        return moved((s) => s.uri === prev.uri && (!byPosition || s.progressMs >= DWELL_MS / 2));
+        return moved((s) => s.uri === prev.uri && (!byPos || s.progressMs >= DWELL_MS / 2));
       };
 
       // The first skip's read waits too (finding 71785-5): the song that was playing, at or
@@ -328,7 +356,12 @@ export class Service {
       // walk that never meets the end marker still stops.
       let n = 0;
       let steps = 0;
+      let outOfTime = false;
       while (curr && n <= MAX + 5 && steps <= 2 * (MAX + 5)) {
+        if (Date.now() - began >= WALK_BUDGET_MS) {
+          outOfTime = true;
+          break;
+        }
         steps++;
         if (curr.uri === SENTINEL_URI) {
           // The sentinel is a real song Rem plays, so it can also be a genuine queue
@@ -360,8 +393,12 @@ export class Service {
         n++;
         curr = await advance(curr);
       }
-      walked = true;
-      await this.resources.seek(position);
+      // Out of time: the rest of the queue is still on the device and playback is on a queued
+      // song, so there is no seek back, and the answer says the save is partial.
+      if (!outOfTime) {
+        walked = true;
+        await this.resources.seek(position);
+      }
     } catch (e) {
       // Spotify can refuse a player command (403 "Player command failed") on the
       // back of rapid skipping. If we already collected the queue, that's the part
@@ -369,12 +406,18 @@ export class Service {
       if (collected.length === 0) throw e;
     } finally {
       // A walk started on a paused device leaves it paused, as it found it (Rem's call 7; 7909-3).
-      // Before the volume comes back, so the restore is not heard. Patient, as the restore is.
+      // First on the fast client, before the volume comes back, so the restore is not heard. The
+      // volume comes back before the patient pause: that one can wait out a cooldown of up to
+      // 2 min, and the device stayed muted through it, or for good when the function ran out of
+      // time (review of lane 72721, item 2). Tradeoff: when the fast pause fails, the song is
+      // heard at its volume until the patient pause lands.
+      let paused = !wasPaused;
       if (wasPaused) {
         try {
-          await this.patientResources.pausePlayback();
+          await this.resources.pausePlayback();
+          paused = true;
         } catch {
-          /* ignore */
+          /* the patient pause below */
         }
       }
       if (restoreVolume != null) {
@@ -386,10 +429,17 @@ export class Service {
           /* ignore */
         }
       }
+      if (!paused) {
+        try {
+          await this.patientResources.pausePlayback();
+        } catch {
+          /* ignore */
+        }
+      }
     }
 
     if (collected.length === 0) {
-      throw new Error("Nothing to save from queue.");
+      throw new ShownError("Nothing to save from queue.");
     }
     // Let any player-command throttling settle before the playlist write, so the
     // save itself isn't refused on the back of all the rapid skipping.

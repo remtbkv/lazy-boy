@@ -16,6 +16,8 @@ vi.mock("@/lib/db", () => ({
     getPlaylistTracks: async () => (S.cold ? [] : [{ id: "t1", title: "One", artist: "A", uri: "spotify:track:t1", durationMs: 1000 }]),
     getPlaylistSnapshot: async () => (S.cold ? null : "snap"),
     getStoredPlaylist: async () => (S.cold ? null : { id: "p1", name: "P", ownerId: "me", image: null, trackCount: 1 }),
+    getPlaylistHeader: async () => null,
+    storePlaylistHeader: async () => {},
   }),
 }));
 vi.mock("@/lib/session", async () => {

@@ -113,6 +113,8 @@ describe("call 3: Spotify refusals in plain words", () => {
   });
 
   it("Subtract: a 404 on a live read says the playlist no longer exists", async () => {
+    // Read before (a stored snapshot): only then is a 404 a deleted playlist (review of lane 72721, item 4).
+    await ownerStore().storePlaylistTracks(PL_ID, [], "snap-q3");
     scriptedSpotify({ [`GET /playlists/${PL_ID}/items`]: [404, spotifyBody(404, "Resource not found")] });
     const { subtractPreviewAction } = await import("@/app/(app)/actions");
     const out = await settle(subtractPreviewAction("q3base", [{ id: PL_ID, name: "X" }]));
@@ -120,6 +122,8 @@ describe("call 3: Spotify refusals in plain words", () => {
   });
 
   it("Merge: a deleted source says the playlist no longer exists", async () => {
+    // Read before (a stored snapshot): only then is a 404 a deleted playlist (review of lane 72721, item 4).
+    await ownerStore().storePlaylistTracks("q3gone", [], "snap-q3gone");
     scriptedSpotify({ "GET /playlists/q3gone": [404, spotifyBody(404, "Resource not found")] });
     const { mergeAction } = await import("@/app/(app)/actions");
     const out = await settle(mergeAction(["q3gone", "q3base"]));
@@ -127,6 +131,8 @@ describe("call 3: Spotify refusals in plain words", () => {
   });
 
   it("Resume: a deleted, never-cached playlist says it no longer exists, not No active device", async () => {
+    // Read before (a stored snapshot): only then is a 404 a deleted playlist (review of lane 72721, item 4).
+    await ownerStore().storePlaylistTracks("q3resgone", [], "snap-q3resgone");
     scriptedSpotify({ "GET /playlists/q3resgone/items": [404, spotifyBody(404, "Resource not found")] });
     const { resumePlaylistAction } = await import("@/app/(app)/actions");
     const out = await settle(resumePlaylistAction("q3resgone"));

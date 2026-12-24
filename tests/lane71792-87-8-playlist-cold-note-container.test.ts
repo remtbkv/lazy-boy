@@ -15,6 +15,8 @@ vi.mock("@/lib/db", () => ({
     getPlaylistTracks: async () => [],
     getPlaylistSnapshot: async () => null,
     getStoredPlaylist: async () => null,
+    getPlaylistHeader: async () => null,
+    storePlaylistHeader: async () => {},
   }),
 }));
 vi.mock("@/lib/session", async () => {

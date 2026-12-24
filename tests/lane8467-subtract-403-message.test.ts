@@ -115,6 +115,8 @@ describe("8388-1: Subtract with another account's playlist", () => {
   });
 
   it("control: a 404 on the live read says the playlist no longer exists", async () => {
+    // Read before (a stored snapshot): only then is a 404 a deleted playlist (review of lane 72721, item 4).
+    await ownerStore().storePlaylistTracks("l8467gone", [], "snap-l8467gone");
     scriptedSpotify({ l8467gone: 404 });
     const out = await preview("l8467base", [{ id: "l8467gone", name: "Gone" }]);
     console.log(`[8467 404] outcome=${JSON.stringify(out)}`);

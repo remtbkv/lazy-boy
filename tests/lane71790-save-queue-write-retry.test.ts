@@ -28,6 +28,9 @@ function scriptedPlayer(current: string, queue: string[], fail: Fail) {
   };
   const svc = new Service(async () => "t");
   let reads = 0;
+  // Each item's position moves with the (fake) clock from its skip, as a playing device reports it:
+  // the walk confirms a song played past its dwell before the next skip (review of lane 72721, item 3).
+  let startedAt = Date.now();
   const fakes = {
     // Land 71758: the walk reads every step through playbackState (7909-1); the first read is the start state.
     playbackState: async () => {
@@ -39,7 +42,7 @@ function scriptedPlayer(current: string, queue: string[], fail: Fail) {
       volumePercent: 50,
     };
       return p.playing
-        ? { isPlaying: true, progressMs: 0, trackId: p.playing.split(":")[2], trackUri: p.playing, volumePercent: 0 }
+        ? { isPlaying: true, progressMs: Date.now() - startedAt, trackId: p.playing.split(":")[2], trackUri: p.playing, volumePercent: 0 }
         : null;
     },
     resumePlayback: async () => {},
@@ -49,6 +52,7 @@ function scriptedPlayer(current: string, queue: string[], fail: Fail) {
     },
     nextTrack: async () => {
       p.playing = p.queue.shift() ?? null;
+      startedAt = Date.now();
     },
     currentlyPlaying: async () => (p.playing ? { track: track(p.playing), progressMs: 0 } : null),
     seek: async () => {},

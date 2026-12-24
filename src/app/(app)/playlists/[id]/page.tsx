@@ -7,7 +7,8 @@ import { getSpotify } from "@/lib/session";
 import { forUser, type UserStore } from "@/lib/db";
 import { duplicatePositions } from "@/lib/spotify/domain";
 import { formatListenTime } from "@/lib/format";
-import { SpotifyError, type Track, type Playlist } from "@/lib/spotify";
+import { SpotifyError, spotifyCooldownMs, type Track, type Playlist } from "@/lib/spotify";
+import { allowUserCall, PLAYLIST_HEADER_LIMIT } from "@/lib/user-bucket";
 import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { PlaylistThumb } from "@/components/playlist-thumb";
 import { PlaylistTracksSync } from "@/components/playlist-tracks-sync";
@@ -52,9 +53,18 @@ export default async function PlaylistDetailPage({
   // whose tracks may be stored with no row, which a scan never gives one. That read shows its real
   // name and track count where the page said "Playlist" over the stored count (Rem's call 20 A,
   // Dec 23, 2026; 70787-2). A stored row still renders with no Spotify call.
+  // The read's answer is kept (plhead:<id>), so a later visit or router.refresh() shows it with no
+  // read. The read is under the per-user limit and is skipped while Spotify's cooldown is open, and
+  // a 429 on it is not waited out: the page shows "Playlist" over the stored tracks instead, or
+  // the cold list's own load below (review of lane 72721, item 5).
   const hasStoredTracks = cachedTracks.length > 0 || cachedSnapshot !== null;
-  if (!cached) {
-    const sp = await getSpotify(store.uid, "playlist-detail");
+  const kept = cached ? null : await store.getPlaylistHeader(id).catch(() => null);
+  if (kept) cached = { id, ...kept };
+  const mayRead = () =>
+    spotifyCooldownMs() === 0 &&
+    allowUserCall("playlist-header", store.uid, Date.now(), PLAYLIST_HEADER_LIMIT.limit, PLAYLIST_HEADER_LIMIT.windowMs);
+  if (!cached && mayRead()) {
+    const sp = await getSpotify(store.uid, "playlist-detail", "tick");
     try {
       const live = await sp.playlist(id);
       coldLive = live;
@@ -65,6 +75,8 @@ export default async function PlaylistDetailPage({
         image: live.image,
         trackCount: live.trackCount,
       };
+      const header = { name: live.name, ownerId: live.ownerId, image: live.image, trackCount: live.trackCount };
+      await store.storePlaylistHeader(id, header).catch(() => {});
     } catch (e) {
       if (e instanceof SpotifyError && e.status === 404) notFound();
       // Stored tracks to fall back on render under the plain title, as before call 20; only

@@ -1,6 +1,7 @@
 import "server-only";
 import { spotifyClient, SpotifyError } from "@/lib/spotify";
-import { FORBIDDEN_PLAYLIST, PLAYLIST_GONE } from "@/lib/spotify/messages";
+import { FORBIDDEN_PLAYLIST, ShownError } from "@/lib/spotify/messages";
+import { playlist404 } from "@/lib/missing-playlist";
 import { intersect, subtract } from "@/lib/spotify/domain";
 import type { Track } from "@/lib/spotify/types";
 import { type UserStore } from "@/lib/db";
@@ -87,15 +88,16 @@ export async function cleanPhase1(
   // client kick's or the cron's), which the person waited on (lane 71740 A7). Refuse instead;
   // the first scan stamps library_synced_at when it reaches the end.
   const scannedAt = await store.getLibrarySyncedAt();
-  if (!scannedAt) throw new Error(LIBRARY_NOT_READY);
+  if (!scannedAt) throw new ShownError(LIBRARY_NOT_READY);
 
   // The target's reads only: a 403 there is another account's playlist in development mode (the
   // dock's picker lists followed ones, whose tracks the scan never caches), and the toast was
-  // Spotify's raw body (finding 71785-8). A 404 there is a deleted playlist (Rem's call 3). The
-  // writes below keep their own errors, which startCleanAction's fail() turns into a sentence.
-  const forbidden = (e: unknown) => {
+  // Spotify's raw body (finding 71785-8). A 404 there is a deleted playlist when the app knew it
+  // (Rem's call 3; lib/missing-playlist.ts). The writes below keep their own errors, which
+  // startCleanAction's fail() turns into a sentence.
+  const forbidden = async (e: unknown): Promise<never> => {
     if (e instanceof SpotifyError && e.status === 403) throw new SpotifyError(403, FORBIDDEN_PLAYLIST);
-    if (e instanceof SpotifyError && e.status === 404) throw new SpotifyError(404, PLAYLIST_GONE);
+    if (e instanceof SpotifyError && e.status === 404) throw await playlist404(store, targetId, e);
     throw e;
   };
   const target = await sp.playlist(targetId).catch(forbidden);

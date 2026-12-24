@@ -14,7 +14,8 @@ import { expireUserCache } from "@/lib/user-cache";
 import { gateFromSession, logOutGate } from "@/lib/session-gate";
 import { spotifyClient, spotifyCooldownMs, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
 import { intersect, keyOf, reinsertPositions, subtract } from "@/lib/spotify/domain";
-import { FORBIDDEN_PLAYLIST, PLAYLIST_GONE, refusalText } from "@/lib/spotify/messages";
+import { FORBIDDEN_PLAYLIST, refusalText, ShownError, SOMETHING_WENT_WRONG } from "@/lib/spotify/messages";
+import { playlist404 } from "@/lib/missing-playlist";
 import { scrubErrorMessage } from "@/lib/error-scrub";
 import { afterResponse } from "@/lib/after-response";
 import { runTask, taskDone } from "@/lib/tasks/registry";
@@ -40,7 +41,12 @@ function fail(e: unknown, source = "action"): { ok: false; error: string } {
     logRefusal(source, refusal);
     return { ok: false, error: refusalText(refusal.status, refusal.message) };
   }
-  return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  // The app's own sentences are shown; any other error's text ("fetch failed", an abort, Save
+  // queue's stall) goes to the same log, and the user gets SOMETHING_WENT_WRONG (review of lane
+  // 72721, item 6).
+  if (e instanceof ShownError) return { ok: false, error: e.message };
+  logServerError(source, e instanceof Error ? `${e.name}: ${e.message}` : `thrown: ${String(e)}`);
+  return { ok: false, error: SOMETHING_WENT_WRONG };
 }
 
 function spotifyRefusal(e: unknown): SpotifyError | null {
@@ -52,7 +58,10 @@ function spotifyRefusal(e: unknown): SpotifyError | null {
 // and body, ids scrubbed as instrumentation.ts's rows are, with no user on the row. Written after the
 // response, never awaited (the telemetry store is the Zenbook, static check S7). Never throws.
 function logRefusal(source: string, e: SpotifyError): void {
-  const meta = scrubErrorMessage(`spotify ${e.status} ${e.message}`).slice(0, 500);
+  logServerError(source, `spotify ${e.status} ${e.message}`);
+}
+function logServerError(source: string, text: string): void {
+  const meta = scrubErrorMessage(text).slice(0, 500);
   afterResponse(() => recordClientMetrics([{ session: "server", page: source, event: "server-error", value: null, meta }]));
 }
 
@@ -67,7 +76,7 @@ function refreshingToken(uid: Uid): () => Promise<OwnedToken> {
   return async () => {
     if (cached && Date.now() < until) return cached;
     const t = await getValidAccessTokenFor(uid);
-    if (!t) throw new Error("Spotify session expired — log out and back in.");
+    if (!t) throw new ShownError("Spotify session expired — log out and back in.");
     cached = t;
     until = Date.now() + 55_000;
     return t;
@@ -79,9 +88,9 @@ function refreshingToken(uid: Uid): () => Promise<OwnedToken> {
 // "Not authenticated"; only a missing token row says that (70119-1, lane 8588).
 async function requireSpotifyToken(uid: Uid): Promise<void> {
   const t = await readSpotifyAccessToken(uid).catch((e: unknown) => {
-    throw new Error("Couldn't read your Spotify session. Try again in a moment.", { cause: e });
+    throw new ShownError("Couldn't read your Spotify session. Try again in a moment.", { cause: e });
   });
-  if (!t) throw new Error("Not authenticated");
+  if (!t) throw new ShownError("Not authenticated");
 }
 
 // ---- auth ----
@@ -186,8 +195,8 @@ export async function mergeAction(
   sourceIds: string[],
 ): Promise<ActionResult<{ name: string; count: number; id: string; leftOut: number }>> {
   try {
-    if (sourceIds.length < 2) throw new Error("Pick at least two playlists.");
-    if (sourceIds.length > MAX_PICKED) throw new Error(`Pick at most ${MAX_PICKED} playlists.`);
+    if (sourceIds.length < 2) throw new ShownError("Pick at least two playlists.");
+    if (sourceIds.length > MAX_PICKED) throw new ShownError(`Pick at most ${MAX_PICKED} playlists.`);
     const user = await requireActionUser();
     if ("ok" in user) return user;
     if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
@@ -196,7 +205,7 @@ export async function mergeAction(
     // Per source set: the same playlists picked in another order are the same merge.
     const key = `merge:${[...new Set(sourceIds)].sort().join(",")}`;
     return await withActionLock(store, key, "A merge of these playlists is already running.", async () => {
-      const r = await sp.mergePlaylists(sourceIds);
+      const r = await sp.mergePlaylists(sourceIds, (id, e) => playlist404(store, id, e));
       await recordNewPlaylist(store, r.id, r.name, r.count);
       revalidatePath("/playlists");
       return { ok: true, ...r };
@@ -238,7 +247,7 @@ export async function startCleanAction(
     // backups (audit 2026-08-19 wave 2, A8). The lock outlives Phase 1 comfortably and
     // expires on its own; no release needed on the error path.
     const lock = await store.acquireLock(`clean:${playlistId}`, 5 * 60 * 1000);
-    if (!lock) throw new Error("A clean of this playlist is already running.");
+    if (!lock) throw new ShownError("A clean of this playlist is already running.");
     // RELEASED on every exit — the first cut relied on TTL expiry alone, which blocked a
     // legitimate re-clean for 5 minutes after a finished one and leaked a permanent
     // lock:clean:<id> meta row per playlist (wave-3 adversarial review, A1). The lock's
@@ -286,8 +295,8 @@ export async function startCleanAction(
   }
 }
 
-// Save Queue's walk sends a skip and at least one /me/player read per queued song, up to ~210
-// player calls in about a minute, and a long 429 there cools the player bucket for every user's
+// Save Queue's walk sends a skip and at least two /me/player reads per queued song, a song every
+// 1.5 to 3 s for up to 200 s (service.ts WALK_BUDGET_MS), and a long 429 there cools the player bucket for every user's
 // probe (lane 71750, 71735 finding 7). So it takes a window of its own, and it refuses while
 // `cooldown:player` is live, or when that cannot be read.
 const SAVE_QUEUE_BUSY = { ok: false, error: "Save Queue is busy. Wait a few minutes and try again." } as const;
@@ -361,10 +370,10 @@ async function playlistTracksCached(
   } catch (e) {
     // The sync caches owned playlists only, so a followed pick is read here, and in development
     // mode its 403 is another account's playlist; without this the toast was Spotify's raw body
-    // (8388-1). A 404 is a deleted playlist; other statuses get fail()'s sentence, as Merge's
-    // source reads do (8472-3).
+    // (8388-1). A 404 is a deleted playlist only when the app knew it (lib/missing-playlist.ts);
+    // other statuses get fail()'s sentence, as Merge's source reads do (8472-3).
     if (e instanceof SpotifyError && e.status === 403) throw new SpotifyError(403, FORBIDDEN_PLAYLIST);
-    if (e instanceof SpotifyError && e.status === 404) throw new SpotifyError(404, PLAYLIST_GONE);
+    if (e instanceof SpotifyError && e.status === 404) throw await playlist404(store, id, e);
     throw e;
   }
   if (live.length) void store.storePlaylistTracks(id, live).catch(() => {});
@@ -380,8 +389,8 @@ export async function subtractPreviewAction(
   others: { id: string; name: string }[],
 ): Promise<ActionResult<{ kept: SubtractTrack[]; overlap: SubtractTrack[] }>> {
   try {
-    if (others.length === 0) throw new Error("Pick at least one playlist to subtract.");
-    if (others.length > MAX_PICKED) throw new Error(`Pick at most ${MAX_PICKED} playlists to subtract.`);
+    if (others.length === 0) throw new ShownError("Pick at least one playlist to subtract.");
+    if (others.length > MAX_PICKED) throw new ShownError(`Pick at most ${MAX_PICKED} playlists to subtract.`);
     const user = await requireActionUser();
     if ("ok" in user) return user;
     if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
@@ -426,7 +435,7 @@ export async function saveCompareDiffAction(
   uris: string[],
 ): Promise<ActionResult<{ count: number }>> {
   try {
-    if (uris.length === 0) throw new Error("Nothing to save.");
+    if (uris.length === 0) throw new ShownError("Nothing to save.");
     const user = await requireActionUser();
     if ("ok" in user) return user;
     if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
@@ -759,9 +768,9 @@ export async function resumePlaylistAction(
         // Answered here so the catch below keeps playbackError for the player's own errors;
         // without this the toast said Premium (finding 70159-1).
         if (e instanceof SpotifyError && e.status === 403) return { ok: false, error: FORBIDDEN_PLAYLIST };
-        // A 404 is a deleted playlist, which the player branch below called "No active device"
-        // (70159-1's open half, Rem's call 3).
-        if (e instanceof SpotifyError && e.status === 404) return { ok: false, error: PLAYLIST_GONE };
+        // A 404 is a deleted playlist (when the app knew it, lib/missing-playlist.ts), which the
+        // player branch below called "No active device" (70159-1's open half, Rem's call 3).
+        if (e instanceof SpotifyError && e.status === 404) return fail(await playlist404(store, playlistId, e), "action:resumePlaylist");
         // Any other refusal of this read is not the player's either: fail()'s sentence.
         if (e instanceof SpotifyError) return fail(e, "action:resumePlaylist");
         throw e;
@@ -769,7 +778,7 @@ export async function resumePlaylistAction(
       tracks = fetched;
       if (fetched.length > 0) void store.storePlaylistTracks(playlistId, fetched).catch(() => {});
     }
-    if (tracks.length === 0) throw new Error("This playlist has no playable songs.");
+    if (tracks.length === 0) throw new ShownError("This playlist has no playable songs.");
 
     // Each track id → its position in the playlist (first occurrence wins for the rare
     // duplicate). Also index by name+artist as a fallback: Spotify gives the same song
