@@ -1,7 +1,7 @@
 // Which line of lib/copy/signup.ts each of "/"'s sign-up screens (lane 72094) shows. The strings are
-// there, one per line, edited on /dev/wording; each is read as the screen renders. The T numbers are the tags on Rem's review page
-// (~/lazyboy-review/2026-12-21_signup-flow/index.html), where he chooses the final wording; a line
-// with no tag is not on that page.
+// there, one per line, edited on /dev/wording; each is read as the screen renders. The T numbers are
+// the tags on Rem's review page (~/lazyboy-review/2026-12-21_signup-flow/index.html), where he
+// chooses the final wording; a line with no tag is not on that page.
 //   screen 3: Spotify refused the account and this browser holds no request yet: the form
 //   screen 4: the request is waiting
 //   screen 5: the request was declined or ran out

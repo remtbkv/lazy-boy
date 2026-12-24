@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-const page = readFileSync(path.join(__dirname, "../src/app/(legal)/privacy/page.tsx"), "utf8").replace(/\s+/g, " ");
+// The page's text lives in the copy module, where an apostrophe is written as itself.
+const page = readFileSync(path.join(__dirname, "../src/lib/copy/legal.ts"), "utf8").replace(/\s+/g, " ").replaceAll("'", "&apos;");
 
 describe("71727: /privacy says what the landed code does", () => {
   it("row 1: no promise that no log line names an account", () => {

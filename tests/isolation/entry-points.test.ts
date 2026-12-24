@@ -21,7 +21,8 @@ const ENTRY = walk(path.join(ROOT, "src/app"))
   .map((p) => path.relative(ROOT, p))
   .filter((rel) => {
     const base = path.basename(rel);
-    if (["page.tsx", "layout.tsx", "route.ts"].includes(base)) return true;
+    // The .dev names are routes under `next dev` alone (next.config.ts pageExtensions).
+    if (["page.tsx", "layout.tsx", "route.ts", "page.dev.tsx", "route.dev.ts"].includes(base)) return true;
     return /\.(ts|tsx)$/.test(base) && /^\s*["']use server["']/.test(readFileSync(path.join(ROOT, rel), "utf8"));
   })
   .sort();
@@ -70,6 +71,9 @@ const REGISTRY: Record<string, Status> = {
   // through logOutGate, which passes a dead grant as its own user's and refuses everyone else (lane72724-reconnect-line.test.ts).
   "src/app/(auth)/reconnect/page.tsx": { exempt: "decision 20's page for a dead grant: the sign-in and the session's own last capture time, through logOutGate" },
   "src/app/kbtest/page.tsx": { exempt: "dev-only keyboard test page; notFound() in production" },
+  "src/app/dev/wording/page.dev.tsx": { exempt: "the wording editor, `next dev` only: no session, no store; notFound() in production (copy-editor.test.ts)" },
+  "src/app/dev/wording/frame/page.dev.tsx": { exempt: "one view of the wording editor over sample data: imports the actions for their ids, calls none (copy-editor.test.ts)" },
+  "src/app/dev/wording/save/route.dev.ts": { exempt: "the wording editor's writes to lib/copy: `next dev` only, this computer's own page only, 404 in production (copy-editor.test.ts)" },
   "src/app/api/build/route.ts": { exempt: "build id, no auth and no store by design (GOTCHAS)" },
   "src/app/api/auth/[...nextauth]/route.ts": { exempt: "Auth.js: each action it dispatches needs its own AUTHZ registry row (authz-map.test.ts's census)" },
   "src/app/api/cron/health/route.ts": { exempt: "cron secret (T13 in health.test.ts)" },

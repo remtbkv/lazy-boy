@@ -7,7 +7,13 @@ import type { NextConfig } from "next";
 // two successive dev servers are distinguishable.
 const BUILD_ID = process.env.VERCEL_GIT_COMMIT_SHA || `local-${Date.now().toString(36)}`;
 
+// The wording editor (src/app/dev/wording) exists under `next dev` alone: its page and save route
+// are page.dev.tsx and route.dev.ts, names a build does not read as routes, so no deployment has
+// them. Its views are frames of this same origin, which the DENY below would block.
+const DEV = process.env.NODE_ENV === "development";
+
 const nextConfig: NextConfig = {
+  ...(DEV ? { pageExtensions: ["tsx", "ts", "jsx", "js", "dev.tsx", "dev.ts"] } : {}),
   // `env` inlines at build time into BOTH bundles — the route handler and the client
   // comparator therefore compare the same literal.
   env: { NEXT_PUBLIC_BUILD_ID: BUILD_ID },
@@ -76,6 +82,7 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      ...(DEV ? [{ source: "/dev/wording/:path*", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] }] : []),
     ];
   },
 };
