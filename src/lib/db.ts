@@ -3536,9 +3536,12 @@ async function readStoredPlaylists(u: UserDb): Promise<StoredPlaylist[]> {
   }));
 }
 
-/** Count of DISTINCT songs (by case-insensitive artist+title) across all cached playlist
- *  tracks — the "real" library size, collapsing the same song appearing in many playlists
- *  (or a playlist accidentally duplicated).
+/** Count of DISTINCT songs (by case-insensitive artist+title) in the user's own playlists and
+ *  Liked Songs — the "real" library size, collapsing the same song appearing in many playlists
+ *  (or a playlist accidentally duplicated). Own playlists plus Liked Songs is the set Home's search
+ *  calls the library (Rem, Dec 23, 2026, call 25 C). It used to count every cached playlist_tracks
+ *  row, and opening a followed playlist caches its tracks, so the count grew with each one opened
+ *  (finding 70116-3).
  *
  *  Read from a cached meta value: computing it live is a multi-second DISTINCT scan over
  *  playlist_tracks against the remote store, and it was blocking every Home render. It's refreshed
@@ -3601,19 +3604,33 @@ async function recomputeUniqueSongCount(u: UserDb): Promise<number> {
   const seq = await getMeta(u, LIBRARY_SEQ_KEY).catch(() => null);
   // GROUP BY with a per-song count, not DISTINCT: SQLite plans a DISTINCT as this GROUP BY, so
   // the join and the rows it reads are the same, and the sum of `k` is the membership count
-  // the cost is modeled from, learned without a second read (finding 70146-3).
+  // the cost is modeled from, learned without a second read (finding 70146-3). Every membership
+  // is still walked, so `members` keeps its meaning (getLibraryTracks' charge reads it); a song
+  // counts when one of its rows is in a playlist the user owns (meta me_id, as the page's `owned`
+  // reads it) or in Liked Songs (call 25 C). With no me_id stored yet, own cannot be told from
+  // followed, so every cached playlist counts, as before.
   const res = await client.execute(
-    `SELECT COUNT(*) AS n, coalesce(sum(k), 0) AS members FROM (
-       SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(*) AS k
-       FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+    `SELECT COUNT(CASE WHEN mine = 1 THEN 1 END) AS n, coalesce(sum(k), 0) AS members,
+            coalesce(sum(j), 0) - coalesce(sum(k), 0) AS saved FROM (
+       SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(x.pid) AS k, COUNT(*) AS j, MAX(x.mine) AS mine
+       FROM (
+         SELECT pt.track_id AS tid, pt.playlist_id AS pid,
+                CASE WHEN (SELECT value FROM meta WHERE key = 'me_id') IS NULL THEN 1
+                     ELSE EXISTS (SELECT 1 FROM playlists p WHERE p.id = pt.playlist_id
+                                  AND p.owner_id = (SELECT value FROM meta WHERE key = 'me_id')) END AS mine
+         FROM playlist_tracks pt
+         UNION ALL
+         SELECT s.track_id, NULL, 1 FROM saved_tracks s
+       ) x JOIN tracks t ON t.id = x.tid
        GROUP BY a, m
      )`,
   );
   const n = res.rows[0] ? Number(res.rows[0].n) : 0;
   const members = res.rows[0] ? Number(res.rows[0].members) : 0;
+  const saved = res.rows[0] ? Number(res.rows[0].saved) : 0;
   // The count returns one row, so the scan is modeled from the library's size, not from what
-  // came back: this store's memberships, never the calibration's.
-  afterResponse(() => ledgerAdd("unique_song_count", uniqueSongCountRows(members)));
+  // came back: this store's memberships and Liked Songs, never the calibration's.
+  afterResponse(() => ledgerAdd("unique_song_count", uniqueSongCountRows(members, saved)));
   // `members` rides along for getLibraryTracks' charge (modeledLibraryMembers): the size of
   // the membership walk, recorded at no added read.
   await setMeta(u, "unique_song_count", JSON.stringify({ n, seq, members }));

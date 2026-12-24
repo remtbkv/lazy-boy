@@ -53,7 +53,8 @@ beforeAll(async () => {
 
 describe("70643-1: a counted empty library is charged at 0 memberships", () => {
   it("the unique-song scan records members 0", async () => {
-    expect(await owner.recomputeUniqueSongCount()).toBe(0);
+    // The count is the Liked Songs since lane 72720 (own playlists plus Liked Songs, call 25 C); members stays 0.
+    expect(await owner.recomputeUniqueSongCount()).toBe(SAVED);
     const v = await q("SELECT value FROM meta WHERE key = 'unique_song_count'");
     expect(JSON.parse(String(v[0].value)).members).toBe(0);
   });
