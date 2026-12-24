@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import type { DayStats, TrackStats } from "@/lib/db";
 import { clockTime, exactTimeShort, formatDuration, timeAgo } from "@/lib/format";
+import { switchSide } from "@/lib/switch-side";
 import { cn } from "@/lib/utils";
 import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/search-perf";
 import { DELTA_ROWS, patchHistoryPayload } from "@/lib/history-patch";
@@ -1882,9 +1883,7 @@ export function DenHome({
               aria-pressed={mode === m}
               className={cn(
                 "h-8 rounded-full px-3.5 text-[13px] font-medium capitalize transition-colors sm:h-[calc(1.75*var(--pill-u))] sm:px-[calc(0.75*var(--pill-u))] sm:text-[length:calc(0.75*var(--pill-u))]",
-                mode === m
-                  ? "bg-foreground text-background"
-                  : "text-muted-foreground hover:text-foreground",
+                switchSide(mode === m),
               )}
             >
               {m}

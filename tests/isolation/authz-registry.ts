@@ -965,7 +965,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(app)/admin/requests/page.tsx",
     kind: "page",
     gate: "if (!user.admin) notFound();",
-    does: "renders the admin's list of open join requests (name, e-mail, state) with Approve, Added and Decline",
+    does: "renders the admin's list of open join requests (name, e-mail) with Approve, Added and Decline",
     cells: userCells("requirePageUser: no session → redirect('/login') before any read", {
       friendA: { target: "deny", rule: "requirePageUser refuses a uid that is not OWNER_UID; past it, /admin/requests is the admin's (notFound() otherwise)" },
       friendB: { target: "deny", rule: "requirePageUser refuses a uid that is not OWNER_UID; past it, /admin/requests is the admin's (notFound() otherwise)" },

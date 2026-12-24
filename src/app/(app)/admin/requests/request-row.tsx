@@ -27,7 +27,7 @@ function CopyButton({ text, what }: { text: string; what: string }) {
   );
 }
 
-export function RequestRow(p: { id: string; name: string; email: string; stateLine: string; decisions: AdminDecision[]; linkable?: boolean }) {
+export function RequestRow(p: { id: string; name: string; email: string; decisions: AdminDecision[]; linkable?: boolean }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +42,6 @@ export function RequestRow(p: { id: string; name: string; email: string; stateLi
         <span className="break-all">{p.email}</span>
         <CopyButton text={p.email} what="e-mail" />
       </div>
-      <p className="text-muted-foreground">{p.stateLine}</p>
       <div className="flex gap-2">
         {/* The first decision is the row's main one, so it alone is the filled button. */}
         {p.decisions.map((d, i) => (
