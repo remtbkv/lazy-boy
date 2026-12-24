@@ -103,4 +103,26 @@ describe("71763-1: runbook step 10, verify-derived one tick after the deploy", (
     const t = await totals();
     expect(t.stored).toEqual(t.recomputed);
   });
+
+  it("nothing played since the last harvest: opening Home leaves the totals stale, the 2-hour backstop repairs them", async () => {
+    SESSIONS.REM = [[0, 6 * 60 + 40]]; // the music stops at T0 + 40 min
+    for (let m = 36; m <= 60; m += 2) {
+      vi.setSystemTime(T0 + m * MIN); // the tail harvest and its one retry pass before the deploy
+      await tick();
+    }
+    await deployState();
+    vi.setSystemTime(T0 + 64 * MIN);
+    await tick();
+    tab.extra.set("x-sync", "load");
+    await run(tab, async () => (await import("@/app/api/sync/route")).POST());
+    tab.extra.delete("x-sync");
+    const early = await totals();
+    expect(early.stored).not.toEqual(early.recomputed);
+    for (let m = 66; m <= 184; m += 2) {
+      vi.setSystemTime(T0 + m * MIN);
+      await tick();
+    }
+    const t = await totals();
+    expect(t.stored).toEqual(t.recomputed);
+  });
 });

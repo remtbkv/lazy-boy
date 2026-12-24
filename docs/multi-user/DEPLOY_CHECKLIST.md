@@ -92,10 +92,12 @@ lane 71718's simulated rehearsal (local files, scripted Spotify and Turso; REPOR
 ## After the deploy
 
 10. **R5, after your first harvest since the deploy** (rehearsed: out/d1_R5_verify_after_first_hour.txt, every line OK).
-    The stored totals are recomputed only inside a harvest, so one sync tick is not enough (finding 71763-1). Open
-    `/home` on any device and wait one minute: the tab's load sync harvests at once. With no tab open, a track change
-    waits for the batch harvest 20 minutes after the last harvest (src/lib/harvest-policy.ts `UNWATCHED_BATCH_MS`),
-    so wait 22 minutes after the deploy (lane 71763's rehearsal: 18 minutes, out/rb-sD1-notab.log). Then:
+    The stored totals are recomputed only inside a harvest, so one sync tick is not enough (finding 71763-1). Play
+    music past at least one song change after the deploy, then open `/home` on any device and wait one minute: the
+    tab's load sync harvests. With music playing and no tab open, the change waits for the batch harvest 20 minutes
+    after the last harvest (src/lib/harvest-policy.ts `UNWATCHED_BATCH_MS`), so wait 22 minutes after the deploy (lane
+    71763's rehearsal: 18 minutes, its out/rb-sD1-notab.log). If nothing has played since the last harvest, opening
+    `/home` does not harvest; the next one is the backstop, 2 hours after the last (src/lib/sync/tick.ts). Then:
     `( cd /Users/remtbkv/projects/lazyboy-wt/deploy && node --env-file=/Users/remtbkv/projects/lazyboy/.env.local scripts/verify-derived.mjs --user <OWNER_UID> )`
     Every line must be OK, with exit 0. On `listened_ms FAIL`, run step 7's second command again, wait one tick, and
     verify again.
