@@ -244,7 +244,9 @@ export function SearchIsland({
               onQuery("");
               inputRef.current?.focus();
             }}
-            className="flex size-6 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-foreground/70 transition-colors hover:bg-muted hover:text-foreground sm:min-h-0 sm:min-w-0"
+            // Phone: the 44px target takes up the gaps beside it (max-sm:-mx-2), and the exit below
+            // does the same, so the field keeps the room: at 360px it was 54px, about six letters.
+            className="flex size-6 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-foreground/70 transition-colors max-sm:-mx-2 hover:bg-muted hover:text-foreground sm:min-h-0 sm:min-w-0"
           >
             <X className="size-3.5" />
           </button>
@@ -259,7 +261,7 @@ export function SearchIsland({
             type="button"
             aria-label="Leave search"
             onClick={cancel}
-            className="flex size-8 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors active:text-foreground sm:min-h-0 sm:min-w-0"
+            className="flex size-8 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors max-sm:-mx-2 active:text-foreground sm:min-h-0 sm:min-w-0"
           >
             <Undo2 className="size-4" />
           </button>
