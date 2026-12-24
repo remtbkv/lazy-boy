@@ -44,7 +44,8 @@ src/app/(app)/           authed shell: layout gates (requirePageUser), renders t
                          playlists/[id]/, friends/ (docs/FRIENDS.md: links, compare, queue a song;
                          every read of a friend goes through lib/friends/cross.ts), usage/ (history capture, the budget, per-page
                          load speed, Spotify calls, the recently-played quota, then the
-                         rows-read ledger; no nav link)
+                         rows-read ledger; no nav link; the admin's alone: anyone else gets the
+                         not-found an unknown address gets, through [...missing]/, lane 72722)
                          history-actions.ts  Home's listen-history reads (store only), the action
                          dock's data (dockDataAction)
 src/app/api/auth/        Auth.js route handler (NextAuth catch-all)
