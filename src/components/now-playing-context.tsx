@@ -21,7 +21,7 @@ import {
 import { settleAction } from "@/lib/home-recovery";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { npChange, npChangeMeta, npInApp } from "@/lib/np-change";
-import { earlyNowPlayingWaiting, takeEarlyNowPlaying } from "@/lib/np-early";
+import { earlyAsSent, earlyNowPlayingWaiting, takeEarlyNowPlaying } from "@/lib/np-early";
 import {
   ACTION_CONFIRM_MS,
   ACTION_CONFIRM_TRIES,
@@ -371,9 +371,12 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
     const fresh = freshRef.current;
     freshRef.current = false;
     try {
-      // The document's early request (np-early.ts), once, on a poll that needs no fresh answer: its answer stands in
-      // for this poll's fetch, and its state is as old as its arrival.
-      const early = fresh ? null : await takeEarlyNowPlaying();
+      // The document's early request (np-early.ts), taken by the first poll of any kind. On a poll that needs no
+      // fresh answer it stands in for this poll's fetch, its state as old as its arrival. A fresh poll discards it:
+      // its answer may predate the action that made the poll fresh, and left in place a later poll inside its age
+      // limit would show it (lane 72727).
+      const taken = takeEarlyNowPlaying();
+      const early = fresh ? null : await taken;
       const sentAt = early?.sentAt ?? Date.now();
       const tookAt = early?.gotAt ?? null;
       const res = early?.res ?? (await fetch(fresh ? "/api/now-playing?fresh=1" : "/api/now-playing", { cache: "no-store" }));
@@ -387,7 +390,9 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       }
       const data = (await res.json()) as { playing: Playing; build?: string; u?: string; minPollMs?: number };
       const receivedAt = tookAt ?? Date.now();
-      // An early answer that waited for this poll is moved on by the wait, as a relayed state is (applyShared).
+      // An early answer is stamped with its request's send time, its state as of then (earlyAsSent), and is shown
+      // moved on by the wait, as a relayed state is (applyShared).
+      const sent = early ? earlyAsSent(data.playing, early.sentAt, early.gotAt) : null;
       if (tookAt !== null) data.playing = agePlaying(data.playing, tookAt, Date.now());
       // The browser's cookie names someone else now (a sign-in in another tab): this answer is
       // theirs, so it is neither shown, cached nor relayed, and the page reloads as theirs.
@@ -403,6 +408,12 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       checkSkew(data.build, "poll");
       if (data.minPollMs !== undefined) floorRef.current = data.minPollMs;
       if (aliveRef.current && seq === refreshSeq.current && Date.now() >= suppressUntil.current) {
+        // The early answer can be up to NP_EARLY_MAX_AGE_MS old: it passes applyShared's checks on its send time, so
+        // it never replaces a state applied or relayed after its request left (a new tab that was sent a newer song
+        // showed the older one for a poll period, and every tab took it; lane 72727).
+        if (early && (Date.now() - early.sentAt > CACHE_MAX_AGE_MS || early.sentAt <= lastAppliedAt.current)) {
+          return { kind: "ok", playing: playingRef.current, minPollMs: data.minPollMs };
+        }
         // Spotify still reporting the state from before an in-app play or pause: kept off the bar and
         // asked again in a second (fresh), up to ACTION_CONFIRM_TRIES times (lane 71787, finding 5).
         const action = actionWantRef.current;
@@ -425,7 +436,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         if (screened.action === "ignore") return { kind: "ok", playing: playingRef.current, minPollMs: data.minPollMs };
         const shown = playingRef.current;
         const shownAt = lastAppliedAt.current;
-        const at = Date.now();
+        const at = early ? early.sentAt : Date.now();
         lastAppliedAt.current = at;
         setPlaying(data.playing);
         // np-change: an upper bound on change → render for a song change this visible tab shows
@@ -439,7 +450,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         }
         broadcast({
           type: "state",
-          playing: data.playing,
+          playing: sent ?? data.playing,
           at,
           build: data.build,
           authBuild: authBuildRef.current,
