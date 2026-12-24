@@ -476,7 +476,7 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   cannot see a body change that left `n` alone.
   The shape tokens in `src/lib/search-shape.ts` are separate per payload: `LIBRARY_INDEX_SHAPE`,
   `HISTORY_INDEX_SHAPE` (the single body, still served as the fallback) and `HISTORY_SEGMENT_SHAPE`
-  (`"s1"`). Changing a segment's wire format moves the segment token. Rolling P3 forward after a
+  (`"s2"` since lane 72745, Dec 24, 2026). Changing a segment's wire format moves the segment token. Rolling P3 forward after a
   rollback moves it too, because a build without P3 bumps nothing: a lane 71491 probe had such a
   build rename a song in a month with no new row, and that month's version stayed put. The route
   answers a tab still on the old token with 409.

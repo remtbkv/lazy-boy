@@ -34,6 +34,7 @@ import {
 } from "./authz-harness";
 import { ctx } from "./authz-context";
 import { DAILY_STATS_DAYS } from "@/lib/history-days";
+import { HISTORY_SEGMENT_SHAPE } from "@/lib/search-shape";
 
 export type Target = "allow" | "deny" | "isolated";
 export type Phase = "P1" | "P2" | "P3" | "P4a" | "L07";
@@ -399,7 +400,7 @@ export const ENTRIES: Entry[] = [
       // The month of seedRem's plays (an hour ago).
       const segment = new Date(Date.now() - 50 * 60_000).toISOString().slice(0, 7);
       return (await route("@/app/api/search/h/[segment]/route", "GET")())(
-        request(`/api/search/h/${segment}?s=s1`),
+        request(`/api/search/h/${segment}?s=${HISTORY_SEGMENT_SHAPE}`),
         params({ segment }),
       );
     },
