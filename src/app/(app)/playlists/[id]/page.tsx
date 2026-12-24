@@ -54,7 +54,8 @@ export default async function PlaylistDetailPage({
   // name and track count where the page said "Playlist" over the stored count (Rem's call 20 A,
   // Dec 23, 2026; 70787-2). A stored row still renders with no Spotify call.
   // The read's answer is kept (plhead:<id>), so a later visit or router.refresh() shows it with no
-  // read. The read is under the per-user limit and is skipped while Spotify's cooldown is open, and
+  // read until the next change to the playlist list, which drops every kept header of a playlist in
+  // no list (db.ts, lane 72734 item 5), and the next visit reads it again (lane 72736). The read is under the per-user limit and is skipped while Spotify's cooldown is open, and
   // a 429 on it is not waited out: the page shows "Playlist" over the stored tracks instead, or
   // the cold list's own load below (review of lane 72721, item 5).
   const hasStoredTracks = cachedTracks.length > 0 || cachedSnapshot !== null;
