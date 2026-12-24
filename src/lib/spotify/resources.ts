@@ -137,6 +137,13 @@ export class Resources {
     return normPlaylist(raw);
   }
 
+  /** The playlist's current snapshot_id alone (lane 72737): the library scan reads it again after a
+   *  public playlist's tracks, to know the tracks are the version the list reported. */
+  async playlistSnapshot(id: string): Promise<string | null> {
+    const raw = await this.http.get<{ snapshot_id?: string | null }>(`/playlists/${id}?fields=snapshot_id`);
+    return raw.snapshot_id ?? null;
+  }
+
   async playlistTracks(
     id: string,
     onProgress?: (collected: number, total: number) => void,

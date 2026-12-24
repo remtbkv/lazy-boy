@@ -93,6 +93,9 @@ export class Service {
   playlist(id: string) {
     return this.resources.playlist(id);
   }
+  playlistSnapshot(id: string) {
+    return this.resources.playlistSnapshot(id);
+  }
   playlistTracks(id: string, opts: { paceMs?: number; deadline?: number } = {}) {
     return this.resources.playlistTracks(id, undefined, opts);
   }

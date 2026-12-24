@@ -129,6 +129,22 @@ songs are the playlist's songs at a version the list saw public. A list stored b
 this rule (the Zenbook worker before its rebuild) rewrites `playlists` without touching
 `public_snaps`: a flag it flips to public meets an entry the newer code wrote while the playlist was
 public, or none, so it can hold a playlist back but never serve a private era's songs.]
+[Lane 72737 (review of 72730): `plsnap` was the snapshot read before the tracks (the scan's list
+read, the playlist page's and the tracks route's header read, finding 70116-4), so an edit between
+the two left the tracks newer than it: a playlist the list read public, then made private and added
+to before the scan read its tracks, served the added song until the next list scan. And a tracks
+write with no snapshot (actions.ts's playlistTracksCached and resumePlaylist, which fill an empty
+cache) left the old `plsnap` beside the new tracks. Now db.ts storePlaylistTracks stores a
+snapshot as `plsnap` only when the caller read it again after the tracks and got the same one
+(`confirmed`), or when it is not the playlist's `public_snaps` entry (so no friend is served by it,
+and the snapshot still spares the next read as before); otherwise, and on any write with no
+snapshot, it deletes `plsnap` in the same batch, and the next scan reads the playlist again. The
+library scan reads the snapshot again (`/playlists/{id}?fields=snapshot_id`, one Spotify call)
+after the tracks of each playlist its list reports public and has to re-read; a failed read
+stores the tracks unconfirmed, and a 429 or a 401 stops the scan as the tracks read does. Not
+closed: a list read that lands in another scan between this writer's header read and its tracks
+read, and commits after its write, can still match an unconfirmed `plsnap`; the window is that
+scan's list read to its storePlaylists commit.]
 Past the bound it answers "<name>'s playlists
 aren't available right now.", which says nothing about when the friend was last active.
 The bound comes from the rescan intervals: every 30 minutes for an active user, every 150 for an

@@ -136,11 +136,25 @@ export async function syncLibrary(
           onProgress?.(processed, total);
           continue;
         }
+        // Lane 72737: the list's snapshot was read before these tracks, so an edit in between (made
+        // private, then a song added) leaves them newer than it, and friends/cross.ts would serve them
+        // as the version the list saw public. For a playlist the list reports public, the snapshot is
+        // read again: the same one means the tracks are that version (`confirmed`). Anything else,
+        // or a failed read, stores them unconfirmed, which drops `plsnap` and the next scan reads it
+        // again. A 429 or a 401 stops the scan, as it does for the tracks read.
+        let confirmed = false;
+        if (p.snapshot && storedPlaylistOf(p).isPublic === true) {
+          try {
+            confirmed = (await sp.playlistSnapshot(p.id)) === p.snapshot;
+          } catch (e) {
+            if (e instanceof SpotifyError && (e.status === 429 || e.status === 401)) throw e;
+          }
+        }
         if (!(await held())) {
           cut = true;
           break;
         }
-        if (await store.storePlaylistTracks(p.id, tracks, p.snapshot, { deferRefresh: true })) arrived = true;
+        if (await store.storePlaylistTracks(p.id, tracks, p.snapshot, { deferRefresh: true, confirmed })) arrived = true;
         changed = true;
         if (paceMs) await sleep(paceMs);
       }

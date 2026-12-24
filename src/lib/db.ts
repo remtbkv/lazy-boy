@@ -3767,12 +3767,20 @@ async function getMeId(u: UserDb): Promise<string | null> {
 /** Replace a playlist's cached track list (kept in playlist order). `snapshot` is the
  *  playlist's Spotify snapshot_id, stored so we can skip re-fetching when unchanged.
  *  Returns whether a song's duration arrived; `deferRefresh` leaves the totals refresh that
- *  follows an arrival to the caller (the library sync, which runs it once). */
+ *  follows an arrival to the caller (the library sync, which runs it once).
+ *  Lane 72737 (review of 72730): `plsnap:<id>` is also what friends/cross.ts matches against the
+ *  snapshot the list reported the playlist public at, so it must not name a version older than the
+ *  tracks. Callers read the snapshot before the tracks (finding 70116-4), and an edit between the two
+ *  leaves the tracks newer than it. `confirmed` says the caller read the same snapshot again after
+ *  the tracks, so the tracks are that version. An unconfirmed snapshot is stored as before, except
+ *  when it equals the playlist's `public_snaps` entry, which is the one case a friend would be served
+ *  by it: then `plsnap` is deleted, in this batch, and the next scan reads the playlist again. A write
+ *  with no snapshot deletes `plsnap` (before, the old one stayed beside the new tracks). */
 async function storePlaylistTracks(u: UserDb, 
   playlistId: string,
   tracks: Track[],
   snapshot?: string,
-  opts: { deferRefresh?: boolean } = {},
+  opts: { deferRefresh?: boolean; confirmed?: boolean } = {},
 ): Promise<boolean> {
   const client = await u.client();
   // Diff against the cache instead of delete-all + reinsert: the old full rewrite billed
@@ -3845,12 +3853,26 @@ async function storePlaylistTracks(u: UserDb,
           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     args: { k: `pltracks_at:${playlistId}`, v: new Date().toISOString() },
   });
-  if (snapshot) {
+  if (snapshot && opts.confirmed) {
     stmts.push({
       sql: `INSERT INTO meta (key, value) VALUES (:k, :v)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       args: { k: `plsnap:${playlistId}`, v: snapshot },
     });
+  } else if (snapshot) {
+    // Whether the last stored list reports the playlist public at this very snapshot.
+    const listed = `COALESCE((SELECT json_extract(value, :path) FROM meta WHERE key = 'public_snaps' AND json_valid(value)) = :v, 0)`;
+    const args = { k: `plsnap:${playlistId}`, v: snapshot, path: `$."${playlistId}"` };
+    stmts.push(
+      {
+        sql: `INSERT INTO meta (key, value) SELECT :k, :v WHERE NOT ${listed}
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        args,
+      },
+      { sql: `DELETE FROM meta WHERE key = :k AND ${listed}`, args },
+    );
+  } else {
+    stmts.push({ sql: "DELETE FROM meta WHERE key = :k", args: { k: `plsnap:${playlistId}` } });
   }
   const results = await client.batch(stmts, "write");
   // A verdict flipped with no membership write (one left stale earlier): the batch stamped no
