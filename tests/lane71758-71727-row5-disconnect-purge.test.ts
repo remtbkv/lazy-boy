@@ -17,7 +17,7 @@ vi.mock("next/server", async (orig) => ({
   after: (task: () => Promise<unknown>) => void spy.afters.push(task),
 }));
 vi.mock("@/lib/auth", () => ({
-  auth: async () => ({ uid: UID, authTime: Date.now() }),
+  auth: async () => ({ uid: UID }),
   signOut: async () => undefined,
 }));
 vi.mock("@/lib/session-gate", () => ({

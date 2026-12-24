@@ -339,7 +339,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       // server code now takes it from spotifyAccessTokenFor() instead, which reads the same
       // request-scoped box this callback used to read.
       const { verdict } = await (identityOfToken.get(token) ?? identityFor(t.uid, t.ep, t.auth_time));
-      Object.assign(session, sessionFields(verdict, t.auth_time));
+      Object.assign(session, sessionFields(verdict));
       session.error = t.error;
       return session;
     },

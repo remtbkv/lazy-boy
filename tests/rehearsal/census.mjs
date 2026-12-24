@@ -87,7 +87,6 @@ export function censusFor(srv, ids, tag, state = {}) {
     act("trackMenuAction", t1.name, t1.artist),
     act("disconnectAction", { $form: { confirm: "not the word" } }),
     act("login"),
-    act("reauthForDisconnect"),
     // Server actions: history-actions.ts.
     act("dockDataAction"),
     { id: "action dayTracksAction", run: (jar) => callAction(srv, ids, "dayTracksAction", [day()], jar) },

@@ -3,9 +3,9 @@
 // environment can run them (actions.ts imports auth.ts, which it cannot load).
 //   - Log out: every browser signed out and the listening history no longer recorded, for anyone,
 //     Rem included; the page after it says so and how to resume (sign in again).
-//   - Disconnect: the account removed through the deletion job, after the export is offered, the
-//     word typed and a sign-in within the last 10 minutes; never the admin (decision 21 as ruled:
-//     nothing ever deletes Rem's data).
+//   - Disconnect: the account removed through the deletion job, after the export is offered and the
+//     word typed; never the admin (decision 21 as ruled: nothing ever deletes Rem's data). It asked
+//     for a sign-in within the last 10 minutes too, until Rem removed that (Dec 24, 2026).
 import "server-only";
 import { decideDeadGrantAtLogOut, endSessionsAndCapture } from "@/lib/app-db";
 import { forUser } from "@/lib/db";
@@ -14,7 +14,6 @@ import { deleteAccount } from "@/lib/deletion-runtime";
 import type { Gate, GateResult } from "@/lib/session-gate";
 
 export const DISCONNECT_WORD = "disconnect";
-export const FRESH_SIGN_IN_S = 10 * 60;
 
 export async function logOutEverywhere(gate: Gate): Promise<void> {
   await endSessionsAndCapture(gate.uid);
@@ -38,17 +37,12 @@ export async function logOutFrom(g: GateResult): Promise<void> {
   await logOutEverywhere(g.gate);
 }
 
-export type DisconnectRefusal = "admin" | "word" | "stale";
+export type DisconnectRefusal = "admin" | "word";
 
-/** Whether this session may disconnect now (§5.4): not the admin; the word typed; signed in within
- *  the last ten minutes by the cookie's auth_time (otherwise a fresh Spotify sign-in first). */
-export function disconnectRefusal(
-  gate: Gate,
-  o: { typed: string; authTime: number | undefined; nowMs: number },
-): DisconnectRefusal | null {
+/** Whether this session may disconnect (§5.4): not the admin; the word typed. */
+export function disconnectRefusal(gate: Gate, typed: string): DisconnectRefusal | null {
   if (gate.admin) return "admin";
-  if (o.typed.trim().toLowerCase() !== DISCONNECT_WORD) return "word";
-  if (typeof o.authTime !== "number" || Math.floor(o.nowMs / 1000) - o.authTime > FRESH_SIGN_IN_S) return "stale";
+  if (typed.trim().toLowerCase() !== DISCONNECT_WORD) return "word";
   return null;
 }
 
@@ -64,10 +58,10 @@ export function disconnectError(o: DeletionOutcome): string | null {
 
 export async function disconnect(
   gate: Gate,
-  o: { typed: string; authTime: number | undefined; nowMs: number },
+  typed: string,
   run: (uid: string) => Promise<DeletionOutcome> = deleteAccount,
 ): Promise<{ ok: true; outcome: DeletionOutcome } | { ok: false; reason: DisconnectRefusal }> {
-  const refused = disconnectRefusal(gate, o);
+  const refused = disconnectRefusal(gate, typed);
   if (refused) return { ok: false, reason: refused };
   return { ok: true, outcome: await run(gate.uid) };
 }

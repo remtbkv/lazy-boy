@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { redirect, unstable_rethrow } from "next/navigation";
+import { unstable_rethrow } from "next/navigation";
 import { disconnect, disconnectError, DISCONNECT_WORD, logOutFrom } from "@/lib/account";
 import { auth, signIn, signOut, getValidAccessTokenFor, readSpotifyAccessToken } from "@/lib/auth";
 import type { Uid } from "@/lib/identity";
@@ -97,10 +97,6 @@ async function requireSpotifyToken(uid: Uid): Promise<void> {
 export async function login() {
   await signIn("spotify", { redirectTo: "/home" });
 }
-// Disconnect's fresh sign-in (PLAN.md §5.4, security R11): Spotify's consent again, back to /disconnect.
-export async function reauthForDisconnect() {
-  await signIn("spotify", { redirectTo: "/disconnect" });
-}
 
 // Log out (RULINGS Oct 15 1:33 PM): every browser signed out and the listening history no longer
 // recorded (account.ts), awaited, so capture has stopped by the time the page after it says so.
@@ -112,22 +108,16 @@ export async function logout() {
   await signOut({ redirectTo: "/signed-out" });
 }
 
-// Disconnect (RULINGS Oct 15 1:17 PM; PLAN.md §5.4, §12.3), from /disconnect's form: the typed word
-// and a sign-in within the last 10 minutes, never the admin; then the deletion job. Steps 1-3 run
-// now; its last step waits out the 50-s lease window, so it is retried once that has passed, and
-// by the daily chores until it finishes. A job that could not start (its checks could not run) or
-// refused leaves the person signed in with an error (account.ts disconnectError).
+// Disconnect (RULINGS Oct 15 1:17 PM; PLAN.md §5.4, §12.3), from /disconnect's form: the typed
+// word, never the admin; then the deletion job. Steps 1-3 run now; its last step waits out the
+// 50-s lease window, so it is retried once that has passed, and by the daily chores until it
+// finishes. A job that could not start (its checks could not run) or refused leaves the person
+// signed in with an error (account.ts disconnectError).
 export async function disconnectAction(formData: FormData): Promise<{ ok: false; error: string } | void> {
-  const session = await auth();
-  const g = gateFromSession(session);
+  const g = gateFromSession(await auth());
   if (g.kind !== "allowed") return { ok: false, error: "Sign in again first." };
-  const r = await disconnect(g.gate, {
-    typed: String(formData.get("confirm") ?? ""),
-    authTime: session?.authTime,
-    nowMs: Date.now(),
-  });
+  const r = await disconnect(g.gate, String(formData.get("confirm") ?? ""));
   if (!r.ok) {
-    if (r.reason === "stale") redirect("/disconnect?fresh=1");
     return { ok: false, error: r.reason === "admin" ? "Rem's account is never deleted." : `Type ${DISCONNECT_WORD} to confirm.` };
   }
   const error = disconnectError(r.outcome);
