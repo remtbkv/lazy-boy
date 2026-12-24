@@ -428,6 +428,29 @@ describe("72755: the first song finished each day", { timeout: 120_000 }, () => 
     expect(names()).toEqual([["Song B", 1]]);
   });
 
+  it("a search scoped to the opened day goes to All time when that card goes, and ends on yesterday (lane 72760)", async () => {
+    const search = async (q: string) => {
+      (named(tree, "SearchIsland")[0].props.onQuery as (q: string) => void)(q);
+      render();
+      await flush();
+    };
+    H.allTimeRows = [row("t1", "Song T")];
+    await open();
+    await playThrough("A", T0, "B");
+    await search("song");
+    await click(T);
+    expect(cards().selected).toBe(T);
+    for (let k = 0; k < 6; k++) {
+      await flush(120_000);
+      await answerRefresh(last(), latest(OLD, null, null));
+    }
+    expect(strip()[0]).toEqual([Y, 20]);
+    expect(cards().selected).toBe("all");
+    await search("");
+    expect(cards().selected).toBe(Y);
+    expect(names()).toEqual([["Song Y", 20]]);
+  });
+
   it("a new user's first song opens Today on an empty strip, and it outlives an empty answer", async () => {
     await open([], T, []);
     await playThrough("A", T0, "B");

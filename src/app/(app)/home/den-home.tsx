@@ -1109,6 +1109,21 @@ export function DenHome({
     };
   });
 
+  // A day Home opened leaves the strip when the store never lists its plays (openDays, 10 minutes). The view on it,
+  // or the one a search puts back on its way out, goes to the strip's first day, where the next song finished opens
+  // today again; a search scoped to it goes back to All time. With no day left (a new user) it stays (lane 72760).
+  useEffect(() => {
+    const gone = openedFrom.current?.to;
+    const head = daily[0]?.day;
+    if (!gone || !head || daily.some((d) => d.day === gone)) return;
+    openedFrom.current = null;
+    if (prevSel.current === gone) prevSel.current = head;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the view's card is gone: one move, once
+    if (selected === gone) select(searchScope ? "all" : head);
+    // The strip losing the day is the one trigger; the rest is read as of that render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [daily]);
+
   // A refresh asks for the rows of the view on screen only, so one that ran on another day, on All time or during a
   // search moved the Today card and left Today's rows in `cache` behind it (latestRowsBehind). select() sets
   // refreshShown when it shows those rows; the refresh runs here, after the doRefresh above has been re-made for the
@@ -1201,10 +1216,12 @@ export function DenHome({
       const predId = predIdRef.current;
       predIdRef.current = handoffPredToken(p);
       // The first song finished each day: today has no card, so this play opens it, when the strip's
-      // first day is on screen (or the strip is empty and no search is). Until lane 72755 it was the
-      // sync's, on screen minutes after it ended.
+      // first day is on screen (or the strip is empty) and no search is: there the strip is the search's
+      // scope, which a song ending must not move (lane 72760). Until lane 72755 it was the sync's, on
+      // screen minutes after it ended.
       const head = daily[0]?.day;
-      const opens = head === undefined ? selRef.current !== "all" : head < localToday && selRef.current === head;
+      const opens =
+        !searchScope && (head === undefined ? selRef.current !== "all" : head < localToday && selRef.current === head);
       const ruled = judgeFinished(f, Date.now(), head === localToday || opens);
       if (ruled !== "commit" && ruled !== "pending") return verdict(ruled);
       // A play is filed under the local day it started on (lib/play-day.ts, call 2 A): one that
@@ -1258,7 +1275,7 @@ export function DenHome({
         openedFrom.current = { from: selRef.current, to: localToday };
         shownDay.current = localToday;
         setSelected(localToday);
-        setDaily((d) => openDays(d, [prov]));
+        setDaily((d) => openDays(d, [prov], base.rows ?? []));
         setTracks(next);
       } else {
         setDaily((d) => bumpToday(d, [prov]));
