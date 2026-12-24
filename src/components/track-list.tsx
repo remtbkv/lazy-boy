@@ -166,12 +166,15 @@ export function TrackList({
           list just flows and the page scrolls normally. */}
       {/* Sizes to its content — one song shows just one row — and only scrolls once
           it would exceed the cap. */}
+      {/* From a 13" laptop up (xl) Album also spans a 6.05rem track after it, which the fr tracks
+          give up: Title is 4rem narrower and Album starts 4rem further left at every width
+          (2/3.4 of 6.05rem plus the 0.75rem gap; Rem, Dec 23, as on Home). */}
       <div className="thin-scroll rounded-lg border border-border sm:max-h-[calc(100vh-25rem)] sm:overflow-y-auto">
         {/* column header — sticks while the list scrolls inside the box (desktop) */}
-        <div className="z-10 grid grid-cols-[1.5rem_1fr_auto] items-center gap-3 border-b border-border bg-background px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground sm:sticky sm:top-0 md:grid-cols-[1.5rem_2fr_1.4fr_auto]">
+        <div className="z-10 grid grid-cols-[1.5rem_1fr_auto] items-center gap-3 border-b border-border bg-background px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground sm:sticky sm:top-0 md:grid-cols-[1.5rem_2fr_1.4fr_auto] xl:grid-cols-[1.5rem_2fr_1.4fr_6.05rem_auto]">
           <span className="text-right">#</span>
           <span>Title</span>
-          <span className="hidden md:block">Album</span>
+          <span className="hidden md:block xl:col-span-2">Album</span>
           <span className="pr-1">
             <Clock3 className="size-3.5" />
           </span>
@@ -184,7 +187,7 @@ export function TrackList({
             <li key={`${t.id}-${i}`} id={`t-${t.id}`} className="scroll-mt-24">
               <div
                 className={
-                  "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:bg-white/[0.06] md:grid-cols-[1.5rem_2fr_1.4fr_auto]" +
+                  "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:bg-white/[0.06] md:grid-cols-[1.5rem_2fr_1.4fr_auto] xl:grid-cols-[1.5rem_2fr_1.4fr_6.05rem_auto]" +
                   (selRow === `${t.id}-${i}` ? " den-rowsel" : "") +
                   (isCurrent ? " bg-white/5" : "")
                 }
@@ -259,7 +262,7 @@ export function TrackList({
                     </span>
                   </div>
                 </div>
-                <span className="hidden truncate text-sm text-muted-foreground select-none sm:select-text md:block">
+                <span className="hidden truncate text-sm text-muted-foreground select-none sm:select-text md:block xl:col-span-2">
                   {t.album ?? "—"}
                 </span>
                 <span className="pr-1 text-right text-sm tabular-nums text-muted-foreground">
