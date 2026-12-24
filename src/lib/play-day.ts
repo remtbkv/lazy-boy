@@ -9,8 +9,10 @@
 //
 // When a play started: Spotify stamps played_at at its END (skip-rule.ts), and the store keeps how long it ran,
 // plays.listened_ms (P2: from the previous play's end, capped at the song's length; NULL until ruled). The start is
-// the end's MINUTE minus the whole seconds listened, the two numbers the history segments carry per play
-// ([t, minute, s, 0, listenedS]), so the server and the browser file every play on the same day. A play not yet
+// played_at less that run. The history segments carry it per play as two numbers ([t, minute, s, 0, listenedS]): the
+// end's MINUTE and the seconds from the start to that minute (startBackSec), so the server and the browser file every
+// play on the same day. Until lane 72745 the second number was the run itself, taken off the floored minute: a start
+// up to 59 s early, which put a song that started at 12:00:09 AM on the day before. A play not yet
 // ruled (NULL) is filed by its end in the store until it rules it (a patched one in the browser takes the song's
 // length, history-patch.ts, which is what the store rules a play with no predecessor).
 //
@@ -25,15 +27,19 @@ import { listenedMs } from "@/lib/skip-rule";
  *  as the `tzoffset` cookie carries it. */
 export type DayZone = string | number;
 
-/** plays.listened_ms as the whole seconds the segments carry: `Math.round(ms / 1000)`, 0 for NULL. */
-export function listenedSec(ms: number | null | undefined): number {
-  return ms == null || !Number.isFinite(Number(ms)) ? 0 : Math.round(Number(ms) / 1000);
+/** The seconds from a play's start to the minute it ended, which the segments carry as `listenedS`: its run
+ *  (plays.listened_ms; NULL is 0) less the part of it past that minute, rounded up to hold the start's whole second.
+ *  0 for a play that started inside the minute it ended, whose day is that minute's. */
+export function startBackSec(endMs: number, ms: number | null | undefined): number {
+  const ran = ms == null || !Number.isFinite(Number(ms)) ? 0 : Number(ms);
+  const back = Math.ceil((ran - (endMs - Math.floor(endMs / 60_000) * 60_000)) / 1000);
+  return back > 0 ? back : 0;
 }
 
 /** The longest run a play's start is read back from its end, in seconds (the note above). */
 export const MAX_RUN_S = 6 * 3600;
 
-/** The epoch second a play is filed by: the minute it ended (epoch minutes) minus the seconds it ran, at most
+/** The epoch second a play is filed by: the minute it ended (epoch minutes) minus its startBackSec, at most
  *  MAX_RUN_S. */
 export function playStartSec(minute: number, listenedS: number | null | undefined): number {
   return minute * 60 - Math.min(listenedS ?? 0, MAX_RUN_S);
@@ -41,11 +47,12 @@ export function playStartSec(minute: number, listenedS: number | null | undefine
 
 /** playStartSec of a stored play: its played_at and plays.listened_ms. */
 export function playStartOf(playedAt: string, listenedMs: number | null | undefined): number {
-  return playStartSec(Math.floor(Date.parse(playedAt) / 60_000), listenedSec(listenedMs));
+  const endMs = Date.parse(playedAt);
+  return playStartSec(Math.floor(endMs / 60_000), startBackSec(endMs, listenedMs));
 }
 
-/** The local day in `zone` of a song Home watched finish (den-home's mint), as the store will file it: the minute it
- *  ended less the run the store measures, min(end − the previous song's end, the song's length) (skip-rule.ts
+/** The local day in `zone` of a song Home watched finish (den-home's mint), as the store will file it: its end
+ *  less the run the store measures, min(end − the previous song's end, the song's length) (skip-rule.ts
  *  listenedMs). `startAt` is the instant the song before it stopped (handoff.ts: the store's run starts there), null
  *  when Home never saw it, which the store reads as a play with no predecessor: the song's length. */
 export function finishedPlayDay(startAt: number | null, endedAt: number, durationMs: number, zone: DayZone): string {
@@ -54,7 +61,7 @@ export function finishedPlayDay(startAt: number | null, endedAt: number, duratio
     new Date(endedAt).toISOString(),
     durationMs > 0 ? durationMs : null,
   );
-  return playDay(Math.floor(endedAt / 60_000), listenedSec(ran), zone);
+  return playDay(Math.floor(endedAt / 60_000), startBackSec(endedAt, ran), zone);
 }
 
 // Formatters by CANONICAL zone name (Intl's own spelling), so case variants share one; the names Intl has resolved,

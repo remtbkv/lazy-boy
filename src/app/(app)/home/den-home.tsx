@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import type { DayStats, TrackStats } from "@/lib/db";
 import { clockTime, exactTimeShort, formatDuration, timeAgo } from "@/lib/format";
+import { switchSide } from "@/lib/switch-side";
 import { cn } from "@/lib/utils";
 import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/search-perf";
 import { DELTA_ROWS, patchHistoryPayload } from "@/lib/history-patch";
@@ -291,7 +292,7 @@ export function scopeToDay(day: string, zone: DayZone): (e: Entry) => Entry | nu
 //     play (db.ts localDay, now gone), and this used the same offset so the two agreed with EACH
 //     OTHER across a DST change; per-instant local time was the more "correct" bucket and would
 //     have put a handful of plays on a different day than the strip counted them under. Both now
-//     take it, and the start: the end minute minus the seconds listened (the segments' fifth slot).
+//     take it, and the start: the end minute minus the seconds back to it (the segments' fifth slot).
 //   • the ROW SHAPE and the initial ORDER: plays DESC then lastPlayed DESC, the order
 //     getPlaysByDay returns, so the list's default sort lands on the same sequence whichever
 //     path produced it.
@@ -1226,7 +1227,7 @@ export function DenHome({
       if (ruled !== "commit" && ruled !== "pending") return verdict(ruled);
       // A play is filed under the local day it started on (lib/play-day.ts, call 2 A): one that
       // started before midnight belongs to yesterday's card, which the sync's refresh brings. The
-      // start is the store's (its end minute less the run it measures), not the instant this tab
+      // start is the store's (its end less the run it measures), not the instant this tab
       // dated: an idle tab's start from last night would drop the morning's first song (review of
       // lane 72720, item 1).
       if (finishedPlayDay(p.startAt, endedAt, p.durationMs, runtimeZone()) !== localToday) return verdict("no-today");
@@ -1789,7 +1790,10 @@ export function DenHome({
                       <th className="w-14 py-2 pr-6 text-right font-medium xl:w-16 xl:pr-8">
                         <SortHead k="plays" label="Plays" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
-                      <th className="hidden w-24 py-2 pr-6 text-right font-medium sm:table-cell xl:w-[6.5rem] xl:pr-8">
+                      {/* "Last played" with its arrow is wider than the column: one line, reaching left into
+                          the empty gutter beside Plays. The row's nowrap does not reach a th (globals.css
+                          sets text-wrap on th), so it wrapped and the table dropped 17 px (lane 72746). */}
+                      <th className="hidden w-24 whitespace-nowrap py-2 pr-6 text-right font-medium sm:table-cell xl:w-[6.5rem] xl:pr-8 [&>button]:-ml-6">
                         <SortHead
                           k="recent"
                           label={selected === "all" ? "Last played" : "Played"}
@@ -1852,8 +1856,13 @@ export function DenHome({
                                     suppressHydrationWarning
                                     className="ml-auto flex min-w-0 max-w-[55%] shrink-0 items-baseline text-[12px] tabular-nums text-muted-foreground/70 sm:hidden"
                                   >
+                                    {/* The dot outside the clipped name: inside, a long name's cut took it
+                                        too and the ellipsis ran into the time (lane 72746). */}
                                     {from ? (
-                                      <span className="truncate">{from}&nbsp;·&nbsp;</span>
+                                      <>
+                                        <span className="truncate">{from}</span>
+                                        <span className="shrink-0">&nbsp;·&nbsp;</span>
+                                      </>
                                     ) : null}
                                     <span className="whitespace-nowrap">
                                       {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed, tz)}
@@ -1937,9 +1946,7 @@ export function DenHome({
               aria-pressed={mode === m}
               className={cn(
                 "h-8 rounded-full px-3.5 text-[13px] font-medium capitalize transition-colors sm:h-[calc(1.75*var(--pill-u))] sm:px-[calc(0.75*var(--pill-u))] sm:text-[length:calc(0.75*var(--pill-u))]",
-                mode === m
-                  ? "bg-secondary text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
+                switchSide(mode === m),
               )}
             >
               {m}
@@ -2190,22 +2197,21 @@ function ArtistResult({
           {listed.map((e) => (
             <li
               key={e.key}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-[13px] sm:text-[0.8125rem]"
+              className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-baseline gap-x-2 text-[13px] sm:gap-x-4 sm:text-[0.8125rem] md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_auto_auto]"
             >
-              <span className="truncate">
-                {e.name}
-                {/* Where it lives, when it lives somewhere: this is the "which ones have I
-                    saved" half of the question. */}
-                {e.playlists.length > 0 ? (
-                  <span className="text-muted-foreground/70"> · {e.playlists[0]}</span>
-                ) : null}
+              <span className="truncate">{e.name}</span>
+              {/* The first playlist it is in, by name (a name can be a lone emoji): this is the
+                  "which ones have I saved" half of the question. Its own column, so it never reads
+                  as part of the title and a long title cannot push it out. */}
+              <span className="max-w-[5rem] truncate text-right text-muted-foreground sm:max-w-[12rem] md:max-w-none md:text-left">
+                {e.playlists[0]}
               </span>
-              <span className="shrink-0 tabular-nums text-muted-foreground">
-                {!playsKnown
-                  ? "—"
-                  : e.plays.length === 0
-                    ? "—"
-                    : `×${e.plays.length} · ${timeAgo(iso(e.plays[0].minute))}`}
+              {/* Minimum widths line the counts and times up down the list. */}
+              <span className="min-w-[2.25rem] text-right tabular-nums">
+                {playsKnown && e.plays.length > 0 ? `×${e.plays.length}` : null}
+              </span>
+              <span className="min-w-[4rem] text-right tabular-nums text-muted-foreground">
+                {playsKnown && e.plays.length > 0 ? timeAgo(iso(e.plays[0].minute)) : "—"}
               </span>
             </li>
           ))}

@@ -13,7 +13,8 @@ import { HISTORY_SEGMENT_SHAPE } from "@/lib/search-shape";
 export const SEGMENT_CATALOG = "catalog";
 
 /** One play of a segment: its tracks row, the UTC minute it ended, its "From" (an index into `sources`, -1 for
- *  none) and the seconds listened, `Math.round(listened_ms / 1000)` (0 for a NULL or a catalog play). */
+ *  none) and `listenedS`, the seconds from its start to that minute (play-day.ts startBackSec; 0 for a NULL
+ *  listened_ms or a catalog play). */
 export type SegmentPlay = [track: number, minute: number, source: number, listenedS: number];
 
 /** A segment body. `v` is `<epoch>.<version>`, `n` the manifest's play count when the body was built (every play

@@ -15,7 +15,7 @@ FREE_READS, FREE_WRITES = 500_000_000, 10_000_000
 
 def load(day):
     per_q = defaultdict(lambda: [0, 0, 0, ""])  # fp -> [calls, rows_read, rows_written, sql]
-    reqs = errors = 0
+    reqs = errors = unmetered = 0
     for line in open(os.path.join(LOG_DIR, f"{day}.jsonl"), errors="replace"):
         # The Zenbook's 3 AM reboot can leave a run of NUL bytes where unflushed lines were. It
         # takes their newline too, so the next good line starts after the NULs: parse the text
@@ -32,8 +32,9 @@ def load(day):
         errors += "meterError" in e
         for s in e.get("stmts", []):
             q = per_q[s["fp"]]
-            q[0] += 1; q[1] += s["rr"]; q[2] += s["rw"]; q[3] = s["sql"]
-    return per_q, reqs, errors
+            unmetered += s["rr"] is None  # a cursor step: sqld reports no counters for it
+            q[0] += 1; q[1] += s["rr"] or 0; q[2] += s["rw"] or 0; q[3] = s["sql"]
+    return per_q, reqs, errors, unmetered
 
 
 days = sorted(os.path.basename(p)[:10] for p in glob.glob(os.path.join(LOG_DIR, "*.jsonl")))
@@ -41,9 +42,10 @@ if len(sys.argv) > 1:
     days = [d for d in days if d in sys.argv[1:]]
 
 for day in days:
-    per_q, reqs, errors = load(day)
+    per_q, reqs, errors, unmetered = load(day)
     rr = sum(q[1] for q in per_q.values()); rw = sum(q[2] for q in per_q.values())
-    print(f"{day}  requests={reqs}  rows_read={rr:,}  rows_written={rw:,}  meter_errors={errors}")
+    print(f"{day}  requests={reqs}  rows_read={rr:,}  rows_written={rw:,}  meter_errors={errors}"
+          + (f"  unmetered_statements={unmetered}" if unmetered else ""))
     if len(sys.argv) > 1:
         for fp, (calls, r, w, sql) in sorted(per_q.items(), key=lambda kv: -kv[1][1])[:15]:
             print(f"   read {r:>11,}  write {w:>8,}  calls {calls:>6}  {sql[:90]}")

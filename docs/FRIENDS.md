@@ -129,6 +129,33 @@ songs are the playlist's songs at a version the list saw public. A list stored b
 this rule (the Zenbook worker before its rebuild) rewrites `playlists` without touching
 `public_snaps`: a flag it flips to public meets an entry the newer code wrote while the playlist was
 public, or none, so it can hold a playlist back but never serve a private era's songs.]
+[Lane 72737 (review of 72730): `plsnap` was the snapshot read before the tracks (the scan's list
+read, the playlist page's and the tracks route's header read, finding 70116-4), so an edit between
+the two left the tracks newer than it: a playlist the list read public, then made private and added
+to before the scan read its tracks, served the added song until the next list scan. And a tracks
+write with no snapshot (actions.ts's playlistTracksCached and resumePlaylist, which fill an empty
+cache) left the old `plsnap` beside the new tracks. Now db.ts storePlaylistTracks stores a
+snapshot as `plsnap` only when the caller read it again after the tracks and got the same one
+(`confirmed`), or when it is not the playlist's `public_snaps` entry (so no friend is served by it,
+and the snapshot still spares the next read as before); otherwise, and on any write with no
+snapshot, it deletes `plsnap` in the same batch, and the next scan reads the playlist again. The
+library scan reads the snapshot again (`/playlists/{id}?fields=snapshot_id`, one Spotify call)
+after the tracks of each playlist its list reports public and has to re-read; a failed read
+stores the tracks unconfirmed, and a 429 or a 401 stops the scan as the tracks read does. Not
+closed: a list read that lands in another scan between this writer's header read and its tracks
+read, and commits after its write, can still match an unconfirmed `plsnap`; the window is that
+scan's list read to its storePlaylists commit.]
+[Lane 72748 (review of 72737), three changes. (1) storePlaylistTracks reads the stored rows, diffs, then
+writes in a batch; another writer committing in between left some of its rows under the snapshot the
+batch stored, so private-era songs could be served under a confirmed `plsnap`, and no later scan
+repaired it. Every batch that changes a playlist's rows, the removal of one song included, now writes a
+fresh `pltracks_at:<id>`; the batch compares it with the one read beside the rows, and when it moved
+deletes `plsnap`, confirmed or not, so the playlist is hidden until the next scan reads it. (2) A write
+that leaves every stored row as it was (a clean's re-read, a stale tab's) no longer deletes a `plsnap`
+that already names them. (3) `public_snaps` holds only the playlists the user owns: a followed one's
+`plsnap`, deleted by a visit, never came back, since scans read only owned playlists. The scan's
+snapshot re-read also ends by the tracks read's own stop, 30 s past the scan's deadline, and is not
+begun with under 2 s left; the tracks are then stored unconfirmed.]
 Past the bound it answers "<name>'s playlists
 aren't available right now.", which says nothing about when the friend was last active.
 The bound comes from the rescan intervals: every 30 minutes for an active user, every 150 for an
@@ -167,7 +194,9 @@ friend_reads (uid TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)
 every row deleted 7 days after it reached a final status. [Lane 72716: the 7 days run only while
 held songs are delivered; while delivery is paused (§6 step 4) a song stays held past them.]
 [Lane 72730: and they count only time delivery ran (`clock_at`, §6 step 4), so a held row can stay
-longer than 7 days by the length of the pauses it lived through, plus at most a day of grace.] When the pair unlinks, the pair's rows lose
+longer than 7 days by the length of the pauses it lived through, plus at most a day of grace.]
+[Lane 72737: the grace at a resume is now no longer than the pause it follows, so "at most a day"
+holds per resume, and each resume's grace is bounded by its own pause.] When the pair unlinks, the pair's rows lose
 their uri, title and artist at once and leave both pages (`reason = 'unlinked'`); the bare rows (two
 uids, two times) stay until the daily sweep after they are a day old, because the send limits count
 them, so unlinking and linking again does not reset a sender's 10 an hour and 30 a day
@@ -362,6 +391,22 @@ who sent it, when, and what happened.
    during the pause starts its 7 days at the resume; and no held song is left with under
    FRIEND_RESUME_GRACE_MS (a day) to go, so the receiver's step gets a day to deliver it before a
    sweep can expire it. A stamp that was missing has no time: only the day of grace applies.]
+   [Lane 72737 (review of 72730, three fixes to the clock). (1) The paused time starts when delivery
+   stopped: for an on stamp gone stale, its time plus FRIENDS_LINKING_FRESH_MS, since the worker
+   delivers by an on stamp until it is 10 minutes old; counting from the stamp's own time credited
+   those 10 minutes twice. (2) An off write over a stale on stamp moves every held song's clock on by
+   the time since delivery stopped, in the same batch, then writes `off:<now>` as before (so the
+   5-minute off hold still counts from the off ping); before, `off:<now>` dropped the on stamp's time,
+   and the stretch with no pinger counted against the 7 days. (3) The grace is never longer than the
+   pause it follows: a song is left with at least min(a day, the pause) to go, the full day only after
+   a missing stamp. Before, every resume topped each held song up to a day, so gaps in the pings at
+   least once a day kept held songs from ever expiring.]
+   [Lane 72748 (review of 72737): "the pause" in (3) is the whole of it. An off write over a stale on
+   stamp now writes `off:<now>:<when delivery stopped>`, and the grace counts from the second time;
+   before, it counted from the off write, so a song could be left with minutes after days of pause.
+   Every other reader takes the first time, as from `off:<ms>`. And under SIGNUPS=owner, which also
+   stops delivery, Vercel's pings stamp off, so the clock stops as it does for the switch; before, they
+   stamped on and those days counted against the 7.]
 
 **Do not disturb** (receiver): on, new sends are refused ("<name> isn't taking songs right now") and
 held songs to them are dropped (`dnd`), which the sender sees as not delivered. Off by default.

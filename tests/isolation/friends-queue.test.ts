@@ -17,6 +17,7 @@ vi.mock("@/lib/auth", () => ({
 import {
   acceptFriend,
   FRIEND_SEND_LIMITS,
+  FRIENDS_LINKING_FRESH_MS,
   friendSweeps,
   readFriendsView,
   redeemFriendCode,
@@ -333,9 +334,68 @@ describe("limits and sweeps", () => {
       await resume(r);
       expect((await friendSweeps(r + 60_000)).expired).toBe(0);
       expect((await readFriendsView(A, NOW)).sent[0]).toMatchObject({ state: "sent" });
-      // 2 days ran before the pause: 5 more after it.
-      expect((await sweepLive(r + 5 * DAY - 60_000)).expired).toBe(0);
-      expect((await sweepLive(r + 5 * DAY + 60_000)).expired).toBe(1);
+      // 2 days and 10 minutes ran before the pause (the worker delivers by the stamp until it is
+      // FRIENDS_LINKING_FRESH_MS old; lane 72737): 5 days less 10 minutes after it.
+      expect((await sweepLive(r + 5 * DAY - 11 * 60_000)).expired).toBe(0);
+      expect((await sweepLive(r + 5 * DAY - 9 * 60_000)).expired).toBe(1);
+    });
+
+    // Lane 72737, review of 72730: the expiry accounting.
+    it("a resume from a stale on stamp counts the pause from when delivery stopped, its time plus the 10 fresh minutes", async () => {
+      const t0 = Date.now();
+      await queueForFriend(A, B, song(0));
+      await live(t0 + 2 * DAY);
+      const r = t0 + 12 * DAY;
+      await resume(r);
+      const [row] = await sql("SELECT created_at, clock_at FROM friend_queue");
+      expect(Number(row.clock_at)).toBe(Number(row.created_at) + (r - (t0 + 2 * DAY + FRIENDS_LINKING_FRESH_MS)));
+    });
+
+    it("an off write over a stale on stamp keeps the dead-pinger stretch out of the 7 days", async () => {
+      const t0 = Date.now();
+      await queueForFriend(A, B, song(0));
+      await live(t0 + DAY); // ran a day, then no ping for 4 days
+      await stampFriendsLinking(false, t0 + 5 * DAY);
+      const r = t0 + 11 * DAY;
+      await resume(r);
+      const [row] = await sql("SELECT created_at, clock_at FROM friend_queue");
+      // Paused from t0 + DAY + 10 minutes, the last moment the worker delivered, to r.
+      expect(Number(row.clock_at)).toBe(Number(row.created_at) + (r - (t0 + DAY + FRIENDS_LINKING_FRESH_MS)));
+      expect((await sweepLive(r + 6 * DAY - 11 * 60_000)).expired).toBe(0);
+      expect((await sweepLive(r + 6 * DAY - 9 * 60_000)).expired).toBe(1);
+    });
+
+    it("an off write over a live on stamp moves no clock", async () => {
+      const t0 = Date.now();
+      await queueForFriend(A, B, song(0));
+      await live(t0 + DAY);
+      await stampFriendsLinking(false, t0 + DAY + 60_000);
+      const [row] = await sql("SELECT created_at, clock_at FROM friend_queue");
+      expect(row.clock_at).toBeNull();
+    });
+
+    it("the grace is never longer than the pause: a short gap gives back only its own length, so repeated gaps keep nothing alive", async () => {
+      const t0 = Date.now();
+      await queueForFriend(A, B, song(0));
+      const stop = t0 + 7 * DAY - 60 * 60_000; // an hour to go at the last ping
+      await live(stop);
+      // Delivery ran until stop + 10 minutes (50 minutes to go), then paused 5 minutes.
+      const r = stop + FRIENDS_LINKING_FRESH_MS + 5 * 60_000;
+      await resume(r);
+      const [row] = await sql("SELECT created_at, clock_at FROM friend_queue");
+      expect(Number(row.clock_at)).toBe(Number(row.created_at) + 5 * 60_000);
+      expect((await sweepLive(r + 49 * 60_000)).expired).toBe(0);
+      expect((await sweepLive(r + 51 * 60_000)).expired).toBe(1);
+    });
+
+    it("a resume after a missing stamp still gives the full day of grace", async () => {
+      const t0 = Date.now();
+      await queueForFriend(A, B, song(0));
+      await sql("DELETE FROM app_meta WHERE key = 'friends_linking'");
+      const r = t0 + 7 * DAY - 60 * 60_000;
+      await resume(r);
+      expect((await sweepLive(r + 23 * 60 * 60_000)).expired).toBe(0);
+      expect((await sweepLive(r + DAY + 60_000)).expired).toBe(1);
     });
 
     it("an off switch pauses from the time it went off; a second ping of the resume moves nothing", async () => {

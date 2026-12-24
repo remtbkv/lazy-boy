@@ -10,8 +10,9 @@ import { cn } from "@/lib/utils";
 // mirror of swiping the content, and deliberately so (Rem, 2026-08-12). Tapping the
 // hit-strip jumps there. Overlay-scrollbar manners: near invisible at rest, brightening
 // while the strip moves or a finger is on it, fading ~0.7s after the last movement — the
-// hit area never fades, only the ink. Renders nothing when the content fits, and nothing
-// at all from sm up.
+// hit area never fades, only the ink. Before the strip is measured, and when the content fits,
+// it is an empty box of the same height, so the page under the strip never moves (lane 72746:
+// Home's song list dropped 7 px on every phone load). Nothing at all from sm up.
 export function TouchScrubber({
   scrollerRef,
   className,
@@ -75,7 +76,7 @@ export function TouchScrubber({
     };
   }, [scrollerRef]);
 
-  if (!thumb) return null;
+  if (!thumb) return <div aria-hidden className={cn("h-2 sm:hidden", className)} />;
 
   const down = (e: React.PointerEvent) => {
     const el = scrollerRef.current;

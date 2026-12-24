@@ -69,6 +69,8 @@ const DB = (u: Uid) => `lb-u-${u}`;
 const tr = (id: string, title: string, artist: string): Track => ({ id, title, artist, uri: `spotify:track:${id}`, album: "al", albumImage: null });
 
 const SHARED = tr("s1", "Shared Song", "Both");
+// The seed stands for a scan that read each playlist's snapshot again after its tracks (lane 72737).
+const CONFIRMED = { confirmed: true };
 async function seed(uid: Uid, tag: string): Promise<void> {
   const s = forUserAt(uid, DB(uid));
   const me = `me-${tag}`;
@@ -84,12 +86,12 @@ async function seed(uid: Uid, tag: string): Promise<void> {
     ],
     me,
   );
-  await s.storePlaylistTracks(`${tag}-own`, [SHARED, tr(`${tag}1`, `${tag} only one`, tag)], `${tag}-own-v1`);
-  await s.storePlaylistTracks(`${tag}-collab`, [tr(`${tag}c`, `${tag} COLLAB-SECRET`, tag)], `${tag}-collab-v1`);
-  await s.storePlaylistTracks(`${tag}-backup`, [tr(`${tag}k`, `${tag} BACKUP-SECRET`, tag)], `${tag}-backup-v1`);
-  await s.storePlaylistTracks(`${tag}-private`, [tr(`${tag}p`, `${tag} PRIVATE-SECRET`, tag)], `${tag}-private-v1`);
-  await s.storePlaylistTracks(`${tag}-unknown`, [tr(`${tag}u`, `${tag} UNKNOWN-SECRET`, tag)], `${tag}-unknown-v1`);
-  await s.storePlaylistTracks(`${tag}-followed`, [tr(`${tag}f`, `${tag} FOLLOWED-SECRET`, tag)], `${tag}-followed-v1`);
+  await s.storePlaylistTracks(`${tag}-own`, [SHARED, tr(`${tag}1`, `${tag} only one`, tag)], `${tag}-own-v1`, CONFIRMED);
+  await s.storePlaylistTracks(`${tag}-collab`, [tr(`${tag}c`, `${tag} COLLAB-SECRET`, tag)], `${tag}-collab-v1`, CONFIRMED);
+  await s.storePlaylistTracks(`${tag}-backup`, [tr(`${tag}k`, `${tag} BACKUP-SECRET`, tag)], `${tag}-backup-v1`, CONFIRMED);
+  await s.storePlaylistTracks(`${tag}-private`, [tr(`${tag}p`, `${tag} PRIVATE-SECRET`, tag)], `${tag}-private-v1`, CONFIRMED);
+  await s.storePlaylistTracks(`${tag}-unknown`, [tr(`${tag}u`, `${tag} UNKNOWN-SECRET`, tag)], `${tag}-unknown-v1`, CONFIRMED);
+  await s.storePlaylistTracks(`${tag}-followed`, [tr(`${tag}f`, `${tag} FOLLOWED-SECRET`, tag)], `${tag}-followed-v1`, CONFIRMED);
   await s.storeSavedTracks([tr(`${tag}2`, `${tag} LIKED-SECRET`, tag)]);
   await s.setLibrarySyncedAt(); // a scan that reached the end
 }
@@ -456,6 +458,7 @@ describe("a linked pair (the positive control)", () => {
           savedTracksHead: async () => ({ total: 0, topAddedAt: null }),
           savedTracksPage: async () => ({ tracks: [], total: 0, topAddedAt: null, next: null }),
           playlistTracks: read,
+          playlistSnapshot: async (id: string) => listedAs(privateSnap).find((p) => p.id === id)?.snapshot ?? null,
         } as unknown as Parameters<typeof syncLibrary>[0],
         b,
         undefined,
@@ -506,6 +509,87 @@ describe("a linked pair (the positive control)", () => {
     const done = await neverPrivateEra(true);
     expect(done.lib.onlyTheirs.songs.map((s) => s.title).sort()).toEqual(["B now public", "B only one"]);
     expect(done.playlists.theirs.map((p) => p.name).sort()).toEqual(["B PRIVATE-NAME", "B own mix"]);
+  });
+
+  // Lane 72737 (review of 72730): plsnap must name the version the stored songs are.
+  describe("plsnap names the version of the stored songs (lane 72737)", () => {
+    const b = () => forUserAt(B, DB(B));
+    const theirTitles = async () => {
+      const lib = await compareWithFriend(A, B, { kind: "library" });
+      if (!lib.ok) throw new Error(lib.error);
+      return lib.onlyTheirs.songs.map((x) => x.title).sort();
+    };
+    const listed = async (ownSnap: string) =>
+      (await b().getStoredPlaylists()).map((p) => ({ ...p, public: p.isPublic, snapshot: p.id === "B-own" ? ownSnap : `${p.id}-v1` }));
+    const scan = async (ownSnap: string, after: string, read: Track[]) => {
+      const list = await listed(ownSnap);
+      return syncLibrary(
+        {
+          me: async () => ({ id: "me-B" }),
+          myPlaylistsAll: async () => list,
+          savedTracksHead: async () => ({ total: 0, topAddedAt: null }),
+          savedTracksPage: async () => ({ tracks: [], total: 0, topAddedAt: null, next: null }),
+          playlistTracks: async () => read,
+          playlistSnapshot: async () => after,
+        } as unknown as Parameters<typeof syncLibrary>[0],
+        b(),
+        undefined,
+        { meId: "me-B" },
+      );
+    };
+    const secret = tr("Bx", "B ADDED-WHILE-PRIVATE", "B");
+
+    it("a public playlist made private and added to between the list read and its tracks read is not served", async () => {
+      expect(await theirTitles()).toEqual(["B only one"]);
+      // The list reads B-own public at v2; then B makes it private and adds a song (v3) before the
+      // scan reads its tracks.
+      expect(await scan("B-own-v2", "B-own-v3", [SHARED, tr("B1", "B only one", "B"), secret])).toBe(true);
+      expect(await b().getPlaylistSnapshot("B-own")).toBeNull();
+      expect(JSON.stringify(await compareWithFriend(A, B, { kind: "library" }))).not.toContain("ADDED-WHILE-PRIVATE");
+      expect(await theirTitles()).toEqual([]);
+      // The next scan lists it at its new version (private): nothing; at a version read on both sides: served.
+      expect(await scan("B-own-v4", "B-own-v4", [SHARED, tr("B1", "B only one", "B")])).toBe(true);
+      expect(await b().getPlaylistSnapshot("B-own")).toBe("B-own-v4");
+      expect(await theirTitles()).toEqual(["B only one"]);
+    });
+
+    it("a failed snapshot re-read stores the songs without a snapshot; a 429 stops the scan", async () => {
+      const list = await listed("B-own-v2");
+      const sp = (after: () => Promise<string>) =>
+        ({
+          me: async () => ({ id: "me-B" }),
+          myPlaylistsAll: async () => list,
+          savedTracksHead: async () => ({ total: 0, topAddedAt: null }),
+          savedTracksPage: async () => ({ tracks: [], total: 0, topAddedAt: null, next: null }),
+          playlistTracks: async () => [SHARED, secret],
+          playlistSnapshot: after,
+        }) as unknown as Parameters<typeof syncLibrary>[0];
+      await expect(syncLibrary(sp(async () => Promise.reject(new SpotifyError(429, "{}"))), b(), undefined, { meId: "me-B" })).rejects.toThrow();
+      expect(await b().getPlaylistSnapshot("B-own")).toBe("B-own-v1");
+      expect(await syncLibrary(sp(async () => Promise.reject(new SpotifyError(502, "{}"))), b(), undefined, { meId: "me-B" })).toBe(true);
+      expect(await b().getPlaylistSnapshot("B-own")).toBeNull();
+      expect(await theirTitles()).toEqual([]);
+    });
+
+    it("a tracks write with no snapshot drops the old plsnap, so the new songs wait for a scan", async () => {
+      expect(await theirTitles()).toEqual(["B only one"]);
+      // As actions.ts's playlistTracksCached and resumePlaylist write a read with no snapshot.
+      await b().storePlaylistTracks("B-own", [SHARED, secret]);
+      expect(await b().getPlaylistSnapshot("B-own")).toBeNull();
+      expect(await theirTitles()).toEqual([]);
+    });
+
+    it("an unconfirmed snapshot (read before the tracks only) is dropped when it is the one the list reports public, kept otherwise", async () => {
+      // As the playlist page and the tracks route store: header, then tracks.
+      await b().storePlaylistTracks("B-own", [SHARED, secret], "B-own-v1");
+      expect(await b().getPlaylistSnapshot("B-own")).toBeNull();
+      expect(await theirTitles()).toEqual([]);
+      await b().storePlaylistTracks("B-own", [SHARED, secret], "B-own-v9");
+      expect(await b().getPlaylistSnapshot("B-own")).toBe("B-own-v9");
+      await b().storePlaylistTracks("B-private", [secret], "B-private-v2");
+      expect(await b().getPlaylistSnapshot("B-private")).toBe("B-private-v2");
+      expect(await theirTitles()).toEqual([]);
+    });
   });
 
   it("each side's view holds only its own pairs", async () => {

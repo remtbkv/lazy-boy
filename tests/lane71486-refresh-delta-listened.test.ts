@@ -107,8 +107,8 @@ describe("71486: the widened patch", () => {
     const p = patchHistoryPayload(EMPTY, [row("2026-11-15T10:00:00.000Z")]);
     expect(p.plays).toEqual([[0, MIN("2026-11-15T10:00:00Z"), -1]]);
   });
-  it("listened seconds round to the nearest second", () => {
-    const p = patchHistoryPayload(EMPTY, [row("2026-11-15T10:00:00.000Z", 199_600)]);
+  it("the seconds back to the start round up, to the start's whole second (lane 72745)", () => {
+    const p = patchHistoryPayload(EMPTY, [row("2026-11-15T10:00:00.000Z", 199_400)]);
     expect(p.plays[0][4]).toBe(200);
   });
 });

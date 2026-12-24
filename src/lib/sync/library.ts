@@ -18,6 +18,9 @@ const LIKED_FULL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 // and leaves 10 s to end the scan; without a stop, a 100-page playlist begun near the deadline ran
 // into the kill with nothing committed (lane 71769, 71740 A10).
 const READ_PAST_DEADLINE_MS = 30_000;
+// The snapshot re-read after a public playlist's tracks shares that stop, and is not begun with less
+// than this left before it: cut short it confirms nothing (lane 72748).
+const CONFIRM_MIN_MS = 2_000;
 
 // Build/refresh the persistent library index the clean reads from: the playlist list,
 // each OWNED playlist's tracks (only re-fetched when its snapshot_id changed), and
@@ -116,12 +119,12 @@ export async function syncLibrary(
         // must not end every scan there: it keeps its stored rows and snapshot, so the next scan
         // tries it again, and the rest of the library, Liked and the stamp still land (lane 71805,
         // audit 71804 F2). A 429 or a 401 still stops the scan, as does anything not Spotify's answer.
+        const readDeadline = opts.deadline === undefined ? undefined : opts.deadline + READ_PAST_DEADLINE_MS;
         let tracks: Track[];
         try {
           // Begun before the rescan's deadline, the read may page on 30 s past it, by 50 s into a tick
           // whose function dies at 60 s; then the scan ends cut with nothing written for it (lane 71769,
           // 71740 A10).
-          const readDeadline = opts.deadline === undefined ? undefined : opts.deadline + READ_PAST_DEADLINE_MS;
           tracks = await sp.playlistTracks(p.id, { paceMs, deadline: readDeadline });
         } catch (e) {
           if (e instanceof DeadlineError) {
@@ -136,11 +139,28 @@ export async function syncLibrary(
           onProgress?.(processed, total);
           continue;
         }
+        // Lane 72737: the list's snapshot was read before these tracks, so an edit in between (made
+        // private, then a song added) leaves them newer than it, and friends/cross.ts would serve them
+        // as the version the list saw public. For a playlist the list reports public, the snapshot is
+        // read again: the same one means the tracks are that version (`confirmed`). Anything else,
+        // or a failed read, stores them unconfirmed, which drops `plsnap` and the next scan reads it
+        // again. A 429 or a 401 stops the scan, as it does for the tracks read. Lane 72748: it ends by the
+        // tracks read's own stop; without one, the patient client's retries on a hanging answer took it
+        // past the function's 60 s and the tracks were lost.
+        let confirmed = false;
+        const timeToConfirm = readDeadline === undefined || Date.now() + CONFIRM_MIN_MS <= readDeadline;
+        if (p.snapshot && storedPlaylistOf(p).isPublic === true && timeToConfirm) {
+          try {
+            confirmed = (await sp.playlistSnapshot(p.id, { deadline: readDeadline })) === p.snapshot;
+          } catch (e) {
+            if (e instanceof SpotifyError && (e.status === 429 || e.status === 401)) throw e;
+          }
+        }
         if (!(await held())) {
           cut = true;
           break;
         }
-        if (await store.storePlaylistTracks(p.id, tracks, p.snapshot, { deferRefresh: true })) arrived = true;
+        if (await store.storePlaylistTracks(p.id, tracks, p.snapshot, { deferRefresh: true, confirmed })) arrived = true;
         changed = true;
         if (paceMs) await sleep(paceMs);
       }

@@ -22,7 +22,8 @@ function Frame({ children }: { children: ReactNode }) {
           does (lane 71737 F3), so a shared browser does not keep the last person's library and history. */}
       <ClearUserStorage />
       <div className="flex w-full max-w-sm flex-col gap-4 text-center">
-        <img src="/lazyboy-recliner.svg" alt="Lazy Boy" className="mx-auto w-[7.5rem]" />
+        {/* The height too (the drawing is 220x200), so the form does not move as the logo loads. */}
+        <img src="/lazyboy-recliner.svg" alt="Lazy Boy" className="mx-auto h-[6.8125rem] w-[7.5rem]" />
         {children}
       </div>
     </main>

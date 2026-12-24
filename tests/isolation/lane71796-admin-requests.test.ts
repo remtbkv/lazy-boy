@@ -166,6 +166,9 @@ describe("the page", () => {
     const text = JSON.stringify(await Page());
     for (const id of open) expect(text).toContain(`${id}@example.test`);
     for (const id of closed) expect(text).not.toContain(`${id}@example.test`);
-    expect(text).toContain("add them by hand");
+    // Rem, Dec 24, 2026: no gray text, neither the intro paragraph nor a line of state per row.
+    expect(text).not.toContain("text-muted-foreground");
+    expect(text).not.toMatch(/by hand|Waiting for you|not signed in yet|tap Added/);
+    expect(text).toContain("Open User Management");
   });
 });

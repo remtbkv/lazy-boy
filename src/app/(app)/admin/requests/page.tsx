@@ -15,14 +15,6 @@ export const dynamic = "force-dynamic";
 // before any read, as /usage does. Gated HERE, not by the (app) layout (docs/SECURITY.md).
 const DASHBOARD = "https://developer.spotify.com/dashboard";
 
-const STATE_LINE: Record<string, string> = {
-  pending: "Waiting for you",
-  rem_ok: "Approved, the Zenbook is adding them",
-  allowlist_blocked: "The Zenbook couldn't add them: add them by hand, then tap Added",
-  allowlisted: "On Spotify's list, finishing",
-  approved: "In, not signed in yet. Their page shows Connect; for another device, send them a link",
-};
-
 export default async function AdminRequestsPage() {
   const user = await requirePageUser();
   if (!user.admin) notFound();
@@ -32,10 +24,7 @@ export default async function AdminRequestsPage() {
   return (
     <main className="mx-auto w-full max-w-lg space-y-6 p-6 text-sm">
       <h1 className="text-2xl font-semibold tracking-tight">Requests to join</h1>
-      <p className="text-muted-foreground">
-        {mode === "robot"
-          ? "Approve sends them to the Zenbook, which adds them in Spotify's User Management. If you add someone there yourself, tap Added."
-          : "Add the name and e-mail in Spotify's User Management, then tap Added."}{" "}
+      <p>
         <a href={dashboard} target="_blank" rel="noreferrer" className="underline">
           Open User Management
         </a>
@@ -50,7 +39,6 @@ export default async function AdminRequestsPage() {
               id={r.id}
               name={r.name}
               email={r.email}
-              stateLine={STATE_LINE[r.state] ?? r.state}
               decisions={decisionsFor(r.state, mode)}
               linkable={r.state === "approved"}
             />
