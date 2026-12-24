@@ -1,7 +1,8 @@
 // Lane 72724 (Rem's review, Dec 23, 2026): /reconnect's one row names when Lazy Boy stopped recording,
 // as "Dec 23" and "7:12 PM" in the person's own zone, from the session's own last capture; with no
-// time known (or no zone) the first sentence ends after "listening". Known answers for the pure line,
-// then the page over a mocked session, app row, store offset and cookie.
+// time known the first sentence ends after "listening" (with no zone known, lane 72732 tells it in
+// New York). Known answers for the pure line, then the page over a mocked session, app row, store
+// offset and cookie.
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reconnectLine } from "@/lib/reconnect-line";
@@ -46,6 +47,8 @@ vi.mock("@/lib/app-db", () => ({
 }));
 vi.mock("@/lib/db", () => ({
   forUser: (uid: string) => ({
+    // No IANA zone stored here; lane 72732's test covers the zone.
+    getUserTz: async () => null,
     getUserTzOffset: async () => {
       s.storeReads.push(uid);
       return s.storeOffset;
@@ -75,13 +78,13 @@ describe("/reconnect's row", () => {
     expect(s.rowReads).toEqual([UID]);
     expect(s.storeReads).toEqual([]);
   });
-  it("no cookie: the store's offset; no offset anywhere: no time", async () => {
+  it("no cookie: the store's offset; no offset anywhere: New York (lane 72732)", async () => {
     s.session = deadGrant;
     s.row = { lastOkAt: AT, lastHarvestAt: null };
     s.storeOffset = 540;
     expect(await page()).toContain("on Dec 24 at 9:12 AM.");
     s.storeOffset = null;
-    expect(await page()).toContain(`Lazy Boy stopped recording your listening. ${KEPT}`);
+    expect(await page()).toContain(`Lazy Boy stopped recording your listening on Dec 23 at 7:12 PM. ${KEPT}`);
   });
   it("no capture known: no time", async () => {
     s.session = deadGrant;
