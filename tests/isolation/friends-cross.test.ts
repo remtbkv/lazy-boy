@@ -44,6 +44,7 @@ import {
   EMPTY_FRIENDS_VIEW,
   FRIEND_ACCEPT_TRIES,
   FRIEND_READS_PER_DAY,
+  FRIEND_STALE_RECHECK_MS,
   linkedFriend,
   linkedFriends,
   readFriendsView,
@@ -73,22 +74,22 @@ async function seed(uid: Uid, tag: string): Promise<void> {
   const me = `me-${tag}`;
   await s.storePlaylists(
     [
-      { id: `${tag}-own`, name: `${tag} own mix`, ownerId: me, image: null, trackCount: 2, isPublic: true, collaborative: false },
+      { id: `${tag}-own`, snapshot: `${tag}-own-v1`, name: `${tag} own mix`, ownerId: me, image: null, trackCount: 2, isPublic: true, collaborative: false },
       // Public and collaborative: Spotify says it cannot be, but a friend never sees one anyway.
-      { id: `${tag}-collab`, name: `${tag} COLLAB-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: true, collaborative: true },
-      { id: `${tag}-backup`, name: `${BACKUP_PREFIX}${tag} BACKUP-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: true, collaborative: false },
-      { id: `${tag}-private`, name: `${tag} PRIVATE-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: false },
-      { id: `${tag}-unknown`, name: `${tag} UNKNOWN-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: null },
-      { id: `${tag}-followed`, name: `${tag} followed`, ownerId: "someone-else", image: null, trackCount: 1, isPublic: true },
+      { id: `${tag}-collab`, snapshot: `${tag}-collab-v1`, name: `${tag} COLLAB-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: true, collaborative: true },
+      { id: `${tag}-backup`, snapshot: `${tag}-backup-v1`, name: `${BACKUP_PREFIX}${tag} BACKUP-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: true, collaborative: false },
+      { id: `${tag}-private`, snapshot: `${tag}-private-v1`, name: `${tag} PRIVATE-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: false },
+      { id: `${tag}-unknown`, snapshot: `${tag}-unknown-v1`, name: `${tag} UNKNOWN-NAME`, ownerId: me, image: null, trackCount: 1, isPublic: null },
+      { id: `${tag}-followed`, snapshot: `${tag}-followed-v1`, name: `${tag} followed`, ownerId: "someone-else", image: null, trackCount: 1, isPublic: true },
     ],
     me,
   );
-  await s.storePlaylistTracks(`${tag}-own`, [SHARED, tr(`${tag}1`, `${tag} only one`, tag)]);
-  await s.storePlaylistTracks(`${tag}-collab`, [tr(`${tag}c`, `${tag} COLLAB-SECRET`, tag)]);
-  await s.storePlaylistTracks(`${tag}-backup`, [tr(`${tag}k`, `${tag} BACKUP-SECRET`, tag)]);
-  await s.storePlaylistTracks(`${tag}-private`, [tr(`${tag}p`, `${tag} PRIVATE-SECRET`, tag)]);
-  await s.storePlaylistTracks(`${tag}-unknown`, [tr(`${tag}u`, `${tag} UNKNOWN-SECRET`, tag)]);
-  await s.storePlaylistTracks(`${tag}-followed`, [tr(`${tag}f`, `${tag} FOLLOWED-SECRET`, tag)]);
+  await s.storePlaylistTracks(`${tag}-own`, [SHARED, tr(`${tag}1`, `${tag} only one`, tag)], `${tag}-own-v1`);
+  await s.storePlaylistTracks(`${tag}-collab`, [tr(`${tag}c`, `${tag} COLLAB-SECRET`, tag)], `${tag}-collab-v1`);
+  await s.storePlaylistTracks(`${tag}-backup`, [tr(`${tag}k`, `${tag} BACKUP-SECRET`, tag)], `${tag}-backup-v1`);
+  await s.storePlaylistTracks(`${tag}-private`, [tr(`${tag}p`, `${tag} PRIVATE-SECRET`, tag)], `${tag}-private-v1`);
+  await s.storePlaylistTracks(`${tag}-unknown`, [tr(`${tag}u`, `${tag} UNKNOWN-SECRET`, tag)], `${tag}-unknown-v1`);
+  await s.storePlaylistTracks(`${tag}-followed`, [tr(`${tag}f`, `${tag} FOLLOWED-SECRET`, tag)], `${tag}-followed-v1`);
   await s.storeSavedTracks([tr(`${tag}2`, `${tag} LIKED-SECRET`, tag)]);
   await s.setLibrarySyncedAt(); // a scan that reached the end
 }
@@ -290,13 +291,41 @@ describe("a linked pair (the positive control)", () => {
     spies.opened.length = 0;
     expect(await compareWithFriend(A, B, { kind: "library" })).toEqual({ ok: false, error: READS_SPENT });
     expect(await friendPlaylists(C, B)).toEqual({ ok: false, error: READS_SPENT });
-    // Only the freshness stamp was read (the check comes first, so a stale refusal spends no read).
-    expect(spies.opened).toEqual([B, B]);
+    // A spent cap is refused from the app database, before B's store is opened (lane 72716).
+    expect(spies.opened).toEqual([]);
     // Another friend's allowance is separate, and yesterday's count does not carry over.
     expect(await compareWithFriend(B, A, { kind: "library" })).toMatchObject({ ok: true });
     await sql("UPDATE friend_reads SET day = '2000-01-01' WHERE uid = :u", { u: B });
     expect(await compareWithFriend(A, B, { kind: "library" })).toMatchObject({ ok: true });
     expect(await sql("SELECT n FROM friend_reads WHERE uid = :u", { u: B })).toEqual([expect.objectContaining({ n: 1 })]);
+  });
+
+  it("a refused read of a stale friend opens their store at most once per recheck, and spends none of the 40 (lane 72716)", async () => {
+    const later = Date.now() + FRIEND_SCAN_MAX_AGE_MS + 60_000;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(later);
+    try {
+      await link(B, C);
+      const stale = (name: string) => ({ ok: false, error: `${name}'s playlists aren't available right now.` });
+      for (let i = 0; i < 20; i++) {
+        expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(stale("name-of-b"));
+        expect(await friendPlaylists(C, B)).toEqual(stale("name-of-b"));
+      }
+      expect(spies.opened).toEqual([B]);
+      vi.setSystemTime(later + FRIEND_STALE_RECHECK_MS + 1_000);
+      expect(await friendPlaylists(A, B)).toEqual(stale("name-of-b"));
+      expect(spies.opened).toEqual([B, B]);
+      // Forty refusals and more, and none of them counted: once B scans, all 40 reads are there.
+      expect(await sql("SELECT n FROM friend_reads WHERE uid = :u", { u: B })).toEqual([expect.objectContaining({ n: 0 })]);
+      await forUserAt(B, DB(B)).setLibrarySyncedAt();
+      vi.setSystemTime(later + 2 * FRIEND_STALE_RECHECK_MS + 2_000);
+      for (let i = 0; i < FRIEND_READS_PER_DAY; i++) expect(await friendPlaylists(i % 2 ? A : C, B)).toMatchObject({ ok: true });
+      spies.opened.length = 0;
+      expect(await friendPlaylists(A, B)).toEqual({ ok: false, error: READS_SPENT });
+      expect(spies.opened).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("the save recomputes the uris server-side, from their public playlists only", async () => {
@@ -322,15 +351,18 @@ describe("a linked pair (the positive control)", () => {
       expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toEqual(stale);
       // The refusals spent none of B's daily reads: only the first answer counted.
       expect(await sql("SELECT sum(n) AS n FROM friend_reads WHERE uid = :u", { u: B })).toEqual([expect.objectContaining({ n: 1 })]);
-      // A scan of B's library that reaches the end, at that time, serves again.
+      // Only the first refusal opened B's store; the rest were refused from its stale stamp (lane 72716).
+      expect(spies.opened).toEqual([B]);
+      // A scan of B's library that reaches the end, at that time, serves again once the recheck is due.
       await forUserAt(B, DB(B)).setLibrarySyncedAt();
+      vi.setSystemTime(later + FRIEND_STALE_RECHECK_MS + 1_000);
       expect(await friendPlaylists(A, B)).toMatchObject({ ok: true });
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("a scan cut short or stopped by a 429 refreshes nothing; only a scan that finishes serves again", async () => {
+  it("a scan stopped by a 429 refreshes nothing; one cut short at its deadline serves again, for 6 hours from its list read (lane 72716)", async () => {
     const b = forUserAt(B, DB(B));
     const listed = (await b.getStoredPlaylists()).map((p) => ({ ...p, public: p.isPublic, snapshot: "moved" }));
     const scan = (read: () => Promise<Track[]>) =>
@@ -347,16 +379,12 @@ describe("a linked pair (the positive control)", () => {
         { meId: "me-B" },
       );
     vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + FRIEND_SCAN_MAX_AGE_MS + 60_000);
+    const later = Date.now() + FRIEND_SCAN_MAX_AGE_MS + 60_000;
+    vi.setSystemTime(later);
     try {
       const stale = { ok: false, error: "name-of-b's playlists aren't available right now." };
-      // Both scans store the playlist list first (playlists_synced_at moves), then stop.
-      expect(
-        await scan(async () => {
-          throw new DeadlineError("playlist tracks");
-        }),
-      ).toBe(false);
-      expect(await friendPlaylists(A, B)).toEqual(stale);
+      const synced = await b.getLibrarySyncedAt();
+      // A scan that threw (a 429 after the list was stored) counts for nothing.
       await expect(
         scan(async () => {
           throw new SpotifyError(429, '{"error":{"status":429,"message":"API rate limit exceeded"}}');
@@ -364,6 +392,22 @@ describe("a linked pair (the positive control)", () => {
       ).rejects.toThrow();
       expect(await friendPlaylists(A, B)).toEqual(stale);
       expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(stale);
+      // A scan cut at its deadline (a playlist too long for one tick) stored the list, public flags
+      // included: it serves, without stamping the scan complete.
+      const cutAt = later + FRIEND_STALE_RECHECK_MS + 1_000; // past the stale recheck (item 2)
+      vi.setSystemTime(cutAt);
+      expect(
+        await scan(async () => {
+          throw new DeadlineError("playlist tracks");
+        }),
+      ).toBe(false);
+      expect(await b.getLibrarySyncedAt()).toBe(synced);
+      expect(await friendPlaylists(A, B)).toMatchObject({ ok: true });
+      expect(await compareWithFriend(A, B, { kind: "library" })).toMatchObject({ ok: true });
+      // The bound counts from that scan's list read: six hours and a minute on, nothing is served.
+      vi.setSystemTime(cutAt + FRIEND_SCAN_MAX_AGE_MS + 60_000);
+      expect(await friendPlaylists(A, B)).toEqual(stale);
+      vi.setSystemTime(cutAt + FRIEND_SCAN_MAX_AGE_MS + 60_000 + FRIEND_STALE_RECHECK_MS + 1_000);
       expect(await scan(async () => [SHARED])).toBe(true);
       expect(await friendPlaylists(A, B)).toMatchObject({ ok: true });
     } finally {
@@ -388,6 +432,77 @@ describe("a linked pair (the positive control)", () => {
     expect(lib).toMatchObject({ ok: true, onlyTheirs: { count: 0 }, shared: { count: 0 } });
     expect(JSON.stringify(lib)).not.toContain("B only one");
     expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toMatchObject({ ok: true, uris: [], total: 0 });
+  });
+
+  // Lane 72730 (review of 72716, the blocker): the public flag comes from the newest list read, the
+  // songs from the last tracks read. B removes a song from a private playlist, then makes the
+  // playlist public; the scan that lists it public is cut before it re-reads the songs. The stored
+  // songs are the private era's and must never reach a friend.
+  it("a playlist made public is served only from songs read at the snapshot the list reports, never its private era's (lane 72730)", async () => {
+    const b = forUserAt(B, DB(B));
+    const stored = await b.getStoredPlaylists();
+    const listedAs = (privateSnap: string) =>
+      stored.map((p) =>
+        p.id === "B-private" ? { ...p, public: true, collaborative: false, snapshot: privateSnap } : { ...p, public: p.isPublic, snapshot: `${p.id}-v1` },
+      );
+    const scan = (privateSnap: string, read: (id: string) => Promise<Track[]>) =>
+      syncLibrary(
+        {
+          me: async () => ({ id: "me-B" }),
+          myPlaylistsAll: async () => listedAs(privateSnap),
+          savedTracksHead: async () => ({ total: 0, topAddedAt: null }),
+          savedTracksPage: async () => ({ tracks: [], total: 0, topAddedAt: null, next: null }),
+          playlistTracks: read,
+        } as unknown as Parameters<typeof syncLibrary>[0],
+        b,
+        undefined,
+        { meId: "me-B" },
+      );
+    const neverPrivateEra = async (served = false) => {
+      const lib = await compareWithFriend(A, B, { kind: "library" });
+      if (!lib.ok) throw new Error(lib.error);
+      expect(JSON.stringify(lib)).not.toContain("B PRIVATE-SECRET");
+      const uris = await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs");
+      if (!uris.ok) throw new Error(uris.error);
+      expect(uris.uris).not.toContain("spotify:track:Bp");
+      const p = await friendPlaylists(A, B);
+      if (!p.ok) throw new Error(p.error);
+      const one = await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: playlistHandle(A, B, "B-private")! });
+      if (served) expect(one).toMatchObject({ ok: true, onlyTheirs: { count: 1 } });
+      else expect(one).toEqual({ ok: false, error: "That playlist isn't available." });
+      expect(JSON.stringify(one)).not.toContain("B PRIVATE-SECRET");
+      return { lib, playlists: p };
+    };
+
+    // The scan that reads the list (B-private now public, at a new snapshot) is cut before its songs.
+    let reads = 0;
+    expect(
+      await scan("B-private-v3", async () => {
+        reads++;
+        throw new DeadlineError("playlist tracks");
+      }),
+    ).toBe(false);
+    expect(reads).toBe(1);
+    expect((await b.getStoredPlaylists()).find((p) => p.id === "B-private")?.isPublic).toBe(true);
+    // Left out, with no error: the rest of B's public library is still served.
+    const cut = await neverPrivateEra();
+    expect(cut.lib.onlyTheirs.songs.map((s) => s.title)).toEqual(["B only one"]);
+    expect(cut.playlists.theirs.map((p) => p.name)).toEqual(["B own mix"]);
+
+    // A list stored with the flag and no snapshot at all (a playlist row written outside a scan) is
+    // left out too.
+    await b.storePlaylists(
+      (await b.getStoredPlaylists()).map((p) => ({ ...p, snapshot: p.id === "B-private" ? undefined : `${p.id}-v1` })),
+      "me-B",
+    );
+    await neverPrivateEra();
+
+    // The next scan reads the songs at the snapshot the list reports: the current songs are served.
+    const now = tr("Bn", "B now public", "B");
+    expect(await scan("B-private-v3", async (id) => (id === "B-private" ? [now] : []))).toBe(true);
+    const done = await neverPrivateEra(true);
+    expect(done.lib.onlyTheirs.songs.map((s) => s.title).sort()).toEqual(["B now public", "B only one"]);
+    expect(done.playlists.theirs.map((p) => p.name).sort()).toEqual(["B PRIVATE-NAME", "B own mix"]);
   });
 
   it("each side's view holds only its own pairs", async () => {

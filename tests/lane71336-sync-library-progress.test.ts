@@ -45,6 +45,7 @@ it("two owned playlists of 3 and 4 songs, one followed playlist and 2 liked song
     recomputeUniqueSongCount: async () => {},
     maybeRecomputeAllTimeStats: async () => {},
     setLibrarySyncedAt: async () => {},
+    setLibraryListedAt: async () => {},
   } as unknown as FakeStore;
 
   const progress: [number, number][] = [];

@@ -3335,6 +3335,10 @@ export type StoredPlaylist = {
   /** Spotify's `collaborative` flag (schema 4), same encoding; a friend never sees a collaborative
    *  playlist, even one marked public. */
   collaborative?: boolean | null;
+  /** The list read's snapshot_id (Spotify's version of the playlist's songs). Not a column:
+   *  storePlaylists keeps it in meta `public_snaps` for the playlists the list read reports public,
+   *  and getStoredPlaylists never returns it (lane 72730). */
+  snapshot?: string | null;
 };
 const publicCol = (v: boolean | null | undefined): number | null => (v === true ? 1 : v === false ? 0 : null);
 const publicOf = (v: unknown): boolean | null => (v === null || v === undefined ? null : Number(v) === 1);
@@ -3347,7 +3351,6 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
   const seen = new Set<string>();
   const rows = incoming.filter((r) => !seen.has(r.id) && !!seen.add(r.id));
   const client = await u.client();
-  const now = new Date().toISOString();
 
   // Cheap change-probe (a read, never on a render path — this only runs in the background
   // library sync). Its verdict is three-way, not two-way (diffPlaylistList, store-diff.ts):
@@ -3366,6 +3369,20 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
     ).rows,
   ) as unknown as PlaylistListRow[];
   const diff = diffPlaylistList(rows, cached);
+
+  // Lane 72730: the snapshot_id each playlist this list reports public was listed at, in meta
+  // `public_snaps` ({ id: snapshot }), written with the list in every tier below (no write when
+  // unchanged). A friend is served a playlist's songs only when the stored tracks were read at that
+  // snapshot (`plsnap:<id>`, friends/cross.ts): the list carries the public flag, the tracks read may
+  // be older, and a playlist made public after a private-era edit keeps its private-era songs until
+  // a scan re-reads them. A playlist listed public with no snapshot gets no entry.
+  const snaps: Record<string, string> = {};
+  for (const r of rows) if (r.isPublic === true && r.snapshot) snaps[r.id] = r.snapshot;
+  const snapsStmt: InStatement = {
+    sql: `INSERT INTO meta (key, value) VALUES ('public_snaps', :v)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE meta.value IS NOT excluded.value`,
+    args: { v: JSON.stringify(snaps) },
+  };
 
   // ONE line, before any write path, naming the field that actually differed. The whole fix
   // rests on a claim about WHICH field moves hourly (artwork), and the only way to keep that
@@ -3387,28 +3404,23 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
     );
   }
 
-  if (diff.tier === "unchanged") {
-    // Meta only, so no marker bump: nothing a cached read serves moved.
-    await setMeta(u, "playlists_synced_at", now);
-    if (meId) await setMeta(u, "me_id", meId);
-    return;
-  }
-
-  // The synced-at / me_id stamps, as batchable statements — both write tiers below end with
-  // them, and no cached read is derived from either, so neither decides a marker bump.
-  const stampStmts: InStatement[] = [
-    {
-      sql: `INSERT INTO meta (key, value) VALUES ('playlists_synced_at', :v)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      args: { v: now },
-    },
-  ];
+  // The me_id stamp, as a batchable statement — both write tiers below end with it, and no cached
+  // read is derived from it, so it decides no marker bump. (Lane 72716: the `playlists_synced_at`
+  // stamp written here at the start of every scan went; nothing read it since the friends' 6-hour
+  // check moved to library.ts's stamps, docs/FRIENDS.md §3. Rows stored before stay unread.)
+  const stampStmts: InStatement[] = [];
   if (meId) {
     stampStmts.push({
       sql: `INSERT INTO meta (key, value) VALUES ('me_id', :v)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       args: { v: meId },
     });
+  }
+
+  if (diff.tier === "unchanged") {
+    // Meta only, so no marker bump: nothing a cached read serves moved.
+    await client.batch([...stampStmts, snapsStmt], "write");
+    return;
   }
 
   if (diff.tier === "image-only") {
@@ -3428,7 +3440,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
       sql: "UPDATE playlists SET image = :image WHERE id = :id",
       args: { image: c.image, id: c.id },
     }));
-    stmts.push(...stampStmts, writeSeqStmt());
+    stmts.push(...stampStmts, snapsStmt, writeSeqStmt());
     await client.batch(stmts, "write");
     // The write moved the marker; drop this request's copy so the read that follows re-keys.
     dropWriteSeqCache(u);
@@ -3477,7 +3489,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
           AND substr(key, 13) NOT IN (SELECT id FROM playlists)`,
     args: [],
   });
-  stmts.push(...stampStmts);
+  stmts.push(...stampStmts, snapsStmt);
   // Reached only when the LIST really changed (the unchanged and image-only tiers above return
   // before this), so both bumps are unconditional here.
   stmts.push(writeSeqStmt(), librarySeqStmt());
@@ -3798,6 +3810,21 @@ async function getPlaylistSnapshots(u: UserDb): Promise<Map<string, string>> {
   return new Map(r.rows.map((x) => [String(x.key).slice("plsnap:".length), String(x.value)]));
 }
 
+/** meta `public_snaps` (storePlaylists, lane 72730): each playlist the last stored list reports
+ *  public, and the snapshot_id it was listed at. Empty when none is stored (a list stored before
+ *  lane 72730) or the value does not parse. */
+async function getPublicSnapshots(u: UserDb): Promise<Map<string, string>> {
+  const v = await getMeta(u, "public_snaps");
+  let parsed: unknown;
+  try {
+    parsed = v === null ? null : JSON.parse(v);
+  } catch {
+    return new Map();
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Map();
+  return new Map(Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== ""));
+}
+
 /** A playlist's cached tracks in playlist order (empty if never cached). */
 async function getPlaylistTracks(u: UserDb, playlistId: string): Promise<Track[]> {
   const client = await u.client();
@@ -4108,6 +4135,24 @@ async function getLibrarySyncedAt(u: UserDb): Promise<string | null> {
 }
 async function setLibrarySyncedAt(u: UserDb): Promise<void> {
   await setMeta(u, "library_synced_at", new Date().toISOString());
+}
+// `library_listed_at` (lane 72716): when the last scan that ended without an error, reaching the
+// end or cut short at its deadline, began reading the playlist list it stored. Every such scan
+// stored the list, each playlist's public flag with it, before it was cut, so a friend's view of
+// the flags is no older than this; library.ts writes it. A scan that threw writes none.
+async function setLibraryListedAt(u: UserDb, at: string): Promise<void> {
+  await setMeta(u, "library_listed_at", at);
+}
+/** What a friend's view of this library counts its age from (friends/cross.ts): the later of the
+ *  last complete scan's end and the last unfailed scan's list read; null when neither is stored.
+ *  Both are toISOString() values, so the larger string is the later time. One meta read. */
+async function getFriendScanAt(u: UserDb): Promise<string | null> {
+  const client = await u.client();
+  const res = await client.execute(
+    "SELECT max(value) AS v FROM meta WHERE key IN ('library_synced_at', 'library_listed_at')",
+  );
+  const v = res.rows[0]?.v;
+  return v == null ? null : String(v);
 }
 
 // The library scan's lease (multi-user PLAN §7.7, lane 71812, 71740 A6): `<epoch ms>:<holder>` in
@@ -5456,12 +5501,14 @@ const USER_FNS = {
   getLibraryIndex,
   getLibraryIndexVersion,
   getLibrarySyncedAt,
+  getFriendScanAt,
   getLibraryTracks,
   getLikedFill,
   getLikedSignals,
   getMeId,
   getPlaylistSnapshot,
   getPlaylistSnapshots,
+  getPublicSnapshots,
   getPlaylistTrackOrder,
   getPlaylistTracks,
   getPlaysByDay,
@@ -5496,6 +5543,7 @@ const USER_FNS = {
   setContextsFullCheckAt,
   setHealthMark,
   setLibrarySyncedAt,
+  setLibraryListedAt,
   setSpotifyTokens,
   setUserTz,
   setUserTzOffset,

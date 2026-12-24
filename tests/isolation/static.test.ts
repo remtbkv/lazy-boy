@@ -255,6 +255,15 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     // The open tab's stamp on its own sync_state row (lane 71805): scheduling only, like stampTick.
     "stampTab (function)",
     "stampTick (function)",
+    // Vercel's FRIENDS_LINKING for the Zenbook worker's claim (lane 72716): one global app_meta
+    // key, no user's row.
+    "stampFriendsLinking (function)",
+    // Lane 72730: the stamp's rule as numbers (the worker's delivery and the sweep's expiry read it),
+    // and the day of grace a resume leaves each held song. Constants, no statement.
+    "FRIENDS_LINKING_FRESH_MS (const)",
+    "FRIENDS_LINKING_AHEAD_MS (const)",
+    "FRIENDS_LINKING_OFF_HOLD_MS (const)",
+    "FRIEND_RESUME_GRACE_MS (const)",
     // Phase 4a, sign-up. Cross-user by design: createJoinRequest (no uid: a stranger's insert,
     // bounded in SQL), requestForJoinToken (the join link), claimInvite (binds the signing-in
     // account to the invite its request cookie names, once); join-request.test.ts, t9-claim.test.ts.
@@ -330,12 +339,17 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     // step; friendSweeps takes no uid and deletes or drops only (friends-cross.test.ts,
     // friends-queue.test.ts). takeFriendRead counts reads of one uid's database (a number, no
     // data) for the per-friend cap; EMPTY_FRIENDS_VIEW is what every page gets under SIGNUPS=owner.
+    // friendReadRefusal and markFriendStale read and write that row's count and stale stamp (a
+    // time, no data), so a refused read opens no database (lane 72716).
     "AcceptResult (type)",
     "EMPTY_FRIENDS_VIEW (const)",
     "EnqueueRefusal (type)",
     "FRIEND_ACCEPT_TRIES (const)",
     "FRIEND_READS_PER_DAY (const)",
     "takeFriendRead (function)",
+    "FRIEND_STALE_RECHECK_MS (const)",
+    "friendReadRefusal (function)",
+    "markFriendStale (function)",
     "FRIEND_CAP (const)",
     "FRIEND_PENDING_TTL_MS (const)",
     "FRIEND_SEND_LIMITS (const)",

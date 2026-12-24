@@ -58,6 +58,7 @@ function harness(badError: () => Error = () => new SpotifyError(500, '{"error":{
     setLibrarySyncedAt: async () => {
       calls.stamped++;
     },
+    setLibraryListedAt: async () => {},
   } as unknown as FakeStore;
   return { sp, store, calls };
 }

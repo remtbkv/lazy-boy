@@ -59,7 +59,9 @@ export default function PrivacyPage() {
           24 hours and is deleted within 2 days of being made; each link between you and a friend
           (which of you asked, when, a four-digit number for checking who asked, and when each of
           you last compared with the other&apos;s public playlists); your Do not disturb choice; how many
-          times your friends compared with your public playlists today; and each song queued between you
+          times your friends compared with your public playlists today, and when a friend&apos;s
+          comparison last found your library not scanned recently enough to be shown (both kept
+          until the next day); and each song queued between you
           and a friend (its Spotify link, title and artist, who sent it to whom, when, and whether
           it reached the queue), kept until 7 days after it reached the queue or was not delivered,
           and its link, title and artist deleted at once if you unlink (who sent one to whom, and
@@ -170,9 +172,10 @@ export default function PrivacyPage() {
         A linked friend sees the songs in every playlist you own that is public on Spotify (each
         song&apos;s title, artist, album and cover-art link), with those playlists&apos; names and
         song counts; never your Liked Songs, your private playlists, or playlists you only follow or
-        collaborate on. A playlist you make private stops being shown after Lazy Boy&apos;s next
-        complete scan of your library: when no scan of your library has finished in the last 6
-        hours, your friends are shown none of your playlists. They can compare
+        collaborate on. A playlist you make private stops being shown once Lazy Boy next reads your
+        list of playlists, which each scan of your library does first: when no scan of your
+        library has ended without an error in the last 6 hours (one cut short to finish later
+        counts), your friends are shown none of your playlists. They can compare
         these with their own and save the
         songs either of you has, or both have, as a playlist on their own Spotify account; that
         playlist is theirs, and stays on their account after you unlink or leave. They can add

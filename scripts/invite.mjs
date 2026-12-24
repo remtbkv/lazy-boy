@@ -61,9 +61,10 @@ const shown = (v) => String(v).replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, (c) => `\
 // The app database's version (src/lib/app-schema.ts APP_SCHEMA_VERSION: 2 at production 2bc26885,
 // on fix/71730-port and on converge/final a8aa3f7e; 5 from land/71758, whose steps add
 // sync_state.tab_at, idx_events_code_at and requests.client_key; 6 from feat/friends, whose step adds the
-// four friend tables, docs/FRIENDS.md §3). Every statement below on `users`
-// and `requests` is written for it.
-export const APP_SCHEMA_VERSION = 6;
+// four friend tables, docs/FRIENDS.md §3; 7 from fix/72716-friends, whose step adds
+// friend_reads.stale_at; 8 from lane 72730 on that branch, whose step adds friend_queue.clock_at).
+// Every statement below on `users` and `requests` is written for it.
+export const APP_SCHEMA_VERSION = 8;
 // A friend's database (src/lib/user-schema.ts): version 4 (P2's listened_ms, P3's catalog index,
 // friends' playlists.is_public), every step additive, so min_reader stays 1 and production's
 // schema-1 code opens it too.

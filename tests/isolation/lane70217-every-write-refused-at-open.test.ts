@@ -33,6 +33,7 @@ const WRITES: Record<string, (s: UserStore) => Promise<unknown>> = {
   setContextsFullCheckAt: (s) => s.setContextsFullCheckAt(),
   setHealthMark: (s) => s.setHealthMark("quota_pace", "1"),
   setLibrarySyncedAt: (s) => s.setLibrarySyncedAt(),
+  setLibraryListedAt: (s) => s.setLibraryListedAt("2026-12-23T00:00:00.000Z"),
   setSpotifyTokens: (s) => s.setSpotifyTokens({ accessToken: "B-only-at2", refreshToken: "B-only-rt2", expiresAt: 1 }),
   setUserTzOffset: (s) => s.setUserTzOffset(-300),
   storePlaylists: (s) => s.storePlaylists([playlistOf("B", "pl-2")], "B-only-me"),

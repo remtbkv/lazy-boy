@@ -185,6 +185,24 @@ export const APP_SCHEMA: readonly SchemaStep[] = [
       `CREATE TABLE IF NOT EXISTS friend_reads (uid TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)`,
     ],
   },
+  {
+    // When a friend's read last found this user's library scan too old to serve (FRIENDS.md §4, lane
+    // 72716): for FRIEND_STALE_RECHECK_MS after it, friends' reads are refused without opening the
+    // user's database, so a stale refusal is bounded and spends none of the 40 a day. NULL until a
+    // stale verdict. Additive: older code names friend_reads' other columns only.
+    version: 7,
+    kind: "additive",
+    statements: [`ALTER TABLE friend_reads ADD COLUMN stale_at INTEGER`],
+  },
+  {
+    // When a held song's 7 days count from (FRIENDS.md §6, lane 72730): NULL is created_at. Each
+    // resume of delivery after a pause moves it on by the paused time the song lived through, so the
+    // 7 days count only time delivery ran (app-db stampFriendsLinking, friendSweeps). Additive: older
+    // code names friend_queue's other columns only.
+    version: 8,
+    kind: "additive",
+    statements: [`ALTER TABLE friend_queue ADD COLUMN clock_at INTEGER`],
+  },
 ];
 
 export const APP_SCHEMA_VERSION = APP_SCHEMA[APP_SCHEMA.length - 1].version;
