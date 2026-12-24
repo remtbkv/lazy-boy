@@ -413,7 +413,9 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         screenRef.current = screened.mem;
         if (screened.action === "hold") {
           freshRef.current = true; // the confirming re-ask must reach Spotify (review 0156 H2)
-          return { kind: "skipped", retryInMs: screened.retryInMs };
+          // ...and runs under the server's floor: one extra check, or economy and freeze never
+          // confirm a stop (Rem's call Q4 A, 70120-3).
+          return { kind: "skipped", retryInMs: screened.retryInMs, confirm: true };
         }
         if (screened.action === "ignore") return { kind: "ok", playing: playingRef.current, minPollMs: data.minPollMs };
         const shown = playingRef.current;

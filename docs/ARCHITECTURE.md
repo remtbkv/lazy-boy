@@ -423,7 +423,9 @@ hour-old cache and the probe cadences in §6's table are not built here (Phase 3
   economy and freeze, 120 s and 240 s; finding 70160-1) and the provider's staleness rescue, checked every
   12 s, takes the lead), on the schedule in `lib/now-playing-poll.ts`:
   every 6s while playing and visible, ~300 ms after the track's predicted end with a short
-  burst if Spotify has not moved yet, every 15s paused or idle, boundaries only while hidden,
+  burst if Spotify has not moved yet, every 15s paused or idle, boundaries only while hidden (since lane 72722, Rem's call Q4 A: boundaries plus a
+  45 s check while hidden and playing, and in economy and freeze the re-ask that confirms a stop
+  runs under the floor),
   and Retry-After on a 429 (docs/NOW_PLAYING_LATENCY.md). The bar interpolates the progress
   locally each second between polls. Renders only when there's genuine active playback. No active device → nothing shown.
 - **Track right-click menu** (`components/track-context-menu.tsx`): on a track list's rows

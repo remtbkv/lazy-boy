@@ -41,7 +41,11 @@ export type HandoffVerdict =
   | "pending"
   | "commit";
 
-export const HANDOFF_STALE_MS = 60_000;
+/** 90 s (lane 72722, Rem's call Q4 A; 60 s before): over the widest spacing of a tab's playing
+ *  looks, freeze's 60 s floor (budget/modes.ts) and a hidden tab's HIDDEN_STEADY_MS, plus a round
+ *  trip, so a song the tab watched end is credited in every mode (70144-1). A tab that slept for
+ *  minutes still leaves the song to the sync. */
+export const HANDOFF_STALE_MS = 90_000;
 export const HANDOFF_SKIP_FRACTION = SKIP_FRACTION;
 export const HANDOFF_UNKNOWN_DURATION_FLOOR_MS = 30_000;
 export const HANDOFF_PENDING_BAND_MS = 1_500;

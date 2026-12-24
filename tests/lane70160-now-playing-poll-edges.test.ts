@@ -16,6 +16,7 @@ import {
   STEADY_MS,
   type PolledPlaying,
   type PollOutcome,
+  HIDDEN_STEADY_MS,
 } from "@/lib/now-playing-poll";
 
 const playing = (id: string, progressMs: number, durationMs: number, isPlaying = true): PolledPlaying => ({
@@ -41,11 +42,11 @@ describe("planNextPoll edges", () => {
     expect(r.state).toEqual({ failures: 0, boundaryOf: "a", burstLeft: BURST_MAX });
   });
 
-  it("a playing item with no duration polls at the steady cadence (hidden: not at all)", () => {
+  it("a playing item with no duration polls at the steady cadence (hidden: the slow check, lane 72722)", () => {
     const r = planNextPoll(INITIAL_POLL_STATE, ok(playing("ep", 5_000, 0)), true);
     expect(r.delay).toBe(STEADY_MS);
     expect(r.state.boundaryOf).toBeNull();
-    expect(planNextPoll(INITIAL_POLL_STATE, ok(playing("ep", 5_000, 0)), false).delay).toBeNull();
+    expect(planNextPoll(INITIAL_POLL_STATE, ok(playing("ep", 5_000, 0)), false).delay).toBe(HIDDEN_STEADY_MS);
   });
 
   it("progress reported past the duration counts as 0 left: the end poll is the margin", () => {
@@ -64,9 +65,9 @@ describe("planNextPoll edges", () => {
     expect(r.state.boundaryOf).toBe("a");
   });
 
-  it("hidden, a very long item is still looked at every 20 min", () => {
+  it("hidden, a very long item is looked at every HIDDEN_STEADY_MS (lane 72722; every 20 min before)", () => {
     const r = planNextPoll(INITIAL_POLL_STATE, ok(playing("mix", 0, 3 * 3600_000)), false);
-    expect(r.delay).toBe(20 * 60_000);
+    expect(r.delay).toBe(HIDDEN_STEADY_MS);
   });
 });
 

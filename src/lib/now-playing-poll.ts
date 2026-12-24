@@ -18,6 +18,11 @@ export const STEADY_MS = 15_000;
  *  in an open idle tab up to 60 s later. */
 export const PAUSED_MS = 60_000;
 export const IDLE_MS = 60_000;
+/** Playing, tab hidden: the slow check between track boundaries (Rem's call Q4 A, Dec 23, 2026;
+ *  70120-2). A hidden leader whose end-of-song burst gave up used to schedule nothing and miss
+ *  every later song. Under handoff.ts's HANDOFF_STALE_MS less a round trip, so a hidden Home
+ *  tab's play handoff still credits a song it saw end. Hidden, paused or idle: still no poll. */
+export const HIDDEN_STEADY_MS = 45_000;
 /** How long after the predicted end the boundary poll fires. The anchor is when the previous
  *  reply ARRIVED, which is already later than when Spotify measured the progress. */
 export const END_MARGIN_MS = 300;
@@ -50,8 +55,11 @@ export type PollOutcome =
   | { kind: "ok"; playing: PolledPlaying; minPollMs?: number }
   /** Non-200. `retryAfterMs` is set on a 429. */
   | { kind: "error"; retryAfterMs?: number }
-  /** The poll was not sent (an optimistic action is suppressing polls); try again after this. */
-  | { kind: "skipped"; retryInMs: number };
+  /** The poll was not sent (an optimistic action is suppressing polls), or its answer was held;
+   *  try again after this. `confirm`: the re-ask of a held empty answer, the one check that runs
+   *  under the server's floor (Rem's call Q4 A, 70120-3): at the floor it came past
+   *  EMPTY_STALE_MS, so a stopped song stayed on the bar in economy and freeze. */
+  | { kind: "skipped"; retryInMs: number; confirm?: boolean };
 
 export type PollState = {
   failures: number;
@@ -66,8 +74,9 @@ export const INITIAL_POLL_STATE: PollState = { failures: 0, boundaryOf: null, bu
 
 /** The delay before the next poll (null = none until something kicks the loop) and the new
  *  state, never under the server's floor: in economy and freeze that holds the track-end poll,
- *  the burst and the backoffs too. A kick (the tab coming back, an in-app player action) is not
- *  scheduled, so it still polls at once. */
+ *  the burst and the backoffs too, all but the one confirming re-ask of an empty answer (Rem's
+ *  call Q4 A). A kick (the tab coming back, an in-app player action) is not scheduled, so it
+ *  still polls at once. */
 export function planNextPoll(
   state: PollState,
   outcome: PollOutcome,
@@ -75,14 +84,16 @@ export function planNextPoll(
 ): { delay: number | null; state: PollState } {
   const floorMs = (outcome.kind === "ok" ? outcome.minPollMs : undefined) ?? state.floorMs ?? 0;
   const next = planCadence(state, outcome, visible);
+  const floor = outcome.kind === "skipped" && outcome.confirm ? 0 : floorMs;
   return {
-    delay: next.delay === null ? null : Math.max(next.delay, floorMs),
+    delay: next.delay === null ? null : Math.max(next.delay, floor),
     state: floorMs ? { ...next.state, floorMs } : next.state,
   };
 }
 
-/** The cadence before the floor. Hidden tabs only follow track boundaries — the old
- *  behaviour, which keeps a hidden Home tab's play handoff working at ~1 call per track. */
+/** The cadence before the floor. Hidden tabs follow track boundaries, with a slow check
+ *  (HIDDEN_STEADY_MS) between them while playing, which keeps a hidden Home tab's play handoff
+ *  working (lane 72722: before it, ~1 call per track and none after a spent burst). */
 function planCadence(
   state: PollState,
   outcome: PollOutcome,
@@ -102,7 +113,7 @@ function planCadence(
   const calm = { failures: 0, boundaryOf: null, burstLeft: 0 };
   if (!p) return { delay: visible ? IDLE_MS : null, state: calm };
   if (!p.isPlaying) return { delay: visible ? PAUSED_MS : null, state: calm };
-  const steady = visible ? STEADY_MS : null;
+  const steady = visible ? STEADY_MS : HIDDEN_STEADY_MS;
   if (p.durationMs <= 0) return { delay: steady, state: calm };
   const remaining = Math.max(0, p.durationMs - p.progressMs);
   if (state.boundaryOf === p.track.id && remaining <= BOUNDARY_SLACK_MS) {
@@ -117,7 +128,7 @@ function planCadence(
     return { delay: steady, state: { failures: 0, boundaryOf: p.track.id, burstLeft: 0 } };
   }
   const toEnd = Math.min(remaining + END_MARGIN_MS, MAX_SCHEDULE_MS);
-  if (steady === null || toEnd <= steady) {
+  if (toEnd <= steady) {
     return { delay: toEnd, state: { failures: 0, boundaryOf: p.track.id, burstLeft: BURST_MAX } };
   }
   return { delay: steady, state: calm };
