@@ -57,7 +57,8 @@ describe("ui/skeleton.tsx: the loading placeholders", () => {
     const html = renderToStaticMarkup(createElement(PlaylistsLoading));
     const divs = [...html.matchAll(/<div data-slot="skeleton" class="([^"]*)"/g)].map((m) => m[1].split(/\s+/));
     console.log(`70462 /playlists loading: ${divs.length} skeletons, first ${divs[0]?.join(" ")}`);
-    expect(divs.length).toBe(26);
+    // 24 for the grid's 8 tiles, the sort, and the stats: one line on desktop, three on a phone (lane 72746).
+    expect(divs.length).toBe(28);
     for (const c of divs) {
       expect(c).toContain("animate-pulse");
       expect(c).toContain("bg-muted");

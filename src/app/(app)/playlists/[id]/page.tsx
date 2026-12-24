@@ -13,7 +13,7 @@ import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { PlaylistThumb } from "@/components/playlist-thumb";
 import { PlaylistTracksSync } from "@/components/playlist-tracks-sync";
 import { TrackList } from "@/components/track-list";
-import { Skeleton } from "@/components/ui/skeleton";
+import { TracksSkeleton } from "@/components/tracks-skeleton";
 import { spotifyPlaylistUrl } from "@/lib/spotify-brand";
 
 export default async function PlaylistDetailPage({
@@ -257,24 +257,5 @@ async function Tracks({
       playlistId={playlistId}
       canRemove={canRemove}
     />
-  );
-}
-
-function TracksSkeleton() {
-  return (
-    <div className="space-y-3">
-      <Skeleton className="h-5 w-24" />
-      <div className="space-y-2 rounded-lg border border-border p-3">
-        {Array.from({ length: 8 }).map((_, i) => (
-          <div key={i} className="flex items-center gap-3">
-            <Skeleton className="size-10 rounded" />
-            <div className="flex-1 space-y-1.5">
-              <Skeleton className="h-3.5 w-1/2" />
-              <Skeleton className="h-3 w-1/3" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
   );
 }

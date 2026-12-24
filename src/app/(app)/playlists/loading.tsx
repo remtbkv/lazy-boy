@@ -9,8 +9,13 @@ export default function PlaylistsLoading() {
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-24 sm:pt-9">
       <div className="space-y-6">
         {/* Stats line with the sort control inline at its right. */}
-        <div className="flex items-center justify-between gap-3">
-          <Skeleton className="h-4 w-80 max-w-full rounded" />
+        {/* Phone: the stats are three 15px lines there (71px), so the grid starts where the real one does. */}
+        <div className="flex items-end justify-between gap-3 sm:items-center">
+          <div className="flex h-[71px] min-w-0 flex-col justify-around sm:h-auto">
+            <Skeleton className="h-4 w-28 max-w-full rounded sm:w-80" />
+            <Skeleton className="h-4 w-36 max-w-full rounded sm:hidden" />
+            <Skeleton className="h-4 w-36 max-w-full rounded sm:hidden" />
+          </div>
           <Skeleton className="h-7 w-28 shrink-0 rounded" />
         </div>
 
