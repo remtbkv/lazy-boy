@@ -364,7 +364,7 @@ export default async function UsagePage() {
                       only for the server's own recorder (finding 8136-1), "browser" for a
                       browser's js-error, in a bordered label outside the page's span, so no page
                       string a browser sends can read as the server's row. */}{" "}
-                  <span className="rounded border border-border px-1 text-[10px]">
+                  <span className="rounded border border-border px-1">
                     {e.kind === "server" ? "server" : "browser"}
                   </span>
                   <span className="font-mono"> {e.page} </span>
