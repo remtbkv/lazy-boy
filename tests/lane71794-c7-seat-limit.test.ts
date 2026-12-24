@@ -25,11 +25,11 @@ describe("71779 C7: the limit as Spotify states it", () => {
 
   // Lane 72094: /join's form, with its counter and "Six people in all" line, gave way to "/"'s
   // two-field form (Rem, Dec 21, 12:42 AM); its full notice is the one place left that states the limit.
-  it("/'s request form says six people, Rem included, in the full notice", async () => {
+  it("/'s request form's full notice says five new members (Rem's words, Dec 23)", async () => {
     const { SignupScreen } = await import("@/app/signup-screens");
     const open = text(renderToStaticMarkup(createElement(SignupScreen, { screen: { kind: "form", error: null } })));
     const full = text(renderToStaticMarkup(createElement(SignupScreen, { screen: { kind: "form", error: "full" } })));
-    expect(full).toContain("App user limits have been reached (6 max)");
+    expect(full).toContain("Lazy Boy is full: Spotify lets it have up to five new members.");
     for (const t of [open, full]) for (const re of OLD) expect(t).not.toMatch(re);
   });
 

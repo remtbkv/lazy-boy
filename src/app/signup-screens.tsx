@@ -6,9 +6,8 @@ import type { ReactNode } from "react";
 import { login } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { ClearUserStorage } from "@/components/clear-user-storage";
-import { ConsentLine } from "@/components/consent-line";
 import type { HomeScreen } from "@/lib/pending-request";
-import { SIGNUP_COPY as C } from "@/lib/signup-copy";
+import { SIGNUP_COPY as C, signupErrorLine } from "@/lib/signup-copy";
 import { AutoConnect, PendingPoll } from "./signup-client";
 
 // /login's Connect Spotify (its off-white, Dec 20).
@@ -53,14 +52,14 @@ const Alert = ({ children }: { children: ReactNode }) => (
   </p>
 );
 
-// Every Connect Spotify here carries /login's consent line inside its form, as /join's did (71779 C5).
+// No consent line under these Connect Spotify buttons: a person here pressed /login's, under its line,
+// to get here (Rem, Dec 23: "if you're in this page, you already seen it once").
 function Connect({ label }: { label: string }) {
   return (
     <form action={login}>
       <Button type="submit" size="lg" className={PILL}>
         {label}
       </Button>
-      <ConsentLine />
     </form>
   );
 }
@@ -94,7 +93,7 @@ export function SignupScreen({ screen }: { screen: Exclude<HomeScreen, { kind: "
         <Frame>
           <Title>{C.form.title}</Title>
           <p className="text-sm text-muted-foreground">{C.form.sub}</p>
-          {screen.error && <Alert>{C.errors[screen.error]}</Alert>}
+          {screen.error && signupErrorLine(screen.error) && <Alert>{signupErrorLine(screen.error)}</Alert>}
           <RequestForm />
         </Frame>
       );
@@ -117,7 +116,7 @@ export function SignupScreen({ screen }: { screen: Exclude<HomeScreen, { kind: "
     case "mismatch":
       return (
         <Frame>
-          <Alert>{screen.error ? C.errors[screen.error] : C.mismatch.note}</Alert>
+          <Alert>{(screen.error && signupErrorLine(screen.error)) || C.mismatch.note}</Alert>
           <Connect label={C.mismatch.button} />
           <RequestForm />
         </Frame>
