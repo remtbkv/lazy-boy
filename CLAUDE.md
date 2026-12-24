@@ -44,7 +44,9 @@ src/app/(app)/           authed shell: layout gates (requirePageUser), renders t
                          playlists/[id]/, friends/ (docs/FRIENDS.md: links, compare, queue a song;
                          every read of a friend goes through lib/friends/cross.ts), usage/ (history capture, the budget, per-page
                          load speed, Spotify calls, the recently-played quota, then the
-                         rows-read ledger; no nav link)
+                         rows-read ledger; no nav link; the admin's alone: anyone else gets the
+                         global 404 an unknown address gets, from src/proxy.ts, lane 72729; 72722's
+                         [...missing]/ catch-all is gone)
                          history-actions.ts  Home's listen-history reads (store only), the action
                          dock's data (dockDataAction)
 src/app/api/auth/        Auth.js route handler (NextAuth catch-all)
@@ -328,6 +330,8 @@ art → `album-thumb`; sort dropdown → `sort-menu`; bottom search pill → `se
   server-side **in each page** via `requirePageUser()`, before that page's first read. The
   `(app)` layout gates too, but a layout is NOT a gate — it renders in parallel with
   its page, so the page's payload ships inside the layout's 307 (docs/SECURITY.md).
+  The one proxy (lane 72729) is not a gate: matched on /usage and /admin/* only, it rewrites
+  anyone whose cookie does not name OWNER_UID to the global 404 (cookie decode, no store read).
   Host canonicalization (`localhost` →
   `127.0.0.1`, needed so the Spotify OAuth round-trip + cookies stay on one host) is done
   **client-side** by an inline script in the root layout — a server redirect can't do it

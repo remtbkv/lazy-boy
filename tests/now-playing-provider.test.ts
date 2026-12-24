@@ -222,6 +222,7 @@ describe("the np-change beacons get visibleAt", () => {
     await pass(0);
     expect(asked()).toEqual(["/api/now-playing"]);
     await pass(60_000);
+    asked(); // the hidden tab's slow check (HIDDEN_STEADY_MS, lane 72722): A still
     fallback = song("B", 5_000);
     await show(true); // the return wakes the loop: its poll finds B
     await pass(100);

@@ -5,7 +5,7 @@ import { forUser } from "@/lib/db";
 import { currentMode } from "@/lib/budget/mode";
 import { NOW_PLAYING_MIN_POLL_MS } from "@/lib/budget/modes";
 import { meteredBody } from "@/lib/budget/request-meter";
-import { memoizedNowPlaying, rememberNowPlaying } from "@/lib/now-playing-memo";
+import { memoizedNowPlaying, memoLeftMs, rememberNowPlaying } from "@/lib/now-playing-memo";
 import { allowUserCall, FRESH_NOW_PLAYING_LIMIT } from "@/lib/user-bucket";
 
 // Live "what's playing right now". Returns { playing: null } when no track is loaded (nothing,
@@ -24,10 +24,14 @@ import { allowUserCall, FRESH_NOW_PLAYING_LIMIT } from "@/lib/user-bucket";
 // another tab) instead of showing, caching and relaying that user's player under the first
 // one's names (multi-user PLAN §6.2 layer 6; user-storage.ts namesAnotherUser).
 // `minPollMs` is the budget's floor under the poller's cadence (0 = its own; CAPACITY §6,
-// src/lib/budget/modes.ts). The body is metered toward Fast Origin Transfer.
-const reply = (playing: unknown, u?: string, minPollMs = 0) =>
+// src/lib/budget/modes.ts). The body is metered toward Fast Origin Transfer. `memoLeftMs`: the
+// answer is the memo's replay, which lapses in that long; a replayed empty answer confirms no stop
+// (lane 72729: a re-ask past the fresh window's ten a minute got the very answer it re-asks).
+const reply = (playing: unknown, u?: string, minPollMs = 0, memoLeftMs?: number) =>
   new Response(
-    meteredBody(JSON.stringify({ playing, build: process.env.NEXT_PUBLIC_BUILD_ID, minPollMs, ...(u ? { u } : {}) })),
+    meteredBody(
+      JSON.stringify({ playing, build: process.env.NEXT_PUBLIC_BUILD_ID, minPollMs, ...(u ? { u } : {}), ...(memoLeftMs !== undefined ? { memoLeftMs } : {}) }),
+    ),
     { headers: { "Content-Type": "application/json" } },
   );
 
@@ -66,7 +70,7 @@ export async function GET(req?: Request) {
     new URL(req.url).searchParams.get("fresh") === "1" &&
     allowUserCall("now-playing-fresh", uid, now, FRESH_NOW_PLAYING_LIMIT.limit, FRESH_NOW_PLAYING_LIMIT.windowMs);
   const memo = fresh ? null : memoizedNowPlaying(uid, now);
-  if (memo) return reply(memo.playing, uid, await floor);
+  if (memo) return reply(memo.playing, uid, await floor, memoLeftMs(uid, now));
   try {
     const sp = spotifyClient(uid, accessToken, false, "now-playing");
     const playing = await sp.currentlyPlaying();

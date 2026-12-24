@@ -119,11 +119,15 @@ export function SearchIsland({
     // docked top, it can still pan to the input's previous bottom position (seen on the
     // iOS 26.5 Simulator, 2026-08-13) — which shoves the top of the page, pill included,
     // out of view. Repeatedly re-pinning scroll through the keyboard's rise window keeps
-    // the page anchored; the loop is ~700ms of no-op rAF calls, then gone.
+    // the page anchored; the loop is ~700ms of no-op rAF calls, then gone. Anchored where the
+    // page was at the tap, on every page (Rem's call Q6 A, Dec 23, 2026, 7912-3): pinning to
+    // the top jumped a scrolled Playlists grid back to its first row.
     if (window.matchMedia("(max-width: 639.98px)").matches) {
       const until = performance.now() + 700;
+      const x = window.scrollX;
+      const y = window.scrollY;
       const pin = () => {
-        window.scrollTo(0, 0);
+        window.scrollTo(x, y);
         if (performance.now() < until) requestAnimationFrame(pin);
       };
       requestAnimationFrame(pin);

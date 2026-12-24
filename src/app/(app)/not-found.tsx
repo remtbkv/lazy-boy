@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
-// What notFound() under (app) shows (a link to a deleted playlist, /usage for a non-admin): this
+// What notFound() under (app) shows (a link to a deleted playlist, /usage for a non-admin whose
+// cookie got past src/proxy.ts, which only a stale cookie of Rem's does; lane 72722's catch-all
+// for addresses that match no page was removed in lane 72729, so those get Next's 404): this
 // page inside the app's own layout and header. With no not-found.js anywhere, Next's built-in
 // "This page could not be found." replaced the whole app shell (lane 71787, finding 8). The copy
 // is pending Rem.

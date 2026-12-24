@@ -341,7 +341,7 @@ export function createTokenCore(store: TokenStore, opts: TokenCoreOptions = {}) 
   // has no row or the refresh token is dead. A transient refresh failure (rate limit, 5xx,
   // network) throws its RefreshError instead: the task getters read null as "log out and back
   // in", which a live grant must never hear (8024-4, lane 8054).
-  async function getValidAccessToken(uid: Uid): Promise<UserTokens | null> {
+  async function getValidAccessToken(uid: Uid, again = true): Promise<UserTokens | null> {
     const stored = await getStored(uid);
     if (!stored) return null;
     if (isFresh(stored)) return stored;
@@ -358,12 +358,19 @@ export function createTokenCore(store: TokenStore, opts: TokenCoreOptions = {}) 
         throw e;
       }
       // Against the token the failed call sent: a joined refresh may have sent another (70967-2).
-      await deadGrant(uid, e.attemptedRefreshToken ?? stored.refreshToken);
+      const attempted = e.attemptedRefreshToken ?? stored.refreshToken;
+      await deadGrant(uid, attempted);
       // The dead-grant step keeps a fresh row (a sign-in or another refresh landed meanwhile):
       // answer it, as the jwt callback does after its own check. Null only when the grant is
       // gone or stopped (70157-1).
       const after = await getStored(uid);
-      return after && isFresh(after) ? after : null;
+      if (after && isFresh(after)) return after;
+      // A kept row whose refresh token moved on but whose access token has expired (two refreshes
+      // raced): one more renewal with its own refresh token before answering signed out, as
+      // tokenForTick does (Rem's call Q18 A, Dec 23, 2026, 70277-3). Once: a second dead grant
+      // answers null.
+      if (again && after && after.refreshToken !== attempted) return getValidAccessToken(uid, false);
+      return null;
     }
   }
 

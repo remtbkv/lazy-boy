@@ -30,6 +30,13 @@ export function memoizedNowPlaying(uid: Uid, now: number): { playing: unknown } 
   return { playing: { ...c, progressMs: Math.min(c.durationMs, c.progressMs + (now - e.at)) } };
 }
 
+/** How long until the user's memoized answer lapses and the next request reads Spotify; 0 when
+ *  none is held (lane 72729: the route's `memoLeftMs`). */
+export function memoLeftMs(uid: Uid, now: number): number {
+  const e = memo.get(uid);
+  return e && now - e.at < e.ttl ? e.ttl - (now - e.at) : 0;
+}
+
 export function rememberNowPlaying(uid: Uid, now: number, playing: unknown): void {
   for (const [k, e] of memo) if (now - e.at >= e.ttl) memo.delete(k);
   const c = playingClock(playing);
