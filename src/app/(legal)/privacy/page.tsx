@@ -172,9 +172,10 @@ export default function PrivacyPage() {
         A linked friend sees the songs in every playlist you own that is public on Spotify (each
         song&apos;s title, artist, album and cover-art link), with those playlists&apos; names and
         song counts; never your Liked Songs, your private playlists, or playlists you only follow or
-        collaborate on. A playlist you make private stops being shown after Lazy Boy&apos;s next
-        complete scan of your library: when no scan of your library has finished in the last 6
-        hours, your friends are shown none of your playlists. They can compare
+        collaborate on. A playlist you make private stops being shown once Lazy Boy next reads your
+        list of playlists, which each scan of your library does first: when no scan of your
+        library has ended without an error in the last 6 hours (one cut short to finish later
+        counts), your friends are shown none of your playlists. They can compare
         these with their own and save the
         songs either of you has, or both have, as a playlist on their own Spotify account; that
         playlist is theirs, and stays on their account after you unlink or leave. They can add

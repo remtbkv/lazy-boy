@@ -96,7 +96,20 @@ only while the friend's `library_synced_at` meta value is under FRIEND_SCAN_MAX_
 library.ts writes that stamp only when a scan reaches the end; `playlists_synced_at` would not do,
 because storePlaylists writes it at the start of every scan, one later cut short or stopped by a 429
 included. The list a complete scan stored was read at that scan's start, so a playlist made private
-just before can show for 6 hours plus that scan's length. Past the bound it answers "<name>'s playlists
+just before can show for 6 hours plus that scan's length.
+[Lane 72716: a user whose every scan is cut short (an owned playlist too long to read inside one
+tick, which is read again from its first page each time, or a Liked fill of thousands) never got
+`library_synced_at`, so their friends were refused until they opened the app. library.ts now also
+writes `library_listed_at` at the end of every scan that did not throw, complete or cut short at
+its deadline, a lost lease or an unfinished Liked read: the time just before that scan read the
+playlist list it stored. Every such scan stored the list, each playlist's public flag with it,
+before it stopped, so the flags a friend is shown are no older than that stamp. cross.ts serves
+while the later of the two stamps (db.ts getFriendScanAt, one meta read) is under 6 hours old. A
+scan that threw (a 429 or a 401 from Spotify, a store failure) writes neither, so it does not count,
+even when it stored the list before it threw. For a cut scan the bound counts from its list read,
+so the "plus that scan's length" above applies only to a complete one. The songs of a playlist a
+cut scan did not reach are those an earlier scan stored; which playlists are shown is the list's,
+and /privacy says "ended without an error" in place of "finished".] Past the bound it answers "<name>'s playlists
 aren't available right now.", which says nothing about when the friend was last active.
 The bound comes from the rescan intervals: every 30 minutes for an active user, every 150 for an
 idle one (tick.ts RESCAN_ACTIVE_MS, RESCAN_IDLE_MS), economy's floor 120 (budget/modes.ts); 6 hours

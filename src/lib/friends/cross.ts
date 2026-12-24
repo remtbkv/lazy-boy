@@ -30,7 +30,9 @@ export const NOT_LINKED = "You're not linked with this person.";
 export const READ_FAILED = "Couldn't read your friend's playlists. Try again in a moment.";
 /** How old a friend's last complete library scan may be before nothing of theirs is served
  *  (library_synced_at, which library.ts stamps only when a scan reaches the end; a scan cut short or
- *  stopped by an error has stored the playlist list but leaves it): a playlist they made private
+ *  stopped by an error has stored the playlist list but leaves it; since lane 72716 also
+ *  library_listed_at, the list-read time of the last scan that ended without an error, cut short
+ *  included, read together by getFriendScanAt; a scan that threw stamps neither): a playlist they made private
  *  shows until a scan stores the new flag, and the tick skips the rescan for a dormant
  *  user (no sign-in for 30 days) and in freeze. The scheduled rescan comes every 30 minutes for an
  *  active user and every 150 for an idle one (tick.ts RESCAN_ACTIVE_MS, RESCAN_IDLE_MS; economy's
@@ -40,7 +42,7 @@ export const FRIEND_SCAN_MAX_AGE_MS = 6 * 3_600_000;
 // Neutral on purpose: it says nothing about when the friend last used Lazy Boy or Spotify.
 const notAvailable = (name: string) => `${name}'s playlists aren't available right now.`;
 const scanFresh = async (store: UserStore) => {
-  const v = await store.getLibrarySyncedAt();
+  const v = await store.getFriendScanAt();
   const at = v === null ? NaN : Date.parse(v);
   return Number.isFinite(at) && Date.now() - at <= FRIEND_SCAN_MAX_AGE_MS;
 };

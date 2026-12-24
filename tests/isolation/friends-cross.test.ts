@@ -362,7 +362,7 @@ describe("a linked pair (the positive control)", () => {
     }
   });
 
-  it("a scan cut short or stopped by a 429 refreshes nothing; only a scan that finishes serves again", async () => {
+  it("a scan stopped by a 429 refreshes nothing; one cut short at its deadline serves again, for 6 hours from its list read (lane 72716)", async () => {
     const b = forUserAt(B, DB(B));
     const listed = (await b.getStoredPlaylists()).map((p) => ({ ...p, public: p.isPublic, snapshot: "moved" }));
     const scan = (read: () => Promise<Track[]>) =>
@@ -383,13 +383,8 @@ describe("a linked pair (the positive control)", () => {
     vi.setSystemTime(later);
     try {
       const stale = { ok: false, error: "name-of-b's playlists aren't available right now." };
-      // Both scans store the playlist list first (playlists_synced_at moves), then stop.
-      expect(
-        await scan(async () => {
-          throw new DeadlineError("playlist tracks");
-        }),
-      ).toBe(false);
-      expect(await friendPlaylists(A, B)).toEqual(stale);
+      const synced = await b.getLibrarySyncedAt();
+      // A scan that threw (a 429 after the list was stored) counts for nothing.
       await expect(
         scan(async () => {
           throw new SpotifyError(429, '{"error":{"status":429,"message":"API rate limit exceeded"}}');
@@ -397,7 +392,22 @@ describe("a linked pair (the positive control)", () => {
       ).rejects.toThrow();
       expect(await friendPlaylists(A, B)).toEqual(stale);
       expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(stale);
-      vi.setSystemTime(later + FRIEND_STALE_RECHECK_MS + 1_000); // past the stale recheck (lane 72716)
+      // A scan cut at its deadline (a playlist too long for one tick) stored the list, public flags
+      // included: it serves, without stamping the scan complete.
+      const cutAt = later + FRIEND_STALE_RECHECK_MS + 1_000; // past the stale recheck (item 2)
+      vi.setSystemTime(cutAt);
+      expect(
+        await scan(async () => {
+          throw new DeadlineError("playlist tracks");
+        }),
+      ).toBe(false);
+      expect(await b.getLibrarySyncedAt()).toBe(synced);
+      expect(await friendPlaylists(A, B)).toMatchObject({ ok: true });
+      expect(await compareWithFriend(A, B, { kind: "library" })).toMatchObject({ ok: true });
+      // The bound counts from that scan's list read: six hours and a minute on, nothing is served.
+      vi.setSystemTime(cutAt + FRIEND_SCAN_MAX_AGE_MS + 60_000);
+      expect(await friendPlaylists(A, B)).toEqual(stale);
+      vi.setSystemTime(cutAt + FRIEND_SCAN_MAX_AGE_MS + 60_000 + FRIEND_STALE_RECHECK_MS + 1_000);
       expect(await scan(async () => [SHARED])).toBe(true);
       expect(await friendPlaylists(A, B)).toMatchObject({ ok: true });
     } finally {

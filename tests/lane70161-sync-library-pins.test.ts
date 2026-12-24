@@ -71,6 +71,7 @@ function harness(opts: {
     setLibrarySyncedAt: async () => {
       calls.stamped++;
     },
+    setLibraryListedAt: async () => {},
   } as unknown as FakeStore;
   return { sp, store, calls };
 }

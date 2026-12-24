@@ -4109,6 +4109,24 @@ async function getLibrarySyncedAt(u: UserDb): Promise<string | null> {
 async function setLibrarySyncedAt(u: UserDb): Promise<void> {
   await setMeta(u, "library_synced_at", new Date().toISOString());
 }
+// `library_listed_at` (lane 72716): when the last scan that ended without an error, reaching the
+// end or cut short at its deadline, began reading the playlist list it stored. Every such scan
+// stored the list, each playlist's public flag with it, before it was cut, so a friend's view of
+// the flags is no older than this; library.ts writes it. A scan that threw writes none.
+async function setLibraryListedAt(u: UserDb, at: string): Promise<void> {
+  await setMeta(u, "library_listed_at", at);
+}
+/** What a friend's view of this library counts its age from (friends/cross.ts): the later of the
+ *  last complete scan's end and the last unfailed scan's list read; null when neither is stored.
+ *  Both are toISOString() values, so the larger string is the later time. One meta read. */
+async function getFriendScanAt(u: UserDb): Promise<string | null> {
+  const client = await u.client();
+  const res = await client.execute(
+    "SELECT max(value) AS v FROM meta WHERE key IN ('library_synced_at', 'library_listed_at')",
+  );
+  const v = res.rows[0]?.v;
+  return v == null ? null : String(v);
+}
 
 // The library scan's lease (multi-user PLAN §7.7, lane 71812, 71740 A6): `<epoch ms>:<holder>` in
 // `library_scan_attempt_at`. The client's kick and the cron's rescan each take it before a scan and
@@ -5456,6 +5474,7 @@ const USER_FNS = {
   getLibraryIndex,
   getLibraryIndexVersion,
   getLibrarySyncedAt,
+  getFriendScanAt,
   getLibraryTracks,
   getLikedFill,
   getLikedSignals,
@@ -5496,6 +5515,7 @@ const USER_FNS = {
   setContextsFullCheckAt,
   setHealthMark,
   setLibrarySyncedAt,
+  setLibraryListedAt,
   setSpotifyTokens,
   setUserTz,
   setUserTzOffset,

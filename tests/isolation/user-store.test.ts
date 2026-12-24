@@ -67,6 +67,7 @@ const FIXTURES: Record<string, Fixture> = {
   getLibraryIndex: { kind: "marker", call: async (s) => s.getLibraryIndex(await s.getLibraryIndexVersion()) },
   getLibraryIndexVersion: { kind: "read", call: (s) => s.getLibraryIndexVersion() },
   getLibrarySyncedAt: { kind: "read", call: (s) => s.getLibrarySyncedAt() },
+  getFriendScanAt: { kind: "read", call: (s) => s.getFriendScanAt() },
   getLibraryTracks: { kind: "marker", call: (s) => s.getLibraryTracks() },
   getLikedFill: { kind: "read", call: (s) => s.getLikedFill() },
   getLikedSignals: { kind: "read", call: (s) => s.getLikedSignals() },
@@ -113,6 +114,7 @@ const FIXTURES: Record<string, Fixture> = {
   setHealthMark: { kind: "write", call: (s) => s.setHealthMark("quota_pace", "1") },
 
   setLibrarySyncedAt: { kind: "write", call: (s) => s.setLibrarySyncedAt() },
+  setLibraryListedAt: { kind: "write", call: (s) => s.setLibraryListedAt("2026-12-23T00:00:00.000Z") },
   setSpotifyTokens: { kind: "write", call: (s, t) => s.setSpotifyTokens({ accessToken: `${t}-only-at2`, refreshToken: `${t}-only-rt2`, expiresAt: 1 }) },
   setUserTz: { kind: "write", call: (s) => s.setUserTz("America/Chicago") },
   setUserTzOffset: { kind: "write", call: (s) => s.setUserTzOffset(-300) },

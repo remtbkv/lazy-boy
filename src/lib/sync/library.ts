@@ -72,6 +72,8 @@ export async function syncLibrary(
   const late = () => opts.deadline !== undefined && Date.now() >= opts.deadline;
   const held = async () => !opts.renew || (await opts.renew());
   const known = opts.meId ?? (await store.getMeId());
+  // Before the list is read: the time a friend's view of its public flags counts from (below).
+  const listedAt = new Date().toISOString();
   const [meId, playlists] = await Promise.all([
     known ? Promise.resolve(known) : sp.me().then((m) => m.id),
     sp.myPlaylistsAll(),
@@ -186,6 +188,12 @@ export async function syncLibrary(
   }
 
   if (!cut) await store.setLibrarySyncedAt();
+  // Lane 72716: a scan cut at its deadline, a lost lease or an unfinished Liked read still stored
+  // the playlist list, public flags included, and what it finished; only a scan that threw (a 429,
+  // a 401, a store failure) stops before here. Friends are served while this or the stamp above is
+  // under 6 hours old (friends/cross.ts), so a user whose every scan is cut (a playlist too long
+  // to read in one tick, a Liked fill of thousands) stays readable by their friends.
+  await store.setLibraryListedAt(listedAt);
   return !cut;
 }
 
