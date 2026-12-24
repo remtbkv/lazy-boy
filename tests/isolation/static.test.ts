@@ -408,6 +408,7 @@ describe("S4: module-scope state is on a reviewed list", () => {
   const REVIEWED: Record<string, string> = {
     "src/lib/user-cache.ts: names": "wrapper names, process-wide on purpose: no user data",
     "src/lib/app-db.ts: g": "the one app-database client, keyed by its URL: global by meaning, holds no user data",
+    "src/lib/copy/marker.ts: wrap": "the wording editor's label hook (lane 72762): set only by /dev/wording's own frames in the browser, null everywhere else; holds a function, no user data",
     "src/lib/token-keys.ts: verdict": "the key check's verdict for the configured keys and database: per deployment, no user data",
     "src/lib/auth.ts: identityOfToken":
       "WeakMap keyed by the one JWT object an auth() call decoded: its own jwt callback's identity read, for its own session callback; dropped with the object (lane 71786 F3)",

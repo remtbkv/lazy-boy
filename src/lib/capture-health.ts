@@ -3,6 +3,7 @@
 // for weeks. This is the rule behind the Home banner, the /usage card and the hourly health
 // check's owner-capture condition; capture-read.ts feeds it from the user's sync_state row.
 // Pure, so it is known-answer tested and safe in client code.
+import { home } from "@/lib/copy/home";
 
 /** Every successful cron step stamps `sync_state.last_ok_at`, and a healthy user's step runs
  *  every 2 minutes (multi-user PLAN §7.2), so 30 minutes without one means capture stopped
@@ -45,9 +46,9 @@ export function captureHealth(now: number, i: CaptureInputs): CaptureHealth {
 
 /** What a friend's Home says before their first successful step, for 30 minutes after they join:
  *  a new store, not a fault (lane 71740 A1; pending Rem, 71740 For Rem 1; the window, 71756 F4). */
-export const NEW_STORE_LINE = "Lazy Boy starts with your last 50 plays and records from here.";
+export const NEW_STORE_LINE = home("HM38");
 /** A friend's capture line: the Zenbook pinger is Rem's to check, not theirs (71740 A1, B4). */
-export const FRIEND_PAUSED_LINE = "History capture paused. Tell Rem if this stays.";
+export const FRIEND_PAUSED_LINE = home("HM39");
 
 /** Whether the line is the new-store note rather than a warning (the notice shows it muted). */
 export function isNewStoreNote(h: CaptureHealth, admin: boolean): boolean {
@@ -58,17 +59,15 @@ export function isNewStoreNote(h: CaptureHealth, admin: boolean): boolean {
  *  check the pinger; a friend is told the store is new, or to tell Rem. */
 export function captureHealthMessage(h: CaptureHealth, admin: boolean): string {
   if (h.ok) return "";
-  if (!admin && h.reason === "stale") return h.staleForMs === null ? NEW_STORE_LINE : FRIEND_PAUSED_LINE;
+  if (!admin && h.reason === "stale") return h.staleForMs === null ? home("HM38") : home("HM39");
   const min = h.staleForMs === null ? null : Math.floor(h.staleForMs / 60_000);
+  const signedOut = h.reason === "signed out";
+  if (min === null) return home(signedOut ? "HM40" : "HM42");
   const age =
-    min === null
-      ? ""
-      : min < 60
-        ? ` ${min} min ago`
-        : min < 48 * 60
-          ? ` ${Math.floor(min / 60)} h ago`
-          : ` ${Math.floor(min / (24 * 60))} days ago`;
-  return h.reason === "signed out"
-    ? `History capture stopped${age} — Spotify is signed out. Sign in again.`
-    : `History capture stopped${age} — check the Zenbook pinger.`;
+    min < 60
+      ? home("HM33", { n: min })
+      : min < 48 * 60
+        ? home("HM34", { n: Math.floor(min / 60) })
+        : home("HM36", { n: Math.floor(min / (24 * 60)) });
+  return home(signedOut ? "HM41" : "HM43", { age });
 }

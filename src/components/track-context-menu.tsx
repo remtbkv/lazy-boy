@@ -17,6 +17,8 @@ import { playThenShow } from "@/lib/np-change";
 import { spotifyTrackUrl } from "@/lib/spotify-brand";
 import { queueForFriendAction } from "@/app/(app)/friends/actions";
 import { QueueForFriend } from "@/components/queue-for-friend";
+import { errors } from "@/lib/copy/errors";
+import { shell } from "@/lib/copy/shell";
 
 // "Play from <playlist>" lists at most this many before it stops being a menu.
 const PLAY_FROM_MAX = 3;
@@ -113,7 +115,7 @@ export function TrackContextMenu({
         toast.success(okMessage);
         onOk?.();
       } else {
-        toast.error(r.error ?? "Something went wrong", okMessage);
+        toast.error(r.error ?? errors("ER18"), okMessage);
       }
     });
   }
@@ -122,8 +124,8 @@ export function TrackContextMenu({
     const url = `https://open.spotify.com/track/${track.id}`;
     navigator.clipboard
       .writeText(url)
-      .then(() => toast.success("Link copied"))
-      .catch(() => toast.error("Couldn't copy link"));
+      .then(() => toast.success(shell("SH40")))
+      .catch(() => toast.error(shell("SH41")));
     onClose();
   }
 
@@ -182,27 +184,27 @@ export function TrackContextMenu({
       {withPlay ? (
         <Item
           icon={<Play className="size-4" />}
-          label="Play now"
+          label={shell("SH21")}
           disabled={pending}
-          onClick={() => run(playAndShow(() => playTrackAction(track.uri)), `Playing ${track.title}`, `Starting ${track.title}…`)}
+          onClick={() => run(playAndShow(() => playTrackAction(track.uri)), shell("SH22", { title: track.title }), shell("SH23", { title: track.title }))}
         />
       ) : null}
       {(playFrom ?? []).slice(0, PLAY_FROM_MAX).map((p) => (
         <Item
           key={p.id}
           icon={<ListMusic className="size-4" />}
-          label={`Play from ${p.name}`}
+          label={shell("SH24", { name: p.name })}
           disabled={pending}
           onClick={() =>
-            run(playAndShow(() => playFromPlaylistAction(p.id, p.uri ?? track.uri)), `Playing from ${p.name}`, `Starting ${p.name}…`)
+            run(playAndShow(() => playFromPlaylistAction(p.id, p.uri ?? track.uri)), shell("SH25", { name: p.name }), shell("SH26", { name: p.name }))
           }
         />
       ))}
       <Item
         icon={<ListPlus className="size-4" />}
-        label="Add to queue"
+        label={shell("SH27")}
         disabled={pending}
-        onClick={() => run(() => addToQueueAction(track.uri), "Added to queue", "Adding to queue…")}
+        onClick={() => run(() => addToQueueAction(track.uri), shell("SH28"), shell("SH29"))}
       />
       {/* Friends (docs/FRIENDS.md §6): one item per linked friend. */}
       <QueueForFriend>
@@ -210,37 +212,37 @@ export function TrackContextMenu({
           <Item
             key={f.uid}
             icon={<Send className="size-4" />}
-            label={`Queue for ${f.name}`}
+            label={shell("SH30", { name: f.name })}
             disabled={pending}
-            onClick={() => run(() => queueForFriendAction(f.uid, { uri: track.uri, title: track.title, artist: track.artist }), `Sent to ${f.name}`, "Sending…")}
+            onClick={() => run(() => queueForFriendAction(f.uid, { uri: track.uri, title: track.title, artist: track.artist }), shell("SH31", { name: f.name }), shell("SH32"))}
           />
         )}
       </QueueForFriend>
       {playOnly ? null : (
         <Item
           icon={<CirclePlus className="size-4" />}
-          label="Save to Liked Songs"
+          label={shell("SH33")}
           disabled={pending}
           // Spotify's own wording for a like (Design guidelines, "Liking a song"; 71779 C2).
-          onClick={() => run(() => saveToLikedAction(track.id), "Added to Liked Songs", "Saving to Liked Songs…")}
+          onClick={() => run(() => saveToLikedAction(track.id), shell("SH34"), shell("SH35"))}
         />
       )}
       {removeFrom ? (
         <Item
         icon={<CircleMinus className="size-4" />}
-        label="Remove from playlist"
+        label={shell("SH36")}
         disabled={pending}
         onClick={() =>
           run(
             () => removeFromPlaylistAction(removeFrom.playlistId, track.uri, removeFrom.position, removeFrom.copies),
-            "Removed from playlist",
-            "Removing from playlist…",
+            shell("SH37"),
+            shell("SH38"),
             () => onRemoved?.(),
           )
         }
         />
       ) : null}
-      {playOnly ? null : <Item icon={<ShareIcon />} label="Share" onClick={share} />}
+      {playOnly ? null : <Item icon={<ShareIcon />} label={shell("SH39")} onClick={share} />}
       {/* On every menu, playOnly included: each song reaches Spotify from its menu (COMMON.md §3;
           finding 70992-1 on main, e683d0b5; 71779 C2 on this line). Every Track has a Spotify id
           (normTrack drops local files and episodes). */}
@@ -255,7 +257,7 @@ export function TrackContextMenu({
         <span className="text-muted-foreground">
           <ExternalLink className="size-4" />
         </span>
-        Listen on Spotify
+        {shell("SH20")}
       </a>
     </div>
   );

@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { ClearUserStorage } from "@/components/clear-user-storage";
 import { auth } from "@/lib/auth";
+import { account } from "@/lib/copy/account";
+import { rich } from "@/lib/copy/rich";
 import { gateFromSession } from "@/lib/session-gate";
 
 // The page after Disconnect (PLAN.md §12.3 step 6): the app cannot revoke a Spotify grant, so the
@@ -12,15 +14,17 @@ export default async function DisconnectedPage() {
     <main className="flex flex-1 items-center justify-center px-9 py-6 sm:p-6">
       <ClearUserStorage />
       <div className="w-full max-w-sm space-y-4 text-center text-sm">
-        <h1 className="text-2xl font-semibold tracking-tight">Disconnected</h1>
-        <p>Your Lazy Boy account is closed and your Spotify is no longer being accessed.</p>
-        <p>Everything it stored is removed in about five days.</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{account("AC26")}</h1>
+        <p>{account("AC27")}</p>
+        <p>{account("AC28")}</p>
         <p>
-          If you want to, navigate to{" "}
-          <a href="https://www.spotify.com/account/apps/" className="underline underline-offset-4">
-            spotify.com/account/apps
-          </a>{" "}
-          to remove app access for good.
+          {rich(account, "AC29", {
+            link: (
+              <a href="https://www.spotify.com/account/apps/" className="underline underline-offset-4">
+                spotify.com/account/apps
+              </a>
+            ),
+          })}
         </p>
       </div>
     </main>

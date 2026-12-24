@@ -13,6 +13,8 @@ import {
 } from "@/app/(app)/actions";
 import { PlaylistsSync } from "@/components/playlists-sync";
 import { writeCleanActive } from "@/lib/clean-progress";
+import { compare } from "@/lib/copy/compare";
+import { home } from "@/lib/copy/home";
 import { exitDone, originFrom, pointOf, type Point } from "@/lib/dock-motion";
 import { useUid } from "@/components/user-context";
 import { useNowPlaying } from "@/components/now-playing-context";
@@ -32,32 +34,28 @@ type ActionKey = "resume" | "clean" | "queue" | "merge" | "subtract";
  *  rest are still queued on the device (finding 71785-1; wording pending Rem). */
 export function queueSavedText(r: { name: string; count: number; partial?: true }): string {
   return r.partial
-    ? `Saved the first ${countText(r.count)} songs to “${r.name}”. The rest are still in your queue.`
-    : `Saved to “${r.name}”`;
+    ? home("HM23", { count: countText(r.count), name: r.name })
+    : home("HM22", { name: r.name });
 }
 
 // How each action picks playlists:
 //   single  — exactly one (Resume, Clean)
 //   ordered — several, and the CLICK ORDER matters (Merge) → numbered badges
 //   subtract — two ordered groups (base + subtract), switched by a mode toggle
-const ACTIONS: {
+// `label` and `blurb` are labels in lib/copy/home.ts.
+const ACTIONS = [
+  { key: "resume", label: "HM1", icon: Play, select: "single", blurb: "HM2" },
+  { key: "clean", label: "HM3", icon: Eraser, select: "single", blurb: "HM4" },
+  { key: "queue", label: "HM5", icon: ListPlus, select: null, blurb: "HM6" },
+  { key: "merge", label: "HM7", icon: GitMerge, select: "ordered", blurb: "HM8" },
+  { key: "subtract", label: "HM9", icon: Diff, select: "subtract", blurb: "HM10" },
+] as const satisfies readonly {
   key: ActionKey;
-  label: string;
+  label: keyof typeof home.entries;
   icon: typeof Play;
-  blurb: string;
+  blurb: keyof typeof home.entries;
   select: "single" | "ordered" | "subtract" | null;
-}[] = [
-  { key: "resume", label: "Resume", icon: Play, select: "single",
-    blurb: "Pick a playlist and it starts from the song right after the last one you played from it." },
-  { key: "clean", label: "Clean", icon: Eraser, select: "single",
-    blurb: "Strips out songs already in your library. The original stays put; a new “Cleaned” playlist holds the rest." },
-  { key: "queue", label: "Save queue", icon: ListPlus, select: null,
-    blurb: "Logs your current queue into a new playlist, then drops you back where you were." },
-  { key: "merge", label: "Merge", icon: GitMerge, select: "ordered",
-    blurb: "Combines the playlists you pick into one, kept in the order you pick them." },
-  { key: "subtract", label: "Subtract", icon: Diff, select: "subtract",
-    blurb: "Pick base playlist, then the one(s) to subtract from it. See which songs are unique vs. shared." },
-];
+}[];
 
 // The action dock. Desktop: a quiet row of text buttons — hover reveals the surface
 // (no standing chips). Mobile: a 3-wide grid of tiles sized for thumbs; tapping opens
@@ -140,7 +138,7 @@ export function ActionDock({
               className="flex h-[44px] shrink-0 snap-start items-center gap-1.5 rounded-full border border-border bg-card px-4 text-[13px] font-medium text-foreground/90 active:bg-accent"
             >
               <a.icon className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.9} />
-              {a.label}
+              {home(a.label)}
             </button>
           ))}
         </div>
@@ -157,7 +155,7 @@ export function ActionDock({
             className="flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground/90 hover:border-[color-mix(in_srgb,var(--border)_55%,var(--muted-foreground))] hover:bg-accent"
           >
             <a.icon className="size-4" strokeWidth={1.9} />
-            {a.label}
+            {home(a.label)}
           </button>
         ))}
       </div>
@@ -280,7 +278,7 @@ function QueuePopover({
   return (
     <>
       {/* Transparent outside-tap catcher — a toast-like bubble earns no dimmed scrim. */}
-      <button type="button" aria-label="Close" onClick={() => void leave()} className="fixed inset-0 z-50" />
+      <button type="button" aria-label={home("HM11")} onClick={() => void leave()} className="fixed inset-0 z-50" />
       <div
         ref={bubble}
         className={cn("dock-surface dock-pop fixed z-50 flex items-center gap-1 rounded-2xl border border-border bg-popover p-1.5 shadow-xl shadow-black/40", leaving && "dock-leaving")}
@@ -292,11 +290,11 @@ function QueuePopover({
           disabled={pending}
           className="h-[44px] rounded-xl bg-foreground px-4 text-[15px] font-semibold text-background transition-opacity duration-(--dock-dur) ease-(--dock-ease) disabled:opacity-50 sm:h-9 sm:text-sm"
         >
-          <Labels labels={["Save queue", "Saving…"]} show={pending ? 1 : 0} />
+          <Labels labels={[home("HM5"), home("HM12")]} show={pending ? 1 : 0} />
         </button>
         <button
           type="button"
-          aria-label="Close"
+          aria-label={home("HM11")}
           onClick={() => void leave()}
           className="flex size-[44px] shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground sm:size-9"
         >
@@ -414,7 +412,7 @@ function ActionSheet({
           ? picked.length >= 1 && others.length >= 1
           : true;
 
-  const nameOf = (id: string) => playlists.find((p) => p.id === id)?.name ?? "playlist";
+  const nameOf = (id: string) => playlists.find((p) => p.id === id)?.name ?? home("HM20");
 
   // The real Spotify flows. Merge names itself, and Clean reports progress through the
   // app-wide CleanProgressWatcher (see the layout) — so neither needs a step of its own.
@@ -438,7 +436,7 @@ function ActionSheet({
               refresh();
             },
           );
-          after = () => (r.ok ? toast.success(`Resuming “${name}”`) : toast.error(r.error));
+          after = () => (r.ok ? toast.success(home("HM21", { name })) : toast.error(r.error));
           break;
         }
         case "clean": {
@@ -453,10 +451,11 @@ function ActionSheet({
             if (r.taskId) writeCleanActive(uid, { taskId: r.taskId, playlistId: picked[0] }, from);
             toast.success(
               r.unique
-                ? `“${r.name}” — nothing to strip, every song is new${scanNote(r.scannedAt)}`
-                : `Cleaning “${r.name}” — ${countText(r.removed)} already-saved removed, ${countText(r.kept)} kept${
-                    r.deduped ? `, ${countText(r.deduped)} duplicate cop${r.deduped === 1 ? "y" : "ies"} collapsed` : ""
-                  }${leftOutNote(r.leftOut)}${scanNote(r.scannedAt)}`,
+                ? home("HM25", { name: r.name }) + scanNote(r.scannedAt)
+                : home("HM26", { name: r.name, removed: countText(r.removed), kept: countText(r.kept) }) +
+                    (r.deduped ? home(r.deduped === 1 ? "HM27" : "HM28", { n: countText(r.deduped) }) : "") +
+                    leftOutNote(r.leftOut) +
+                    scanNote(r.scannedAt),
             );
           };
           break;
@@ -469,7 +468,7 @@ function ActionSheet({
         case "merge": {
           const r = await settleAction(mergeAction(picked)); // click order is the merge order
           after = () =>
-            r.ok ? toast.success(`Merged ${countText(r.count)} songs into “${r.name}”${leftOutNote(r.leftOut)}`) : toast.error(r.error);
+            r.ok ? toast.success(home("HM24", { count: countText(r.count), name: r.name }) + leftOutNote(r.leftOut)) : toast.error(r.error);
           break;
         }
         case "subtract": {
@@ -496,11 +495,11 @@ function ActionSheet({
 
   const saveDiff = () => {
     if (!preview) return;
-    const name = `${nameOf(picked[0])} minus ${others.map(nameOf).join(" + ")}`.slice(0, 100);
+    const name = compare("CP9", { base: nameOf(picked[0]), others: others.map(nameOf).join(" + ") }).slice(0, 100);
     start(async () => {
       const r = await settleAction(saveCompareDiffAction(name, preview.kept.map((t) => t.uri)));
       await requestClose();
-      if (r.ok) toast.success(`Saved ${countText(r.count)} songs to “${name}”`);
+      if (r.ok) toast.success(compare("CP10", { count: countText(r.count), name }));
       else toast.error(r.error);
     });
   };
@@ -510,7 +509,7 @@ function ActionSheet({
       <button
         ref={scrim}
         type="button"
-        aria-label="Close"
+        aria-label={home("HM11")}
         onClick={() => void requestClose()}
         className={cn("dock-scrim absolute inset-0 bg-black/55", leaving && "dock-leaving")}
       />
@@ -518,7 +517,7 @@ function ActionSheet({
         ref={sheet}
         role="dialog"
         aria-modal
-        aria-label={action.label}
+        aria-label={home(action.label)}
         tabIndex={-1}
         className={cn(
           "dock-surface relative flex outline-none max-h-[78dvh] w-full flex-col rounded-t-2xl border border-border bg-popover pb-[env(safe-area-inset-bottom)] sm:max-h-[70vh] sm:max-w-md sm:rounded-2xl",
@@ -537,12 +536,12 @@ function ActionSheet({
             style={hold ? { minHeight: hold.head } : undefined}
           >
             {preview
-              ? `${countText(preview.kept.length)} only in “${nameOf(picked[0])}” · ${countText(preview.overlap.length)} shared`
-              : action.blurb}
+              ? compare("CP6", { only: countText(preview.kept.length), name: nameOf(picked[0]), shared: countText(preview.overlap.length) })
+              : home(action.blurb)}
           </p>
           <button
             type="button"
-            aria-label="Close"
+            aria-label={home("HM11")}
             onClick={() => void requestClose()}
             className="-mr-2 -mt-1 flex size-[44px] shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground sm:mt-0.5 sm:size-8"
           >
@@ -555,8 +554,8 @@ function ActionSheet({
           <div className="mx-5 mt-3 flex items-center gap-0.5 self-start rounded-xl border border-border bg-card p-1">
             {(
               [
-                ["base", "Base", picked.length],
-                ["subtract", "Subtract", others.length],
+                ["base", compare("CP1"), picked.length],
+                ["subtract", compare("CP2"), others.length],
               ] as const
             ).map(([key, label, count]) => (
               <button
@@ -584,7 +583,7 @@ function ActionSheet({
           <div key="result" className="thin-scroll mt-4 min-h-0 flex-1 overflow-y-auto border-t border-border/60">
             {preview.kept.length === 0 ? (
               <p className="px-5 py-6 text-sm text-muted-foreground">
-                Every song is already in the playlists you subtracted.
+                {compare("CP7")}
               </p>
             ) : null}
             {preview.kept.map((t) => (
@@ -607,22 +606,22 @@ function ActionSheet({
                 click it may not have landed yet. */}
             {playlists.length === 0 && loadFailed ? (
               <p className="px-5 py-6 text-sm text-muted-foreground">
-                Couldn&rsquo;t load your playlists.{" "}
+                {home("HM15")}{" "}
                 <button
                   type="button"
                   onClick={onRetry}
                   className="font-medium text-foreground underline-offset-2 hover:underline"
                 >
-                  Retry
+                  {home("HM16")}
                 </button>
               </p>
             ) : playlists.length === 0 && libraryEmpty ? (
               // The scan ran and found none: "Loading" here never ended (lane 71787, finding 2).
-              <p className="px-5 py-6 text-sm text-muted-foreground">No playlists yet.</p>
+              <p className="px-5 py-6 text-sm text-muted-foreground">{home("HM17")}</p>
             ) : playlists.length === 0 ? (
               // As tall as the sheet can be, so the sheet opens at the height the list gives it: opened
               // before the list landed, it grew 374 px on a phone and its X moved (lane 72746).
-              <p className="min-h-[78dvh] px-5 py-6 text-sm text-muted-foreground">Loading your playlists…</p>
+              <p className="min-h-[78dvh] px-5 py-6 text-sm text-muted-foreground">{home("HM18")}</p>
             ) : null}
             {playlists.map((p) => {
               const sel = action.select!; // narrowed by the outer conditional
@@ -651,7 +650,7 @@ function ActionSheet({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[16px] font-medium sm:text-sm">{p.name}</span>
                     <span className="block text-[13px] tabular-nums text-muted-foreground sm:text-xs">
-                      {p.trackCount} songs
+                      {home("HM19", { n: p.trackCount })}
                     </span>
                   </span>
                   <SelectionBadge action={sel} baseIdx={baseIdx} otherIdx={otherIdx} />
@@ -677,7 +676,7 @@ function ActionSheet({
               disabled={pending}
               className="text-[15px] font-medium text-muted-foreground hover:text-foreground sm:text-sm"
             >
-              Clear
+              {home("HM14")}
             </button>
           ) : (
             <span />
@@ -690,10 +689,10 @@ function ActionSheet({
           >
             <Labels
               labels={[
-                preview ? `Save ${countText(preview.kept.length)} songs` : action.label,
-                "Working…",
+                preview ? compare("CP8", { n: countText(preview.kept.length) }) : home(action.label),
+                home("HM13"),
                 // Subtract's button turns into "Save N songs"; sized for that from the start.
-                ...(action.key === "subtract" ? ["Save 0000 songs"] : []),
+                ...(action.key === "subtract" ? [compare("CP8", { n: "0000" })] : []),
               ]}
               show={pending ? 1 : 0}
             />
@@ -735,7 +734,7 @@ function SelectionBadge({
   const n = (isBase ? baseIdx : otherIdx) + 1;
   // Subtract's B and S badges name their group for a screen reader: the row's aria-pressed says
   // only on or off, the same for both (lane 71787, finding 10).
-  const spoken = action === "subtract" ? (isBase ? "Base" : `Subtract ${n}`) : undefined;
+  const spoken = action === "subtract" ? (isBase ? compare("CP1") : compare("CP5", { n })) : undefined;
   return (
     <span
       role={spoken ? "img" : undefined}
@@ -747,7 +746,7 @@ function SelectionBadge({
           : "border border-[var(--muted-foreground)] text-foreground",
       )}
     >
-      {action === "subtract" ? (isBase ? "B" : `S${n}`) : n}
+      {action === "subtract" ? (isBase ? compare("CP3") : compare("CP4", { n })) : n}
     </span>
   );
 }

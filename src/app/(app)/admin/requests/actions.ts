@@ -4,6 +4,7 @@
 // request. The admin's only: requireActionUser first, then the admin flag, before any read.
 import { revalidatePath } from "next/cache";
 import { decideRequest, isAdminDecision, mintJoinLink } from "@/lib/admin-requests";
+import { admin } from "@/lib/copy/admin";
 import { requireActionUser } from "@/lib/require-user";
 
 const ID_RE = /^[a-z2-7]{12}$/;
@@ -13,18 +14,18 @@ export type DecideResult = { ok: true; state: string } | { ok: false; error: str
 export async function decideRequestAction(id: unknown, decision: unknown): Promise<DecideResult> {
   const gate = await requireActionUser();
   if ("ok" in gate) return gate;
-  if (!gate.admin) return { ok: false, error: "Not found" };
-  if (typeof id !== "string" || !ID_RE.test(id) || !isAdminDecision(decision)) return { ok: false, error: "Not a request" };
+  if (!gate.admin) return { ok: false, error: admin("AD12") };
+  if (typeof id !== "string" || !ID_RE.test(id) || !isAdminDecision(decision)) return { ok: false, error: admin("AD13") };
   try {
     const m = await decideRequest(id, decision, Date.now());
     revalidatePath("/admin/requests");
     if (m.kind === "moved" || m.kind === "repeat") return { ok: true, state: m.state };
-    if (m.kind === "missing") return { ok: false, error: "That request is gone." };
-    if (m.kind === "full") return { ok: false, error: "Every place is taken." };
-    return { ok: false, error: `Not from ${m.state}.` };
+    if (m.kind === "missing") return { ok: false, error: admin("AD14") };
+    if (m.kind === "full") return { ok: false, error: admin("AD15") };
+    return { ok: false, error: admin("AD16", { state: m.state }) };
   } catch (e) {
     console.error(`[admin] ${decision} on ${id} failed: ${String(e)}`);
-    return { ok: false, error: "That didn't go through. Try again.", retry: true };
+    return { ok: false, error: admin("AD17"), retry: true };
   }
 }
 
@@ -33,13 +34,13 @@ export async function decideRequestAction(id: unknown, decision: unknown): Promi
 export async function joinLinkAction(id: unknown): Promise<{ ok: true; path: string } | { ok: false; error: string; retry?: true }> {
   const gate = await requireActionUser();
   if ("ok" in gate) return gate;
-  if (!gate.admin) return { ok: false, error: "Not found" };
-  if (typeof id !== "string" || !ID_RE.test(id)) return { ok: false, error: "Not a request" };
+  if (!gate.admin) return { ok: false, error: admin("AD12") };
+  if (typeof id !== "string" || !ID_RE.test(id)) return { ok: false, error: admin("AD13") };
   try {
     const path = await mintJoinLink(id, Date.now());
-    return path ? { ok: true, path } : { ok: false, error: "Only an approved request that has not signed in gets a link." };
+    return path ? { ok: true, path } : { ok: false, error: admin("AD18") };
   } catch (e) {
     console.error(`[admin] link for ${id} failed: ${String(e)}`);
-    return { ok: false, error: "That didn't go through. Try again.", retry: true };
+    return { ok: false, error: admin("AD17"), retry: true };
   }
 }

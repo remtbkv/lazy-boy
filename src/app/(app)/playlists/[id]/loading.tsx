@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import { TracksSkeleton } from "@/components/tracks-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
+import { playlist } from "@/lib/copy/playlist";
 
 // Shown the instant a playlist link is clicked, so navigation feels immediate instead of
 // frozen while the server renders from the cache. Mirrors the detail page's layout (back
@@ -11,7 +12,7 @@ export default function Loading() {
       <div className="space-y-6">
         <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground">
           <ArrowLeft className="size-4" />
-          All playlists
+          {playlist("PD1")}
         </span>
 
         <div className="flex flex-col gap-6 sm:flex-row sm:items-end">

@@ -8,12 +8,14 @@
 //     nothing ever deletes Rem's data).
 import "server-only";
 import { decideDeadGrantAtLogOut, endSessionsAndCapture } from "@/lib/app-db";
+import { account } from "@/lib/copy/account";
+import { DISCONNECT_WORD } from "@/lib/disconnect-word";
 import { forUser } from "@/lib/db";
 import type { DeletionOutcome } from "@/lib/deletion";
 import { deleteAccount } from "@/lib/deletion-runtime";
 import type { Gate, GateResult } from "@/lib/session-gate";
 
-export const DISCONNECT_WORD = "disconnect";
+export { DISCONNECT_WORD };
 export const FRESH_SIGN_IN_S = 10 * 60;
 
 export async function logOutEverywhere(gate: Gate): Promise<void> {
@@ -57,8 +59,8 @@ export function disconnectRefusal(
  *  in and may try again (the job's `deletion-stalled` event reaches Rem through the health check).
  *  Null once the job has started, when the page after it may say the account is closed. */
 export function disconnectError(o: DeletionOutcome): string | null {
-  if (o.kind === "refused") return "Couldn't disconnect this account. Ask Rem.";
-  if (o.kind === "pending" && o.step === "check") return "Couldn't disconnect just now, and nothing was changed. Try again in a few minutes.";
+  if (o.kind === "refused") return account("AC24");
+  if (o.kind === "pending" && o.step === "check") return account("AC25");
   return null;
 }
 

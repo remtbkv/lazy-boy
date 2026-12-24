@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { normalizePage } from "@/lib/metrics-client";
+import { errors } from "@/lib/copy/errors";
 
 // The (app) error boundary. Three jobs beyond showing the message:
 //   • REPORT: production RSC errors reach the browser as a generic line plus a digest —
@@ -22,7 +23,7 @@ export default function AppError({
 }: {
   error: Error & { digest?: string };
 }) {
-  const isAuthError = /not authenticated/i.test(error.message);
+  const isAuthError = /not authenticated/i.test(error.message) || error.message === errors("ER16");
   const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
@@ -59,8 +60,8 @@ export default function AppError({
     return (
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-20 sm:pt-6">
         <div className="mx-auto max-w-md space-y-2 py-16 text-center">
-          <h2 className="text-xl font-semibold">Reloading…</h2>
-          <p className="text-sm text-muted-foreground">One moment.</p>
+          <h2 className="text-xl font-semibold">{errors("ER6")}</h2>
+          <p className="text-sm text-muted-foreground">{errors("ER7")}</p>
         </div>
       </main>
     );
@@ -69,7 +70,7 @@ export default function AppError({
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-20 sm:pt-6">
       <div className="mx-auto max-w-md space-y-4 py-16 text-center">
-        <h2 className="text-xl font-semibold">Something went wrong</h2>
+        <h2 className="text-xl font-semibold">{errors("ER1")}</h2>
         <p className="text-sm text-muted-foreground">
           {/* A digest means a server error, whose message production replaces with React's
             redacted sentence about "Server Components" (70155-9): show the app's own copy
@@ -77,9 +78,9 @@ export default function AppError({
             session.ts) and keep the digest line below. A client error has no digest and keeps
             its message. */}
           {isAuthError
-            ? "Your Spotify session expired. Please sign in again."
+            ? errors("ER3")
             : error.digest
-              ? "Couldn't load this page right now. Try again in a moment."
+              ? errors("ER2")
               : error.message}
         </p>
         {error.digest ? (
@@ -93,10 +94,10 @@ export default function AppError({
             onClick={() => window.location.reload()}
             className={buttonVariants({ variant: "outline" })}
           >
-            Try again
+            {errors("ER4")}
           </button>
           <Link href="/login" className={buttonVariants({ variant: "outline" })}>
-            Back to sign in
+            {errors("ER5")}
           </Link>
         </div>
       </div>

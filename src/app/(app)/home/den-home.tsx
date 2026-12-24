@@ -42,6 +42,7 @@ import { useNowPlaying } from "@/components/now-playing-context";
 import { useUid } from "@/components/user-context";
 import { userStorageName } from "@/lib/user-storage";
 import { ambientGapMs, onSyncReply, syncIntervalMs, trackChangeRefresh } from "@/lib/budget/sync-interval";
+import { home } from "@/lib/copy/home";
 import { usePhone, useSearchMode } from "../use-search-mode";
 import {
   allTimePlaysAction,
@@ -182,7 +183,8 @@ const isPending = (t: object): boolean => "pending" in t && t.pending === true;
 const NO_FALLBACK = { key: "", rows: [] as TrackStats[], failed: false };
 
 /** "12 songs" / "1 song". */
-const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+const songsText = (n: number) => home(n === 1 ? "HM77" : "HM78", { n: n.toLocaleString() });
+const playsText = (n: number) => home(n === 1 ? "HM79" : "HM80", { n: n.toLocaleString() });
 
 
 // The payload requests (fetchPayload: a 200 is not a payload this build can read, a body naming
@@ -535,7 +537,7 @@ export function DenHome({
       if (r.kind === "show") setTracks(r.rows);
       if (r.kind === "restore") {
         if (!keepScope) setSelected(r.selected);
-        toast.error("Couldn't load that day");
+        toast.error(home("HM63"));
       }
     };
     fetchDay(day)
@@ -1556,8 +1558,7 @@ export function DenHome({
             after the first sync's plays are on the strip. */}
         {allTime.plays === 0 && daily.length === 0 && (
           <p className="den-home-band shrink-0 text-[13px] sm:text-[0.8125rem] text-muted-foreground">
-            Welcome. Your last 50 plays are coming in now and your playlists take a minute or two. From here on,
-            everything you play on Spotify is recorded.
+            {home("HM50")}
           </p>
         )}
         <div className="shrink-0">
@@ -1609,10 +1610,10 @@ export function DenHome({
               {groups.length === 0 ? (
                 <p className="py-10 text-center text-sm text-muted-foreground">
                   {searchPending
-                    ? "Searching…"
+                    ? home("HM68")
                     : searchFailed
-                      ? "Couldn’t reach the server. Edit the search to try again."
-                      : `No ${mode === "songs" ? "songs" : "artists"} match “${query.trim()}”${scopeDay ? " that day" : ""}.`}
+                      ? home("HM69")
+                      : home(mode === "songs" ? (scopeDay ? "HM72" : "HM70") : scopeDay ? "HM73" : "HM71", { query: query.trim() })}
                 </p>
               ) : (
                 <>
@@ -1649,8 +1650,7 @@ export function DenHome({
                     // Never truncate silently: a capped list that says nothing reads as the whole
                     // answer. Typing one more character is the fix, and the count says so.
                     <p className="py-3 text-center text-xs text-muted-foreground/70">
-                      Showing the first {groups.length.toLocaleString()} of{" "}
-                      {total.toLocaleString()} matches.
+                      {home("HM74", { shown: groups.length.toLocaleString(), total: total.toLocaleString() })}
                     </p>
                   ) : null}
                 </>
@@ -1681,7 +1681,7 @@ export function DenHome({
           >
             {displayRows.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
-                Nothing yet. Play something on Spotify and it shows up here in a couple of minutes.
+                {home("HM51")}
               </p>
             ) : (
               // Fixed-layout table (like the live history table): column widths stay put
@@ -1722,18 +1722,18 @@ export function DenHome({
                         "the title thing has way too much spacing"). Phones are unchanged. */}
                     <tr className="border-b border-border/60 text-left text-[11px] sm:text-[0.6875rem] whitespace-nowrap uppercase tracking-wide text-muted-foreground/70">
                       <th className="py-2 pr-4 font-medium">
-                        <SortHead k="title" label="Song" sort={sort} dir={dir} onSort={sortBy} />
+                        <SortHead k="title" label={home("HM52")} sort={sort} dir={dir} onSort={sortBy} />
                         <span className="px-1.5 text-muted-foreground/40">·</span>
-                        <SortHead k="artist" label="Artist" sort={sort} dir={dir} onSort={sortBy} />
+                        <SortHead k="artist" label={home("HM53")} sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                       <th className="hidden w-56 py-2 pr-4 font-medium md:table-cell min-[118.75rem]:w-60">
-                        <SortHead k="album" label="Album" sort={sort} dir={dir} onSort={sortBy} />
+                        <SortHead k="album" label={home("HM54")} sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                       <th className="hidden w-16 py-2 pr-6 text-right font-medium sm:table-cell xl:w-[4.5rem] xl:pr-8">
-                        <SortHead k="length" label="Length" sort={sort} dir={dir} onSort={sortBy} />
+                        <SortHead k="length" label={home("HM55")} sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                       <th className="w-14 py-2 pr-6 text-right font-medium xl:w-16 xl:pr-8">
-                        <SortHead k="plays" label="Plays" sort={sort} dir={dir} onSort={sortBy} />
+                        <SortHead k="plays" label={home("HM56")} sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                       {/* "Last played" with its arrow is wider than the column: one line, reaching left into
                           the empty gutter beside Plays. The row's nowrap does not reach a th (globals.css
@@ -1741,14 +1741,14 @@ export function DenHome({
                       <th className="hidden w-24 whitespace-nowrap py-2 pr-6 text-right font-medium sm:table-cell xl:w-[6.5rem] xl:pr-8 [&>button]:-ml-6">
                         <SortHead
                           k="recent"
-                          label={selected === "all" ? "Last played" : "Played"}
+                          label={selected === "all" ? home("HM57") : home("HM58")}
                           sort={sort}
                           dir={dir}
                           onSort={sortBy}
                         />
                       </th>
                       <th className="hidden w-20 py-2 text-right font-medium lg:table-cell xl:w-[7.5rem] min-[118.75rem]:w-[8.5rem]">
-                        <SortHead k="source" label="From" sort={sort} dir={dir} onSort={sortBy} />
+                        <SortHead k="source" label={home("HM59")} sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                     </tr>
                   </thead>
@@ -1772,7 +1772,7 @@ export function DenHome({
                               "row-fresh",
                             isPending(t) && "den-pending",
                           )}
-                          title={isPending(t) ? "Waiting for Spotify to list this play" : undefined}
+                          title={isPending(t) ? home("HM61") : undefined}
                         >
                           {/* touch-callout off + phone select-none: a long-press READS
                               the clipped title (HoldTitle) instead of raising the iOS
@@ -1842,7 +1842,7 @@ export function DenHome({
                             {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed, tz)}
                           </td>
                           <td className="hidden py-2 text-right text-muted-foreground lg:table-cell">
-                            <FromCell text={from ?? "(queued)"} />
+                            <FromCell text={from ?? home("HM62")} />
                           </td>
                         </tr>
                       );
@@ -1875,7 +1875,7 @@ export function DenHome({
         onFocusChange={setSearchFocused}
         onKeyboardChange={setSearchKbUp}
         stayDocked={searchMode}
-        placeholder={mode === "songs" ? "Search your songs…" : "Search artists…"}
+        placeholder={mode === "songs" ? home("HM64") : home("HM65")}
       >
         {/* Desktop sizes in the pill's unit (den.css --pill-u), so the switch keeps its fit in the
             pill as the pill grows. */}
@@ -1894,7 +1894,7 @@ export function DenHome({
                 switchSide(mode === m),
               )}
             >
-              {m}
+              {m === "songs" ? home("HM66") : home("HM67")}
             </button>
           ))}
         </div>
@@ -1938,7 +1938,7 @@ function SortHead({
     <button
       type="button"
       onClick={() => onSort(k)}
-      aria-label={`Sort by ${label}`}
+      aria-label={home("HM60", { column: label })}
       className={cn(
         "inline-flex items-center gap-1 uppercase transition-colors",
         on ? "text-foreground" : "hover:text-foreground",
@@ -2072,13 +2072,13 @@ function HoldTitle({ text }: { text: string }) {
 function PlayedAt({ last, known = true }: { last: number | null; known?: boolean }) {
   if (!known) {
     return (
-      <p className="text-xs text-muted-foreground/40" title="Play history didn’t load">
+      <p className="text-xs text-muted-foreground/40" title={home("HM76")}>
         —
       </p>
     );
   }
   return last == null ? (
-    <p className="text-xs text-muted-foreground/50">Never played</p>
+    <p className="text-xs text-muted-foreground/50">{home("HM75")}</p>
   ) : (
     // suppressHydrationWarning: timeAgo() reads the clock (see the song-table cells).
     <p suppressHydrationWarning className="text-xs tabular-nums text-muted-foreground">
@@ -2124,9 +2124,9 @@ function ArtistResult({
           {/* Library first, listening second: how much of them you HAVE is the fact that
               survives an artist you've never got to. */}
           <p className="text-[13px] sm:text-[0.8125rem] text-muted-foreground">
-            {plural(group.songs, "song")}
-            {playsKnown && group.plays > 0 ? ` · ${plural(group.plays, "play")}` : ""}
-            {playsKnown && played > 0 && played < group.songs ? ` · ${played} played` : ""}
+            {songsText(group.songs)}
+            {playsKnown && group.plays > 0 ? ` · ${playsText(group.plays)}` : ""}
+            {playsKnown && played > 0 && played < group.songs ? ` · ${home("HM81", { n: played })}` : ""}
           </p>
         </div>
         <PlayedAt last={group.last} known={playsKnown} />
@@ -2167,7 +2167,7 @@ function ArtistResult({
                 onClick={() => setShowAll(true)}
                 className="text-[13px] sm:text-[0.8125rem] font-medium text-muted-foreground/80 transition-colors hover:text-foreground"
               >
-                Show all {group.entries.length}
+                {home("HM82", { n: group.entries.length })}
               </button>
             </li>
           ) : null}
@@ -2241,8 +2241,9 @@ function SongResult({
         <ul className="mb-2 ml-[3.75rem] space-y-1 border-l border-border/60 pl-4">
           {playlists.length > 0 ? (
             <li className="text-[13px] sm:text-[0.8125rem] text-muted-foreground/80">
-              In {playlists.slice(0, IN_SHOW).join(", ")}
-              {playlists.length > IN_SHOW ? ` +${playlists.length - IN_SHOW} more` : ""}
+              {playlists.length > IN_SHOW
+                ? home("HM84", { playlists: playlists.slice(0, IN_SHOW).join(", "), n: playlists.length - IN_SHOW })
+                : home("HM83", { playlists: playlists.join(", ") })}
             </li>
           ) : null}
           {listed.map((p, i) => (
@@ -2265,7 +2266,7 @@ function SongResult({
                 onClick={() => setShowAllPlays(true)}
                 className="text-[13px] sm:text-[0.8125rem] font-medium text-muted-foreground/80 transition-colors hover:text-foreground"
               >
-                Show all {plays.length}
+                {home("HM82", { n: plays.length })}
               </button>
             </li>
           ) : null}

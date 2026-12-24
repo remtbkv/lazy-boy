@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { FRESH_SIGN_IN_S } from "@/lib/account";
+import { account } from "@/lib/copy/account";
 import { requirePageUser } from "@/lib/require-user";
 import { reauthForDisconnect } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
@@ -20,29 +21,23 @@ export default async function DisconnectPage() {
   const fresh = await signedInRecently();
   return (
     <main className="mx-auto w-full max-w-lg space-y-6 p-6 text-sm">
-      <h1 className="text-2xl font-semibold tracking-tight">Disconnect</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{account("AC10")}</h1>
       {gate.admin ? (
-        <p>
-          This is Rem&apos;s account, and nothing in Lazy Boy ever deletes its data. Log out stops the recording and
-          signs out every browser.
-        </p>
+        <p>{account("AC11")}</p>
       ) : (
         <>
-          <p>
-            Disconnect closes your Lazy Boy account and deletes everything it holds about you, within five days. Lazy Boy
-            keeps no backups of your data, so this cannot be undone. Download your history first if you want a copy.
-          </p>
+          <p>{account("AC12")}</p>
           <ExportButton />
           {fresh ? (
             <DisconnectForm />
           ) : (
             <form action={reauthForDisconnect} className="space-y-2">
-              <p>To confirm it&apos;s you, sign in with Spotify again first.</p>
-              <Button type="submit">Sign in again</Button>
+              <p>{account("AC16")}</p>
+              <Button type="submit">{account("AC17")}</Button>
             </form>
           )}
           <p className="text-muted-foreground">
-            Afterwards, remove Lazy Boy at spotify.com/account/apps: the app cannot do that for you.
+            {account("AC20")}
           </p>
         </>
       )}

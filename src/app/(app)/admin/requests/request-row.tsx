@@ -4,11 +4,12 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import type { AdminDecision } from "@/lib/admin-requests";
+import { admin } from "@/lib/copy/admin";
 import { decideRequestAction, joinLinkAction } from "./actions";
 
-const LABEL: Record<AdminDecision, string> = { approve: "Approve", added: "Added", decline: "Decline" };
+const LABEL = { approve: "AD4", added: "AD5", decline: "AD6" } as const satisfies Record<AdminDecision, string>;
 
-function CopyButton({ text, what }: { text: string; what: string }) {
+function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <Button
@@ -22,7 +23,7 @@ function CopyButton({ text, what }: { text: string; what: string }) {
         });
       }}
     >
-      {copied ? "Copied" : `Copy ${what}`}
+      {copied ? admin("AD9") : label}
     </Button>
   );
 }
@@ -36,11 +37,11 @@ export function RequestRow(p: { id: string; name: string; email: string; decisio
     <li className="space-y-2 rounded-md border p-3">
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium">{p.name}</span>
-        <CopyButton text={p.name} what="name" />
+        <CopyButton text={p.name} label={admin("AD7")} />
       </div>
       <div className="flex items-center justify-between gap-2">
         <span className="break-all">{p.email}</span>
-        <CopyButton text={p.email} what="e-mail" />
+        <CopyButton text={p.email} label={admin("AD8")} />
       </div>
       <div className="flex gap-2">
         {/* The first decision is the row's main one, so it alone is the filled button. */}
@@ -59,7 +60,7 @@ export function RequestRow(p: { id: string; name: string; email: string; decisio
               })
             }
           >
-            {LABEL[d]}
+            {admin(LABEL[d])}
           </Button>
         ))}
         {p.linkable ? (
@@ -74,11 +75,11 @@ export function RequestRow(p: { id: string; name: string; email: string; decisio
                 const r = await joinLinkAction(p.id);
                 if (!r.ok) return setError(r.error);
                 await navigator.clipboard.writeText(`${window.location.origin}${r.path}`);
-                setNote("Link copied. It replaces any earlier link and works for 14 days from approval.");
+                setNote(admin("AD11"));
               })
             }
           >
-            Copy link for {p.name}
+            {admin("AD10", { name: p.name })}
           </Button>
         ) : null}
       </div>

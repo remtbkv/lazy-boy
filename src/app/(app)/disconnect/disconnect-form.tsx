@@ -6,6 +6,9 @@ import { Button } from "@/components/ui/button";
 import { useUid } from "@/components/user-context";
 import { clearStored, idbKV } from "@/lib/search-cache";
 import { clearThisBrowser, markLeaving } from "@/lib/user-storage";
+import { account } from "@/lib/copy/account";
+import { rich } from "@/lib/copy/rich";
+import { DISCONNECT_WORD } from "@/lib/disconnect-word";
 
 // Step 0 of the deletion job (PLAN.md §12.3): the export, built in the browser from the two
 // payloads Home already loads (every play, and the library), offered before anything is deleted.
@@ -35,9 +38,9 @@ export function ExportButton() {
   return (
     <div className="space-y-1">
       <Button type="button" variant="outline" onClick={save} disabled={state === "busy"}>
-        {state === "busy" ? "Preparing…" : "Download my history"}
+        {state === "busy" ? account("AC14") : account("AC13")}
       </Button>
-      {state === "failed" && <p className="text-xs text-destructive">Couldn&apos;t build the download. Try again.</p>}
+      {state === "failed" && <p className="text-xs text-destructive">{account("AC15")}</p>}
     </div>
   );
 }
@@ -61,12 +64,12 @@ export function DisconnectForm() {
       className="space-y-3"
     >
       <label className="block text-sm">
-        Type <strong>disconnect</strong> to confirm
+        {rich(account, "AC18", { word: <strong>{DISCONNECT_WORD}</strong> })}
         <input name="confirm" autoComplete="off" className="mt-1 w-full rounded-md border px-3 py-2" />
       </label>
       {state?.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
       <Button type="submit" variant="destructive" disabled={pending}>
-        Disconnect and delete my data
+        {account("AC19")}
       </Button>
     </form>
   );

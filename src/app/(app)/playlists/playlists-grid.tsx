@@ -10,12 +10,14 @@ import type { StoredPlaylist } from "@/lib/db";
 import { fuzzyFilter } from "@/lib/filter";
 import { useTabReset } from "@/lib/tab-reset";
 import { spotifyPlaylistUrl } from "@/lib/spotify-brand";
+import { playlists as copy } from "@/lib/copy/playlists";
+import { shell } from "@/lib/copy/shell";
 
 type Sort = "recents" | "name" | "songs";
-const SORTS: { key: Sort; label: string }[] = [
-  { key: "recents", label: "Recents" },
-  { key: "name", label: "Name" },
-  { key: "songs", label: "Songs" },
+const sorts = (): { key: Sort; label: string }[] => [
+  { key: "recents", label: copy("PL1") },
+  { key: "name", label: copy("PL2") },
+  { key: "songs", label: copy("PL3") },
 ];
 // Direction each sort opens in; clicking the active one flips it.
 const DEFAULT_DIR: Record<Sort, "asc" | "desc"> = {
@@ -97,9 +99,9 @@ export function PlaylistsGrid({
         <h1 className="flex flex-col gap-0.5 text-[15px] text-muted-foreground sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-1 sm:text-[0.9375rem]">
           {(
             [
-              [playlists.length, "playlists"],
-              [owned, "created by you"],
-              [songCount, "unique songs"],
+              [playlists.length, copy("PL4")],
+              [owned, copy("PL5")],
+              [songCount, copy("PL6")],
             ] as const
           ).map(([n, label]) => (
             <span key={label} className="whitespace-nowrap">
@@ -111,7 +113,7 @@ export function PlaylistsGrid({
           <SortMenu
             value={sort}
             direction={dir}
-            options={SORTS}
+            options={sorts()}
             onSelect={selectSort}
             onToggleDirection={toggleDir}
           />
@@ -121,8 +123,8 @@ export function PlaylistsGrid({
       {shown.length === 0 ? (
         <p className="py-10 text-center text-sm text-muted-foreground">
           {playlists.length === 0
-            ? "No playlists yet."
-            : `Nothing matches “${query.trim()}”.`}
+            ? copy("PL7")
+            : copy("PL8", { query: query.trim() })}
         </p>
       ) : (
         // Same grid + boxed card as the live library: 4 columns on desktop, 5 on the 24" column
@@ -137,7 +139,7 @@ export function PlaylistsGrid({
                 <PlaylistThumb src={p.image} name={p.name} priority={i < 8} />
                 <p className="mt-3 truncate text-sm font-medium select-text">{p.name}</p>
                 <p className="truncate pr-7 text-xs tabular-nums text-muted-foreground">
-                  {p.trackCount} songs
+                  {copy("PL9", { n: p.trackCount })}
                 </p>
               </Link>
               {/* The tile's link back to Spotify (Developer Policy II.4; 71779 C2): a sibling of
@@ -147,8 +149,8 @@ export function PlaylistsGrid({
                 href={spotifyPlaylistUrl(p.id)}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-label="Listen on Spotify"
-                title="Listen on Spotify"
+                aria-label={shell("SH20")}
+                title={shell("SH20")}
                 data-listen-on-spotify
                 className="absolute right-2 bottom-2 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
@@ -162,7 +164,7 @@ export function PlaylistsGrid({
       {/* Bottom-centered search island (search moved out of the header row). Under 20
           playlists the page is too short to need searching — the island just covers tiles. */}
       {playlists.length >= 20 && (
-        <SearchIsland query={query} onQuery={setQuery} placeholder="Search your playlists…" />
+        <SearchIsland query={query} onQuery={setQuery} placeholder={copy("PL10")} />
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import { clockTime } from "@/lib/format";
+import { home } from "@/lib/copy/home";
 
 // One quiet line when Spotify has the app in a rate-limit cooldown — otherwise a frozen
 // Today card next to a live now-playing chip reads as the app being broken (Rem,
@@ -18,7 +19,7 @@ export function RateLimitNotice({ until, tz }: { until: number; tz: number }) {
       suppressHydrationWarning
       className="den-home-band shrink-0 text-[13px] sm:text-[0.8125rem] text-muted-foreground"
     >
-      Spotify is rate-limiting this app — new plays are held up; next retry ~{time}.
+      {home("HM37", { time })}
     </p>
   );
 }
