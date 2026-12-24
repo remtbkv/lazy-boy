@@ -23,8 +23,11 @@ function heldInvalidGrant() {
   const answered = new Promise<void>((r) => (release = r));
   const calls: string[] = [];
   vi.stubGlobal("fetch", async (_input: RequestInfo | URL, init?: RequestInit) => {
-    calls.push(new URLSearchParams(String(init?.body ?? "")).get("refresh_token") ?? "");
+    const rt = new URLSearchParams(String(init?.body ?? "")).get("refresh_token") ?? "";
+    calls.push(rt);
     await answered;
+    // Lane 72722 (Q18 A): the untried grant now gets its own renewal, which works.
+    if (rt !== "rt0") return Response.json({ access_token: "at-renewed", expires_in: 3600 });
     return Response.json({ error: "invalid_grant" }, { status: 400 });
   });
   return { calls, release };
@@ -49,8 +52,11 @@ describe("70967-2: a caller that joins another's in-flight refresh checks the to
     const core = createTokenCore(mem.store);
     const [g1, g2] = await joinedRefresh(core, mem, h);
     console.log(`[70967-2 clear] calls=${JSON.stringify(h.calls)} first=${JSON.stringify(g1)} second=${JSON.stringify(g2)} row=${JSON.stringify(mem.rows.get(A) ?? null)}`);
-    expect(h.calls).toEqual(["rt0"]); // rt1 never reached the endpoint
+    // rt1 is never judged by rt0's failure; since lane 72722 (Rem's call Q18 A) it gets one
+    // renewal of its own, which here works.
+    expect(h.calls).toEqual(["rt0", "rt1"]);
     expect(mem.rows.get(A)?.refreshToken).toBe("rt1");
+    expect(mem.rows.get(A)?.accessToken).toBe("at-renewed");
   });
 
   it("stop and keep (production's core): the untried grant is not marked dead", async () => {
@@ -60,7 +66,7 @@ describe("70967-2: a caller that joins another's in-flight refresh checks the to
     const core = createTokenCore(mem.store, { onDeadGrant: async (uid) => void dead.push(uid) });
     await joinedRefresh(core, mem, h);
     console.log(`[70967-2 keep] calls=${JSON.stringify(h.calls)} dead=${JSON.stringify(dead)}`);
-    expect(h.calls).toEqual(["rt0"]);
+    expect(h.calls).toEqual(["rt0", "rt1"]); // rt1's own renewal (lane 72722, Q18 A)
     expect(dead).toEqual([]);
     expect(mem.rows.get(A)?.refreshToken).toBe("rt1");
   });
