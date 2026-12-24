@@ -157,6 +157,31 @@ export function reconcilePlays(
   return { rows, remaining };
 }
 
+/** The rows a new provisional lands on and its `basePlays`, counted from the server's last answer
+ *  (Rem, Dec 23, 2026, call 21 A; finding 70912-1). The screen can be behind the server: a play
+ *  that ended while Home showed a search or an earlier day was never minted, and the refresh then
+ *  patched it into the history payload but not into today's rows on screen. A baseline read off
+ *  the screen alone was one short, so the server's listing of that play confirmed the new
+ *  provisional and the song showed 3, not 4, until a later sync. `server` is today's rows out of
+ *  the payload (null before it lands); reconciled with today's live provisionals it is the
+ *  server's answer plus the plays this tab watched that it has not listed. When that counts the
+ *  song higher than the screen does, the mint starts from it; otherwise from the screen, which
+ *  is then at least as new. Pure. */
+export function mintBase<R extends PlayRow>(
+  screen: R[],
+  server: PlayRow[] | null,
+  provs: Provisional[],
+  name: string,
+  artist: string,
+  now: number,
+): { rows: PlayRow[] | null; basePlays: number } {
+  const onScreen = songPlays(screen, name, artist);
+  if (!server) return { rows: null, basePlays: onScreen };
+  const viewed = reconcilePlays(server, provs, now).rows;
+  const fromServer = songPlays(viewed, name, artist);
+  return fromServer > onScreen ? { rows: viewed, basePlays: fromServer } : { rows: null, basePlays: onScreen };
+}
+
 /** The day strip with the unconfirmed provisionals on its first card (the provisionals' day):
  *  one play and the provisional's run each, the amounts the mint added. The mint and the
  *  reconciling refresh both go through here, so a refresh that lands before the store lists a

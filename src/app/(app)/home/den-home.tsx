@@ -31,7 +31,7 @@ import { SearchPair, SegmentHistory } from "@/lib/search-pair";
 import type { HistoryManifest } from "@/lib/history-segments";
 import { keepOlderCards, refreshWindowStart } from "@/lib/day-strip";
 import { toast } from "@/lib/toast";
-import { addPlay, bumpToday, reconcilePlays, songPlays, type Provisional } from "@/lib/optimistic-play";
+import { addPlay, bumpToday, mintBase, reconcilePlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { historyOk, idbKV, libraryOk, PayloadCopy, readStoredCopy, slotFor, writeStored } from "@/lib/search-cache";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
@@ -1146,7 +1146,17 @@ export function DenHome({
       const today = daily[0]?.day;
       if (!today || selRef.current !== today) return verdict("not-viewing");
       // Every row of the song, as the confirmation counts: one song can be two rows (8040-2).
-      const basePlays = songPlays(tracks, p.title, p.artist);
+      // Counted from the server's last answer when the screen is behind it (a play that ended
+      // during a search or on an earlier day; call 21 A, optimistic-play.ts mintBase).
+      const base = mintBase(
+        tracks,
+        memoryDays?.rows.get(today) ?? null,
+        provisionalsRef.current.filter((q) => q.day === localToday),
+        p.title,
+        p.artist,
+        Date.now(),
+      );
+      const basePlays = base.basePlays;
       const nowIso = new Date().toISOString();
       const row = {
         id: p.id,
@@ -1168,7 +1178,7 @@ export function DenHome({
       setDaily((d) => bumpToday(d, [prov]));
       if (today && selRef.current === today) {
         setTracks((ts) => {
-          const next = addPlay(ts, row);
+          const next = addPlay(base.rows ?? ts, row);
           cache.current.set(today, next);
           return next;
         });
