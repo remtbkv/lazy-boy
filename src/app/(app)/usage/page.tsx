@@ -360,9 +360,13 @@ export default async function UsagePage() {
               {client.errors.map((e, i) => (
                 <li key={i} className="text-xs leading-relaxed text-muted-foreground">
                   <span className="tabular-nums">{openTime(e.at, tz)}</span>
-                  {/* Only the server's own recorder writes these; a browser's js-error on a
-                      server path stays unlabeled (finding 8136-1). */}
-                  {e.kind === "server" && <span className="font-mono"> server</span>}
+                  {/* Every row names its source (Rem's call Q27 A, Dec 23, 2026, 8165-1): "server"
+                      only for the server's own recorder (finding 8136-1), "browser" for a
+                      browser's js-error, in a bordered label outside the page's span, so no page
+                      string a browser sends can read as the server's row. */}{" "}
+                  <span className="rounded border border-border px-1 text-[10px]">
+                    {e.kind === "server" ? "server" : "browser"}
+                  </span>
                   <span className="font-mono"> {e.page} </span>
                   <span className="text-destructive/80">{e.message}</span>
                 </li>
