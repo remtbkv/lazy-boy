@@ -60,6 +60,8 @@ describe("72711: test:changed's selection", () => {
       "node --test ops/zenbook-meter/meter-proxy.test.mjs",
       "node --test ops/zenbook-meter/meter-proxy-70212.test.mjs",
       "node --test ops/zenbook-meter/meter-proxy-70690.test.mjs",
+      "node --test ops/zenbook-meter/meter-proxy-72738.test.mjs",
+      "node --test ops/zenbook-meter/meter-proxy-72747.test.mjs",
       "python3 -m unittest discover -s ops/zenbook-meter",
     ]);
     expect(sel.vitest.map((v) => v.file)).toEqual(["tests/walks.test.ts"]);
