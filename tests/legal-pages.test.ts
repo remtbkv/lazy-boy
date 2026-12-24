@@ -47,7 +47,7 @@ describe("/privacy and /terms", () => {
     // stores, change /privacy).
     const p = privacy.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'");
     for (const s of [
-      "the e-mail address on your Spotify account and the name you give",
+      "the email address on your Spotify account and the name you give",
       "stored encrypted",
       "Your data is not backed up",
       "one day of point-in-time history",
@@ -97,6 +97,23 @@ describe("/privacy and /terms", () => {
 // /privacy has to be true of the code (Developer Terms §V). Each line below names the code path
 // the page discloses (review 0158 finding 4: browser errors went unsaid, and the page still had
 // the database moving to Turso after it moved on 2026-10-16).
+// Rem's review (Dec 23, 2026): every bullet starts with a capital letter; "email address" at its first
+// use, "email" after, never "e-mail" or the email as "address" alone.
+describe("/privacy's bullets and email wording (lane 72724)", () => {
+  it("capitalizes every bullet and says email", async () => {
+    const { default: Privacy } = await import("@/app/(legal)/privacy/page");
+    const html = renderToStaticMarkup(createElement(Privacy));
+    const items = [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
+    expect(items.length).toBeGreaterThan(10);
+    for (const li of items) expect(li[0], li.slice(0, 40)).toMatch(/[A-Z]/);
+    const t = html.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
+    expect(t).not.toMatch(/e-mail/i);
+    expect(t.match(/email address/g)).toHaveLength(1);
+    expect(t.indexOf("email address")).toBe(t.indexOf("email"));
+    expect(t).not.toMatch(/name and address|the address/);
+  });
+});
+
 describe("/privacy says what the code stores and logs", () => {
   const text = async () => {
     const { default: Privacy } = await import("@/app/(legal)/privacy/page");
@@ -138,22 +155,22 @@ describe("/privacy says what the code stores and logs", () => {
     expect(t).toContain("those copies hold none of yours");
   });
 
-  it("names where a request's name and address go and how long a declined one stays (lane 71796)", async () => {
+  it("names where a request's name and email go and how long a declined one stays (lane 71796)", async () => {
     const t = await text();
     // app-db.ts dailySweeps: rejected requests deleted 14 days after created_at.
-    expect(t).toContain("If Rem declines your request, it is kept, with your name and address, for up to 14 days after you asked, then deleted");
+    expect(t).toContain("If Rem declines your request, it is kept, with your name and email, for up to 14 days after you asked, then deleted");
     // /admin/requests (admin only) shows them; notify.sh's push carries a count only.
-    expect(t).toContain("Rem sees your name and address on a page of the app only he can open");
+    expect(t).toContain("Rem sees your name and email on a page of the app only he can open");
     expect(t).toContain("names no one");
     // mail.mjs (APPROVAL_CHANNEL=email) and approver.mjs's blockNotice name the request.
-    expect(t).toContain("each notice carries your name and address to his mailbox");
+    expect(t).toContain("each notice carries your name and email to his mailbox");
     // spotify-allowlist.mjs on the Zenbook (ALLOWLIST_MODE robot).
-    expect(t).toContain("type your name and address into Spotify's dashboard");
+    expect(t).toContain("type your name and email into Spotify's dashboard");
   });
 
   it("names Phase 2's accounts database, the account ID and the encrypted tokens", async () => {
     const t = await text();
-    expect(t).toContain("your Spotify user ID and account ID"); // users.account_id (identity-read.ts resolveSignIn)
+    expect(t).toContain("Your Spotify user ID and account ID"); // users.account_id (identity-read.ts resolveSignIn)
     expect(t).toContain("stored encrypted"); // user_tokens.blob (token-crypto.ts, AES-256-GCM)
     // app-db.ts users, requests, user_tokens, sync_state, events (lane 71727 row 3, pending Rem)
     expect(t).toContain("accounts database (who has an account, your request, your encrypted sign-in tokens, your place in the sync schedule");
@@ -163,13 +180,13 @@ describe("/privacy says what the code stores and logs", () => {
   it("names the join form's per-network code (lane 71760, 71724 F2; pending Rem)", async () => {
     const t = await text();
     // join-client.ts joinClientKey: an HMAC of the network, requests.client_key; invite.mjs --approve, the approver's approval and a decline set it NULL (land 71758).
-    expect(t).toContain("a code made from your IP address that cannot be turned back into the address");
+    expect(t).toContain("a code made from your IP address that cannot be turned back into the IP address");
     expect(t).toContain("the code is deleted when Rem approves or declines the request");
   });
 
   it("names Phase 3's timezone name beside its offset", async () => {
     const t = await text();
-    expect(t).toContain("your timezone (its name and offset)"); // db.ts user_tz and user_tz_offset (api/sync)
+    expect(t).toContain("Your timezone (its name and offset)"); // db.ts user_tz and user_tz_offset (api/sync)
     expect(t).toContain("two cookies holding your timezone"); // timezone-cookie.tsx: tzoffset and tzname
   });
 
