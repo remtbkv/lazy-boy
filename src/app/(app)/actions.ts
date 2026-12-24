@@ -311,11 +311,12 @@ async function saveQueueAllowed(uid: Uid): Promise<boolean> {
 export async function saveQueueAction(): Promise<
   ActionResult<{ name: string; count: number; partial?: true }>
 > {
+  // The walk, the restore and the write share one deadline from here (service.ts
+  // SAVE_QUEUE_DEADLINE_MS), so the reads before the walk count against it (lane 72734, item 1),
+  // the gate's included (lane 72736, review 72735).
+  const deadline = Date.now() + SAVE_QUEUE_DEADLINE_MS;
   try {
     const user = await requireActionUser();
-    // The walk, the restore and the write share one deadline from here (service.ts
-    // SAVE_QUEUE_DEADLINE_MS), so the reads before the walk count against it (lane 72734, item 1).
-    const deadline = Date.now() + SAVE_QUEUE_DEADLINE_MS;
     if ("ok" in user) return user;
     if (!(await saveQueueAllowed(user.uid))) return SAVE_QUEUE_BUSY;
     // getSpotify is the gate (a dead session redirects to /login). The walk mutes the device
