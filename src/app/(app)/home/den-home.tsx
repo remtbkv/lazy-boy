@@ -1735,7 +1735,10 @@ export function DenHome({
                       <th className="w-14 py-2 pr-6 text-right font-medium xl:w-16 xl:pr-8">
                         <SortHead k="plays" label="Plays" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
-                      <th className="hidden w-24 py-2 pr-6 text-right font-medium sm:table-cell xl:w-[6.5rem] xl:pr-8">
+                      {/* "Last played" with its arrow is wider than the column: one line, reaching left into
+                          the empty gutter beside Plays. The row's nowrap does not reach a th (globals.css
+                          sets text-wrap on th), so it wrapped and the table dropped 17 px (lane 72746). */}
+                      <th className="hidden w-24 whitespace-nowrap py-2 pr-6 text-right font-medium sm:table-cell xl:w-[6.5rem] xl:pr-8 [&>button]:-ml-6">
                         <SortHead
                           k="recent"
                           label={selected === "all" ? "Last played" : "Played"}
@@ -1798,8 +1801,13 @@ export function DenHome({
                                     suppressHydrationWarning
                                     className="ml-auto flex min-w-0 max-w-[55%] shrink-0 items-baseline text-[12px] tabular-nums text-muted-foreground/70 sm:hidden"
                                   >
+                                    {/* The dot outside the clipped name: inside, a long name's cut took it
+                                        too and the ellipsis ran into the time (lane 72746). */}
                                     {from ? (
-                                      <span className="truncate">{from}&nbsp;·&nbsp;</span>
+                                      <>
+                                        <span className="truncate">{from}</span>
+                                        <span className="shrink-0">&nbsp;·&nbsp;</span>
+                                      </>
                                     ) : null}
                                     <span className="whitespace-nowrap">
                                       {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed, tz)}

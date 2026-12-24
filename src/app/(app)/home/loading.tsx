@@ -7,13 +7,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 // here stacked a second faded bar under the real header.
 export default function HomeLoading() {
   return (
-    <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-20 sm:pt-6">
-      <div className="flex flex-col gap-6">
-        <Skeleton className="h-11 w-96 max-w-full rounded-lg" />
+    <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-5 sm:px-6 sm:pb-20 sm:pt-6">
+      {/* Each band has the real one's height and gap (page.tsx, day-cards.tsx), so the bands stay put
+          when the page lands: the strip used to move 50 px and the list 73 px (lane 72746). */}
+      <div className="flex flex-col gap-4 sm:gap-6">
+        <Skeleton className="h-[2.8125rem] w-96 max-w-full rounded-lg sm:h-[3.75rem]" />
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex gap-2 overflow-hidden">
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="h-10 w-28 rounded-full" />
+            <Skeleton key={i} className="h-[44px] w-28 shrink-0 rounded-full sm:h-10" />
           ))}
         </div>
 
@@ -22,14 +24,15 @@ export default function HomeLoading() {
               read as real chrome. */}
         <div className="flex gap-2">
           {Array.from({ length: 6 }).map((_, i) => (
-            <Skeleton key={i} className="h-[6.5rem] flex-1 rounded-xl" />
+            <Skeleton key={i} className="h-[7.4375rem] flex-1 rounded-xl sm:h-[7.875rem]" />
           ))}
         </div>
 
-        <div className="space-y-3">
+        {/* -mt-2 from sm up: the page sets the list 1rem under the strip; then the table's header row. */}
+        <div className="space-y-4 pt-2.5 sm:-mt-2 sm:pt-[2.6875rem]">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="flex items-center gap-3">
-              <Skeleton className="size-10 shrink-0 rounded-md" />
+              <Skeleton className="size-12 sm:size-10 shrink-0 rounded-md" />
               <div className="flex-1 space-y-1.5">
                 <Skeleton className="h-3.5 w-1/3 rounded" />
                 <Skeleton className="h-3 w-1/5 rounded opacity-60" />
