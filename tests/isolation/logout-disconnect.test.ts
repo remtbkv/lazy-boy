@@ -93,10 +93,12 @@ describe("Log out", () => {
     const { default: Page } = await import("@/app/(auth)/signed-out/page");
     // The page checks for a live session first (lane 71786 F8); with none (auth mocked null) it renders.
     const text = renderToStaticMarkup(await Page()).replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'");
-    expect(text).toContain("logged out of Lazy Boy on every browser");
-    expect(text).toContain("stopped recording your listening history");
-    expect(text).toContain("sign in");
-    expect(text).toContain("your last 50");
+    // Rem's rows (Dec 23): no "on every browser", no last-50 sentence.
+    expect(text).toContain("Your listening history is no longer being recorded.");
+    expect(text).toContain("To start again, sign in.");
+    expect(text).toContain("Your history so far is still stored. To delete it, sign in and choose Disconnect.");
+    expect(text).not.toContain("every browser");
+    expect(text).not.toContain("your last 50");
   });
 });
 
