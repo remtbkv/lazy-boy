@@ -150,29 +150,34 @@ export const FLIP_BACK_MS = 3_000;
 export type ScreenMemory = {
   /** When the first of a run of empty answers came, or null. */
   emptySince: number | null;
-  /** When the run was last held, if after its first answer: a replayed answer's hold (lane 72729).
-   *  EMPTY_STALE_MS runs from here, since a tab that held again kept polling. */
-  heldAt?: number;
+  /** When the re-ask a replayed answer's hold asked for is due (lane 72729; lane 72731 moved it
+   *  from the hold to the re-ask). EMPTY_STALE_MS runs from here, since a tab that held again kept
+   *  polling, and that re-ask waits out the memo, up to NOW_PLAYING_MEMO_MS + 100. */
+  dueAt?: number;
   /** The last change applied: the song it left and when. */
   lastChange: { fromId: string; at: number } | null;
 };
 export const NO_SCREEN_MEMORY: ScreenMemory = { emptySince: null, lastChange: null };
 
-/** `replayed`: the answer is the server's memo (route.ts `memoLeftMs`), which may be the very
- *  sample that started the run, so an empty one starts a run but never confirms it (lane 72729). */
+/** `memoLeftMs`: set when the answer is the server's memo (route.ts), the time the memo has
+ *  left. A replay may be the very sample that started the run, so an empty one starts a run but
+ *  never confirms it (lane 72729), and its re-ask waits for the memo to lapse. */
 export function screenAnswer(
   shown: PolledPlaying,
   incoming: PolledPlaying,
   now: number,
   mem: ScreenMemory,
-  replayed = false,
+  memoLeftMs?: number,
 ): { action: "apply" | "ignore"; mem: ScreenMemory } | { action: "hold"; retryInMs: number; mem: ScreenMemory } {
-  const { heldAt, ...rest } = mem;
+  const { dueAt, ...rest } = mem;
   if (!incoming) {
     if (!shown) return { action: "apply", mem: { ...rest, emptySince: null } };
-    const last = heldAt ?? mem.emptySince;
+    const last = dueAt ?? mem.emptySince;
     const since = mem.emptySince !== null && last !== null && now - last <= EMPTY_STALE_MS ? mem.emptySince : now;
-    if (replayed && since !== now) return { action: "hold", retryInMs: EMPTY_CONFIRM_MS + 100, mem: { ...rest, emptySince: since, heldAt: now } };
+    if (memoLeftMs !== undefined) {
+      const retryInMs = Math.max(EMPTY_CONFIRM_MS, memoLeftMs) + 100;
+      return { action: "hold", retryInMs, mem: { ...rest, emptySince: since, dueAt: now + retryInMs } };
+    }
     if (now - since >= EMPTY_CONFIRM_MS) return { action: "apply", mem: { ...rest, emptySince: null } };
     return { action: "hold", retryInMs: EMPTY_CONFIRM_MS - (now - since) + 100, mem: { ...rest, emptySince: since } };
   }
@@ -281,11 +286,14 @@ export class PollLoop {
 
   /** `seed` = the last state this tab already holds (a new leader inheriting the old one's
    *  broadcast): the schedule continues from it instead of re-asking at once. `notBefore` = a
-   *  backoff the old leader relayed: with no seed, the first poll waits for it. */
-  start(seed?: { playing: PolledPlaying; at: number }, notBefore = 0): void {
+   *  backoff the old leader relayed: the first poll waits for it, seed or not. `floorMs` = the
+   *  server's floor as the provider last heard it (its own answers or a relayed state); absent =
+   *  keep this loop's own. A tab that never led has none of its own, and a seeded schedule under
+   *  the floor polled at 15 s in freeze (lane 72731). */
+  start(seed?: { playing: PolledPlaying; at: number }, notBefore = 0, floorMs?: number): void {
     if (!this.stopped) return;
     this.stopped = false;
-    this.state = { ...INITIAL_POLL_STATE, floorMs: this.state.floorMs };
+    this.state = { ...INITIAL_POLL_STATE, floorMs: floorMs === undefined ? this.state.floorMs : floorMs || undefined };
     if (!seed && notBefore > Date.now()) {
       this.timer = setTimeout(() => {
         this.timer = null;
@@ -299,7 +307,7 @@ export class PollLoop {
     }
     const next = planNextPoll(this.state, { kind: "ok", playing: seed.playing }, this.visible());
     this.state = next.state;
-    const delay = next.delay === null ? null : Math.max(0, next.delay - (Date.now() - seed.at));
+    const delay = next.delay === null ? null : Math.max(0, next.delay - (Date.now() - seed.at), notBefore - Date.now());
     if (delay === null) return;
     this.timer = setTimeout(() => {
       this.timer = null;

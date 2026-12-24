@@ -45,7 +45,7 @@ describe("72729: a memoized empty answer is not a confirmation", () => {
   it("first empty, then the same sample replayed 600 ms later: held, not applied", () => {
     const first = screenAnswer(song, null, T0, NO_SCREEN_MEMORY);
     expect(first.action).toBe("hold");
-    const replay = screenAnswer(song, null, T0 + 600, first.mem, true);
+    const replay = screenAnswer(song, null, T0 + 600, first.mem, 5_000 - 600);
     expect(replay.action).toBe("hold");
     // the next real answer, after the memo lapsed (5.1 s after the first): it confirms, the run
     // still alive because the tab held it again at 600 ms
@@ -55,12 +55,13 @@ describe("72729: a memoized empty answer is not a confirmation", () => {
   it("a real empty re-ask still confirms as before; a replayed first empty starts a run", () => {
     const first = screenAnswer(song, null, T0, NO_SCREEN_MEMORY);
     expect(screenAnswer(song, null, T0 + EMPTY_CONFIRM_MS, first.mem).action).toBe("apply");
-    expect(screenAnswer(song, null, T0, NO_SCREEN_MEMORY, true).action).toBe("hold");
+    expect(screenAnswer(song, null, T0, NO_SCREEN_MEMORY, 5_000).action).toBe("hold");
   });
 
-  it("a run left alone past EMPTY_STALE_MS after its last hold is a new first", () => {
+  // Lane 72731: the staleness runs from when the replay's re-ask was due (the memo lapsed).
+  it("a run left alone past EMPTY_STALE_MS after its re-ask was due is a new first", () => {
     const first = screenAnswer(song, null, T0, NO_SCREEN_MEMORY);
-    const replay = screenAnswer(song, null, T0 + 600, first.mem, true);
-    expect(screenAnswer(song, null, T0 + 600 + EMPTY_STALE_MS + 1, replay.mem).action).toBe("hold");
+    const replay = screenAnswer(song, null, T0 + 600, first.mem, 5_000 - 600);
+    expect(screenAnswer(song, null, T0 + 5_100 + EMPTY_STALE_MS + 1, replay.mem).action).toBe("hold");
   });
 });

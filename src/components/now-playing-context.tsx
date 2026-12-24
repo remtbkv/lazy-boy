@@ -415,15 +415,14 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         // to the song that just ended is ignored (now-playing-poll.ts screenAnswer).
         // A replayed answer (memoLeftMs) confirms no stop: past the fresh window the server answers
         // the re-ask from its memo, maybe the very empty answer it re-asks (lane 72729).
-        const replayed = data.memoLeftMs !== undefined;
-        const screened = screenAnswer(playingRef.current, data.playing, Date.now(), screenRef.current, replayed);
+        const screened = screenAnswer(playingRef.current, data.playing, Date.now(), screenRef.current, data.memoLeftMs);
         screenRef.current = screened.mem;
         if (screened.action === "hold") {
           freshRef.current = true; // the confirming re-ask must reach Spotify (review 0156 H2)
           // ...and runs under the server's floor: one extra check, or economy and freeze never
-          // confirm a stop (Rem's call Q4 A, 70120-3). After a replay, once the memo has lapsed.
-          const retryInMs = replayed ? Math.max(screened.retryInMs, (data.memoLeftMs ?? 0) + 100) : screened.retryInMs;
-          return { kind: "skipped", retryInMs, confirm: true };
+          // confirm a stop (Rem's call Q4 A, 70120-3). After a replay, once the memo has lapsed
+          // (screenAnswer sets that wait).
+          return { kind: "skipped", retryInMs: screened.retryInMs, confirm: true };
         }
         if (screened.action === "ignore") return { kind: "ok", playing: playingRef.current, minPollMs: data.minPollMs };
         const shown = playingRef.current;
@@ -645,8 +644,9 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
 
     // Leader election: the lock holder is the sole poller. A visible tab takes the lock (from a
     // hidden holder too); a hidden one queues and takes over when the holder closes. A new
-    // leader holding a state under one steady period old continues that schedule rather than
-    // asking again at once — tab switches between two app tabs cost no extra request.
+    // leader holding a state under one poll period old (the floor in economy and freeze)
+    // continues that schedule rather than asking again at once — tab switches between two app
+    // tabs cost no extra request.
     election = leaderElection(navigator.locks, userStorageName(uid, "lb-nowplaying-leader"), isVisible(), (lead) => {
       isLeaderRef.current = lead;
       if (!lead) {
@@ -658,8 +658,12 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         return;
       }
       const at = lastAppliedAt.current;
-      // A relayed backoff still running: the first poll waits for it.
-      loop.start(Date.now() - at < POLL_MS ? { playing: playingRef.current, at } : undefined, backoffUntil.current);
+      // A relayed backoff still running: the first poll waits for it. A state younger than the
+      // poll period, the server's floor in economy and freeze as in the rescue above, is continued
+      // at that floor: a 15 s cut-off read Spotify at once on each `leader-hidden` in freeze
+      // (lane 72731).
+      const period = Math.max(POLL_MS, floorRef.current);
+      loop.start(Date.now() - at < period ? { playing: playingRef.current, at } : undefined, backoffUntil.current, floorRef.current);
     });
 
     return () => {
