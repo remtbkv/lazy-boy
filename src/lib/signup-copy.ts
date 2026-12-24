@@ -32,8 +32,9 @@ export const SIGNUP_COPY = {
   },
   mismatch: {
     // Two causes look the same to the app: Spotify's allowlist does not have the account yet (invite.mjs
-    // approves before Rem adds it there), or the person signed in with another Spotify account.
-    note: "You're approved, but Spotify hasn't let this account in yet. Try Connect Spotify again in a few minutes. If you typed a different e-mail than your Spotify account uses, send the right one below.",
+    // approves before Rem adds it there), or the person signed in with another Spotify account. One
+    // short line (Rem, Dec 23: "why are they having a whole paragraph here").
+    note: "Sorry, we ran into an issue.",
     button: "Connect Spotify",
   },
   // The form's refusals (POST /api/join's ?error= codes, and the join link's).
@@ -42,13 +43,18 @@ export const SIGNUP_COPY = {
     name: "That name is too long.", // T16
     busy: "Too many requests just now. Try again in an hour.", // T17
     waiting: "Too many requests are waiting for Rem just now. Try again in a few days.", // T18
-    full: "App user limits have been reached (6 max)", // T19
+    full: "Lazy Boy is full: Spotify lets it have up to five new members.", // T19, Rem's words (Dec 23)
     unavailable: "Something went wrong on our side. Try again in a minute.", // T20
-    link: "That link has expired or was already used. If you've connected before, sign in.",
   },
 } as const;
 
-export type SignupError = keyof typeof SIGNUP_COPY.errors;
+// An old or unknown join link (the link route's ?error=link) still lands on the form, with no message
+// (Rem, Dec 23: its line, T21, is gone). A used one, whose request is claimed, goes to /login instead
+// (review of fix/72724-pages; api/join/link/route.ts).
+export type SignupError = keyof typeof SIGNUP_COPY.errors | "link";
 
 export const isSignupError = (code: unknown): code is SignupError =>
-  typeof code === "string" && Object.hasOwn(SIGNUP_COPY.errors, code);
+  typeof code === "string" && (code === "link" || Object.hasOwn(SIGNUP_COPY.errors, code));
+
+/** The short message a refusal shows, or null for one that shows none (an old or unknown link). */
+export const signupErrorLine = (code: SignupError): string | null => (code === "link" ? null : SIGNUP_COPY.errors[code]);

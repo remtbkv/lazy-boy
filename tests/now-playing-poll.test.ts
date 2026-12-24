@@ -21,6 +21,7 @@ import {
   type PolledPlaying,
   type PollOutcome,
   type PollState,
+  HIDDEN_STEADY_MS,
 } from "@/lib/now-playing-poll";
 
 const SAMPLE_MS = 200;
@@ -113,9 +114,11 @@ describe("planNextPoll", () => {
     expect(planNextPoll(INITIAL_POLL_STATE, idle, false).delay).toBeNull();
   });
 
-  it("hidden and playing: only the track boundary", () => {
+  it("hidden and playing: the track boundary, or the slow check first (lane 72722, Rem's call Q4 A)", () => {
     const r = planNextPoll(INITIAL_POLL_STATE, { kind: "ok", playing: playing("a", 100_000, 200_000) }, false);
-    expect(r.delay).toBe(100_000 + END_MARGIN_MS);
+    expect(r.delay).toBe(HIDDEN_STEADY_MS);
+    const end = planNextPoll(INITIAL_POLL_STATE, { kind: "ok", playing: playing("a", 170_000, 200_000) }, false);
+    expect(end.delay).toBe(30_000 + END_MARGIN_MS);
   });
 
   it("a 429 waits out Retry-After, capped; plain errors back off exponentially", () => {

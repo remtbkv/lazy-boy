@@ -6,7 +6,7 @@
 // non-loopback request, and every store is a throwaway file under the run directory.
 //
 //   node tests/rehearsal/perf-open.mjs --dir <run dir> --out <file.json> [--runs 3] [--port 3140] [--cpu 1,4] [--b <dir>]
-//     [--keyreps N] [--root]
+//     [--keyreps N] [--root] [--hist]
 //
 // Build first (`npm run build`); this script does not. Per CPU rate (CDP Emulation.setCPUThrottlingRate) and run,
 // a fresh browser profile holding only the session cookie, then:
@@ -19,7 +19,8 @@
 //            redirect count and time (redirectEnd - redirectStart) and the path it ends on
 // Search is ready when the set is in memory: the first `lb:index-idb` (built from the browser's copy) or
 // `lb:history-ready` (the network pair landed) or `lb:index-memo` (a set this tab already built) mark, whichever comes
-// first.
+// first. With --hist (lane 72727) an open also waits, up to 60 s, for `lb:history-ready` before its marks are read,
+// so a history that lands after search is ready is still measured.
 //
 // Data (seeded, the same every run): docs/multi-user/01d-search.md §2.1's sizes, as lane 71782's bench used them:
 // 13,960 identities, 6,457 in 114 playlists, 11,358 played, 21,559 plays of which 7,529 are catalog (backfill).
@@ -40,6 +41,7 @@ const outFile = path.resolve(opt("--out", path.join(dir, "perf.json")));
 const runs = Number(opt("--runs", 3));
 const port = Number(opt("--port", 3140));
 const cpus = opt("--cpu", "1,4").split(",").map(Number);
+const latency = Number(opt("--latency", 0));
 mkdirSync(dir, { recursive: true });
 const log = (...a) => console.log(`[${new Date().toISOString().slice(11, 19)}]`, ...a);
 
@@ -189,11 +191,18 @@ const COLLECT = () => {
 };
 
 const READY = () => ["lb:index-idb", "lb:history-ready", "lb:index-memo"].some((n) => performance.getEntriesByName(n).length > 0);
+const HIST_READY = () => performance.getEntriesByName("lb:history-ready").length > 0;
+const waitHist = argv.includes("--hist");
 
 async function measurePage(p, cpu, errors) {
   const page = await p.ctx.newPage();
   const cdp = await p.ctx.newCDPSession(page);
   if (cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
+  // --latency <ms> (lane 72717): every request's round trip, as production's network adds it (the loopback has none).
+  if (latency > 0) {
+    await cdp.send("Network.enable");
+    await cdp.send("Network.emulateNetworkConditions", { offline: false, latency, downloadThroughput: -1, uploadThroughput: -1 });
+  }
   const reqs = [];
   page.on("request", (rq) => {
     const u = new URL(rq.url());
@@ -224,7 +233,7 @@ async function measurePage(p, cpu, errors) {
     }
     return false;
   };
-  return { page, reqs };
+  return { page, reqs, cdp };
 }
 
 function searchReady(marks, after = -1) {
@@ -235,13 +244,30 @@ function searchReady(marks, after = -1) {
 }
 
 
-async function openHome(p, cpu, errors, at = "/home") {
-  const { page, reqs } = await measurePage(p, cpu, errors);
+// --profile (lane 72717): each measured open's main-thread CPU profile, written beside --out as
+// <out>.<label>.<n>.cpuprofile (Chrome's format; DevTools opens it).
+const profile = argv.includes("--profile");
+let profiles = 0;
+
+async function openHome(p, cpu, errors, at = "/home", label = "open") {
+  const { page, reqs, cdp } = await measurePage(p, cpu, errors);
+  if (profile) {
+    await cdp.send("Profiler.enable");
+    await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
+    await cdp.send("Profiler.start");
+  }
   const t0 = Date.now();
   await page.goto(at, { waitUntil: "commit" });
   await page.waitForFunction(READY, null, { timeout: 60_000, polling: 50 }).catch(() => errors.push("search never ready"));
+  if (waitHist) {
+    await page.waitForFunction(HIST_READY, null, { timeout: 60_000, polling: 50 }).catch(() => errors.push("history never ready"));
+  }
   if (!(await page.__quiet())) errors.push("open: network never quiet");
   const m = await page.evaluate(COLLECT);
+  if (profile) {
+    const { profile: prof } = await cdp.send("Profiler.stop");
+    writeFileSync(`${outFile}.${label}.${++profiles}.cpuprofile`, JSON.stringify(prof));
+  }
   const sr = searchReady(m.marks);
   const sum = (f) => m.res.filter(f).reduce((s, x) => s + (x.tx || 0), 0);
   return {
@@ -258,6 +284,11 @@ async function openHome(p, cpu, errors, at = "/home") {
       searchReady: sr?.ms ?? null,
       searchVia: sr?.via ?? null,
       historyReady: m.marks["lb:history-ready"]?.[0] ?? null,
+      nowPlayingReady: m.marks["lb:now-playing-ready"]?.[0] ?? null,
+      dockReady: m.marks["lb:dock-ready"]?.[0] ?? null,
+      marks: m.marks,
+      // Each loopback resource's path, start and response end (ms from the navigation), in start order.
+      resTimes: m.res.map((x) => [x.p, x.start, x.end]).sort((a, b) => a[1] - b[1]),
       indexIdb: m.marks["lb:index-idb"]?.[0] ?? null,
       longTaskMs: m.lt.reduce((s, [, d]) => s + d, 0),
       longTasks: m.lt.length,
@@ -403,9 +434,9 @@ async function oneRun(S, cpu, blocked) {
   const p = await newProfile(browser, S.srv, blocked, { timezoneId: "America/New_York", locale: "en-US" });
   await p.ctx.addCookies([{ name: "authjs.session-token", value: S.cookie, url: S.srv.origin }]);
   await p.ctx.addInitScript(INIT);
-  const first = await openHome(p, cpu, errors);
+  const first = await openHome(p, cpu, errors, "/home", "first");
   await first.page.close();
-  const repeat = await openHome(p, cpu, errors);
+  const repeat = await openHome(p, cpu, errors, "/home", "repeat");
   const back = await tabBack(repeat.page, repeat.reqs, errors);
   const k = await keys(repeat.page);
   const many = keyReps > 0 ? await manyKeys(repeat.page) : null;
@@ -452,6 +483,9 @@ function summarize(rs) {
     first_fcp: pick((r) => r.first.fcp),
     first_dataRendered: pick((r) => r.first.dataRendered),
     first_searchReady: pick((r) => r.first.searchReady),
+    first_historyReady: pick((r) => r.first.historyReady),
+    first_nowPlayingReady: pick((r) => r.first.nowPlayingReady),
+    first_dockReady: pick((r) => r.first.dockReady),
     first_requests: pick((r) => r.first.requests),
     first_actions: pick((r) => r.first.actions),
     first_searchBytes: pick((r) => r.first.searchBytes),
@@ -460,6 +494,9 @@ function summarize(rs) {
     repeat_fcp: pick((r) => r.repeat.fcp),
     repeat_dataRendered: pick((r) => r.repeat.dataRendered),
     repeat_searchReady: pick((r) => r.repeat.searchReady),
+    repeat_historyReady: pick((r) => r.repeat.historyReady),
+    repeat_nowPlayingReady: pick((r) => r.repeat.nowPlayingReady),
+    repeat_dockReady: pick((r) => r.repeat.dockReady),
     repeat_requests: pick((r) => r.repeat.requests),
     repeat_searchBytes: pick((r) => r.repeat.searchBytes),
     repeat_longTaskMs: pick((r) => r.repeat.longTaskMs),

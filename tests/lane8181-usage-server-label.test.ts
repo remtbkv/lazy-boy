@@ -72,7 +72,7 @@ async function renderedErrorRows(): Promise<string[]> {
 }
 
 describe("/usage errors list: the server label sits on the server's rows only", () => {
-  it("the server's row reads 'server <page>', a browser's js-error on the same page carries no label", async () => {
+  it("the server's row reads 'server <page>', a browser's js-error on the same page carries no server label (it reads 'browser' since lane 72722)", async () => {
     await serverError();
     await clientJsError();
     const rows = await renderedErrorRows();

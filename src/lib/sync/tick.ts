@@ -88,8 +88,9 @@ export type TickConfig = {
   /** 45 s from Phase 3's turn; 90 s while the interim pinger runs alone (§7.9). */
   stampWindowMs: number;
   signups: "owner" | "invite";
-  /** FRIENDS_LINKING as Vercel reads it (identity.ts friendsLinkingOn; the worker's from the lease
-   *  reply): held songs are delivered only when true (docs/FRIENDS.md §10). */
+  /** FRIENDS_LINKING as Vercel reads it (identity.ts friendsLinkingOn; the worker's from Vercel's
+   *  stamp in its own claim, ops/zenbook-tick/deps.ts): held songs are delivered only when true
+   *  (docs/FRIENDS.md §10). */
   friendsLinking?: boolean;
   /** Hourly until the first friend; 2 hours from Phase 4a (§7.4). */
   backstopMs: number;

@@ -79,10 +79,8 @@ const PLSNAP_PURGE_SQL = `DELETE FROM meta WHERE key LIKE 'plsnap:%'
 const PLTRACKS_AT_PURGE_SQL = `DELETE FROM meta WHERE key LIKE 'pltracks_at:%'
           AND substr(key, 13) NOT IN (SELECT id FROM playlists)`;
 
-// db.ts storePlaylists() — the stamps (meta only; no cached read is derived from them, so not
-// marker-relevant).
-const SYNCED_AT_SQL = `INSERT INTO meta (key, value) VALUES ('playlists_synced_at', :v)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value`;
+// db.ts storePlaylists() — the me_id stamp (meta only; no cached read is derived from it, so not
+// marker-relevant). Lane 72716: the playlists_synced_at stamp went; nothing read it.
 const ME_ID_SQL = `INSERT INTO meta (key, value) VALUES ('me_id', :v)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value`;
 const SET_META_SQL =
@@ -114,17 +112,15 @@ const orphanScopedSql = (n) => `UPDATE plays AS p SET ctx_orphan = (${ORPHAN_PRE
 async function storePlaylists(client, incoming, meId) {
   const seen = new Set();
   const rows = incoming.filter((r) => !seen.has(r.id) && !!seen.add(r.id));
-  const now = new Date().toISOString();
   const cached = (await client.execute(PROBE_SQL)).rows.map((r) => ({ ...r }));
   const diff = diffPlaylistList(rows, cached);
 
   if (diff.tier === "unchanged") {
-    await client.execute({ sql: SET_META_SQL, args: ["playlists_synced_at", now] });
     if (meId) await client.execute({ sql: SET_META_SQL, args: ["me_id", meId] });
     return { diff, purgedIds: [] };
   }
 
-  const stamps = [{ sql: SYNCED_AT_SQL, args: { v: now } }];
+  const stamps = [];
   if (meId) stamps.push({ sql: ME_ID_SQL, args: { v: meId } });
 
   if (diff.tier === "image-only") {
@@ -264,7 +260,7 @@ try {
   check("the playlist rows are untouched, stored positions included", await listRows(), before1);
   check("write_seq does NOT move", await meta("write_seq"), "5");
   check("library_seq does NOT move", await meta("library_seq"), "3");
-  check("the synced-at stamp is written", (await meta("playlists_synced_at")) !== null, true);
+  check("no playlists_synced_at stamp is written (lane 72716: nothing reads it)", await meta("playlists_synced_at"), null);
   check("me_id is written", await meta("me_id"), "me");
   check("no orphan pass: the stale flag survives", await orphanFlag(), 0);
 

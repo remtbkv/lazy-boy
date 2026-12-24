@@ -6,5 +6,7 @@
 // Dec 20, 2026 (lane 71758, continued by 71830; 71727 row 10): the /privacy wording of rows 1, 2, 3, 5
 // and 11, on the day converge/final moved; the deploy lane (71774) moves it again if the deploy lands later.
 // Dec 22, 2026 (feat/friends, docs/FRIENDS.md §9): Friends, what a linked friend sees and can do.
-export const TERMS_VERSION = "2026-12-22";
-export const TERMS_DATE = "December 22, 2026";
+// Dec 23, 2026 (lane 72724, Rem's review): /terms' Spotify section as one short paragraph; /privacy's
+// bullets capitalized and "email" for "e-mail address" after its first use.
+export const TERMS_VERSION = "2026-12-23";
+export const TERMS_DATE = "December 23, 2026";

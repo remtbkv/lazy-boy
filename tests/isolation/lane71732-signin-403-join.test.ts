@@ -25,11 +25,8 @@ const NOW = Date.now();
 let db: ReturnType<typeof freshAppDb>;
 const q = async (sql: string, args: Record<string, string | number> = {}) => (await db.raw().execute({ sql, args })).rows;
 
-// Lane 72094 review: the 403 after an approval names both causes (Spotify's list not updated yet, or
-// another address), since invite.mjs approves before Rem adds the account there.
-const APPROVED_403 =
-  "You're approved, but Spotify hasn't let this account in yet. Try Connect Spotify again in a few minutes. " +
-  "If you typed a different e-mail than your Spotify account uses, send the right one below.";
+// The 403 after an approval: one short line (Rem, Dec 23; it named both causes since the lane 72094 review).
+const APPROVED_403 = "Sorry, we ran into an issue.";
 // Lane 72094: Rem's waiting heading (Dec 21, 12:32 AM).
 const WAITING = "Sent!";
 
@@ -167,9 +164,12 @@ describe("/?from=spotify, by where the cookie's request stands", () => {
   });
   // An address that already asked gets no line of its own on land: POST /api/join answers it as a
   // new request (lane 71760, 71724 F3), so section 2's duplicate line has no page to show on.
-  it("a link old or used: section 2's line", async () => {
-    expect(await text({ error: "link" })).toContain(
-      "That link has expired or was already used. If you've connected before, sign in.",
-    );
+  // Rem, Dec 23: an old or used link lands on the form with no message.
+  it("a link old or used: the form, no message", async () => {
+    const t = await text({ error: "link" });
+    expect(t).toContain("Send request");
+    expect(t).not.toContain("That link has expired");
+    const { SIGNUP_COPY } = await import("@/lib/signup-copy");
+    for (const line of Object.values(SIGNUP_COPY.errors)) expect(t).not.toContain(line);
   });
 });

@@ -18,6 +18,11 @@ export const STEADY_MS = 15_000;
  *  in an open idle tab up to 60 s later. */
 export const PAUSED_MS = 60_000;
 export const IDLE_MS = 60_000;
+/** Playing, tab hidden: the slow check between track boundaries (Rem's call Q4 A, Dec 23, 2026;
+ *  70120-2). A hidden leader whose end-of-song burst gave up used to schedule nothing and miss
+ *  every later song. Under handoff.ts's HANDOFF_STALE_MS less a round trip, so a hidden Home
+ *  tab's play handoff still credits a song it saw end. Hidden, paused or idle: still no poll. */
+export const HIDDEN_STEADY_MS = 45_000;
 /** How long after the predicted end the boundary poll fires. The anchor is when the previous
  *  reply ARRIVED, which is already later than when Spotify measured the progress. */
 export const END_MARGIN_MS = 300;
@@ -50,8 +55,11 @@ export type PollOutcome =
   | { kind: "ok"; playing: PolledPlaying; minPollMs?: number }
   /** Non-200. `retryAfterMs` is set on a 429. */
   | { kind: "error"; retryAfterMs?: number }
-  /** The poll was not sent (an optimistic action is suppressing polls); try again after this. */
-  | { kind: "skipped"; retryInMs: number };
+  /** The poll was not sent (an optimistic action is suppressing polls), or its answer was held;
+   *  try again after this. `confirm`: the re-ask of a held empty answer, the one check that runs
+   *  under the server's floor (Rem's call Q4 A, 70120-3): at the floor it came past
+   *  EMPTY_STALE_MS, so a stopped song stayed on the bar in economy and freeze. */
+  | { kind: "skipped"; retryInMs: number; confirm?: boolean };
 
 export type PollState = {
   failures: number;
@@ -66,8 +74,9 @@ export const INITIAL_POLL_STATE: PollState = { failures: 0, boundaryOf: null, bu
 
 /** The delay before the next poll (null = none until something kicks the loop) and the new
  *  state, never under the server's floor: in economy and freeze that holds the track-end poll,
- *  the burst and the backoffs too. A kick (the tab coming back, an in-app player action) is not
- *  scheduled, so it still polls at once. */
+ *  the burst and the backoffs too, all but the one confirming re-ask of an empty answer (Rem's
+ *  call Q4 A). A kick (the tab coming back, an in-app player action) is not scheduled, so it
+ *  still polls at once. */
 export function planNextPoll(
   state: PollState,
   outcome: PollOutcome,
@@ -75,14 +84,16 @@ export function planNextPoll(
 ): { delay: number | null; state: PollState } {
   const floorMs = (outcome.kind === "ok" ? outcome.minPollMs : undefined) ?? state.floorMs ?? 0;
   const next = planCadence(state, outcome, visible);
+  const floor = outcome.kind === "skipped" && outcome.confirm ? 0 : floorMs;
   return {
-    delay: next.delay === null ? null : Math.max(next.delay, floorMs),
+    delay: next.delay === null ? null : Math.max(next.delay, floor),
     state: floorMs ? { ...next.state, floorMs } : next.state,
   };
 }
 
-/** The cadence before the floor. Hidden tabs only follow track boundaries — the old
- *  behaviour, which keeps a hidden Home tab's play handoff working at ~1 call per track. */
+/** The cadence before the floor. Hidden tabs follow track boundaries, with a slow check
+ *  (HIDDEN_STEADY_MS) between them while playing, which keeps a hidden Home tab's play handoff
+ *  working (lane 72722: before it, ~1 call per track and none after a spent burst). */
 function planCadence(
   state: PollState,
   outcome: PollOutcome,
@@ -102,7 +113,7 @@ function planCadence(
   const calm = { failures: 0, boundaryOf: null, burstLeft: 0 };
   if (!p) return { delay: visible ? IDLE_MS : null, state: calm };
   if (!p.isPlaying) return { delay: visible ? PAUSED_MS : null, state: calm };
-  const steady = visible ? STEADY_MS : null;
+  const steady = visible ? STEADY_MS : HIDDEN_STEADY_MS;
   if (p.durationMs <= 0) return { delay: steady, state: calm };
   const remaining = Math.max(0, p.durationMs - p.progressMs);
   if (state.boundaryOf === p.track.id && remaining <= BOUNDARY_SLACK_MS) {
@@ -117,7 +128,7 @@ function planCadence(
     return { delay: steady, state: { failures: 0, boundaryOf: p.track.id, burstLeft: 0 } };
   }
   const toEnd = Math.min(remaining + END_MARGIN_MS, MAX_SCHEDULE_MS);
-  if (steady === null || toEnd <= steady) {
+  if (toEnd <= steady) {
     return { delay: toEnd, state: { failures: 0, boundaryOf: p.track.id, burstLeft: BURST_MAX } };
   }
   return { delay: steady, state: calm };
@@ -139,24 +150,38 @@ export const FLIP_BACK_MS = 3_000;
 export type ScreenMemory = {
   /** When the first of a run of empty answers came, or null. */
   emptySince: number | null;
+  /** When the re-ask a replayed answer's hold asked for is due (lane 72729; lane 72731 moved it
+   *  from the hold to the re-ask). EMPTY_STALE_MS runs from here, since a tab that held again kept
+   *  polling, and that re-ask waits out the memo, up to NOW_PLAYING_MEMO_MS + 100. */
+  dueAt?: number;
   /** The last change applied: the song it left and when. */
   lastChange: { fromId: string; at: number } | null;
 };
 export const NO_SCREEN_MEMORY: ScreenMemory = { emptySince: null, lastChange: null };
 
+/** `memoLeftMs`: set when the answer is the server's memo (route.ts), the time the memo has
+ *  left. A replay may be the very sample that started the run, so an empty one starts a run but
+ *  never confirms it (lane 72729), and its re-ask waits for the memo to lapse. */
 export function screenAnswer(
   shown: PolledPlaying,
   incoming: PolledPlaying,
   now: number,
   mem: ScreenMemory,
+  memoLeftMs?: number,
 ): { action: "apply" | "ignore"; mem: ScreenMemory } | { action: "hold"; retryInMs: number; mem: ScreenMemory } {
+  const { dueAt, ...rest } = mem;
   if (!incoming) {
-    if (!shown) return { action: "apply", mem: { ...mem, emptySince: null } };
-    const since = mem.emptySince !== null && now - mem.emptySince <= EMPTY_STALE_MS ? mem.emptySince : now;
-    if (now - since >= EMPTY_CONFIRM_MS) return { action: "apply", mem: { ...mem, emptySince: null } };
-    return { action: "hold", retryInMs: EMPTY_CONFIRM_MS - (now - since) + 100, mem: { ...mem, emptySince: since } };
+    if (!shown) return { action: "apply", mem: { ...rest, emptySince: null } };
+    const last = dueAt ?? mem.emptySince;
+    const since = mem.emptySince !== null && last !== null && now - last <= EMPTY_STALE_MS ? mem.emptySince : now;
+    if (memoLeftMs !== undefined) {
+      const retryInMs = Math.max(EMPTY_CONFIRM_MS, memoLeftMs) + 100;
+      return { action: "hold", retryInMs, mem: { ...rest, emptySince: since, dueAt: now + retryInMs } };
+    }
+    if (now - since >= EMPTY_CONFIRM_MS) return { action: "apply", mem: { ...rest, emptySince: null } };
+    return { action: "hold", retryInMs: EMPTY_CONFIRM_MS - (now - since) + 100, mem: { ...rest, emptySince: since } };
   }
-  const calm = { ...mem, emptySince: null };
+  const calm = { ...rest, emptySince: null };
   const back = mem.lastChange;
   if (
     shown &&
@@ -261,11 +286,14 @@ export class PollLoop {
 
   /** `seed` = the last state this tab already holds (a new leader inheriting the old one's
    *  broadcast): the schedule continues from it instead of re-asking at once. `notBefore` = a
-   *  backoff the old leader relayed: with no seed, the first poll waits for it. */
-  start(seed?: { playing: PolledPlaying; at: number }, notBefore = 0): void {
+   *  backoff the old leader relayed: the first poll waits for it, seed or not. `floorMs` = the
+   *  server's floor as the provider last heard it (its own answers or a relayed state); absent =
+   *  keep this loop's own. A tab that never led has none of its own, and a seeded schedule under
+   *  the floor polled at 15 s in freeze (lane 72731). */
+  start(seed?: { playing: PolledPlaying; at: number }, notBefore = 0, floorMs?: number): void {
     if (!this.stopped) return;
     this.stopped = false;
-    this.state = { ...INITIAL_POLL_STATE, floorMs: this.state.floorMs };
+    this.state = { ...INITIAL_POLL_STATE, floorMs: floorMs === undefined ? this.state.floorMs : floorMs || undefined };
     if (!seed && notBefore > Date.now()) {
       this.timer = setTimeout(() => {
         this.timer = null;
@@ -279,7 +307,7 @@ export class PollLoop {
     }
     const next = planNextPoll(this.state, { kind: "ok", playing: seed.playing }, this.visible());
     this.state = next.state;
-    const delay = next.delay === null ? null : Math.max(0, next.delay - (Date.now() - seed.at));
+    const delay = next.delay === null ? null : Math.max(0, next.delay - (Date.now() - seed.at), notBefore - Date.now());
     if (delay === null) return;
     this.timer = setTimeout(() => {
       this.timer = null;

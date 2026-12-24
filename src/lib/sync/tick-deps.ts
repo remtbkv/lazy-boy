@@ -4,6 +4,7 @@ import { tokenForTick } from "@/lib/auth";
 import { meteredAfter, meterTickCounts } from "@/lib/budget/request-meter";
 import { currentMode } from "@/lib/budget/mode";
 import { cronCaller } from "@/lib/cron-auth";
+import { stampFriendsLinking } from "@/lib/app-db";
 import { forUserAt, type UserStore } from "@/lib/db";
 import { friendsLinkingOn, ownerUid, signupsMode } from "@/lib/identity";
 import { recordRecentPlays } from "@/lib/sync/history";
@@ -46,8 +47,9 @@ export function liveTickDeps(dailyChores: TickDeps["dailyChores"] = async () => 
     now: Date.now,
     caller: cronCaller,
     // The Zenbook's tick worker's standby (sync/handoff.ts): while it serves, this route claims
-    // only users it left overdue, and stamps nothing.
-    queue: standbyQueue(appQueue),
+    // only users it left overdue, and stamps nothing but each pinger's stamp and FRIENDS_LINKING,
+    // which the worker's claim reads (docs/FRIENDS.md §10).
+    queue: standbyQueue(appQueue, (now) => stampFriendsLinking(friendsLinkingOn(), now)),
     storeFor: (u) => stepStoreOf(forUserAt(u.uid, u.dbName), u.spotifyId),
     tokenFor: tokenForTick,
     // Not for the admin under LB_TOKEN_ROLLBACK=1: his first token read in a process writes his

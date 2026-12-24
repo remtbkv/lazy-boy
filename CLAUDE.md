@@ -44,7 +44,9 @@ src/app/(app)/           authed shell: layout gates (requirePageUser), renders t
                          playlists/[id]/, friends/ (docs/FRIENDS.md: links, compare, queue a song;
                          every read of a friend goes through lib/friends/cross.ts), usage/ (history capture, the budget, per-page
                          load speed, Spotify calls, the recently-played quota, then the
-                         rows-read ledger; no nav link)
+                         rows-read ledger; no nav link; the admin's alone: anyone else gets the
+                         global 404 an unknown address gets, from src/proxy.ts, lane 72729; 72722's
+                         [...missing]/ catch-all is gone)
                          history-actions.ts  Home's listen-history reads (store only), the action
                          dock's data (dockDataAction)
 src/app/api/auth/        Auth.js route handler (NextAuth catch-all)
@@ -149,7 +151,7 @@ src/app/page.tsx         "/" (lane 72094): on to /home, except for a browser wai
                          the approved sign-in), every line in lib/signup-copy.ts, the choice in
                          lib/pending-request.ts, which also sends such a browser's app pages to
                          "/" (requirePageUser) instead of /login; SIGNUPS=owner keeps all of it off
-                         [lane 72710, C7, pending Rem (71782 For Rem 4), not deployed: next.config.ts
+                         [lane 72710, C7, live since Dec 23, 2026: next.config.ts
                          rewrites "/" to /home in place for every browser without the lb-request
                          cookie, ?from or ?error, so only a waiting browser reaches this page; the
                          address bar keeps "/", which lib/app-path.ts reads as /home]
@@ -227,6 +229,10 @@ src/lib/build-skew.ts    when a tab running an old bundle reloads itself (deboun
 src/lib/np-change.ts     the np-change beacon (change → render bound per song change, docs/NOW_PLAYING_2S.md on branch plan/0136_nowplay_2s, not on main,
                          §4.1) and playThenShow for in-app plays; handoff.ts is Home's verdict on a
                          finished song (how long it was current, the store's rule)
+src/lib/np-early.ts      the document's first /api/now-playing request, sent by an inline script in the
+                         (app) layout's HTML; the provider's first poll takes its answer once, under 5 s
+                         old, its progress aged by the wait (lane 72717); stamped with its send time, it is
+                         applied only after the state the tab holds, and a fresh poll drops it (lane 72727)
 src/lib/dock-motion.ts   Home's dock motion: the pressed control as transform-origin, the exit's end
                          (den.css "The dock's motion"; tests/dock-motion.test.ts)
 src/lib/tab-nav.ts       the top tabs' ←/→ and click navigation as pure steps (chrome.tsx): a press
@@ -324,6 +330,8 @@ art → `album-thumb`; sort dropdown → `sort-menu`; bottom search pill → `se
   server-side **in each page** via `requirePageUser()`, before that page's first read. The
   `(app)` layout gates too, but a layout is NOT a gate — it renders in parallel with
   its page, so the page's payload ships inside the layout's 307 (docs/SECURITY.md).
+  The one proxy (lane 72729) is not a gate: matched on /usage and /admin/* only, it rewrites
+  anyone whose cookie does not name OWNER_UID to the global 404 (cookie decode, no store read).
   Host canonicalization (`localhost` →
   `127.0.0.1`, needed so the Spotify OAuth round-trip + cookies stay on one host) is done
   **client-side** by an inline script in the root layout — a server redirect can't do it

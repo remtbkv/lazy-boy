@@ -45,6 +45,7 @@ describe("71336-1 library.ts: the progress reports", () => {
       recomputeUniqueSongCount: async () => {},
       maybeRecomputeAllTimeStats: async () => {},
       setLibrarySyncedAt: async () => {},
+      setLibraryListedAt: async () => {},
     } as unknown as FakeStore;
     const progress: [number, number][] = [];
     await syncLibrary(sp, store, (processed, total) => progress.push([processed, total]));

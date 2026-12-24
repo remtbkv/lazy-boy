@@ -14,7 +14,7 @@
 //     tick again and serves everyone due. With cron-job.org pinging every 2 minutes, no user waits
 //     more than 5 minutes past their due time while the worker is down
 //     (tests/lane71797-takeover.test.ts; the standby's rules, tests/lane71797-standby-handoff.test.ts).
-import type { Claim, ClaimedUser, Release } from "@/lib/app-db";
+import { FRIENDS_LINKING_AHEAD_MS, FRIENDS_LINKING_FRESH_MS, type Claim, type ClaimedUser, type Release } from "@/lib/app-db";
 import type { TickQueue } from "@/lib/sync/tick";
 
 export const WORKER_AT = "worker_at";
@@ -24,6 +24,21 @@ export const WORKER_SILENT_MS = 5 * 60_000;
 export const STANDBY_OVERDUE_MS = 3 * 60_000;
 /** A stamp this far ahead of the route's clock is not believed (a worker clock gone wrong). */
 export const WORKER_AHEAD_MS = 30_000;
+
+/** The worker delivers held songs only while Vercel's route stamped FRIENDS_LINKING on
+ *  (app-db stampFriendsLinking) within FRIENDS_LINKING_FRESH_MS (app-db, where the daily sweep's
+ *  expiry reads the same rule, lane 72730); an older lease reply without the field read as off too. */
+export { FRIENDS_LINKING_FRESH_MS };
+
+/** Whether the claim's `friendsLinkingAt` says FRIENDS_LINKING is on: a stamp younger than
+ *  FRIENDS_LINKING_FRESH_MS and not more than FRIENDS_LINKING_AHEAD_MS in the future (5 minutes since
+ *  lane 72730: WORKER_AHEAD_MS's 30 s read a fresh stamp as off on a Zenbook clock 30 s behind).
+ *  `off:<ms>`, no stamp, an old one or a claim that names none: off. */
+export function friendsLinkingSeen(at: number | null | undefined, now: number): boolean {
+  if (at == null || !Number.isFinite(at)) return false;
+  const age = now - at;
+  return age > -FRIENDS_LINKING_AHEAD_MS && age < FRIENDS_LINKING_FRESH_MS;
+}
 
 /** Whether a `worker_at` stamp says the worker is serving: younger than WORKER_SILENT_MS and not
  *  more than WORKER_AHEAD_MS in the future. No stamp, an unreadable one or a far-future one: no. */
@@ -38,18 +53,26 @@ export function workerAlive(workerAt: number | null, now: number): boolean {
  *  failed stamp does, and the tick ends with `skipped: store`. Each pinger's own stamp
  *  (`tick_at:zenbook`, `tick_at:ext`, which the health check reads) is written on every call, in
  *  standby too, where it is the only write; one that fails there is logged and the standby goes on.
- *  Lane 71774: this wrapper dropped `pinger`, so the route stamped neither pinger. */
-export function standbyQueue(q: TickQueue): TickQueue {
+ *  Lane 71774: this wrapper dropped `pinger`, so the route stamped neither pinger.
+ *  `markFriendsLinking` (app-db stampFriendsLinking with Vercel's FRIENDS_LINKING) runs beside the
+ *  stamp on every call, in standby too, so the worker's next claim reads the switch as this
+ *  deployment has it (docs/FRIENDS.md §10); a failed one is logged and the tick goes on. */
+export function standbyQueue(q: TickQueue, markFriendsLinking?: (now: number) => Promise<void>): TickQueue {
   let standby = false;
   return {
     ...q,
     stampTick: async (now, windowMs, pinger) => {
-      standby = workerAlive(Number(await q.getAppMeta(WORKER_AT)) || null, now);
-      if (!standby) return q.stampTick(now, windowMs, pinger);
-      if (pinger) {
-        await q.setAppMeta(`tick_at:${pinger}`, String(now)).catch((e) => console.error(`[tick] tick_at:${pinger}: ${String(e)}`));
+      const marked = markFriendsLinking?.(now).catch((e) => console.error(`[tick] friends_linking: ${String(e)}`));
+      try {
+        standby = workerAlive(Number(await q.getAppMeta(WORKER_AT)) || null, now);
+        if (!standby) return await q.stampTick(now, windowMs, pinger);
+        if (pinger) {
+          await q.setAppMeta(`tick_at:${pinger}`, String(now)).catch((e) => console.error(`[tick] tick_at:${pinger}: ${String(e)}`));
+        }
+        return true;
+      } finally {
+        await marked;
       }
-      return true;
     },
     claimDueUsers: (o) => q.claimDueUsers(standby ? { ...o, overdueMs: STANDBY_OVERDUE_MS } : o),
   };

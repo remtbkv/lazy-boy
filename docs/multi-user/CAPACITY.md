@@ -253,7 +253,10 @@ have room enough that the guard leaves them out.
 - **economy** past 60%, and for any single user whose own day passes 1.5× their fair share (the share is the
   budget ÷ N, as the brake's is) while the app's total runs ahead of pace;
 - **freeze** past 80%: the app keeps capture and pages and drops everything optional;
-- back to normal only at or under 50% (no flapping at a boundary).
+- back to normal only at or under 50% (no flapping at a boundary);
+- normal for every measured dimension in the month's first three days, whatever the projection (lane 72722,
+  Rem's call Q24 A: the 1st's 09:00 UTC record extrapolated about 9 hours; budget.ts MONTH_WARMUP_MS),
+  unless the month-to-date use itself is past 60% (economy) or 80% (freeze) of the hard limit (lane 72729).
 
 What each mode does, all switched by one stored key so no deploy is needed:
 

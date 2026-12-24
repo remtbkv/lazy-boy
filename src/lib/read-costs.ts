@@ -182,9 +182,11 @@ export function libraryPayloadRebuildRows(members: number, saved: number, playli
 /** `recomputeUniqueSongCount` — DISTINCT (artist, title) over `playlist_tracks` joined to
  *  `tracks`: ~30K at calibration (sibling sweep). Only runs when a library sync actually
  *  changed something. Its caller passes the store's membership count, which the same
- *  statement returns (finding 70146-3); the default is the calibration store. */
-export function uniqueSongCountRows(members: number = CALIBRATION.libraryMembers): number {
-  return SCAN_PLUS_PROBE * members;
+ *  statement returns (finding 70146-3); the default is the calibration store. Since call 25 C
+ *  (lane 72720) each membership also probes `playlists` for its owner, and Liked Songs is
+ *  walked with a `tracks` probe each (`saved`, also returned by the statement). */
+export function uniqueSongCountRows(members: number = CALIBRATION.libraryMembers, saved: number = 0): number {
+  return (SCAN_PLUS_PROBE + 1) * members + SCAN_PLUS_PROBE * saved;
 }
 
 /** `getLibraryTracks` — the Clean's library read, run twice per Clean: Liked Songs with a

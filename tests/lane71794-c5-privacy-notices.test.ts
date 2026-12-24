@@ -39,14 +39,16 @@ describe("71779 C5: who is responsible, and what a person can do about cookies",
     expect(form).toContain(RESPONSIBLE);
   });
 
-  // Lane 72094: /join is a redirect; "/"'s sign-up screens hold its Connect Spotify buttons now.
-  it("each Connect Spotify on /'s sign-up screens carries it, inside the form with the button", async () => {
+  // Lane 72094: /join is a redirect; "/"'s sign-up screens hold its Connect Spotify buttons now. Lane
+  // 72724: every one of them comes after /login's, whose line the person has seen, so none carries it
+  // (Rem, Dec 23: "if you're in this page, you already seen it once").
+  it("no Connect Spotify on /'s sign-up screens repeats it", async () => {
     const { SignupScreen } = await import("@/app/signup-screens");
     for (const screen of [{ kind: "approved" }, { kind: "declined" }, { kind: "mismatch", error: null }] as const) {
       const html = renderToStaticMarkup(createElement(SignupScreen, { screen }));
       const form = text(html.slice(html.indexOf("<form"), html.indexOf("</form>")));
       expect(form, screen.kind).toContain("Connect Spotify");
-      expect(form, screen.kind).toContain(RESPONSIBLE);
+      expect(text(html), screen.kind).not.toContain(RESPONSIBLE);
     }
   });
 

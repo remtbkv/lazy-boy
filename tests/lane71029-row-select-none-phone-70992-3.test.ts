@@ -7,6 +7,7 @@
 //
 // The playlist row is rendered to markup (react-dom/server, no DOM). Home's result rows are
 // unexported components inside den-home.tsx, so their classes are read from the source.
+// Lane 71317 landed lane 71255's per-line cases (finding 71255-6): each result text line holds both classes.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
@@ -94,5 +95,20 @@ describe("70992-3: Home's search result rows match the day rows", () => {
       expect(c).not.toContain("select-text");
       if (c.includes("sm:select-text")) expect(c).toContain("select-none");
     }
+  });
+
+  // Lane 71255, finding 71255-6, landed by lane 71317: the case above passes while SongResult keeps one
+  // selectable line, so each text line holds both classes on its own.
+  it.each([
+    ["ArtistResult artist", "{group.artist}"],
+    ["SongResult name", "{name}"],
+    ["SongResult artist", "{artist}"],
+  ])("%s: select-none on the phone and selectable from sm", (_n, holder) => {
+    const res = src.slice(src.indexOf("function ArtistResult("));
+    const m = res.match(new RegExp(`<p className="([^"]*)">${holder.replace(/[{}.]/g, "\\$&")}</p>`));
+    expect(m).not.toBeNull();
+    const cls = m![1].split(/\s+/);
+    expect(cls).toContain("select-none");
+    expect(cls).toContain("sm:select-text");
   });
 });

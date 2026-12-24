@@ -5,9 +5,10 @@ import { afterResponse } from "@/lib/after-response";
 import { requireActionUser, RetryableAuthError } from "@/lib/require-user";
 import { forUser, ledgerAdd, type DayStats, type StoredPlaylist, type TrackStats, type UserStore } from "@/lib/db";
 import { DAILY_STATS_DAYS } from "@/lib/history-days";
+import { REFRESH_STRIP_DAYS } from "@/lib/day-strip";
 import { DELTA_ROWS } from "@/lib/history-patch";
 import type { HistoryManifest } from "@/lib/history-segments";
-import { tzOffsetMinutes } from "@/lib/tz";
+import { tzDayZone } from "@/lib/tz";
 import { ALL_TIME_LIMIT } from "@/app/(app)/home/memory-rows";
 import { allowUserCall, SEARCH_PLAYS_LIMIT } from "@/lib/user-bucket";
 
@@ -67,8 +68,7 @@ export async function dayTracksAction(day: string): Promise<TrackStats[]> {
   const store = await gatedRead();
   if (!store) return [];
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return [];
-  const tz = await tzOffsetMinutes(store);
-  return store.getPlaysByDay(day, tz);
+  return store.getPlaysByDay(day, await tzDayZone(store));
 }
 
 /** Older day stats — the strip starts with the recent window and extends on demand. Only the
@@ -76,8 +76,7 @@ export async function dayTracksAction(day: string): Promise<TrackStats[]> {
 export async function dailyStatsAction(days: number): Promise<DayStats[]> {
   const store = await gatedRead();
   if (!store || days !== DAILY_STATS_DAYS) return [];
-  const tz = await tzOffsetMinutes(store);
-  return store.getDailyStats(tz, DAILY_STATS_DAYS);
+  return store.getDailyStats(await tzDayZone(store), DAILY_STATS_DAYS);
 }
 
 /** Most-played all-time — fetched on demand when the All time view is opened. */
@@ -114,8 +113,6 @@ export type HistoryRefresh = {
 // browser, so the read stays bounded; a gap past it is answered by refetching the payload.
 const HISTORY_DELTA_MAX = 1000;
 const minuteOf = (r: TrackStats) => Math.floor(Date.parse(r.lastPlayed) / 60000);
-/** The refresh's strip: the first paint's 14 days (db.ts HOME_DAILY_DAYS). */
-const REFRESH_STRIP_DAYS = 14;
 
 const NO_REFRESH: HistoryRefresh = {
   ok: false,
@@ -217,7 +214,7 @@ export async function refreshHistoryAction(
       .catch(() => null)
       .then(() => (wantManifest || historyBehind ? store.getHistoryManifest() : undefined))
       .catch(() => undefined);
-    const tz = await tzOffsetMinutes(store);
+    const tz = await tzDayZone(store);
     const [daily, allTime, newPlays, manifest] = await Promise.all([
       store.getDailyStats(tz, REFRESH_STRIP_DAYS),
       store.getAllTimeStats(),

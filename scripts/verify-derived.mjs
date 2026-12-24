@@ -51,14 +51,24 @@ const PLAYS_ORDERED_SQL = `
   ORDER BY p.played_at ASC, p.track_id ASC`;
 
 // db.ts recomputeUniqueSongCount() — the GROUP BY (artist, title) scan with its per-song count,
-// whose sum is `members` (7842e30c). checkUniqueSongCount compares `n` only.
+// whose sum is `members` (7842e30c); `n` counts the user's own playlists plus Liked Songs (call 25 C,
+// lane 72720). checkUniqueSongCount compares `n` only.
 // tests/lane70948-verify-derived-unique-copy.test.ts pins this text to db.ts's.
 const UNIQUE_SONG_SQL = `
-  SELECT COUNT(*) AS n, coalesce(sum(k), 0) AS members FROM (
-    SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(*) AS k
-    FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
-    GROUP BY a, m
-  )`;
+  SELECT COUNT(CASE WHEN mine = 1 THEN 1 END) AS n, coalesce(sum(k), 0) AS members,
+            coalesce(sum(j), 0) - coalesce(sum(k), 0) AS saved FROM (
+       SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(x.pid) AS k, COUNT(*) AS j, MAX(x.mine) AS mine
+       FROM (
+         SELECT pt.track_id AS tid, pt.playlist_id AS pid,
+                CASE WHEN (SELECT value FROM meta WHERE key = 'me_id') IS NULL THEN 1
+                     ELSE EXISTS (SELECT 1 FROM playlists p WHERE p.id = pt.playlist_id
+                                  AND p.owner_id = (SELECT value FROM meta WHERE key = 'me_id')) END AS mine
+         FROM playlist_tracks pt
+         UNION ALL
+         SELECT s.track_id, NULL, 1 FROM saved_tracks s
+       ) x JOIN tracks t ON t.id = x.tid
+       GROUP BY a, m
+     )`;
 
 // MUST MATCH src/lib/db.ts ORPHAN_PREDICATE — a mismatch here is exactly what this script
 // exists to catch.

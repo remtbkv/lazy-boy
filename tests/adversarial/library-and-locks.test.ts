@@ -237,6 +237,14 @@ describe("getLibraryTracks exclusion contract", () => {
 
 describe("unique song count", () => {
   beforeEach(resetStore);
+  // The playlists below are the user's own: the count is own playlists plus Liked Songs (lane 72720, call 25 C).
+  beforeEach(async () => {
+    const c = await rawClient();
+    await c.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('me_id', 'me')");
+    for (const id of ["p1", "p2"]) {
+      await c.execute({ sql: "INSERT OR REPLACE INTO playlists (id, name, owner_id) VALUES (?, ?, 'me')", args: [id, id] });
+    }
+  });
 
   it("is 0 until first cached, then collapses case-variant duplicates", async () => {
     expect(await store.getUniqueSongCount()).toBe(0);

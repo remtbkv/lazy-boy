@@ -222,6 +222,7 @@ describe("the np-change beacons get visibleAt", () => {
     await pass(0);
     expect(asked()).toEqual(["/api/now-playing"]);
     await pass(60_000);
+    asked(); // the hidden tab's slow check (HIDDEN_STEADY_MS, lane 72722): A still
     fallback = song("B", 5_000);
     await show(true); // the return wakes the loop: its poll finds B
     await pass(100);
@@ -296,7 +297,8 @@ describe("Home's fold gets playingAt()", () => {
     };
     visit(sf);
     // main's sixth argument, held (handoff.ts), rides along since the converge (lane 71710)
-    expect(folds).toEqual([["lastPlayingRef.current", "playing", "Date.now()", "lastChangeAtRef.current", "playingAt()", "held"]]);
+    // Lane 72720 (call 1 A): the seventh, the window an undated change lies in, rides along with lastChangeAt.
+    expect(folds).toEqual([["lastPlayingRef.current", "playing", "Date.now()", "lastChangeAtRef.current", "playingAt()", "held", "lastChangeSpanRef.current"]]);
     expect(fromContext.some((names) => names.includes("playingAt"))).toBe(true);
   });
 });

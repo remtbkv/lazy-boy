@@ -50,6 +50,10 @@ filled in; addresses, no secret) and `secret.env`; the unit is
 The Zenbook's old pinger, `lazyboy-cron-sync.timer`, then only reaches the standby; disabling it
 saves its Vercel calls (`systemctl --user disable --now lazyboy-cron-sync.timer`). cron-job.org
 stays: it is the standby's clock when the Zenbook is down.
+[Lane 72730: with the old pinger disabled, cron-job.org's pings are the only writer of app_meta
+`friends_linking`, which this worker delivers held songs by. Ten minutes without one pauses
+delivery, and since lane 72730 the daily sweep's expiry with it, and the 7 days resume where they
+stopped (docs/FRIENDS.md §6 step 4). Keeping the timer enabled keeps a second writer.]
 
 ## Stop
 

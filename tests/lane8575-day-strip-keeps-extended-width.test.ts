@@ -111,7 +111,7 @@ describe("7919-1: a refresh keeps the day strip at the width it was extended to"
       path.resolve(__dirname, "..", "src/app/(app)/home/den-home.tsx"),
       "utf8",
     );
-    expect(src).toContain('import { keepOlderCards } from "@/lib/day-strip";');
+    expect(src).toContain('import { keepOlderCards, refreshWindowStart } from "@/lib/day-strip";');
     expect(src).toMatch(/setDaily\(\(cur\) => keepOlderCards\(/);
   });
 });

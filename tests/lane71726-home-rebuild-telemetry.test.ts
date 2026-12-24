@@ -31,7 +31,7 @@ vi.mock("@/lib/require-user", () => ({
 }));
 vi.mock("@/lib/auth", () => ({ auth: async () => ({ user: { name: "Rem" } }) }));
 vi.mock("@/lib/capture-read", () => ({ readCapture: async () => null }));
-vi.mock("@/lib/tz", () => ({ cookieTzOffsetMinutes: async () => null, tzOffsetMinutes: async () => 0 }));
+vi.mock("@/lib/tz", () => ({ cookieTzOffsetMinutes: async () => null, tzOffsetMinutes: async () => 0, tzDayZone: async () => 0 }));
 vi.mock("@/lib/db", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   forUser: () => ({

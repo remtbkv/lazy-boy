@@ -118,6 +118,7 @@ function harness(kept: LikedRow[]) {
     recomputeUniqueSongCount: async () => {},
     maybeRecomputeAllTimeStats: async () => {},
     setLibrarySyncedAt: async () => {},
+    setLibraryListedAt: async () => {},
   } as unknown as FakeStore;
   return { sp, store, spotify, calls, db };
 }

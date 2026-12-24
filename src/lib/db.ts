@@ -42,6 +42,18 @@ import {
 import type { ProbeState } from "@/lib/harvest-policy";
 import { likedDiff, type LikedFill, type LikedRow } from "@/lib/liked-diff";
 import { makeStoreFetch } from "@/lib/store-fetch";
+import {
+  addDays,
+  canonicalZone,
+  dayOf,
+  listenedSec,
+  dayStartSec,
+  MAX_RUN_S,
+  playStartOf,
+  todayIn,
+  zoneOffsetAt,
+  type DayZone,
+} from "@/lib/play-day";
 import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
 import {
   SEGMENT_CATALOG,
@@ -160,7 +172,7 @@ export type TrackStats = {
 };
 
 export type DayStats = {
-  day: string; // YYYY-MM-DD in the user's local zone (see localDay / offsetMin)
+  day: string; // YYYY-MM-DD in the user's local zone, the day its plays started (lib/play-day.ts)
   plays: number;
   uniqueTracks: number;
   durationMs: number;
@@ -2121,12 +2133,8 @@ async function liveKey(u: UserDb): Promise<string | null> {
   }
 }
 
-function isFrozenDay(day: string, offsetMin: number): boolean {
-  const offMs = clampOffset(offsetMin) * 60_000;
-  const cutoff = new Date(Date.now() + offMs - FROZEN_AFTER_DAYS * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-  return day <= cutoff;
+function isFrozenDay(day: string, zone: DayZone): boolean {
+  return day <= addDays(todayIn(zone), -FROZEN_AFTER_DAYS);
 }
 
 /** Most-played tracks all-time, capped so the list never balloons to thousands.
@@ -2330,62 +2338,70 @@ async function checkPlayedAtConvention(u: UserDb): Promise<ReturnType<typeof pla
 }
 
 /** Per-day plays / unique songs / listening time, most recent first. */
-// SQLite date() modifier that shifts UTC timestamps into the *user's* local day.
-// `offsetMin` = minutes to ADD to UTC for the user's zone (+120 = UTC+2, −240 = UTC−4),
-// sent from the browser (the store runs in UTC, so 'localtime' would mean UTC). It's
-// client-supplied, so it's clamped to a valid tz range and integer-ized before inlining.
-// One current offset is applied to all rows, so a play within ~1h of a *past* DST change
-// can land a day off — acceptable for personal history.
-function clampOffset(offsetMin: number): number {
-  return Math.max(-720, Math.min(840, Math.round(offsetMin) || 0));
-}
-function localDay(col: string, offsetMin: number): string {
-  const m = clampOffset(offsetMin);
-  return `date(${col}, '${m >= 0 ? "+" : ""}${m} minutes')`;
-}
+// Every play is filed under the local day it STARTED on, in the user's own zone (lib/play-day.ts; Rem, Dec 23,
+// 2026, call 2 A). `zone` is the user's IANA zone (the `tzname` cookie, else meta user_tz), or, when no browser has
+// published one, the fixed offset in minutes east of UTC the `tzoffset` cookie carries, clamped to real zones. These
+// reads used to shift every play by one offset, the one in force now, through SQLite's date(), so a play within an
+// hour of a past clock change landed a day off ("acceptable for personal history", the note said), and a play that
+// ran past midnight landed on the day it ended.
+// A play's start as an epoch second, in SQL: its end minute minus its whole seconds listened, at most MAX_RUN_S,
+// lib/play-day.ts playStartOf, the same numbers the history segments carry, so the browser files it on the same day.
+const PLAY_START_SQL = `((CAST(strftime('%s', p.played_at) AS INTEGER) / 60) * 60 - MIN(CAST(ROUND(COALESCE(p.listened_ms, 0) / 1000.0) AS INTEGER), ${MAX_RUN_S}))`;
+// How far past a day's end a play that started on it can end, for the index range on played_at: MAX_RUN_S, the most a
+// start is read back from its end, so the range holds every play filed on the day (review of lane 72720, item 6: one
+// bound everywhere; a song over six hours used to be filed by its start in the day strip and missed by the day read).
+const PLAY_RUN_MARGIN_MS = MAX_RUN_S * 1000;
+// The day reads' cache keys name the rule they file by: a numeric zone's key was the same as the old build's, which
+// filed each play by its end, so its entries were served on (review of lane 72720, item 6).
+const DAY_RULE = "start1";
+const isoAt = (sec: number) => new Date(sec * 1000).toISOString();
 
 const dailyStatsCached = userCache(
   "daily-stats",
-  (uid: Uid, dbName: string, offsetMin: number, days: number, _seq: string) =>
-    readDailyStats(userDb(uid, dbName), offsetMin, days),
-  [],
+  (uid: Uid, dbName: string, zone: DayZone, days: number, _seq: string) =>
+    readDailyStats(userDb(uid, dbName), zone, days),
+  [DAY_RULE],
   { revalidate: LIVE_TTL_S },
 );
-async function getDailyStats(u: UserDb, offsetMin = 0, days = 14): Promise<DayStats[]> {
+async function getDailyStats(u: UserDb, zone: DayZone = 0, days = 14): Promise<DayStats[]> {
   const seq = await liveKey(u);
   return seq === null
-    ? readDailyStats(u, offsetMin, days)
-    : dailyStatsCached(u.uid, await u.epoch(), u.dbName, offsetMin, days, seq);
+    ? readDailyStats(u, zone, days)
+    : dailyStatsCached(u.uid, await u.epoch(), u.dbName, zone, days, seq);
 }
 
-async function readDailyStats(u: UserDb, offsetMin = 0, days = 14): Promise<DayStats[]> {
+async function readDailyStats(u: UserDb, zone: DayZone = 0, days = 14): Promise<DayStats[]> {
   // Only fetch the recent window we actually display (a couple extra days of buffer for the
   // tz day-edge), so this stays cheap as total history grows — not a full-table scan. The window
   // starts at the local midnight of the day `days + 2` days back, so its oldest day is counted
   // whole, as readPlaysByDay counts it (finding 70115-1): an instant cut that day part way and the
   // strip's oldest card short.
-  const edgeOffMs = clampOffset(offsetMin) * 60_000;
-  const edgeDay = new Date(Date.now() - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);
-  const cutoff = new Date(Date.parse(`${edgeDay}T00:00:00.000Z`) - edgeOffMs).toISOString();
-  return readDailyFrom(u, offsetMin, cutoff, days);
+  const edgeDay = addDays(todayIn(zone), -(days + 2));
+  return readDailyFrom(u, zone, isoAt(dayStartSec(edgeDay, zone)), days);
 }
 
-/** The day cards of every play at or after `cutoff` (an ISO instant), newest `days` first:
- *  readDailyStats's read, and the payload rebuild's window (windowedDaily). */
-async function readDailyFrom(u: UserDb, offsetMin: number, windowFrom: string, days: number): Promise<DayStats[]> {
+/** The day cards of every play filed on or after the local day that starts at `windowFrom` (an ISO instant, a day's
+ *  start in `zone`), newest `days` first: readDailyStats's read, and the payload rebuild's window (windowedDaily). */
+async function readDailyFrom(u: UserDb, zone: DayZone, windowFrom: string, days: number): Promise<DayStats[]> {
   const client = await u.client();
   // Uses idx_plays_played_at. Listened ms = the run from the previous play, capped at song length,
   // computed in JS (see the note above SELECT_PLAY for why the window function isn't used). The fetch
   // reaches back to the last play before the cutoff, so the window's first play has its
   // predecessor; that play itself is not counted.
-  type WindowRow = { playedAt: string; trackId: string; durationMs: number | null; skipped: number | null };
+  type WindowRow = {
+    playedAt: string;
+    trackId: string;
+    durationMs: number | null;
+    skipped: number | null;
+    listenedMs: number | null;
+  };
   const readWindow = async (from: string): Promise<WindowRow[]> => {
     const res = await client.execute({
       // LEFT and INNER measured indistinguishable here, rows identical (primary 66/104ms LEFT
       // vs 68/47ms INNER, medians n=15×2, 2026-08-01) — the old "INNER was 150ms-1.5s+" figure
       // did not reproduce. LEFT is kept as the default style, not for performance.
       sql: `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs,
-                   p.skipped AS skipped
+                   p.skipped AS skipped, p.listened_ms AS listenedMs
             FROM plays p LEFT JOIN tracks t ON t.id = p.track_id
             WHERE ${NOT_BACKFILL}
               AND p.played_at >= COALESCE(
@@ -2410,21 +2426,21 @@ async function readDailyFrom(u: UserDb, offsetMin: number, windowFrom: string, d
   // A played_at Date.parse cannot read (the rest of this module compares them as strings) keeps the first read.
   const newest = rows.length ? Date.parse(rows[rows.length - 1].playedAt) : NaN;
   if (Number.isFinite(newest) && rows.every((r) => r.playedAt < cutoff)) {
-    const edgeOffMs = clampOffset(offsetMin) * 60_000;
-    const edgeDay = new Date(newest - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);
-    cutoff = new Date(Date.parse(`${edgeDay}T00:00:00.000Z`) - edgeOffMs).toISOString();
+    const edgeDay = addDays(dayOf(Math.floor(newest / 1000), zone), -(days + 2));
+    cutoff = isoAt(dayStartSec(edgeDay, zone));
     rows = await readWindow(cutoff);
   }
-  // Minutes to add to UTC for the user's local day (clamped, integer), same convention as
-  // localDay() — toISOString() formats in UTC, so shifting first gives the local calendar day.
-  const offMs = Math.max(-720, Math.min(840, Math.round(offsetMin) || 0)) * 60000;
+  // The window's first local day: a play that ended inside the window but started before it is filed on an earlier
+  // day, which this read does not hold whole, so it is left out like the predecessor.
+  const firstDay = dayOf(Math.floor(Date.parse(cutoff) / 1000), zone);
   const byDay = new Map<string, { plays: number; tracks: Set<string>; ms: number }>();
   for (let i = 0; i < rows.length; i++) {
     // The predecessor fetched from before the window, and skips, stay in the gap chain (as
     // the previous play of the row after them) but never count as plays or time.
     if (rows[i].playedAt < cutoff || rows[i].skipped === 1) continue;
+    const day = dayOf(playStartOf(rows[i].playedAt, rows[i].listenedMs), zone);
+    if (day < firstDay) continue;
     const ms = listenedMs(i > 0 ? rows[i - 1].playedAt : null, rows[i].playedAt, rows[i].durationMs);
-    const day = new Date(Date.parse(rows[i].playedAt) + offMs).toISOString().slice(0, 10);
     let acc = byDay.get(day);
     if (!acc) {
       acc = { plays: 0, tracks: new Set(), ms: 0 };
@@ -2442,14 +2458,14 @@ async function readDailyFrom(u: UserDb, offsetMin: number, windowFrom: string, d
 
 /** Whether any play exists strictly before the start of the given local day — lets the day
  *  strip decide if it can expand to show older days. Cheap existence check (idx_plays_played_at). */
-async function hasPlaysBeforeDay(u: UserDb, day: string, offsetMin = 0): Promise<boolean> {
+async function hasPlaysBeforeDay(u: UserDb, day: string, zone: DayZone = 0): Promise<boolean> {
   const client = await u.client();
-  const offMs = Math.max(-720, Math.min(840, Math.round(offsetMin) || 0)) * 60000;
-  // Start of `day` in the user's local zone, as a UTC instant.
-  const cutoff = new Date(Date.parse(day + "T00:00:00.000Z") - offMs).toISOString();
+  // Start of `day` in the user's local zone, as an epoch second: a play filed before it started before it.
+  const startSec = dayStartSec(day, zone);
   const res = await client.execute({
-    sql: `SELECT EXISTS(SELECT 1 FROM plays p WHERE p.played_at < :cutoff AND ${NOT_BACKFILL} AND ${NOT_SKIPPED}) AS e`,
-    args: { cutoff },
+    sql: `SELECT EXISTS(SELECT 1 FROM plays p WHERE p.played_at < :ceiling AND ${PLAY_START_SQL} < :startSec
+            AND ${NOT_BACKFILL} AND ${NOT_SKIPPED}) AS e`,
+    args: { ceiling: new Date(startSec * 1000 + PLAY_RUN_MARGIN_MS).toISOString(), startSec },
   });
   return !!(res.rows[0] && Number(res.rows[0].e));
 }
@@ -2469,29 +2485,30 @@ async function hasPlaysBeforeDay(u: UserDb, day: string, offsetMin = 0): Promise
 // frozen key lingers a day, a live one an hour.
 const playsByDayFrozen = userCache(
   "plays-by-day-frozen",
-  (uid: Uid, dbName: string, day: string, offsetMin: number, _seq: string) =>
-    readPlaysByDay(userDb(uid, dbName), day, offsetMin),
-  [],
+  (uid: Uid, dbName: string, day: string, zone: DayZone, _seq: string) =>
+    readPlaysByDay(userDb(uid, dbName), day, zone),
+  [DAY_RULE],
   { revalidate: FROZEN_TTL_S },
 );
 const playsByDayLive = userCache(
   "plays-by-day-live",
-  (uid: Uid, dbName: string, day: string, offsetMin: number, _seq: string) =>
-    readPlaysByDay(userDb(uid, dbName), day, offsetMin),
-  [],
+  (uid: Uid, dbName: string, day: string, zone: DayZone, _seq: string) =>
+    readPlaysByDay(userDb(uid, dbName), day, zone),
+  [DAY_RULE],
   { revalidate: LIVE_TTL_S },
 );
-async function getPlaysByDay(u: UserDb, day: string, offsetMin = 0): Promise<TrackStats[]> {
+async function getPlaysByDay(u: UserDb, day: string, zone: DayZone = 0): Promise<TrackStats[]> {
   const seq = await liveKey(u);
-  if (seq === null) return readPlaysByDay(u, day, offsetMin);
+  if (seq === null) return readPlaysByDay(u, day, zone);
   const epoch = await u.epoch();
-  if (isFrozenDay(day, offsetMin)) return playsByDayFrozen(u.uid, epoch, u.dbName, day, offsetMin, seq);
-  return playsByDayLive(u.uid, epoch, u.dbName, day, offsetMin, seq);
+  if (isFrozenDay(day, zone)) return playsByDayFrozen(u.uid, epoch, u.dbName, day, zone, seq);
+  return playsByDayLive(u.uid, epoch, u.dbName, day, zone, seq);
 }
 
-async function readPlaysByDay(u: UserDb, day: string, offsetMin = 0): Promise<TrackStats[]> {
+async function readPlaysByDay(u: UserDb, day: string, zone: DayZone = 0): Promise<TrackStats[]> {
   const client = await u.client();
-  // The date() equality is the AUTHORITY on which local day a play belongs to — it stays.
+  // The start-second range is the AUTHORITY on which local day a play belongs to (call 2 A: the
+  // day it started; it was a date() equality on the end, shifted by one offset, before).
   // What it can't do is drive an index (a function of the column), so on its own this read
   // SCANNED THE WHOLE plays TABLE for the ~90 rows of one day: `SCAN p USING COVERING INDEX
   // sqlite_autoindex_plays_1`. The redundant range bound is the same window expressed in raw
@@ -2502,18 +2519,21 @@ async function readPlaysByDay(u: UserDb, day: string, offsetMin = 0): Promise<Tr
   // Verified equal, not assumed: old vs new returned identical rows for all 67 days in the
   // store, and a deliberately 1h-off range made 29 of them disagree — the check can fail.
   // Both halves re-run with `node --env-file=.env.local scripts/bench-reads.mjs day`.
-  const offMs = clampOffset(offsetMin) * 60_000;
-  const start = Date.parse(day + "T00:00:00.000Z") - offMs;
+  // Since call 2 A the range runs PLAY_RUN_MARGIN_MS past the day's end, for a play that started
+  // on the day and ended after it: the night's first hours, a few more rows read.
+  const startSec = dayStartSec(day, zone);
+  const endSec = dayStartSec(addDays(day, 1), zone);
   const res = await client.execute({
     sql: `${SELECT_TRACK}
           WHERE p.played_at >= :from AND p.played_at < :to
             AND ${NOT_BACKFILL} AND ${NOT_SKIPPED}
-            AND ${localDay("p.played_at", offsetMin)} = :day
+            AND ${PLAY_START_SQL} >= :startSec AND ${PLAY_START_SQL} < :endSec
           GROUP BY t.id ORDER BY plays DESC, lastPlayed DESC`,
     args: {
-      day,
-      from: new Date(start).toISOString(),
-      to: new Date(start + 86_400_000).toISOString(),
+      startSec,
+      endSec,
+      from: isoAt(startSec),
+      to: new Date(endSec * 1000 + PLAY_RUN_MARGIN_MS).toISOString(),
     },
   });
   // A frozen day served from the cache never reaches here and is correctly charged nothing.
@@ -2563,7 +2583,8 @@ async function readPlaysByDay(u: UserDb, day: string, offsetMin = 0): Promise<Tr
 // entries take, and it self-heals on the next play. Since lane 70129 (finding 70114-4) a sync
 // that resolves a context name rebuilds too, so for `source` the bound holds only for a name
 // the now-playing route records; `ctx_orphan` keeps it.
-export const HOME_PAYLOAD_SHAPE = "v2";
+// v3 (lane 72720, call 2 A): `dayZone`, and every day bucket filed by the play's start in that zone.
+export const HOME_PAYLOAD_SHAPE = "v3";
 const HOME_PAYLOAD_KEY = "home_payload";
 // The strip width Home renders on first paint; it extends on demand from dailyStatsAction.
 const HOME_DAILY_DAYS = 14;
@@ -2582,7 +2603,8 @@ const HOME_TZ = "America/New_York";
 export type HomePayload = {
   shape: string;
   builtAt: string; // ISO, for debugging a payload that looks wrong
-  tzOffsetMinutes: number; // the offset the day buckets below were computed with
+  tzOffsetMinutes: number; // the zone's offset at the build, for the times the page renders without a cookie
+  dayZone: DayZone; // the zone the day buckets below were filed in (payloadDayZone)
   // The newest stored play (MAX(plays.id), AUTOINCREMENT so never reused) when the build began,
   // read before the day reads; homePayloadCurrent() compares it with the store's (finding
   // 7994-2), and the next rebuild keeps this payload's older cards only when no play stored
@@ -2596,24 +2618,19 @@ export type HomePayload = {
 
 /** Minutes to ADD to UTC for `zone` at `at` — the same convention as tz.ts's
  *  tzOffsetMinutes(), read off the zone itself so it follows DST (−240 in EDT, −300 in EST).
- *  Intl formats the instant as the zone's wall clock; that clock read as if it were UTC,
- *  minus the real instant, is the offset. */
+ *  lib/play-day.ts zoneOffsetAt does the reading. */
 function zoneOffsetMinutes(zone: string, at: Date = new Date()): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    hourCycle: "h23", // without this midnight can format as hour 24
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  }).formatToParts(at);
-  const f: Record<string, number> = {};
-  for (const p of parts) if (p.type !== "literal") f[p.type] = Number(p.value);
-  const wall = Date.UTC(f.year, f.month - 1, f.day, f.hour, f.minute, f.second);
-  // The parts have second resolution, so compare against a second-truncated instant.
-  return Math.round((wall - Math.floor(at.getTime() / 1000) * 1000) / 60_000);
+  return zoneOffsetAt(zone, Math.floor(at.getTime() / 1000));
+}
+
+/** The zone the payload files plays in: the user's published zone (`user_tz`); with none, the
+ *  offset payloadTzOffset picks from the browser's last-published one; with neither, New York.
+ *  A request files them in tz.ts tzDayZone's: the `tzname` cookie first, the same zone in the
+ *  steady state. */
+function payloadDayZone(zone: string | null, storedOffset: number | null): DayZone {
+  if (zone) return zone;
+  if (storedOffset !== null) return payloadTzOffset(storedOffset, zoneOffsetMinutes(HOME_TZ));
+  return HOME_TZ;
 }
 
 /** The offset the payload buckets with: the browser's last-published one, unless it differs
@@ -2639,22 +2656,26 @@ const LATE_PLAY_SQL = "SELECT EXISTS(SELECT 1 FROM plays WHERE id > :built AND +
 async function windowedDaily(
   u: UserDb,
   prior: HomePayload | null,
-  tzOffsetMinutes: number,
+  zone: DayZone,
   maxPlayId: number | null,
 ): Promise<DayStats[] | null> {
-  if (!prior || prior.tzOffsetMinutes !== tzOffsetMinutes || typeof prior.maxPlayId !== "number" || maxPlayId === null) {
+  if (!prior || prior.dayZone !== zone || typeof prior.maxPlayId !== "number" || maxPlayId === null) {
     return null;
   }
-  const offMs = clampOffset(tzOffsetMinutes) * 60_000;
-  const now = Date.now();
-  const today = new Date(now + offMs).toISOString().slice(0, 10);
-  const startDay = new Date(Date.parse(`${today}T00:00:00.000Z`) - (HOME_WINDOW_DAYS - 1) * 86_400_000).toISOString().slice(0, 10);
-  const windowStart = new Date(Date.parse(`${startDay}T00:00:00.000Z`) - offMs).toISOString();
+  const today = todayIn(zone);
+  const startDay = addDays(today, -(HOME_WINDOW_DAYS - 1));
+  const startSec = dayStartSec(startDay, zone);
+  const windowStart = isoAt(startSec);
   const client = await u.client();
-  const late = await client.execute({ sql: LATE_PLAY_SQL, args: { built: prior.maxPlayId, start: windowStart } });
+  // A play filed before the window can end inside it, up to PLAY_RUN_MARGIN_MS in: a late one that
+  // ends that early also sends this build to the full read.
+  const late = await client.execute({
+    sql: LATE_PLAY_SQL,
+    args: { built: prior.maxPlayId, start: new Date(startSec * 1000 + PLAY_RUN_MARGIN_MS).toISOString() },
+  });
   if (Number(late.rows[0]?.e)) return null;
-  const edgeDay = new Date(now - (HOME_DAILY_DAYS + 2) * 86_400_000 + offMs).toISOString().slice(0, 10);
-  const fresh = await readDailyFrom(u, tzOffsetMinutes, windowStart, HOME_DAILY_DAYS);
+  const edgeDay = addDays(today, -(HOME_DAILY_DAYS + 2));
+  const fresh = await readDailyFrom(u, zone, windowStart, HOME_DAILY_DAYS);
   const kept = prior.daily.filter((d) => d.day < startDay && d.day > edgeDay);
   const merged = [...fresh, ...kept].sort((x, y) => (x.day < y.day ? 1 : -1));
   return merged.length >= HOME_DAILY_DAYS ? merged.slice(0, HOME_DAILY_DAYS) : null;
@@ -2683,21 +2704,23 @@ async function rebuildHomePayload(u: UserDb, opts: { full?: boolean } = {}): Pro
   const maxId = maxRes.rows[0]?.maxId;
   const maxPlayId = maxId === null || maxId === undefined ? null : Number(maxId);
   const tzOffsetMinutes = payloadTzOffset(storedOffset, zoneOffsetMinutes(zone ?? HOME_TZ));
+  const dayZone = payloadDayZone(zone, storedOffset);
   const [daily, allTime] = await Promise.all([
-    windowedDaily(u, prior, tzOffsetMinutes, maxPlayId).then((d) => d ?? readDailyStats(u, tzOffsetMinutes, HOME_DAILY_DAYS)),
+    windowedDaily(u, prior, dayZone, maxPlayId).then((d) => d ?? readDailyStats(u, dayZone, HOME_DAILY_DAYS)),
     // Already a single meta read off the primary, refreshed on write by recordPlays.
     getAllTimeStats(u),
   ]);
   // Write-path time, not a render — the day the payload's `initialDay` falls back to.
-  const todayLocal = new Date(Date.now() + tzOffsetMinutes * 60_000).toISOString().slice(0, 10);
+  const todayLocal = todayIn(dayZone);
   // Serial by necessity: which day Home opens on depends on which days have plays. It costs
   // one extra round trip HERE, once per sync that landed something, instead of on every load.
   const initialDay = daily[0]?.day ?? todayLocal;
-  const initialTracks = await readPlaysByDay(u, initialDay, tzOffsetMinutes);
+  const initialTracks = await readPlaysByDay(u, initialDay, dayZone);
   const payload: HomePayload = {
     shape: HOME_PAYLOAD_SHAPE,
     builtAt: new Date().toISOString(),
     tzOffsetMinutes,
+    dayZone,
     maxPlayId,
     daily,
     allTime,
@@ -2753,6 +2776,7 @@ async function homePayloadCurrent(u: UserDb): Promise<boolean> {
     sql: `SELECT json_extract(value, '$.shape') AS shape,
                  json_extract(value, '$.maxPlayId') AS built,
                  json_extract(value, '$.tzOffsetMinutes') AS builtOffset,
+                 json_extract(value, '$.dayZone') AS builtZone,
                  (SELECT MAX(id) FROM plays) AS newest,
                  (SELECT value FROM meta WHERE key = 'user_tz_offset') AS storedOffset,
                  (SELECT value FROM meta WHERE key = 'user_tz') AS zone
@@ -2763,8 +2787,12 @@ async function homePayloadCurrent(u: UserDb): Promise<boolean> {
   if (!row || String(row.shape) !== HOME_PAYLOAD_SHAPE) return false;
   const stored = parseTzOffset(row.storedOffset === null ? null : String(row.storedOffset));
   const zone = row.zone === null ? null : String(row.zone);
-  const want = payloadTzOffset(stored, zoneOffsetMinutes(zone && isZone(zone) ? zone : HOME_TZ));
+  const named = zone && isZone(zone) ? zone : null;
+  const want = payloadTzOffset(stored, zoneOffsetMinutes(named ?? HOME_TZ));
   if (row.builtOffset === null || Number(row.builtOffset) !== want) return false;
+  // The zone the days were filed in (call 2 A): a zone published since moves every bucket.
+  const wantZone = payloadDayZone(named, stored);
+  if (row.builtZone === null || String(row.builtZone) !== String(wantZone)) return false;
   return row.newest === null || (row.built !== null && Number(row.newest) <= Number(row.built));
 }
 
@@ -2891,8 +2919,10 @@ export type HistoryTrack = [
  *  HistoryIndex.sources, -1 when the play has none). A catalog play (context_type =
  *  'backfill', see NOT_BACKFILL) carries a fourth slot, 1: search keeps it, Home's day lists
  *  skip it as getPlaysByDay does. Real plays stay three slots, so the mark costs bytes only
- *  where there is a catalog. */
-export type HistoryPlay = [track: number, minute: number, source: number, catalog?: 1];
+ *  where there is a catalog. A real play with listened seconds (plays.listened_ms, rounded, over
+ *  0) is [t, m, s, 0, listenedS], as a segment's merged play, so Home files it on the day it
+ *  started (shape v4; review of lane 72720, item 2). */
+export type HistoryPlay = [track: number, minute: number, source: number, catalog?: 0 | 1, listenedS?: number];
 export type HistoryIndex = {
   images: string[];
   albums: string[];
@@ -3109,7 +3139,7 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
     `SELECT t.name AS name, t.artist AS artist, t.album AS album, t.album_image AS image,
             t.duration_ms AS durationMs,
             p.played_at AS playedAt, ${sourceExpr("p", "c")} AS source,
-            NOT ${NOT_BACKFILL} AS catalog
+            NOT ${NOT_BACKFILL} AS catalog, p.listened_ms AS listenedMs
      FROM plays p JOIN tracks t ON t.id = p.track_id
        LEFT JOIN contexts c ON c.uri = p.context_uri
      WHERE ${NOT_SKIPPED}
@@ -3137,6 +3167,10 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
     }
     const play: HistoryPlay = [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), sources.put(r.source)];
     if (Number(r.catalog) === 1) play.push(1);
+    // The seconds it ran, so Home files it on the day it started (call 2 A; review of lane 72720, item 2), as a
+    // segment's play carries them. A play ruled 0 s or not yet ruled stays three slots, filed by its end as the
+    // store's SQL files it (COALESCE 0).
+    else if (listenedSec(r.listenedMs as number | null) > 0) play.push(0, listenedSec(r.listenedMs as number | null));
     return play;
   });
   // The scan reads every plays row; only the rows NOT_SKIPPED keeps came back and were probed,
@@ -3335,6 +3369,10 @@ export type StoredPlaylist = {
   /** Spotify's `collaborative` flag (schema 4), same encoding; a friend never sees a collaborative
    *  playlist, even one marked public. */
   collaborative?: boolean | null;
+  /** The list read's snapshot_id (Spotify's version of the playlist's songs). Not a column:
+   *  storePlaylists keeps it in meta `public_snaps` for the playlists the list read reports public,
+   *  and getStoredPlaylists never returns it (lane 72730). */
+  snapshot?: string | null;
 };
 const publicCol = (v: boolean | null | undefined): number | null => (v === true ? 1 : v === false ? 0 : null);
 const publicOf = (v: unknown): boolean | null => (v === null || v === undefined ? null : Number(v) === 1);
@@ -3347,7 +3385,6 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
   const seen = new Set<string>();
   const rows = incoming.filter((r) => !seen.has(r.id) && !!seen.add(r.id));
   const client = await u.client();
-  const now = new Date().toISOString();
 
   // Cheap change-probe (a read, never on a render path — this only runs in the background
   // library sync). Its verdict is three-way, not two-way (diffPlaylistList, store-diff.ts):
@@ -3366,6 +3403,20 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
     ).rows,
   ) as unknown as PlaylistListRow[];
   const diff = diffPlaylistList(rows, cached);
+
+  // Lane 72730: the snapshot_id each playlist this list reports public was listed at, in meta
+  // `public_snaps` ({ id: snapshot }), written with the list in every tier below (no write when
+  // unchanged). A friend is served a playlist's songs only when the stored tracks were read at that
+  // snapshot (`plsnap:<id>`, friends/cross.ts): the list carries the public flag, the tracks read may
+  // be older, and a playlist made public after a private-era edit keeps its private-era songs until
+  // a scan re-reads them. A playlist listed public with no snapshot gets no entry.
+  const snaps: Record<string, string> = {};
+  for (const r of rows) if (r.isPublic === true && r.snapshot) snaps[r.id] = r.snapshot;
+  const snapsStmt: InStatement = {
+    sql: `INSERT INTO meta (key, value) VALUES ('public_snaps', :v)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE meta.value IS NOT excluded.value`,
+    args: { v: JSON.stringify(snaps) },
+  };
 
   // ONE line, before any write path, naming the field that actually differed. The whole fix
   // rests on a claim about WHICH field moves hourly (artwork), and the only way to keep that
@@ -3387,28 +3438,24 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
     );
   }
 
-  if (diff.tier === "unchanged") {
-    // Meta only, so no marker bump: nothing a cached read serves moved.
-    await setMeta(u, "playlists_synced_at", now);
-    if (meId) await setMeta(u, "me_id", meId);
-    return;
-  }
-
-  // The synced-at / me_id stamps, as batchable statements — both write tiers below end with
-  // them, and no cached read is derived from either, so neither decides a marker bump.
-  const stampStmts: InStatement[] = [
-    {
-      sql: `INSERT INTO meta (key, value) VALUES ('playlists_synced_at', :v)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      args: { v: now },
-    },
-  ];
+  // The me_id stamp, as a batchable statement — both write tiers below end with it, and no cached
+  // read is derived from it, so it decides no marker bump. (Lane 72716: the `playlists_synced_at`
+  // stamp written here at the start of every scan went; nothing read it since the friends' 6-hour
+  // check moved to library.ts's stamps, docs/FRIENDS.md §3. Rows stored before stay unread.)
+  const stampStmts: InStatement[] = [];
   if (meId) {
+    stampStmts.push({ sql: UNIQUE_COUNT_ME_STMT, args: { me: meId } });
     stampStmts.push({
       sql: `INSERT INTO meta (key, value) VALUES ('me_id', :v)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       args: { v: meId },
     });
+  }
+
+  if (diff.tier === "unchanged") {
+    // Meta only, so no marker bump: nothing a cached read serves moved.
+    await client.batch([...stampStmts, snapsStmt], "write");
+    return;
   }
 
   if (diff.tier === "image-only") {
@@ -3428,7 +3475,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
       sql: "UPDATE playlists SET image = :image WHERE id = :id",
       args: { image: c.image, id: c.id },
     }));
-    stmts.push(...stampStmts, writeSeqStmt());
+    stmts.push(...stampStmts, snapsStmt, writeSeqStmt());
     await client.batch(stmts, "write");
     // The write moved the marker; drop this request's copy so the read that follows re-keys.
     dropWriteSeqCache(u);
@@ -3485,7 +3532,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
           AND substr(key, 8) NOT IN (SELECT id FROM playlists)`,
     args: [],
   });
-  stmts.push(...stampStmts);
+  stmts.push(...stampStmts, snapsStmt);
   // Reached only when the LIST really changed (the unchanged and image-only tiers above return
   // before this), so both bumps are unconditional here.
   stmts.push(writeSeqStmt(), librarySeqStmt());
@@ -3544,9 +3591,13 @@ async function readStoredPlaylists(u: UserDb): Promise<StoredPlaylist[]> {
   }));
 }
 
-/** Count of DISTINCT songs (by case-insensitive artist+title) across all cached playlist
- *  tracks — the "real" library size, collapsing the same song appearing in many playlists
- *  (or a playlist accidentally duplicated).
+/** Count of DISTINCT songs (by case-insensitive artist+title) in the playlists the user owns (meta
+ *  me_id; every cached playlist while it is unknown) and Liked Songs — the "real" library size,
+ *  collapsing the same song appearing in many playlists (or a playlist accidentally duplicated).
+ *  A followed playlist's cached tracks do not count (Rem, Dec 23, 2026, call 25 C). It used to count
+ *  every cached playlist_tracks row, and opening a followed playlist caches its tracks, so the count
+ *  grew with each one opened (finding 70116-3). Home's search library (readLibraryIndex) still reads
+ *  every cached playlist_tracks row, followed ones included, so the two sets differ.
  *
  *  Read from a cached meta value: computing it live is a multi-second DISTINCT scan over
  *  playlist_tracks against the remote store, and it was blocking every Home render. It's refreshed
@@ -3562,8 +3613,11 @@ async function getUniqueSongCount(u: UserDb): Promise<number> {
   // diff; audit 2026-08-19, T2.3). Now: serve the cached number instantly, and when the
   // library marker has moved since it was computed, kick a background recompute so the next
   // render is right. Never blocks a render.
+  // `f` names the formula the count was taken by (UNIQUE_SONGS_FORMULA): a value without it, from the
+  // formula before call 25 C or marked by a change of me_id (storePlaylists), is recounted the same way
+  // (review of lane 72720, item 4: neither moves library_seq).
   try {
-    const parsed = JSON.parse(v) as { n: number; seq: string | null } | number;
+    const parsed = JSON.parse(v) as { n: number; seq: string | null; f?: number } | number;
     if (typeof parsed === "number") {
       // Legacy plain-number value: adopt it and refresh in the background. JSON.parse("3") is 3,
       // not a throw, so it lands here, not in the catch (finding 71284-1, lane 71323).
@@ -3571,7 +3625,7 @@ async function getUniqueSongCount(u: UserDb): Promise<number> {
       return Number.isFinite(parsed) ? parsed : 0;
     }
     const cur = await getMeta(u, LIBRARY_SEQ_KEY).catch(() => null);
-    if (parsed.seq !== cur) kickUniqueRecompute(u);
+    if (parsed.seq !== cur || parsed.f !== UNIQUE_SONGS_FORMULA) kickUniqueRecompute(u);
     return Number(parsed.n) || 0;
   } catch {
     // Not JSON: adopt what Number() reads of it and refresh in the background.
@@ -3579,6 +3633,15 @@ async function getUniqueSongCount(u: UserDb): Promise<number> {
     return Number(v) || 0;
   }
 }
+
+// The unique-song count's formula, stored with it as `f`: 2 = own playlists (meta me_id) plus Liked
+// Songs (call 25 C); none = every cached playlist, before it. A change of me_id removes `f`
+// (UNIQUE_COUNT_ME_STMT), since the count reads it.
+const UNIQUE_SONGS_FORMULA = 2;
+/** Marks the stored count for a recount when me_id is about to change to `:me`; run before the me_id write. */
+const UNIQUE_COUNT_ME_STMT = `UPDATE meta SET value = json_remove(value, '$.f')
+  WHERE key = 'unique_song_count' AND json_valid(value) AND json_type(value) = 'object'
+    AND (SELECT value FROM meta WHERE key = 'me_id') IS NOT :me`;
 
 // One background recompute per minute per instance: without a guard, a recompute whose
 // setMeta the platform froze mid-flight left seq stale, and every later render kicked a
@@ -3609,22 +3672,36 @@ async function recomputeUniqueSongCount(u: UserDb): Promise<number> {
   const seq = await getMeta(u, LIBRARY_SEQ_KEY).catch(() => null);
   // GROUP BY with a per-song count, not DISTINCT: SQLite plans a DISTINCT as this GROUP BY, so
   // the join and the rows it reads are the same, and the sum of `k` is the membership count
-  // the cost is modeled from, learned without a second read (finding 70146-3).
+  // the cost is modeled from, learned without a second read (finding 70146-3). Every membership
+  // is still walked, so `members` keeps its meaning (getLibraryTracks' charge reads it); a song
+  // counts when one of its rows is in a playlist the user owns (meta me_id, as the page's `owned`
+  // reads it) or in Liked Songs (call 25 C). With no me_id stored yet, own cannot be told from
+  // followed, so every cached playlist counts, as before.
   const res = await client.execute(
-    `SELECT COUNT(*) AS n, coalesce(sum(k), 0) AS members FROM (
-       SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(*) AS k
-       FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+    `SELECT COUNT(CASE WHEN mine = 1 THEN 1 END) AS n, coalesce(sum(k), 0) AS members,
+            coalesce(sum(j), 0) - coalesce(sum(k), 0) AS saved FROM (
+       SELECT lower(t.artist) AS a, lower(t.name) AS m, COUNT(x.pid) AS k, COUNT(*) AS j, MAX(x.mine) AS mine
+       FROM (
+         SELECT pt.track_id AS tid, pt.playlist_id AS pid,
+                CASE WHEN (SELECT value FROM meta WHERE key = 'me_id') IS NULL THEN 1
+                     ELSE EXISTS (SELECT 1 FROM playlists p WHERE p.id = pt.playlist_id
+                                  AND p.owner_id = (SELECT value FROM meta WHERE key = 'me_id')) END AS mine
+         FROM playlist_tracks pt
+         UNION ALL
+         SELECT s.track_id, NULL, 1 FROM saved_tracks s
+       ) x JOIN tracks t ON t.id = x.tid
        GROUP BY a, m
      )`,
   );
   const n = res.rows[0] ? Number(res.rows[0].n) : 0;
   const members = res.rows[0] ? Number(res.rows[0].members) : 0;
+  const saved = res.rows[0] ? Number(res.rows[0].saved) : 0;
   // The count returns one row, so the scan is modeled from the library's size, not from what
-  // came back: this store's memberships, never the calibration's.
-  afterResponse(() => ledgerAdd("unique_song_count", uniqueSongCountRows(members)));
+  // came back: this store's memberships and Liked Songs, never the calibration's.
+  afterResponse(() => ledgerAdd("unique_song_count", uniqueSongCountRows(members, saved)));
   // `members` rides along for getLibraryTracks' charge (modeledLibraryMembers): the size of
   // the membership walk, recorded at no added read.
-  await setMeta(u, "unique_song_count", JSON.stringify({ n, seq, members }));
+  await setMeta(u, "unique_song_count", JSON.stringify({ n, seq, members, f: UNIQUE_SONGS_FORMULA }));
   return n;
 }
 
@@ -3837,6 +3914,21 @@ async function getPlaylistSnapshots(u: UserDb): Promise<Map<string, string>> {
   const client = await u.client();
   const r = await client.execute("SELECT key, value FROM meta WHERE key LIKE 'plsnap:%'");
   return new Map(r.rows.map((x) => [String(x.key).slice("plsnap:".length), String(x.value)]));
+}
+
+/** meta `public_snaps` (storePlaylists, lane 72730): each playlist the last stored list reports
+ *  public, and the snapshot_id it was listed at. Empty when none is stored (a list stored before
+ *  lane 72730) or the value does not parse. */
+async function getPublicSnapshots(u: UserDb): Promise<Map<string, string>> {
+  const v = await getMeta(u, "public_snaps");
+  let parsed: unknown;
+  try {
+    parsed = v === null ? null : JSON.parse(v);
+  } catch {
+    return new Map();
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Map();
+  return new Map(Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== ""));
 }
 
 /** A playlist's cached tracks in playlist order (empty if never cached). */
@@ -4150,6 +4242,24 @@ async function getLibrarySyncedAt(u: UserDb): Promise<string | null> {
 async function setLibrarySyncedAt(u: UserDb): Promise<void> {
   await setMeta(u, "library_synced_at", new Date().toISOString());
 }
+// `library_listed_at` (lane 72716): when the last scan that ended without an error, reaching the
+// end or cut short at its deadline, began reading the playlist list it stored. Every such scan
+// stored the list, each playlist's public flag with it, before it was cut, so a friend's view of
+// the flags is no older than this; library.ts writes it. A scan that threw writes none.
+async function setLibraryListedAt(u: UserDb, at: string): Promise<void> {
+  await setMeta(u, "library_listed_at", at);
+}
+/** What a friend's view of this library counts its age from (friends/cross.ts): the later of the
+ *  last complete scan's end and the last unfailed scan's list read; null when neither is stored.
+ *  Both are toISOString() values, so the larger string is the later time. One meta read. */
+async function getFriendScanAt(u: UserDb): Promise<string | null> {
+  const client = await u.client();
+  const res = await client.execute(
+    "SELECT max(value) AS v FROM meta WHERE key IN ('library_synced_at', 'library_listed_at')",
+  );
+  const v = res.rows[0]?.v;
+  return v == null ? null : String(v);
+}
 
 // The library scan's lease (multi-user PLAN §7.7, lane 71812, 71740 A6): `<epoch ms>:<holder>` in
 // `library_scan_attempt_at`. The client's kick and the cron's rescan each take it before a scan and
@@ -4207,7 +4317,8 @@ async function setUserTzOffset(u: UserDb, offsetMin: number): Promise<boolean> {
  *  Chicago is not read as New York an hour off. Null until a browser has published one. */
 async function getUserTz(u: UserDb): Promise<string | null> {
   const v = await getMeta(u, "user_tz").catch(() => null);
-  return v && isZone(v) ? v : null;
+  // Intl's own spelling (lib/play-day.ts canonicalZone): the day reads' cache keys and the payload's dayZone.
+  return v ? canonicalZone(v) : null;
 }
 /** Written only when it changes; a zone this runtime does not know is never stored. */
 async function setUserTz(u: UserDb, zone: string): Promise<boolean> {
@@ -5497,6 +5608,7 @@ const USER_FNS = {
   getLibraryIndex,
   getLibraryIndexVersion,
   getLibrarySyncedAt,
+  getFriendScanAt,
   getLibraryTracks,
   getLikedFill,
   getLikedSignals,
@@ -5504,6 +5616,7 @@ const USER_FNS = {
   getPlaylistHeader,
   getPlaylistSnapshot,
   getPlaylistSnapshots,
+  getPublicSnapshots,
   getPlaylistTrackOrder,
   getPlaylistTracks,
   getPlaysByDay,
@@ -5539,6 +5652,7 @@ const USER_FNS = {
   setContextsFullCheckAt,
   setHealthMark,
   setLibrarySyncedAt,
+  setLibraryListedAt,
   setQueueStrays,
   setSpotifyTokens,
   setUserTz,

@@ -2,9 +2,15 @@
 // grouping logic is a pure, known-answer-testable function (2026-08-19 audit wave 3 —
 // this derivation carried several of the audit's subtlest findings, and a pure module is
 // the only way to pin them with executed tests). No React, no network, no globals except
-// the timezone offset, which callers may inject.
+// the user's zone, which callers may inject.
+//
+// A play lands on the local day it STARTED on, in the user's zone (lib/play-day.ts; Rem, Dec 23,
+// 2026, call 2 A), as the server files it: its end minute minus the seconds it ran (the fifth slot, which the
+// segments and, since shape v4, the single body carry; a play without one, ruled 0 s or not yet ruled, is filed by
+// its end, as the store's SQL files it).
 
 import type { TrackStats } from "@/lib/db";
+import { addDays, dayStartSec, MAX_RUN_S, playDay, runtimeZone, type DayZone } from "@/lib/play-day";
 
 /** The history payload's wire shape. Kept as tuples for size — see db.ts readHistoryIndex
  *  for what each slot means. */
@@ -16,7 +22,7 @@ export type HistoryPayload = {
   tracks: [string, string, number, number, number][];
   /** [track, minute, source, catalog?, listenedS?] — the fourth slot is 1 on a catalog (backfill) play. A play
    *  merged from the monthly segments (history-segments.ts) is [t, m, s, 0, listenedS], with the seconds
-   *  listened in the fifth slot; the single body's real plays stay three slots. */
+   *  listened in the fifth slot; the single body's real plays carry it too since shape v4 (three slots when 0). */
   plays: [track: number, minute: number, source: number, catalog?: 0 | 1, listenedS?: number][];
 };
 
@@ -43,14 +49,14 @@ export function iso(minute: number): string {
 
 export function buildDays(
   hist: HistoryPayload,
-  // Minutes to ADD to UTC, i.e. the same number TimezoneCookie writes for the server to
-  // use. Defaults to the runtime's current offset; tests inject a fixed one.
-  offsetMin: number = -new Date().getTimezoneOffset(),
+  // The user's zone (lib/play-day.ts DayZone): an IANA name, or a fixed offset in minutes east of
+  // UTC. Defaults to the runtime's own zone; tests inject one.
+  zone: DayZone = runtimeZone(),
 ): MemoryDays {
   // Domain: local days in the years 0000-9999 (stored minutes are Date.parse of Spotify's played_at). Outside
   // it toISOString writes an expanded year, so the key is "+YYYYYY-MM" or "-YYYYYY-MM", a month, and keys stop
   // sorting as dates (finding 71011-1).
-  const localDay = localDayOf(offsetMin);
+  const localDay = localDayOf(zone);
   // The memo buildDay reads, so a later buildDay on this payload does not walk every play again (Codex review
   // item 14: one source lookup per merged generation).
   const { rows, playRows } = collectDays(hist, memoLatestSources(hist), 0, hist.plays.length, localDay);
@@ -58,23 +64,30 @@ export function buildDays(
   // `newest` from the first play whose track REF RESOLVES — an unresolvable head play
   // named a frontier day the payload holds no rows for (wave-3 suite, C).
   const firstResolved = hist.plays.find(([t, , , catalog]) => hist.tracks[t] && catalog !== 1);
-  return { rows, playRows, newest: firstResolved ? localDay(firstResolved[1]) : null };
+  return { rows, playRows, newest: firstResolved ? localDay(firstResolved[1], firstResolved[4]) : null };
 }
 
-/** One local day's rows and per-play rows, equal to buildDays(hist, offsetMin)'s `rows.get(day)` and
+/** One local day's rows and per-play rows, equal to buildDays(hist, zone)'s `rows.get(day)` and
  *  `playRows.get(day)` (empty for a day with no plays), built from that day's plays alone (multi-user PLAN §9.2,
- *  lazy days). Plays arrive newest-first, so the day is one contiguous run, found by binary search on its minute
- *  bounds. The "From" rule needs each song's newest play overall: that map is built once per payload on the
- *  first call (one pass over every play) and reused while the payload's plays and tracks are the same arrays. */
+ *  lazy days). Plays arrive newest-first by their end, so the day is inside one contiguous run, found by binary
+ *  search on its minute bounds, widened by the longest run in the payload to take in the plays that started on the day
+ *  and ended after it. The "From" rule needs each song's newest play overall: that map is built once
+ *  per payload on the first call (one pass over every play) and reused while the payload's plays and tracks are
+ *  the same arrays. */
 export function buildDay(
   hist: HistoryPayload,
   day: string,
-  offsetMin: number = -new Date().getTimezoneOffset(),
+  zone: DayZone = runtimeZone(),
 ): { rows: TrackStats[]; playRows: TrackStats[] } {
-  const m0 = Date.parse(`${day}T00:00:00Z`) / 60000 - offsetMin;
-  const start = firstBelow(hist.plays, m0 + 1440);
+  const s1 = dayStartSec(addDays(day, 1), zone);
+  const m0 = Math.floor(dayStartSec(day, zone) / 60);
+  // Plays that ended after the day but started on it sit just before the first play that ended on it. Starts are
+  // not in order (an end stamp is floored to its minute, and plays can overlap), so the bound is the payload's
+  // longest run: no play ending later than the day's end plus that run can have started on the day.
+  const { map: latestSource, maxRunS } = memoLatest(hist);
+  const start = firstBelow(hist.plays, Math.ceil((s1 + maxRunS) / 60));
   const end = firstBelow(hist.plays, m0);
-  const got = collectDays(hist, memoLatestSources(hist), start, end, localDayOf(offsetMin));
+  const got = collectDays(hist, latestSource, start, end, localDayOf(zone));
   return { rows: got.rows.get(day) ?? [], playRows: got.playRows.get(day) ?? [] };
 }
 
@@ -90,9 +103,8 @@ function firstBelow(plays: HistoryPayload["plays"], bound: number): number {
   return lo;
 }
 
-function localDayOf(offsetMin: number): (minute: number) => string {
-  const offMs = offsetMin * 60000;
-  return (minute) => new Date(minute * 60000 + offMs).toISOString().slice(0, 10);
+function localDayOf(zone: DayZone): (minute: number, listenedS?: number) => string {
+  return (minute, listenedS) => playDay(minute, listenedS, zone);
 }
 
 // The "From" a day row shows is the song's most recent play OVERALL, not its last play that
@@ -108,24 +120,37 @@ function localDayOf(offsetMin: number): (minute: number) => string {
 // Catalog plays (the fourth slot, db.ts NOT_BACKFILL) are not listening: getPlaysByDay and
 // the day strip leave them out, and SELECT_TRACK's source pick sorts them last. Every loop
 // below skips them; they stay in the payload for search.
-function latestSources(hist: HistoryPayload): Map<string, number> {
+function latestSources(hist: HistoryPayload): { map: Map<string, number>; maxRunS: number } {
   const latestSource = new Map<string, number>();
-  for (const [t, , src, catalog] of hist.plays) {
+  let maxRunS = 0;
+  for (const [t, , src, catalog, listenedS] of hist.plays) {
     if (catalog === 1) continue;
+    // A start is never read back more than MAX_RUN_S (play-day.ts), the store's bound too.
+    if (listenedS && listenedS > maxRunS) maxRunS = Math.min(listenedS, MAX_RUN_S);
     const track = hist.tracks[t];
     const key = track ? `${track[1].toLowerCase()}\n${track[0].toLowerCase()}` : null;
     if (key !== null && !latestSource.has(key)) latestSource.set(key, src);
   }
-  return latestSource;
+  return { map: latestSource, maxRunS };
 }
 
-const latestMemo = new WeakMap<HistoryPayload["plays"], { tracks: HistoryPayload["tracks"]; map: Map<string, number> }>();
-function memoLatestSources(hist: HistoryPayload): Map<string, number> {
+// Beside the "From" map, the same pass keeps the longest run any play holds (its fifth slot), which bounds how
+// far past a day's end a play that started on the day can have ended (buildDay).
+const latestMemo = new WeakMap<
+  HistoryPayload["plays"],
+  { tracks: HistoryPayload["tracks"]; map: Map<string, number>; maxRunS: number }
+>();
+
+function memoLatest(hist: HistoryPayload): { map: Map<string, number>; maxRunS: number } {
   const hit = latestMemo.get(hist.plays);
-  if (hit && hit.tracks === hist.tracks) return hit.map;
-  const map = latestSources(hist);
-  latestMemo.set(hist.plays, { tracks: hist.tracks, map });
-  return map;
+  if (hit && hit.tracks === hist.tracks) return hit;
+  const got = latestSources(hist);
+  latestMemo.set(hist.plays, { tracks: hist.tracks, ...got });
+  return got;
+}
+
+function memoLatestSources(hist: HistoryPayload): Map<string, number> {
+  return memoLatest(hist).map;
 }
 
 /** The grouped rows and per-play rows of plays[from, to), by local day. */
@@ -134,16 +159,16 @@ function collectDays(
   latestSource: Map<string, number>,
   from: number,
   to: number,
-  localDay: (minute: number) => string,
+  localDay: (minute: number, listenedS?: number) => string,
 ): { rows: Map<string, TrackStats[]>; playRows: Map<string, TrackStats[]> } {
   const days = new Map<string, Map<string, TrackStats>>();
   const playRows = new Map<string, TrackStats[]>();
   for (let i = from; i < to; i++) {
-    const [t, minute, playSrc, catalog] = hist.plays[i];
+    const [t, minute, playSrc, catalog, listenedS] = hist.plays[i];
     const track = hist.tracks[t];
     if (!track || catalog === 1) continue;
     const [name, artist, img, alb, durationMs] = track;
-    const day = localDay(minute);
+    const day = localDay(minute, listenedS);
     {
       // The per-play row: this play's own time and its own context.
       let list = playRows.get(day);

@@ -54,6 +54,12 @@ async function plant(tracks: Song[], members: Member[]): Promise<void> {
         sql: "INSERT INTO playlist_tracks (playlist_id, position, track_id) VALUES (?, ?, ?)",
         args: [pl, pos, track],
       })),
+      // The user's own playlists (lane 72720: the count is own playlists plus Liked Songs, call 25 C).
+      { sql: "INSERT OR REPLACE INTO meta (key, value) VALUES ('me_id', 'me')", args: [] },
+      ...[...new Set(members.map(([pl]) => pl))].map((pl) => ({
+        sql: "INSERT OR REPLACE INTO playlists (id, name, owner_id) VALUES (?, ?, 'me')",
+        args: [pl, pl],
+      })),
     ],
     "write",
   );

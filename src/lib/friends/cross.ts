@@ -5,7 +5,16 @@
 // name the friend's database host). Static checks: tests/isolation/static.test.ts.
 import "server-only";
 import { createHmac, hkdfSync, randomUUID } from "node:crypto";
-import { claimFriendSong, enqueueFriendSong, linkedFriend, stampFriendRead, takeFriendRead, type EnqueueRefusal } from "@/lib/app-db";
+import {
+  claimFriendSong,
+  enqueueFriendSong,
+  friendReadRefusal,
+  linkedFriend,
+  markFriendStale,
+  stampFriendRead,
+  takeFriendRead,
+  type EnqueueRefusal,
+} from "@/lib/app-db";
 import { freshStoredAccessToken } from "@/lib/auth";
 import { forUser, forUserAt, type UserStore } from "@/lib/db";
 import { sendClaimed } from "@/lib/friends/deliver";
@@ -21,7 +30,9 @@ export const NOT_LINKED = "You're not linked with this person.";
 export const READ_FAILED = "Couldn't read your friend's playlists. Try again in a moment.";
 /** How old a friend's last complete library scan may be before nothing of theirs is served
  *  (library_synced_at, which library.ts stamps only when a scan reaches the end; a scan cut short or
- *  stopped by an error has stored the playlist list but leaves it): a playlist they made private
+ *  stopped by an error has stored the playlist list but leaves it; since lane 72716 also
+ *  library_listed_at, the list-read time of the last scan that ended without an error, cut short
+ *  included, read together by getFriendScanAt; a scan that threw stamps neither): a playlist they made private
  *  shows until a scan stores the new flag, and the tick skips the rescan for a dormant
  *  user (no sign-in for 30 days) and in freeze. The scheduled rescan comes every 30 minutes for an
  *  active user and every 150 for an idle one (tick.ts RESCAN_ACTIVE_MS, RESCAN_IDLE_MS; economy's
@@ -31,20 +42,36 @@ export const FRIEND_SCAN_MAX_AGE_MS = 6 * 3_600_000;
 // Neutral on purpose: it says nothing about when the friend last used Lazy Boy or Spotify.
 const notAvailable = (name: string) => `${name}'s playlists aren't available right now.`;
 const scanFresh = async (store: UserStore) => {
-  const v = await store.getLibrarySyncedAt();
+  const v = await store.getFriendScanAt();
   const at = v === null ? NaN : Date.parse(v);
   return Number.isFinite(at) && Date.now() - at <= FRIEND_SCAN_MAX_AGE_MS;
 };
 /** The linked friend's store once its last complete scan is recent, or the refusal. It runs before
- *  takeFriendRead, so a refusal spends none of the friend's daily reads; a spent cap then costs
- *  one meta read of their store. */
+ *  takeFriendRead, so a refusal spends none of the friend's daily reads. Before it opens their store,
+ *  one read of the app database (friendReadRefusal) refuses a friend whose 40 reads today are spent,
+ *  or whose scan a read found too old in the last 5 minutes, without opening it; a stale verdict is
+ *  recorded (markFriendStale), so the stale refusals that open the store are at most about one per
+ *  friend every 5 minutes, from all their friends together (lane 72716). */
 const freshFriendStore = async (f: { uid: Uid; dbName: string; name: string }): Promise<UserStore | string> => {
+  let held: "spent" | "stale" | null;
   try {
-    const store = forUserAt(f.uid, f.dbName);
-    return (await scanFresh(store)) ? store : notAvailable(f.name);
+    held = await friendReadRefusal(f.uid, Date.now());
   } catch {
     return READ_FAILED;
   }
+  if (held === "spent") return READS_SPENT;
+  if (held === "stale") return notAvailable(f.name);
+  let fresh: boolean;
+  let store: UserStore;
+  try {
+    store = forUserAt(f.uid, f.dbName);
+    fresh = await scanFresh(store);
+  } catch {
+    return READ_FAILED;
+  }
+  if (fresh) return store;
+  await markFriendStale(f.uid, Date.now()).catch(() => {});
+  return notAvailable(f.name);
 };
 
 export const READS_SPENT = "Too many comparisons with this friend today. Try again tomorrow.";
@@ -68,17 +95,36 @@ const list = (ts: Track[]): FriendList => ({ songs: ts.slice(0, LIST_CAP).map(so
  *  `publicOnly`, only those Spotify marks public (`isPublic === true`; unknown counts as not
  *  public) and not collaborative (only an explicit false): everything a friend sees of another
  *  person comes from these (FRIENDS.md §4). The app's own Clean backups are left out, as the
- *  library union (db.ts getLibraryTracks) leaves them out. */
+ *  library union (db.ts getLibraryTracks) leaves them out.
+ *  Lane 72730: with `publicOnly`, also only a playlist whose stored tracks were read at the
+ *  snapshot_id the last stored list reported it public at (db.ts getPublicSnapshots against
+ *  `plsnap:<id>`). The list carries the flag and the tracks read can be older: a playlist edited
+ *  while private, then made public, holds its private-era songs until a scan re-reads them (a cut
+ *  scan, or one not yet run). Such a playlist is left out of every answer, with no error, until then. */
 async function ownedPlaylists(store: UserStore, publicOnly: boolean): Promise<{ id: string; name: string; trackCount: number }[]> {
-  const [meId, all] = await Promise.all([store.getMeId(), store.getStoredPlaylists()]);
+  const [meId, all, listed, read] = await Promise.all([
+    store.getMeId(),
+    store.getStoredPlaylists(),
+    publicOnly ? store.getPublicSnapshots() : null,
+    publicOnly ? store.getPlaylistSnapshots() : null,
+  ]);
   if (!meId) return [];
+  const current = (id: string) => {
+    const at = listed?.get(id);
+    return !!at && read?.get(id) === at;
+  };
   return all
-    .filter((p) => p.ownerId === meId && (!publicOnly || (p.isPublic === true && p.collaborative === false && !p.name.startsWith(BACKUP_PREFIX))))
+    .filter(
+      (p) =>
+        p.ownerId === meId &&
+        (!publicOnly || (p.isPublic === true && p.collaborative === false && !p.name.startsWith(BACKUP_PREFIX) && current(p.id))),
+    )
     .map((p) => ({ id: p.id, name: p.name, trackCount: Number(p.trackCount ?? 0) }));
 }
 
 /** The friend's side of a library compare: the songs of their public owned playlists, each once.
- *  Never their Liked Songs (private on Spotify) or a private or followed playlist. */
+ *  Never their Liked Songs (private on Spotify) or a private or followed playlist, nor a public one
+ *  whose stored songs predate the list's snapshot (ownedPlaylists, lane 72730). */
 async function publicLibrary(store: UserStore): Promise<Track[]> {
   const seen = new Map<string, Track>();
   for (const p of await ownedPlaylists(store, true)) {
