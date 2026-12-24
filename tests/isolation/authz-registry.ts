@@ -958,22 +958,6 @@ export const ENTRIES: Entry[] = [
     }),
     invoke: async () => (await import("@/app/(app)/usage/page")).default(),
   },
-  // Lane 72722: every address that matches no page, so /usage and /admin/requests answer a
-  // non-admin exactly as an unknown address does (Rem, Dec 23, 2026).
-  {
-    id: "page /[...missing]",
-    reaches: false,
-    file: "src/app/(app)/[...missing]/page.tsx",
-    kind: "page",
-    gate: "await requirePageUser();",
-    does: "nothing past the gate: notFound() for everyone, the answer /usage gives anyone but the admin",
-    cells: userCells("requirePageUser: no session → redirect('/login'), as /usage does", {
-      rem: { target: "deny", rule: "notFound(): an address that matches no page, for the admin too" },
-      friendA: { target: "deny", rule: "requirePageUser, then notFound(): the answer /usage gives a non-admin" },
-      friendB: { target: "deny", rule: "requirePageUser, then notFound(): the answer /usage gives a non-admin" },
-    }),
-    invoke: async () => (await import("@/app/(app)/[...missing]/page")).default(),
-  },
   // Lane 71796 (A1): Rem's decisions on join requests, behind his session and the admin flag.
   {
     id: "page /admin/requests",

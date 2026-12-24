@@ -1,10 +1,8 @@
 // Lane 72722 (Rem's call on /usage, Dec 23: "I should be able to open that. I don't know why anyone
-// else should be able to open that or even know that it exists."). Anyone but the admin gets the
-// answer an address that matches no page gets. Before this lane an unknown address fell through
-// to Next's built-in 404 outside the app's layout, while /usage for a friend answered
-// src/app/(app)/not-found.tsx inside it, so the two told apart a page that exists from one that
-// does not. The catch-all under (app) sends every unknown address down /usage's own path:
-// requirePageUser, then notFound() into the same not-found.tsx.
+// else should be able to open that or even know that it exists."). The page itself answers anyone
+// but the admin with notFound() before any read. Lane 72729 replaced 72722's catch-all page with
+// src/proxy.ts, which answers everyone but Rem with the global 404 before this page runs
+// (tests/lane72729-usage-proxy.test.ts); this file keeps the page's own gate and the no-link check.
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -36,7 +34,6 @@ vi.mock("@/app/(app)/usage/telemetry", () => ({
 
 const ROOT = path.resolve(__dirname, "..");
 const APP = path.join(ROOT, "src/app");
-const CATCH_ALL = path.join(APP, "(app)/[...missing]/page.tsx");
 
 async function answer(load: () => Promise<{ default: () => Promise<unknown> }>): Promise<string> {
   try {
@@ -53,29 +50,13 @@ afterEach(() => {
 });
 
 describe("72722: /usage is the admin's alone", () => {
-  it("an unknown address resolves inside (app), beside /usage, to the same not-found.tsx", () => {
-    expect(fs.existsSync(CATCH_ALL)).toBe(true);
-    expect(fs.existsSync(path.join(APP, "(app)/not-found.tsx"))).toBe(true);
-    // No not-found.tsx above (app) that an unknown address could reach instead.
-    expect(fs.existsSync(path.join(APP, "not-found.tsx"))).toBe(false);
-    expect(fs.existsSync(path.join(APP, "global-not-found.tsx"))).toBe(false);
+  it("a signed-in friend gets notFound() from /usage, before any read", async () => {
+    expect(await answer(() => import("@/app/(app)/usage/page"))).toBe("NOT_FOUND");
   });
 
-  it("a signed-in friend gets the same answer from /usage and from an unknown address", async () => {
-    const usage = await answer(() => import("@/app/(app)/usage/page"));
-    const unknown = await answer(() => import(CATCH_ALL));
-    expect(usage).toBe("NOT_FOUND");
-    expect(unknown).toBe(usage);
-  });
-
-  it("without a session both go to sign-in, and the admin is the only one /usage renders for", async () => {
+  it("without a session /usage goes to sign-in", async () => {
     state.signedIn = false;
     expect(await answer(() => import("@/app/(app)/usage/page"))).toBe("REDIRECT /login");
-    expect(await answer(() => import(CATCH_ALL))).toBe("REDIRECT /login");
-    state.signedIn = true;
-    state.admin = true;
-    // The admin still gets not-found for an address that does not exist.
-    expect(await answer(() => import(CATCH_ALL))).toBe("NOT_FOUND");
   });
 
   it("no page, component or public file a friend loads links to /usage", () => {
