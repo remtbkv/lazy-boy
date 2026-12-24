@@ -12,7 +12,7 @@ import { LEASE_WINDOW_MS } from "@/lib/deletion";
 import { deleteAccount } from "@/lib/deletion-runtime";
 import { expireUserCache } from "@/lib/user-cache";
 import { gateFromSession, logOutGate } from "@/lib/session-gate";
-import { spotifyClient, spotifyCooldownMs, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
+import { SAVE_QUEUE_DEADLINE_MS, spotifyClient, spotifyCooldownMs, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
 import { intersect, keyOf, reinsertPositions, subtract } from "@/lib/spotify/domain";
 import { FORBIDDEN_PLAYLIST, refusalText, ShownError, SOMETHING_WENT_WRONG } from "@/lib/spotify/messages";
 import { playlist404 } from "@/lib/missing-playlist";
@@ -313,6 +313,9 @@ export async function saveQueueAction(): Promise<
 > {
   try {
     const user = await requireActionUser();
+    // The walk, the restore and the write share one deadline from here (service.ts
+    // SAVE_QUEUE_DEADLINE_MS), so the reads before the walk count against it (lane 72734, item 1).
+    const deadline = Date.now() + SAVE_QUEUE_DEADLINE_MS;
     if ("ok" in user) return user;
     if (!(await saveQueueAllowed(user.uid))) return SAVE_QUEUE_BUSY;
     // getSpotify is the gate (a dead session redirects to /login). The walk mutes the device
@@ -324,7 +327,13 @@ export async function saveQueueAction(): Promise<
     return await withActionLock(store, "save-queue", "Save queue is already running.", async () => {
       // The playlist is named in the user's own zone (service.ts saveQueue; lane 71740 A9).
       const zone = await store.getUserTz().catch(() => null);
-      const r = await spotifyClient(user.uid, refreshingToken(user.uid), false, "action:saveQueue").saveQueue(zone);
+      // The pairs an earlier stopped walk left on the device, skipped by this one (lane 72734, item 2).
+      const strays = await store.getQueueStrays().catch(() => []);
+      const r = await spotifyClient(user.uid, refreshingToken(user.uid), false, "action:saveQueue").saveQueue(zone, {
+        deadline,
+        strays,
+        onStrays: (left) => store.setQueueStrays(left),
+      });
       await recordNewPlaylist(store, r.id, r.name, r.count);
       revalidatePath("/playlists");
       // partial: the walk stopped early and the rest is still queued (finding 71785-1).

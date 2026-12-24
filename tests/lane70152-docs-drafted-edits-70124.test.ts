@@ -40,7 +40,8 @@ describe("lane 70152 controls: the code facts", () => {
     expect(client).toContain("const FORBIDDEN_RETRIES = 1;");
     expect(client).toContain("const RATE_LIMIT_RETRIES = { fast: 3, patient: 12 };");
     expect(client).toContain("const HARD_BAN_S = 120;");
-    expect(client).toMatch(/if \(res\.status === 403 && forbidden < FORBIDDEN_RETRIES\) \{\n\s+forbidden\+\+;\n\s+await sleep\(500\);/);
+    // Lane 72734: a deadline that the 500 ms would pass skips the retry (HttpClient.setDeadline).
+    expect(client).toMatch(/if \(res\.status === 403 && forbidden < FORBIDDEN_RETRIES(?: && this\.fits\(500\))?\) \{\n\s+forbidden\+\+;\n\s+await sleep\(500\);/);
   });
 
   it("70124-11: each saved queue is its own playlist named with the save time", () => {

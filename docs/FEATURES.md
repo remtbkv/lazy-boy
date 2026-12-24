@@ -81,7 +81,21 @@ no seek back: each entry takes about 1.5 to 3 s, and the 210 entries the counts 
 Vercel's 300-s function limit with the device muted and nothing saved (review of lane 72721). A
 paused device is paused again on the fast client before the volume comes back; if that pause fails,
 the volume comes back first and the patient pause follows, so a cooldown wait never keeps the device
-muted. Requires an active device and Premium. Reference: `PlaylistManager.save_queue`.
+muted. The whole action has one deadline, 270 s after the action starts (`SAVE_QUEUE_DEADLINE_MS`,
+lane 72734): the walk ends by 70 s before it (so its 200 s is shorter when the action's reads before
+the walk took long), the volume restore and the pause by 20 s before it, and the playlist write at it.
+Neither client makes a wait for a rate limit that would end past its part (`HttpClient.setDeadline`),
+so a 429 after the walk fails the save in time; before, the patient client's waits (a 2-min cooldown,
+12 retries) ran past Vercel's 300 s and the function was killed with nothing saved. The song playing
+at the out-of-time stop is saved as the save's last. A walk that stops before its end marker (out of
+time, a refusal mid-walk, or the song limit) leaves the sentinel and the re-queued song on the device
+queue, which the next Save queue saved as two songs: the re-queued song is kept in the user's store
+(meta `queue_strays`, at most 5), and the next walk skips each such pair after the sentinel, saving
+neither; a walk that meets its own end marker, or whose playback ends, clears the record. Tradeoff:
+a record kept after its pair was played through makes a later walk skip a real sentinel-then-song
+pair, and a stray of the song playing at the next start ends that walk early at the stray pair (the
+end-marker check comes first, so a walk never runs past its end into the context).
+Requires an active device and Premium. Reference: `PlaylistManager.save_queue`.
 Podcast episodes and local files in the queue are skipped over and not saved; the walk carries
 on to the end of the queue (finding 7909-1, lane 8315), and they count toward no song limit (70124-8).
 Every queued copy of a song is saved as a copy (call 7; 71016-3): each song plays, muted, at least
@@ -93,6 +107,9 @@ The 1.2 s is read from a fresh /me/player read before the skip, not from the clo
 song stayed near 0, so a dropped skip read as a copy and the song was saved twice (review of lane
 72721). A song whose position does not reach 1.2 s within 2.4 s is told apart by uri alone, so a
 copy right after it is skipped, not saved. Tradeoff: one more player read per song.
+When that read shows another song, a late skip (a nudge's, or one the device applied late) already
+moved the device: that song is the next entry, read and saved, where the walk used to skip it unread
+(lane 72734).
 A second Save queue while one walks answers `Save queue is already running.`: one account has one device queue (finding 7898-2).
 
 ### 7a. Friends (branch `feat/friends`, docs/FRIENDS.md)

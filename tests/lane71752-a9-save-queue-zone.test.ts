@@ -84,6 +84,7 @@ describe("Save queue's playlist name (71740 A9)", () => {
     // actions.ts imports auth.ts, which this suite cannot load; the wiring is pinned in the source.
     const src = readFileSync(path.join(__dirname, "../src/app/(app)/actions.ts"), "utf8");
     const body = src.slice(src.indexOf("export async function saveQueueAction"));
-    expect(body.slice(0, 1600)).toMatch(/const zone = await store\.getUserTz\(\)\.catch\(\(\) => null\);\s*const r = await spotifyClient\(.*\)\.saveQueue\(zone\);/);
+    // Lane 72734: the stray pairs are read between the two, and the walk's options follow the zone.
+    expect(body.slice(0, 2400)).toMatch(/const zone = await store\.getUserTz\(\)\.catch\(\(\) => null\);[\s\S]{0,300}?const r = await spotifyClient\(.*\)\.saveQueue\(zone[,)]/);
   });
 });

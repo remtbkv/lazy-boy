@@ -74,6 +74,8 @@ const FIXTURES: Record<string, Fixture> = {
   // Review of lane 72721, item 5: the playlist page's kept header (meta plhead:<id>); the seed has none.
   getPlaylistHeader: { kind: "read", call: (s) => s.getPlaylistHeader("pl-1") },
   getPlaylistSnapshot: { kind: "marker", call: (s) => s.getPlaylistSnapshot("pl-1") },
+  // Lane 72734, item 2: Save queue's stray pairs (meta queue_strays); the seed has none.
+  getQueueStrays: { kind: "read", call: (s) => s.getQueueStrays() },
   getPlaylistSnapshots: { kind: "marker", call: async (s) => [...(await s.getPlaylistSnapshots()).values()] },
   getPlaylistTrackOrder: { kind: "marker", call: (s) => s.getPlaylistTrackOrder("pl-1") },
   getPlaylistTracks: { kind: "marker", call: (s) => s.getPlaylistTracks("pl-1") },
@@ -115,6 +117,7 @@ const FIXTURES: Record<string, Fixture> = {
   setHealthMark: { kind: "write", call: (s) => s.setHealthMark("quota_pace", "1") },
 
   setLibrarySyncedAt: { kind: "write", call: (s) => s.setLibrarySyncedAt() },
+  setQueueStrays: { kind: "write", call: (s, t) => s.setQueueStrays([`spotify:track:${t}-only-stray`]) },
   setSpotifyTokens: { kind: "write", call: (s, t) => s.setSpotifyTokens({ accessToken: `${t}-only-at2`, refreshToken: `${t}-only-rt2`, expiresAt: 1 }) },
   setUserTz: { kind: "write", call: (s) => s.setUserTz("America/Chicago") },
   setUserTzOffset: { kind: "write", call: (s) => s.setUserTzOffset(-300) },

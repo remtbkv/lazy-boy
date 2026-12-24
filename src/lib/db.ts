@@ -3814,6 +3814,22 @@ async function storePlaylistHeader(u: UserDb, playlistId: string, header: Playli
   await setMeta(u, `plhead:${playlistId}`, JSON.stringify(header));
 }
 
+/** Save queue's stray pairs (service.ts SaveQueueOpts.strays): the song uris an earlier walk that
+ *  stopped before its end marker re-queued behind the sentinel, so the next walk skips each such
+ *  pair instead of saving both as songs (lane 72734, item 2). Unreadable = none. */
+async function getQueueStrays(u: UserDb): Promise<string[]> {
+  try {
+    const v = JSON.parse((await getMeta(u, "queue_strays")) ?? "[]") as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+async function setQueueStrays(u: UserDb, uris: string[]): Promise<void> {
+  if (uris.length > 0) await setMeta(u, "queue_strays", JSON.stringify(uris));
+  else await (await u.client()).execute("DELETE FROM meta WHERE key = 'queue_strays'");
+}
+
 /** Every playlist's stored snapshot_id, in one statement over the `plsnap:` keys: the rescan
  *  reads them once instead of one getMeta per playlist (multi-user PLAN §7.7; ~110 serial
  *  reads for Rem's library, about half of a day's `meta` reads). */
@@ -5496,6 +5512,7 @@ const USER_FNS = {
   getStoredPlaylist,
   getStoredPlaylists,
   getUniqueSongCount,
+  getQueueStrays,
   getUserTz,
   getUserTzOffset,
   hasPlaysBeforeDay,
@@ -5522,6 +5539,7 @@ const USER_FNS = {
   setContextsFullCheckAt,
   setHealthMark,
   setLibrarySyncedAt,
+  setQueueStrays,
   setSpotifyTokens,
   setUserTz,
   setUserTzOffset,

@@ -167,6 +167,20 @@ export class HttpClient {
 
   private nextSendAt = 0;
 
+  /** No wait or send of this client runs past this time (epoch ms; null = none): a wait that would
+   *  end after it answers the rate limit or the error it waited on, the fetch's timeout ends at it,
+   *  and a send after it throws DeadlineError. Save queue's one deadline for the whole action, so a
+   *  429 after the walk cannot carry the patient waits (a 2-min cooldown, 12 retries) past Vercel's
+   *  300-s limit (lane 72734, item 1). */
+  private deadline: number | null = null;
+  setDeadline(at: number | null): void {
+    this.deadline = at;
+  }
+  /** True when a wait of `ms` from now ends before the deadline. */
+  private fits(ms: number): boolean {
+    return this.deadline === null || Date.now() + ms < this.deadline;
+  }
+
   /** Waits for this send's slot. The slot is taken before the wait, so callers that arrive
    *  together leave one `paceMs` apart. */
   private async paced(): Promise<void> {
@@ -231,6 +245,9 @@ export class HttpClient {
         if (this.patient && cooldown > PATIENT_MAX_COOLDOWN_WAIT_MS + 250) { // + the window's 250 ms pad (a 429's ask + 250)
           throw new SpotifyError(429, "Spotify is rate-limiting — long cooldown in effect.");
         }
+        if (!this.fits(Math.min(cooldown, capMs) + 250)) {
+          throw new SpotifyError(429, "Spotify is rate-limiting — try again shortly.");
+        }
         await sleep(Math.min(cooldown, capMs) + 250);
       }
       // Outside the try: a token that names someone else is not a network error to retry.
@@ -242,6 +259,7 @@ export class HttpClient {
       if (counted !== null && (sends > 0 || !path.includes("recently-played"))) {
         await countRpCall(counted, quotaDay(Date.now())).catch((e) => console.error(`[spotify] brake count: ${String(e)}`));
       }
+      if (this.deadline !== null && Date.now() >= this.deadline) throw new DeadlineError(path);
       sends++;
       let res: Response;
       try {
@@ -254,7 +272,7 @@ export class HttpClient {
           body: body ? JSON.stringify(body) : undefined,
           cache: "no-store",
           // Fail fast instead of hanging a request (and anything awaiting it).
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(this.deadline === null ? 10000 : Math.min(10000, this.deadline - Date.now())),
         });
       } catch (e) {
         // Log the failed attempt too (network error / timeout), then retry or surface it.
@@ -267,7 +285,8 @@ export class HttpClient {
         // Everything else (GET, playlist PUT/DELETE) is safe to re-send.
         const playerMutation = method !== "GET" && path.startsWith("/me/player");
         const transientMax = path.includes("recently-played") ? 0 : this.patient ? MAX_RETRIES : FAST_TRANSIENT_RETRIES;
-        if (method !== "POST" && !playerMutation && transient++ < transientMax) {
+        if (method !== "POST" && !playerMutation && transient < transientMax && this.fits((transient + 1) * 500)) {
+          transient++;
           await sleep(transient * 500);
           continue;
         }
@@ -345,7 +364,7 @@ export class HttpClient {
         // the cap, so a Retry-After over twice the cap can only end in that refusal: return the
         // 429 now instead of after a 5.25 s sleep (lane 71805, audit 71804 F4).
         if (!this.patient && (rawRetryAfter ?? 0) > 2 * rlCap) return res;
-        if (rateLimited < rlMax) {
+        if (rateLimited < rlMax && this.fits((retryAfter + 0.25) * 1000)) {
           rateLimited++;
           await sleep((retryAfter + 0.25) * 1000);
           continue;
@@ -354,7 +373,7 @@ export class HttpClient {
       }
       // 403: one quick retry for a transient blip, then give up (a genuine "forbidden",
       // e.g. another user's playlist in dev mode, won't recover and shouldn't burn calls).
-      if (res.status === 403 && forbidden < FORBIDDEN_RETRIES) {
+      if (res.status === 403 && forbidden < FORBIDDEN_RETRIES && this.fits(500)) {
         forbidden++;
         await sleep(500);
         continue;

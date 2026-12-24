@@ -16,6 +16,25 @@ import { exactTime } from "@/lib/format";
 
 export type Progress = (collected: number, total: number) => void;
 
+/** Save queue's one deadline, from the action's start: 30 s under Vercel's 300-s function limit,
+ *  for the store write after it (recordNewPlaylist) and the answer (lane 72734, item 1). */
+export const SAVE_QUEUE_DEADLINE_MS = 270_000;
+/** The part of that deadline kept for the playlist write: the walk and the restore end this long
+ *  before it. A write with no rate limit takes a few seconds. */
+const SAVE_QUEUE_WRITE_MS = 20_000;
+/** At most this many stray pairs are remembered (saveQueue's `strays`). */
+const MAX_STRAYS = 5;
+
+export type SaveQueueOpts = {
+  /** Epoch ms the whole action must end by; default SAVE_QUEUE_DEADLINE_MS after the call. */
+  deadline?: number;
+  /** The re-queued songs of earlier walks that stopped before their end marker: each run left its
+   *  [sentinel, song] pair on the device queue (lane 72734, item 2). */
+  strays?: string[];
+  /** Called once the walk is over with the pairs that may still be queued, to keep for the next run. */
+  onStrays?: (strays: string[]) => Promise<void>;
+};
+
 // Save queue's playlist write (writeQueuePlaylist): sends per request, the wait before the next
 // send grows by WRITE_RETRY_MS each time, and adds go one batch (Spotify's 100 cap) per request.
 const WRITE_TRIES = 3;
@@ -233,6 +252,26 @@ export class Service {
    *  rate-limited. */
   async saveQueue(
     timeZone: string | null = null,
+    opts: SaveQueueOpts = {},
+  ): Promise<{ id: string; name: string; count: number; partial?: true }> {
+    const deadline = opts.deadline ?? Date.now() + SAVE_QUEUE_DEADLINE_MS;
+    // Both clients stop waiting at the deadline (HttpClient.setDeadline): the walk and the restore
+    // SAVE_QUEUE_WRITE_MS before it, the write at it. Cleared on the way out: a Service lives for
+    // one request, but its clients are not Save queue's alone.
+    this.resources.http.setDeadline(deadline - SAVE_QUEUE_WRITE_MS);
+    this.patientResources.http.setDeadline(deadline - SAVE_QUEUE_WRITE_MS);
+    try {
+      return await this.walkAndSaveQueue(timeZone, deadline, opts);
+    } finally {
+      this.resources.http.setDeadline(null);
+      this.patientResources.http.setDeadline(null);
+    }
+  }
+
+  private async walkAndSaveQueue(
+    timeZone: string | null,
+    deadline: number,
+    opts: SaveQueueOpts,
   ): Promise<{ id: string; name: string; count: number; partial?: true }> {
     const SENTINEL_ID = "6sVK7RXMHRGxAefiqEGEbP"; // "bittersweet" by $up1 — Rem's own song too (2017+, bibimbap)
     const SENTINEL_URI = `spotify:track:${SENTINEL_ID}`;
@@ -245,6 +284,9 @@ export class Service {
     // ~100 s left.
     const WALK_BUDGET_MS = 200_000;
     const began = Date.now();
+    // And never later than 70 s before the action's deadline, which the restore and the write share
+    // (SaveQueueOpts.deadline): the action's own reads before the walk count against it too.
+    const walkEnd = Math.min(began + WALK_BUDGET_MS, deadline - 70_000);
 
     const start = await this.resources.playbackState();
     if (!start || !start.trackUri) {
@@ -280,11 +322,17 @@ export class Service {
     // leaves the rest of the queue on the device, so the answer says the save is partial
     // (finding 71785-1); a throw from the seek back after a finished walk does not.
     let walked = false;
+    // The pairs earlier stopped walks left queued that this walk has not met (lane 72734, item 2).
+    const strays = [...(opts.strays ?? [])];
+    // Our own pair: queued, and still on the device until the walk meets it or playback ends.
+    let pairQueued = false;
+    let pairLeft = false;
     try {
       // Sentinel marks the end of the real queue; re-queue the current track after
       // it so playback lands back where it started.
       await this.resources.addToQueue(SENTINEL_URI);
       await this.resources.addToQueue(currentUri);
+      pairQueued = pairLeft = true;
       await this.resources.nextTrack();
       await sleep(300);
 
@@ -327,7 +375,9 @@ export class Service {
       // after its skip is a stall, and a real copy behind it is skipped, not saved. Tradeoff: one
       // more /me/player read per song, and on a device whose position never moves each song
       // takes about 3 s, so the time budget ends the walk after about 70 songs.
-      const heldPastDwell = async (prev: Item): Promise<boolean> => {
+      // A fresh read of another song is a late skip that already moved the device (a nudge's or a
+      // dropped skip's): that song is the next item, and is not skipped unread (lane 72734, item 3).
+      const heldPastDwell = async (prev: Item): Promise<boolean | Item> => {
         const giveUpAt = Date.now() + 2 * DWELL_MS;
         let s: Item | null = prev;
         while (s && s.uri === prev.uri) {
@@ -336,10 +386,12 @@ export class Service {
           await sleep(Math.max(DWELL_MS - s.progressMs, 150));
           s = await playingItem();
         }
-        return false;
+        return s ?? false;
       };
       const advance = async (prev: Item): Promise<Item | null> => {
-        const byPos = byPosition && (await heldPastDwell(prev));
+        const held = byPosition && (await heldPastDwell(prev));
+        if (typeof held === "object") return held;
+        const byPos = held;
         await this.resources.nextTrack();
         await sleep(300);
         return moved((s) => s.uri === prev.uri && (!byPos || s.progressMs >= DWELL_MS / 2));
@@ -358,8 +410,15 @@ export class Service {
       let steps = 0;
       let outOfTime = false;
       while (curr && n <= MAX + 5 && steps <= 2 * (MAX + 5)) {
-        if (Date.now() - began >= WALK_BUDGET_MS) {
+        if (Date.now() >= walkEnd) {
           outOfTime = true;
+          // The song playing now was read and is no longer queued: save it, or it is lost
+          // (lane 72734, item 2). Not an episode or a local file, and not the sentinel, which may
+          // be the end marker.
+          if (curr.uri.startsWith("spotify:track:") && curr.uri !== SENTINEL_URI) {
+            collected.push({ id: curr.id, uri: curr.uri });
+            n++;
+          }
           break;
         }
         steps++;
@@ -373,10 +432,24 @@ export class Service {
             // change would stall. Treat the first as the marker.
             await this.resources.nextTrack();
             await sleep(300);
+            pairLeft = false;
             break;
           }
           const after = await advance(curr);
-          if (!after || after.uri === currentUri) break;
+          if (!after || after.uri === currentUri) {
+            pairLeft = false;
+            break;
+          }
+          // A pair an earlier stopped walk left queued (`strays`): skip both, save neither (lane
+          // 72734, item 2). Checked after our own end marker, so a stray of the song playing now
+          // can end the walk early but never walks it past its end into the context. Tradeoff: a
+          // stray kept after the pair was played through skips a real sentinel-then-song pair.
+          const stray = strays.indexOf(after.uri);
+          if (stray >= 0) {
+            strays.splice(stray, 1);
+            curr = await advance(after);
+            continue;
+          }
           collected.push({ id: curr.id, uri: curr.uri });
           n++;
           curr = after;
@@ -393,6 +466,8 @@ export class Service {
         n++;
         curr = await advance(curr);
       }
+      // Playback ended: nothing is queued any more, our pair and the strays included.
+      if (!curr) pairLeft = false;
       // Out of time: the rest of the queue is still on the device and playback is on a queued
       // song, so there is no seek back, and the answer says the save is partial.
       if (!outOfTime) {
@@ -436,6 +511,12 @@ export class Service {
           /* ignore */
         }
       }
+      // The pairs still on the device for the next run: none once the walk met its end marker or
+      // playback ended (everything before them was walked), else the unmet strays and our own.
+      if (pairQueued && opts.onStrays) {
+        const left = pairLeft ? [...strays, currentUri].slice(-MAX_STRAYS) : [];
+        await opts.onStrays(left).catch(() => {});
+      }
     }
 
     if (collected.length === 0) {
@@ -444,6 +525,9 @@ export class Service {
     // Let any player-command throttling settle before the playlist write, so the
     // save itself isn't refused on the back of all the rapid skipping.
     await sleep(800);
+    // The write has until the action's deadline; the restore above stopped SAVE_QUEUE_WRITE_MS
+    // before it. A rate limit that outlasts it fails the save in time, not with the function killed.
+    this.patientResources.http.setDeadline(deadline);
     // Stamp each save with the local date/time so every queue snapshot is a
     // distinct playlist (e.g. "Saved queue — Jun 2, 2026, 3:25 PM"), in the zone the user's
     // browser published (`timeZone`, the caller's store read); without one, the runtime's (UTC
