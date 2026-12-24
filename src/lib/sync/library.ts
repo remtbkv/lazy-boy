@@ -77,13 +77,14 @@ export async function syncLibrary(
   const late = () => opts.deadline !== undefined && Date.now() >= opts.deadline;
   const held = async () => !opts.renew || (await opts.renew());
   const known = opts.meId ?? (await store.getMeId());
-  // Before the list is read: the time a friend's view of its public flags counts from (below).
+  // Before the list is read: the time a friend's view of its public flags counts from (below), and
+  // which stored tracks the list can vouch for (storePlaylists, lane 72751).
   const listedAt = new Date().toISOString();
   const [meId, playlists] = await Promise.all([
     known ? Promise.resolve(known) : sp.me().then((m) => m.id),
     sp.myPlaylistsAll(),
   ]);
-  await store.storePlaylists(playlists.map(storedPlaylistOf), meId);
+  await store.storePlaylists(playlists.map(storedPlaylistOf), meId, { listedAt });
 
   // Probe Liked up front so we know the full song total for progress.
   const head = await sp.savedTracksHead();

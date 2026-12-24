@@ -78,8 +78,10 @@ const FIXTURES: Record<string, Fixture> = {
   // Lane 72734, item 2: Save queue's stray pairs (meta queue_strays); the seed has none.
   getQueueStrays: { kind: "read", call: (s) => s.getQueueStrays() },
   getPlaylistSnapshots: { kind: "marker", call: async (s) => [...(await s.getPlaylistSnapshots()).values()] },
-  // Lane 72730: meta `public_snaps`, the seed's list carries no snapshot, so it reads empty.
-  getPublicSnapshots: { kind: "read", call: async (s) => [...(await s.getPublicSnapshots()).entries()] },
+  // Lane 72751: what a linked friend may see. The seed's list carries no snapshot, so all three read empty.
+  getFriendVisiblePlaylists: { kind: "read", call: (s) => s.getFriendVisiblePlaylists() },
+  getFriendVisiblePlaylistTracks: { kind: "read", call: (s) => s.getFriendVisiblePlaylistTracks("pl-1") },
+  getFriendVisibleTracks: { kind: "read", call: (s) => s.getFriendVisibleTracks() },
   getPlaylistTrackOrder: { kind: "marker", call: (s) => s.getPlaylistTrackOrder("pl-1") },
   getPlaylistTracks: { kind: "marker", call: (s) => s.getPlaylistTracks("pl-1") },
   getPlaysByDay: { kind: "marker", call: (s) => s.getPlaysByDay(PLAY_DAY, 0) },

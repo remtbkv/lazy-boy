@@ -192,7 +192,13 @@ describe("F1: a confirmed plsnap outlives only a write that changes no stored ro
 
 it("F2: public_snaps holds only the user's own public playlists", async () => {
   await b().storePlaylists([row("own", "v1", true), row("priv", "p1", false), row("fol", "f1", true, "someone-else")], "me-B");
-  expect([...(await b().getPublicSnapshots())]).toEqual([["own", "v1"]]);
+  const c = createClient({ url: (process.env.STORE_URL_TEMPLATE as string).replace("{db}", DB(B)) });
+  try {
+    const { rows } = await c.execute("SELECT value FROM meta WHERE key = 'public_snaps'");
+    expect(JSON.parse(String(rows[0].value))).toEqual({ own: "v1" });
+  } finally {
+    c.close();
+  }
 });
 
 describe("F4: the confirm read on the patient client ends by its deadline", () => {

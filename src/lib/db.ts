@@ -3377,8 +3377,18 @@ export type StoredPlaylist = {
 const publicCol = (v: boolean | null | undefined): number | null => (v === true ? 1 : v === false ? 0 : null);
 const publicOf = (v: unknown): boolean | null => (v === null || v === undefined ? null : Number(v) === 1);
 
-/** Replace the stored library with a fresh full scan (kept in native order). */
-async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: string | null): Promise<void> {
+/** Stored tracks count as read before a list only when their `pltracks_at` is this much older than the
+ *  list read's start: the two times can come from two machines' clocks (a Vercel function, the Zenbook). */
+const LIST_CLOCK_SKEW_MS = 60_000;
+
+/** Replace the stored library with a fresh full scan (kept in native order). `listedAt`: an ISO time
+ *  taken before the list was read from Spotify (lane 72751; below). */
+async function storePlaylists(
+  u: UserDb,
+  incoming: StoredPlaylist[],
+  meId: string | null,
+  opts: { listedAt?: string } = {},
+): Promise<void> {
   // /me/playlists is paged by offset, so a playlist created or followed mid-scan repeats an
   // entry on the next page; its second INSERT below would hit `id TEXT PRIMARY KEY` and abort
   // the whole sync. Keep the first copy of each id (finding 70116-1).
@@ -3419,6 +3429,25 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
           ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE meta.value IS NOT excluded.value`,
     args: { v: JSON.stringify(snaps) },
   };
+  // Lane 72751: an entry this write adds or changes can meet a `plsnap` already stored under the same
+  // snapshot by a writer that read the snapshot before its tracks and did not confirm it (a playlist
+  // page's visit). If those tracks were read before this list was, they are that version: the snapshot
+  // was current on both sides of them. If after, the owner may have made the playlist private and added
+  // to it in between, so that `plsnap` is deleted here and the scan reads the playlist again.
+  // `pltracks_at`, stamped after the tracks read, tells which; a missing one, or no `listedAt`, counts as after.
+  const vetStmt: InStatement = {
+    sql: `DELETE FROM meta WHERE key IN (
+            SELECT 'plsnap:' || s.key FROM json_each(:v) s
+            WHERE json_extract((SELECT value FROM meta WHERE key = 'public_snaps' AND json_valid(value)), '$."' || s.key || '"') IS NOT s.value
+              AND EXISTS (SELECT 1 FROM meta r WHERE r.key = 'plsnap:' || s.key AND r.value = s.value)
+              AND NOT EXISTS (SELECT 1 FROM meta w WHERE w.key = 'pltracks_at:' || s.key AND w.value < :before))`,
+    args: {
+      v: JSON.stringify(snaps),
+      before: opts.listedAt ? new Date(Date.parse(opts.listedAt) - LIST_CLOCK_SKEW_MS).toISOString() : "",
+    },
+  };
+  // In this order: the first compares against the entries the second replaces.
+  const snapsStmts = [vetStmt, snapsStmt];
 
   // ONE line, before any write path, naming the field that actually differed. The whole fix
   // rests on a claim about WHICH field moves hourly (artwork), and the only way to keep that
@@ -3456,7 +3485,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
 
   if (diff.tier === "unchanged") {
     // Meta only, so no marker bump: nothing a cached read serves moved.
-    await client.batch([...stampStmts, snapsStmt], "write");
+    await client.batch([...stampStmts, ...snapsStmts], "write");
     return;
   }
 
@@ -3477,7 +3506,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
       sql: "UPDATE playlists SET image = :image WHERE id = :id",
       args: { image: c.image, id: c.id },
     }));
-    stmts.push(...stampStmts, snapsStmt, writeSeqStmt());
+    stmts.push(...stampStmts, ...snapsStmts, writeSeqStmt());
     await client.batch(stmts, "write");
     // The write moved the marker; drop this request's copy so the read that follows re-keys.
     dropWriteSeqCache(u);
@@ -3534,7 +3563,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
           AND substr(key, 8) NOT IN (SELECT id FROM playlists)`,
     args: [],
   });
-  stmts.push(...stampStmts, snapsStmt);
+  stmts.push(...stampStmts, ...snapsStmts);
   // Reached only when the LIST really changed (the unchanged and image-only tiers above return
   // before this), so both bumps are unconditional here.
   stmts.push(writeSeqStmt(), librarySeqStmt());
@@ -3975,21 +4004,6 @@ async function getPlaylistSnapshots(u: UserDb): Promise<Map<string, string>> {
   return new Map(r.rows.map((x) => [String(x.key).slice("plsnap:".length), String(x.value)]));
 }
 
-/** meta `public_snaps` (storePlaylists, lane 72730): each owned playlist the last stored list reports
- *  public, and the snapshot_id it was listed at. Empty when none is stored (a list stored before
- *  lane 72730) or the value does not parse. */
-async function getPublicSnapshots(u: UserDb): Promise<Map<string, string>> {
-  const v = await getMeta(u, "public_snaps");
-  let parsed: unknown;
-  try {
-    parsed = v === null ? null : JSON.parse(v);
-  } catch {
-    return new Map();
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Map();
-  return new Map(Object.entries(parsed).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== ""));
-}
-
 /** A playlist's cached tracks in playlist order (empty if never cached). */
 async function getPlaylistTracks(u: UserDb, playlistId: string): Promise<Track[]> {
   const client = await u.client();
@@ -4001,6 +4015,64 @@ async function getPlaylistTracks(u: UserDb, playlistId: string): Promise<Track[]
     args: { pid: playlistId },
   });
   return plainRows(res.rows) as unknown as Track[];
+}
+
+// ---- what a linked friend may see (friends/cross.ts, docs/FRIENDS.md §4) ----
+/** The playlists a friend may see, as `p`: owned, public (is_public 1; unknown is not public), not
+ *  collaborative (an explicit 0), not one of the app's own Clean backups, and with stored tracks read at
+ *  the snapshot the last stored list reported it public at (`public_snaps` against `plsnap:<id>`, lane
+ *  72730): the list carries the flag and the tracks can be older, so a playlist edited while private and
+ *  then made public holds its private era's songs until a scan reads them again.
+ *  Lane 72751: every read of a friend's playlists or songs starts from this clause, so the check and the
+ *  rows it vouches for are one statement and see one version of the store. Checked in a statement of its
+ *  own, a private-era store landing before the tracks read was served. It starts from the few ids in
+ *  `public_snaps` and finds the rest by key (CROSS JOIN pins that order), never reading all of `meta`. */
+const FRIEND_VISIBLE = `
+  FROM json_each(COALESCE((SELECT value FROM meta WHERE key = 'public_snaps' AND json_valid(value)), '{}')) s
+    CROSS JOIN meta r ON r.key = 'plsnap:' || s.key AND r.value = s.value
+    CROSS JOIN playlists p ON p.id = s.key AND p.is_public = 1 AND p.is_collab = 0
+      AND p.owner_id = (SELECT value FROM meta WHERE key = 'me_id')
+      AND substr(p.name, 1, length(:backup)) <> :backup`;
+const FRIEND_TRACK_COLS = `t.id, t.name AS title, t.artist, t.uri, t.album,
+            t.album_image AS albumImage, t.duration_ms AS durationMs, pt.added_at AS addedAt`;
+
+/** The playlists a friend may see, in list order. */
+async function getFriendVisiblePlaylists(u: UserDb): Promise<{ id: string; name: string; trackCount: number }[]> {
+  const client = await u.client();
+  const res = await client.execute({
+    sql: `SELECT p.id, p.name, p.track_count AS trackCount ${FRIEND_VISIBLE} ORDER BY p.position`,
+    args: { backup: BACKUP_PREFIX },
+  });
+  return res.rows.map((r) => ({ id: String(r.id), name: String(r.name), trackCount: Number(r.trackCount ?? 0) }));
+}
+
+/** The songs of every playlist a friend may see, in list then playlist order, repeats included. */
+async function getFriendVisibleTracks(u: UserDb): Promise<Track[]> {
+  const client = await u.client();
+  const res = await client.execute({
+    sql: `SELECT ${FRIEND_TRACK_COLS} ${FRIEND_VISIBLE}
+            CROSS JOIN playlist_tracks pt ON pt.playlist_id = p.id
+            LEFT JOIN tracks t ON t.id = pt.track_id
+          ORDER BY p.position, pt.position`,
+    args: { backup: BACKUP_PREFIX },
+  });
+  return plainRows(res.rows) as unknown as Track[];
+}
+
+/** One playlist's songs, or null when a friend may not see it (now, whatever an earlier read said). */
+async function getFriendVisiblePlaylistTracks(u: UserDb, playlistId: string): Promise<Track[] | null> {
+  const client = await u.client();
+  const res = await client.execute({
+    // LEFT JOIN: a visible playlist with no songs answers one row with no position.
+    sql: `SELECT ${FRIEND_TRACK_COLS}, pt.position AS pos ${FRIEND_VISIBLE}
+            LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
+            LEFT JOIN tracks t ON t.id = pt.track_id
+          WHERE s.key = :pid ORDER BY pt.position`,
+    args: { backup: BACKUP_PREFIX, pid: playlistId },
+  });
+  if (res.rows.length === 0) return null;
+  const rows = plainRows(res.rows) as unknown as (Track & { pos: number | null })[];
+  return rows.filter((r) => r.pos !== null).map(({ pos: _pos, ...t }) => t);
 }
 
 // Just the ordered id/uri/name/artist — all Resume needs to map plays → positions and pick
@@ -5670,6 +5742,9 @@ const USER_FNS = {
   getLibraryIndexVersion,
   getLibrarySyncedAt,
   getFriendScanAt,
+  getFriendVisiblePlaylists,
+  getFriendVisiblePlaylistTracks,
+  getFriendVisibleTracks,
   getLibraryTracks,
   getLikedFill,
   getLikedSignals,
@@ -5677,7 +5752,6 @@ const USER_FNS = {
   getPlaylistHeader,
   getPlaylistSnapshot,
   getPlaylistSnapshots,
-  getPublicSnapshots,
   getPlaylistTrackOrder,
   getPlaylistTracks,
   getPlaysByDay,
