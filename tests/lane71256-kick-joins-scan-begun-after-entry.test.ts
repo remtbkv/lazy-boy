@@ -38,12 +38,25 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 vi.mock("@/lib/spotify", () => ({ spotifyClient: () => ({}) }));
-vi.mock("@/lib/sync/library", () => ({
-  syncLibrary: async () => {
-    st.scans++;
-    if (st.stamp) st.syncedAt = Date.now(); // sync/library.ts, the stamp at the end of a scan
-  },
-}));
+// Lane 72726: the kick's claim on the cron's rescan slot (lane 71750 row 7) is not this case's subject.
+vi.mock("@/lib/app-db", async (orig) => ({ ...(await orig<typeof import("@/lib/app-db")>()), claimKickRescan: async () => true }));
+vi.mock("@/lib/sync/library", () => {
+  const m = {
+    LIBRARY_SCAN_PACE_MS: 500,
+    syncLibrary: async () => {
+      st.scans++;
+      if (st.stamp) st.syncedAt = Date.now(); // sync/library.ts, the stamp at the end of a scan
+    },
+    // Lane 72726: the kick takes the scan lease and scans under it (lane 71812, 71740 A6), as in
+    // tests/lane71019-1-kick-straddles-scan-end.test.ts.
+    takeScanLease: async () => ({ renew: async () => true, release: async () => {} }),
+    leasedSyncLibrary: async (sp: unknown, store: unknown, _lease: unknown, onProgress: unknown, opts: unknown) => {
+      await (m.syncLibrary as (...a: unknown[]) => Promise<void>)(sp, store, onProgress, opts);
+      return "done";
+    },
+  };
+  return m;
+});
 
 import type { Uid } from "@/lib/identity";
 import { startLibrarySync } from "@/lib/playlists-sync";
