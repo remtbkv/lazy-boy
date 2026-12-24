@@ -667,6 +667,8 @@ export function DenHome({
     lib: null,
     hist: null,
   });
+  /** The mount's read that fills `stored`: the pair's settles wait for it (search-pair.ts storedRead, lane 72727). */
+  const storedRead = useRef<Promise<void> | null>(null);
   /** Set once the network pair has built `entries`; a slower IndexedDB read must not undo it. */
   // A set from this tab's memo was built by the network pair too.
   const fresh = useRef(memoAtMount !== null);
@@ -738,6 +740,7 @@ export function DenHome({
         return seg ? seg.fetch() : (c.hist as PayloadCopy<HistoryPayload>).fetch("/api/search/history", uidRef.current);
       },
       stored: () => stored.current,
+      storedRead: () => storedRead.current,
       // A set built from the browser's copy is already answering; it stays "idb" until this lands.
       onStart: (libStarting) => {
         if (libStarting && indexStatus.current !== "idb") indexStatus.current = "fetching";
@@ -809,7 +812,7 @@ export function DenHome({
       setPlaysKnown(b.k);
       setEntries(entriesFromSet(b));
     });
-    void Promise.all([c.lib.read(), c.hist.read()]).then(([l, h]) => {
+    storedRead.current = Promise.all([c.lib.read(), c.hist.read()]).then(([l, h]) => {
       stored.current = { lib: l, hist: h };
       // Same rules as the network pair: nothing or nothing but empties → no set from it.
       const s = settlePayloads(l, h);

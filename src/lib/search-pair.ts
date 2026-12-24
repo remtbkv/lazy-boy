@@ -46,6 +46,10 @@ export type SearchPairDeps<L extends Payload, H extends Payload> = {
   fetchHist: () => Promise<H | null>;
   /** What the browser's copy held at mount (search-cache.ts), read when the pair settles. */
   stored: () => { lib: L | null; hist: H | null };
+  /** The read that fills `stored()` (null: not started). Each settle waits for it before reading `stored()`, so a
+   *  half that lands before the read finishes (a history with every segment stored lands two microtasks before it)
+   *  still settles with the stored library (lane 72727). */
+  storedRead?: () => Promise<unknown> | null;
   /** Called just before the requests start; `libStarting` when the library half is refetched. */
   onStart?: (libStarting: boolean) => void;
   /** The pair settled and was not superseded: `h` is the history half as it arrived, with any
@@ -106,8 +110,11 @@ export class SearchPair<L extends Payload, H extends Payload> {
     // both below. A failed history half waits for that settle, which drops it and arms the retry.
     let libLanded = false;
     void lib.then(() => (libLanded = true));
+    // Each settle reads stored() only once the read that fills it is done (lane 72727).
+    const read = this.d.storedRead?.()?.catch(() => undefined);
+    const afterRead = <T>(p: Promise<T>): Promise<T> => (read ? Promise.all([p, read]).then(([v]) => v) : p);
     if (histStarting) {
-      void hist.then((fetched) => {
+      void afterRead(hist).then((fetched) => {
         if (libLanded || !fetched || this.lib !== lib || this.histGen !== gen) return;
         const h = this.histPatched ?? fetched;
         const stored = this.d.stored();
@@ -116,7 +123,7 @@ export class SearchPair<L extends Payload, H extends Payload> {
         this.d.onSettle({ ...s, clearLib: false, armRetry: false }, h);
       });
     }
-    void Promise.all([lib, hist]).then(([l, fetched]) => {
+    void afterRead(Promise.all([lib, hist])).then(([l, fetched]) => {
       // A refresh that found new plays drops the history request to force a re-fetch; ignore a
       // pair that was superseded while in flight. A refresh that PATCHED it supersedes nothing:
       // the pair settles on the patched payload.
