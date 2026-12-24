@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import type { DayStats, TrackStats } from "@/lib/db";
 import { clockTime, exactTimeShort, formatDuration, timeAgo } from "@/lib/format";
+import { switchSide } from "@/lib/switch-side";
 import { cn } from "@/lib/utils";
 import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/search-perf";
 import { DELTA_ROWS, patchHistoryPayload } from "@/lib/history-patch";
@@ -1882,9 +1883,7 @@ export function DenHome({
               aria-pressed={mode === m}
               className={cn(
                 "h-8 rounded-full px-3.5 text-[13px] font-medium capitalize transition-colors sm:h-[calc(1.75*var(--pill-u))] sm:px-[calc(0.75*var(--pill-u))] sm:text-[length:calc(0.75*var(--pill-u))]",
-                mode === m
-                  ? "bg-secondary text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground",
+                switchSide(mode === m),
               )}
             >
               {m}
@@ -2135,22 +2134,21 @@ function ArtistResult({
           {listed.map((e) => (
             <li
               key={e.key}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 text-[13px] sm:text-[0.8125rem]"
+              className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-baseline gap-x-2 text-[13px] sm:gap-x-4 sm:text-[0.8125rem] md:grid-cols-[minmax(0,5fr)_minmax(0,4fr)_auto_auto]"
             >
-              <span className="truncate">
-                {e.name}
-                {/* Where it lives, when it lives somewhere: this is the "which ones have I
-                    saved" half of the question. */}
-                {e.playlists.length > 0 ? (
-                  <span className="text-muted-foreground/70"> · {e.playlists[0]}</span>
-                ) : null}
+              <span className="truncate">{e.name}</span>
+              {/* The first playlist it is in, by name (a name can be a lone emoji): this is the
+                  "which ones have I saved" half of the question. Its own column, so it never reads
+                  as part of the title and a long title cannot push it out. */}
+              <span className="max-w-[5rem] truncate text-right text-muted-foreground sm:max-w-[12rem] md:max-w-none md:text-left">
+                {e.playlists[0]}
               </span>
-              <span className="shrink-0 tabular-nums text-muted-foreground">
-                {!playsKnown
-                  ? "—"
-                  : e.plays.length === 0
-                    ? "—"
-                    : `×${e.plays.length} · ${timeAgo(iso(e.plays[0].minute))}`}
+              {/* Minimum widths line the counts and times up down the list. */}
+              <span className="min-w-[2.25rem] text-right tabular-nums">
+                {playsKnown && e.plays.length > 0 ? `×${e.plays.length}` : null}
+              </span>
+              <span className="min-w-[4rem] text-right tabular-nums text-muted-foreground">
+                {playsKnown && e.plays.length > 0 ? timeAgo(iso(e.plays[0].minute)) : "—"}
               </span>
             </li>
           ))}

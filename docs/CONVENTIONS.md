@@ -23,13 +23,16 @@ the same in both.
 | `--muted`          | `#26262d`  | subtle surfaces                      |
 | `--foreground`     | `#ededed`  | primary text                         |
 | `--muted-fore...`  | `#a1a1aa`  | secondary text                       |
-| `--primary`        | `#f0a63c`  | amber accent — primary actions       |
+| `--primary`        | `#f0a63c`  | amber accent — small marks, no fills |
 | `--primary-fore..` | `#0a0a0c`  | text on the accent                   |
 | `--border`         | `#26262d`  | hairlines                            |
 | `--ring`           | `#f0a63c`  | focus ring                           |
 | radius             | `0.75rem`  | rounded, modern                      |
 
-- The accent is for **primary CTAs and active state only** — don't flood the UI with it.
+- The accent is for **active state and small marks only** (focus rings, the playing song, the sort
+  menu's check) — don't flood the UI with it. It is never a button's fill: the one main action is
+  `Button`'s default variant, off-white `#fafafa` since d340d951, and the rest are outline or ghost
+  (Rem, Dec 24, 2026; until then this line gave the accent to primary CTAs).
 - Prefer neutral surfaces + one accent per view.
 - **Controls are the den skin's.** `src/components/ui/` keeps a few shadcn-style primitives on
   Base UI, not Radix (GOTCHAS.md): `Button` (the sign-in, sign-up, error, Disconnect and admin
