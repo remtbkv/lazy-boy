@@ -66,7 +66,9 @@ describe("a day the daily reconciliation has closed", () => {
   it("_platform_error only shows on a day that has one", async () => {
     expect(await render(closed)).not.toContain(">_platform_error<");
     // readLedger returns the window grouped newest day first, so the row goes with its day.
-    expect(await render([r(D, "_platform_error", 0), ...closed])).toContain(">_platform_error<");
+    // On a day with no real total (lane 72722, Q28 A: a day with one hides the marker).
+    expect(await render([r(D, "_platform_error", 0), r(D, "day_plays", 300_000, 30)])).toContain(">_platform_error<");
+    expect(await render([r(D, "_platform_error", 0), ...closed])).not.toContain(">_platform_error<");
   });
 
   it("an exact residual of zero reads +0", async () => {

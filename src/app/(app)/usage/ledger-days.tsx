@@ -245,9 +245,13 @@ export function LedgerDays({ ledger }: { ledger: LedgerRow[] }) {
           })}
 
           {/* The reconciliation's own rows, kept below the rule and out of the total above.
-              `_platform_error` only appears on a day the meter could not be read at all. */}
+              `_platform_error` only appears on a day the meter could not be read at all: a day
+              with a real total hides it, whichever run came first (Rem's call Q28 A, Dec 23,
+              2026, 71018-1; the daily chore and the cron-job.org call both reconcile a day). */}
           {RESERVED_READERS.filter(
-            (r) => r !== "_platform_error" || current.byReader.has(r),
+            (r) =>
+              r !== "_platform_error" ||
+              (current.byReader.has(r) && !current.byReader.has("_platform_total")),
           ).map((reader, i) => {
             const row = current.byReader.get(reader);
             const before = prev ? (prev.byReader.get(reader)?.modeledRows ?? 0) : null;
