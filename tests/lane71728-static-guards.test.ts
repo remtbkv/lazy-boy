@@ -100,7 +100,11 @@ const EXEMPT_ACTIONS: Record<string, string> = {
 };
 
 /** Calls that may run before the gate: reading the request's own input and validating it. */
-const BEFORE_GATE_OK = new Set<string>([]);
+const BEFORE_GATE_OK = new Set<string>([
+  // The clock: no store, session or Spotify read. saveQueueAction takes Save queue's deadline at
+  // its entry, so the gate's own time counts against Vercel's 300 s (lane 72736, review 72735).
+  "Date.now",
+]);
 
 const GATE = /^require(Page|Route|Action)?User$/;
 
