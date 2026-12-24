@@ -83,7 +83,13 @@ paused device is paused again on the fast client before the volume comes back; i
 the volume comes back first and the patient pause follows, so a cooldown wait never keeps the device
 muted. The whole action has one deadline, 270 s after the action starts (`SAVE_QUEUE_DEADLINE_MS`,
 lane 72734): the walk ends by 70 s before it (so its 200 s is shorter when the action's reads before
-the walk took long), the volume restore and the pause by 20 s before it, and the playlist write at it.
+the walk took long), and the playlist write at it. The restore (the seek back, the volume, a paused
+device's pause) runs before the write and may run 15 s past the deadline (`SAVE_QUEUE_RESTORE_PAST_MS`,
+lane 72736; until then it ended 20 s before it, so a 429 with Retry-After 60 at 190 s left the device
+muted, and a paused one playing, while the write after it succeeded). A restore that ends past the
+deadline leaves the write no time and the save fails: the playback comes back before the songs are
+saved, and the answer still arrives inside Vercel's 300 s. The deadline is taken at the action's
+entry, before the gate (lane 72736).
 Neither client makes a wait for a rate limit that would end past its part (`HttpClient.setDeadline`),
 so a 429 after the walk fails the save in time; before, the patient client's waits (a 2-min cooldown,
 12 retries) ran past Vercel's 300 s and the function was killed with nothing saved. The song playing
@@ -91,7 +97,8 @@ at the out-of-time stop is saved as the save's last. A walk that stops before it
 time, a refusal mid-walk, or the song limit) leaves the sentinel and the re-queued song on the device
 queue, which the next Save queue saved as two songs: the re-queued song is kept in the user's store
 (meta `queue_strays`, at most 5), and the next walk skips each such pair after the sentinel, saving
-neither; a walk that meets its own end marker, or whose playback ends, clears the record. Tradeoff:
+neither (a walk started on the sentinel checks its first song the same way: a walk that stopped
+while its end marker played left only the song queued, lane 72736); a walk that meets its own end marker, or whose playback ends, clears the record. Tradeoff:
 a record kept after its pair was played through makes a later walk skip a real sentinel-then-song
 pair, and a stray of the song playing at the next start ends that walk early at the stray pair (the
 end-marker check comes first, so a walk never runs past its end into the context).

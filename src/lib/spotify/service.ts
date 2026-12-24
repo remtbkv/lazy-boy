@@ -2,7 +2,7 @@
 // operations the UI calls. Specs in docs/FEATURES.md.
 
 import { Resources } from "./resources";
-import { SpotifyError, type Patience, type TokenSource } from "./client";
+import { DeadlineError, SpotifyError, type Patience, type TokenSource } from "./client";
 import { FORBIDDEN_PLAYLIST, ShownError } from "./messages";
 import {
   dedupeByKey,
@@ -22,6 +22,13 @@ export const SAVE_QUEUE_DEADLINE_MS = 270_000;
 /** The part of that deadline kept for the playlist write: the walk and the restore end this long
  *  before it. A write with no rate limit takes a few seconds. */
 const SAVE_QUEUE_WRITE_MS = 20_000;
+/** The restore (the seek back, the volume, a paused device's pause) may run this long past that
+ *  deadline, so a cooldown met near the end is waited out and the device is not left muted, or
+ *  playing when it was found paused: the restore comes before saving the songs (lane 72736,
+ *  review 72735). A restore that ends past the deadline leaves the write no time, so the save
+ *  fails and its store write never runs; the answer still arrives inside Vercel's 300 s (270 + 15 s,
+ *  and a send in flight ends at it). */
+const SAVE_QUEUE_RESTORE_PAST_MS = 15_000;
 /** At most this many stray pairs are remembered (saveQueue's `strays`). */
 const MAX_STRAYS = 5;
 
@@ -46,6 +53,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  *  dropped connection or a timeout throws something other than a SpotifyError). A 429 is the
  *  client's to wait out, and any other 4xx would answer the same. */
 function passingFailure(e: unknown): boolean {
+  // Past Save queue's deadline every send is refused: sending again only spends the time left
+  // before Vercel's limit (lane 72736: a restore that ran past the deadline).
+  if (e instanceof DeadlineError) return false;
   return e instanceof SpotifyError ? e.status >= 500 : true;
 }
 
@@ -255,9 +265,10 @@ export class Service {
     opts: SaveQueueOpts = {},
   ): Promise<{ id: string; name: string; count: number; partial?: true }> {
     const deadline = opts.deadline ?? Date.now() + SAVE_QUEUE_DEADLINE_MS;
-    // Both clients stop waiting at the deadline (HttpClient.setDeadline): the walk and the restore
-    // SAVE_QUEUE_WRITE_MS before it, the write at it. Cleared on the way out: a Service lives for
-    // one request, but its clients are not Save queue's alone.
+    // Both clients stop waiting at the deadline (HttpClient.setDeadline): the walk
+    // SAVE_QUEUE_WRITE_MS before it, the write at it, and the restore SAVE_QUEUE_RESTORE_PAST_MS
+    // after it (walkAndSaveQueue). Cleared on the way out: a Service lives for one request, but its
+    // clients are not Save queue's alone.
     this.resources.http.setDeadline(deadline - SAVE_QUEUE_WRITE_MS);
     this.patientResources.http.setDeadline(deadline - SAVE_QUEUE_WRITE_MS);
     try {
@@ -287,6 +298,13 @@ export class Service {
     // And never later than 70 s before the action's deadline, which the restore and the write share
     // (SaveQueueOpts.deadline): the action's own reads before the walk count against it too.
     const walkEnd = Math.min(began + WALK_BUDGET_MS, deadline - 70_000);
+    // The restore is never refused by the walk's deadline: from the seek back on, both clients wait
+    // until SAVE_QUEUE_RESTORE_PAST_MS past the action's deadline (lane 72736, review 72735: a 429
+    // with Retry-After 60 at 190 s left the device muted while the write after it succeeded).
+    const restoreTime = () => {
+      this.resources.http.setDeadline(deadline + SAVE_QUEUE_RESTORE_PAST_MS);
+      this.patientResources.http.setDeadline(deadline + SAVE_QUEUE_RESTORE_PAST_MS);
+    };
 
     const start = await this.resources.playbackState();
     if (!start || !start.trackUri) {
@@ -403,6 +421,16 @@ export class Service {
       // song back near its start is a queued copy of it, and is the first entry. Tradeoff: a
       // walk started in a song's first second cannot tell the two apart, and skips that copy.
       let curr = await moved((s) => s.uri === currentUri && s.progressMs + 1000 >= position);
+      // A run started on the sentinel: its first item is one after a sentinel, so the stray check
+      // below runs on it too. An earlier walk that stopped while its end marker played kept its
+      // pair as a stray, and the pair's song is this item (lane 72736, review 72735).
+      if (curr && currentUri === SENTINEL_URI) {
+        const stray = strays.indexOf(curr.uri);
+        if (stray >= 0) {
+          strays.splice(stray, 1);
+          curr = await advance(curr);
+        }
+      }
       // `n` counts saved songs, the limit; `steps` every item walked, episodes and local files
       // included, so a queue with episodes is walked to its end (Rem's call 7; 70124-8), and a
       // walk that never meets the end marker still stops.
@@ -472,6 +500,7 @@ export class Service {
       // song, so there is no seek back, and the answer says the save is partial.
       if (!outOfTime) {
         walked = true;
+        restoreTime();
         await this.resources.seek(position);
       }
     } catch (e) {
@@ -480,6 +509,7 @@ export class Service {
       // that matters — don't lose it; fall through and still save what we have.
       if (collected.length === 0) throw e;
     } finally {
+      restoreTime();
       // A walk started on a paused device leaves it paused, as it found it (Rem's call 7; 7909-3).
       // First on the fast client, before the volume comes back, so the restore is not heard. The
       // volume comes back before the patient pause: that one can wait out a cooldown of up to
@@ -525,8 +555,9 @@ export class Service {
     // Let any player-command throttling settle before the playlist write, so the
     // save itself isn't refused on the back of all the rapid skipping.
     await sleep(800);
-    // The write has until the action's deadline; the restore above stopped SAVE_QUEUE_WRITE_MS
-    // before it. A rate limit that outlasts it fails the save in time, not with the function killed.
+    // The write has until the action's deadline, whatever the restore above left of it (a restore
+    // that ran past it leaves none). A rate limit that outlasts it fails the save in time, not with
+    // the function killed.
     this.patientResources.http.setDeadline(deadline);
     // Stamp each save with the local date/time so every queue snapshot is a
     // distinct playlist (e.g. "Saved queue — Jun 2, 2026, 3:25 PM"), in the zone the user's
