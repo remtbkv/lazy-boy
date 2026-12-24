@@ -3,7 +3,7 @@
 // to the top for 700 ms to cancel Safari's focus pan, so a Playlists grid scrolled down jumped to
 // its first row. It now re-pins to where the page was when the pill was tapped.
 // Harness: lane 70213's (SearchIsland called as a function with React's hooks stood in).
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   phone: false,
