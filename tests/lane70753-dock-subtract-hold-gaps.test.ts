@@ -90,7 +90,7 @@ describe("70753: Subtract's save and refusals (dock.tsx saveDiff, the confirm's 
     console.log(`70753 A10 A11: while saving ${JSON.stringify(held)}; saves ${JSON.stringify(named("saveDiff"))}; toasts ${JSON.stringify(S.toasts)}`);
     expect(held).toEqual({ disabled: true, label: "Working…" });
     expect(named("saveDiff")).toEqual([["saveDiff", "Two minus Three", ["spotify:track:a", "spotify:track:b"]]]);
-    expect(S.toasts).toEqual(['ok: Saved 2 songs to "Two minus Three"']);
+    expect(S.toasts).toEqual(['ok: Saved 2 songs to “Two minus Three”']);
   });
 
   it("A16: a refused preview shows the refusal, and the hold lifts when it lands", async () => {

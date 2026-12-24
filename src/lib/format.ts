@@ -109,9 +109,15 @@ export function dayLabel(day: string): string {
   });
 }
 
+/** A count as the app's messages show it, with thousands separators: 1,234 (COMMON.md "counts with
+ *  separators"; Rem's call 12, Dec 23, 2026). */
+export function countText(n: number): string {
+  return n.toLocaleString("en-US");
+}
+
 /** The tail Merge's and Clean's toasts add when a copy had to leave entries out: ", 3 local files
  *  or episodes left out"; empty for none (71740 For Rem 6, pending Rem). */
 export function leftOutNote(n: number | undefined): string {
   if (!n || n < 1) return "";
-  return n === 1 ? ", 1 local file or episode left out" : `, ${n} local files or episodes left out`;
+  return n === 1 ? ", 1 local file or episode left out" : `, ${countText(n)} local files or episodes left out`;
 }

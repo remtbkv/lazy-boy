@@ -768,7 +768,7 @@ export async function resumePlaylistAction(
       tracks = fetched;
       if (fetched.length > 0) void store.storePlaylistTracks(playlistId, fetched).catch(() => {});
     }
-    if (tracks.length === 0) throw new Error("This playlist has no playable tracks.");
+    if (tracks.length === 0) throw new Error("This playlist has no playable songs.");
 
     // Each track id → its position in the playlist (first occurrence wins for the rare
     // duplicate). Also index by name+artist as a fallback: Spotify gives the same song

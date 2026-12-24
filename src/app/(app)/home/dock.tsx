@@ -18,7 +18,7 @@ import { useUid } from "@/components/user-context";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { playThenShow } from "@/lib/np-change";
 import { settleAction } from "@/lib/home-recovery";
-import { leftOutNote } from "@/lib/format";
+import { countText, leftOutNote } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import type { DockData } from "../history-actions";
@@ -31,8 +31,8 @@ type ActionKey = "resume" | "clean" | "queue" | "merge" | "subtract";
  *  rest are still queued on the device (finding 71785-1; wording pending Rem). */
 export function queueSavedText(r: { name: string; count: number; partial?: true }): string {
   return r.partial
-    ? `Saved the first ${r.count} songs to "${r.name}". The rest are still in your queue.`
-    : `Saved to "${r.name}"`;
+    ? `Saved the first ${countText(r.count)} songs to “${r.name}”. The rest are still in your queue.`
+    : `Saved to “${r.name}”`;
 }
 
 // How each action picks playlists:
@@ -437,7 +437,7 @@ function ActionSheet({
               refresh();
             },
           );
-          after = () => (r.ok ? toast.success(`Resuming "${name}"`) : toast.error(r.error));
+          after = () => (r.ok ? toast.success(`Resuming “${name}”`) : toast.error(r.error));
           break;
         }
         case "clean": {
@@ -452,9 +452,9 @@ function ActionSheet({
             if (r.taskId) writeCleanActive(uid, { taskId: r.taskId, playlistId: picked[0] }, from);
             toast.success(
               r.unique
-                ? `"${r.name}" — nothing to strip, every song is new`
-                : `Cleaning "${r.name}" — ${r.removed} already-saved removed, ${r.kept} kept${
-                    r.deduped ? `, ${r.deduped} duplicate cop${r.deduped === 1 ? "y" : "ies"} collapsed` : ""
+                ? `“${r.name}” — nothing to strip, every song is new`
+                : `Cleaning “${r.name}” — ${countText(r.removed)} already-saved removed, ${countText(r.kept)} kept${
+                    r.deduped ? `, ${countText(r.deduped)} duplicate cop${r.deduped === 1 ? "y" : "ies"} collapsed` : ""
                   }${leftOutNote(r.leftOut)}`,
             );
           };
@@ -468,7 +468,7 @@ function ActionSheet({
         case "merge": {
           const r = await settleAction(mergeAction(picked)); // click order is the merge order
           after = () =>
-            r.ok ? toast.success(`Merged ${r.count} songs into "${r.name}"${leftOutNote(r.leftOut)}`) : toast.error(r.error);
+            r.ok ? toast.success(`Merged ${countText(r.count)} songs into “${r.name}”${leftOutNote(r.leftOut)}`) : toast.error(r.error);
           break;
         }
         case "subtract": {
@@ -499,7 +499,7 @@ function ActionSheet({
     start(async () => {
       const r = await settleAction(saveCompareDiffAction(name, preview.kept.map((t) => t.uri)));
       await requestClose();
-      if (r.ok) toast.success(`Saved ${r.count} songs to "${name}"`);
+      if (r.ok) toast.success(`Saved ${countText(r.count)} songs to “${name}”`);
       else toast.error(r.error);
     });
   };
@@ -536,7 +536,7 @@ function ActionSheet({
             style={hold ? { minHeight: hold.head } : undefined}
           >
             {preview
-              ? `${preview.kept.length} only in "${nameOf(picked[0])}" · ${preview.overlap.length} shared`
+              ? `${countText(preview.kept.length)} only in “${nameOf(picked[0])}” · ${countText(preview.overlap.length)} shared`
               : action.blurb}
           </p>
           <button
@@ -687,7 +687,7 @@ function ActionSheet({
           >
             <Labels
               labels={[
-                preview ? `Save ${preview.kept.length} songs` : action.label,
+                preview ? `Save ${countText(preview.kept.length)} songs` : action.label,
                 "Working…",
                 // Subtract's button turns into "Save N songs"; sized for that from the start.
                 ...(action.key === "subtract" ? ["Save 0000 songs"] : []),

@@ -116,7 +116,7 @@ describe("70682: Resume past lanes 70241, 70246 and 70252", () => {
   it("an empty playlist answers the no-playable-tracks sentence and sends no play", async () => {
     const pl = "l70682empty";
     const s = scriptedSpotify({ [pl]: [] });
-    expect(await resume(pl)).toEqual({ ok: false, error: "This playlist has no playable tracks." });
+    expect(await resume(pl)).toEqual({ ok: false, error: "This playlist has no playable songs." });
     expect(s.played).toEqual([]);
   });
 

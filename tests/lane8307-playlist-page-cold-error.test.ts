@@ -31,7 +31,7 @@ vi.mock("@/lib/auth", async () => {
 });
 
 const FORBIDDEN =
-  "This playlist belongs to another account, so Spotify won't let this app read its tracks. Sorry, the API update is bad.";
+  "This playlist belongs to another account, so Spotify won't let this app read it.";
 const RATE_LIMITED =
   "Couldn't load this playlist right now — Spotify rate-limited the request. Refresh to try again.";
 const NEUTRAL = "Couldn't load this playlist right now. Refresh to try again.";
