@@ -92,6 +92,25 @@ the same in both.
 - Follow the global CLAUDE.md: simplest thing that works, surgical changes, no speculative
   abstraction.
 
+## Text on screen
+
+- Every string a person can see or hear (text, buttons, placeholders, aria-labels, titles, toasts,
+  errors) is a line in `src/lib/copy/<area>.ts` and shows through that module: `home("HM1")`,
+  `home("HM46", { date })`, or `rich()` where part of the line is an element.
+  `tests/copy-no-stray-text.test.ts` fails on text written in src/app or src/components; the few
+  exemptions and their reasons are listed there.
+- A label is never reused or renumbered: a new line takes the area's next number. A plural is one
+  line per form. One line holds one plain string on one source line, which is what the editor rewrites.
+- Rem edits the text at `/dev/wording` under `npm run dev`. Edits are changes to those files, live
+  with the next release. A new screen or state gets a view there: an entry in
+  `src/app/dev/wording/views.ts` and a scene of the same id in `frame/scenes.tsx`.
+- A new area is its module plus an import and one line in `AREAS`, `src/lib/copy/index.ts`. The Friends page
+  (ui/72740-friends) joins that way, and its line in the no-stray-text test's exemptions goes then.
+- `src/app/dev/wording/frame/pages.tsx` repeats the markup of the pages that read the session or
+  the store; `tests/copy-editor.test.ts` fails when a page's lines and its copy's differ.
+- Not lines: the "Cleaned: " and "Dupes removed from: " playlist name prefixes
+  (`src/lib/clean/names.ts`), since the app finds existing playlists by them.
+
 ## Spotify specifics
 
 - Always paginate list endpoints via the client's `getAll` helper — never read only the first

@@ -36,7 +36,8 @@ src/app/(auth)/          unauthenticated shell: /login (its consent line links t
                          requirePageUser sends a dead grant there)
 src/app/(legal)/         /privacy and /terms, public, no session or data reads: the privacy policy
                          and end-user agreement Spotify's Developer Terms §V require. Every line
-                         must stay true of the code; change what the app stores, change /privacy
+                         must stay true of the code; change what the app stores, change /privacy.
+                         Each body is its text.tsx, its lines lib/copy/legal.ts
 src/app/(app)/           authed shell: layout gates (requirePageUser), renders the uid for the
                          browser (components/user-context.tsx) + owns the chrome (chrome.tsx,
                          den.css skin, now-playing provider); pages bring their own <main>
@@ -49,6 +50,11 @@ src/app/(app)/           authed shell: layout gates (requirePageUser), renders t
                          [...missing]/ catch-all is gone)
                          history-actions.ts  Home's listen-history reads (store only), the action
                          dock's data (dockDataAction)
+src/app/dev/wording/     /dev/wording, where Rem changes the app's text where it shows (lane 72762):
+                         every view and state on sample data (views.ts lists them, frame/scenes.tsx
+                         draws them), and a save rewrites one string in src/lib/copy. Dev server
+                         only: its page.dev.tsx and route.dev.ts files are routes under `next dev`
+                         alone (next.config.ts pageExtensions), and each answers 404 in production
 src/app/api/auth/        Auth.js route handler (NextAuth catch-all)
 src/app/api/tasks/       background-task progress polling endpoint
 src/app/api/metrics/     the browser's timings (lib/metrics-client.ts beacon) → client_metrics under the session's uid; 204 whether or not the insert lands, 413 over 16 KiB or 50 events, 401/503 from the gate
@@ -125,6 +131,8 @@ src/app/api/cron/lease/  the tick worker's lease (lib/tick-lease.ts): TICK_SECRE
                          (no cron secret does); a 2 h Turso group token, the telemetry token and
                          the asked active users' current access tokens, never a refresh token or
                          TOKEN_KEYS; each lease logged in lazyboy-app's `events` first
+src/lib/copy/            all the text the app shows, one module per area (home.ts, shell.ts, …), each
+                         line under a label that stays (HM1); docs/CONVENTIONS.md "Text on screen"
 src/lib/auth.ts          Auth.js config; the session names a uid (multi-user Phases 1-2)
 src/lib/token-core.ts    Spotify token refresh (centralized), keyed by uid, writes conditional on
                          the row read; token-store-app.ts is its store (user_tokens, encrypted by
@@ -148,7 +156,7 @@ src/app/page.tsx         "/" (lane 72094): on to /home, except for a browser wai
                          valid request cookie, or ?from=spotify after Spotify's 403, or a form
                          refusal's ?error=): after requireUser, its sign-up screen
                          (signup-screens.tsx; signup-client.tsx polls while waiting and starts
-                         the approved sign-in), every line in lib/signup-copy.ts, the choice in
+                         the approved sign-in), every line in lib/copy/signup.ts, the choice in
                          lib/pending-request.ts, which also sends such a browser's app pages to
                          "/" (requirePageUser) instead of /login; SIGNUPS=owner keeps all of it off
                          [lane 72710, C7, live since Dec 23, 2026: next.config.ts
