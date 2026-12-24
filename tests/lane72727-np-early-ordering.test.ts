@@ -9,7 +9,7 @@
 // The harness is lane 72717's (tests/lane72717-np-early-provider.test.ts), copied whole; mount also hands back the
 // effects' cleanups, so a test can close a tab.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NP_EARLY_KEY, NP_EARLY_MAX_AGE_MS } from "@/lib/np-early";
+import { NP_EARLY_KEY } from "@/lib/np-early";
 import { userStorageName } from "@/lib/user-storage";
 
 const UID = "u72717";
