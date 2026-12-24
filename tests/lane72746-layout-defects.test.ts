@@ -74,9 +74,11 @@ describe("72746: text is not cut or wrapped where it should not be", () => {
 
   it("the phone's search field gets the gaps around its 44px buttons (54 px wide at 360)", () => {
     const src = read("app/(app)/search-island.tsx");
-    const buttons = [...src.matchAll(/className="([^"]*min-w-\[44px\][^"]*)"/g)].map((m) => m[1]);
-    expect(buttons).toHaveLength(2);
-    for (const b of buttons) expect(b.split(" ")).toContain("max-sm:-mx-2");
+    const cls = (label: string) => src.slice(src.indexOf(`aria-label="${label}"`)).match(/className="([^"]*min-w-\[44px\][^"]*)"/)![1].split(" ");
+    expect(cls("Clear search")).toContain("max-sm:-mx-2");
+    // Its right only: on Playlists it sits beside Clear, whose margin already takes the gap between them.
+    expect(cls("Leave search")).toContain("max-sm:-mr-2");
+    expect(cls("Leave search")).not.toContain("max-sm:-mx-2");
   });
 
   it("a song menu label wider than the menu ends in an ellipsis (52 to 122 px were cut off)", () => {
