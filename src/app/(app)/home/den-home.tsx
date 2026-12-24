@@ -33,7 +33,7 @@ import type { HistoryManifest } from "@/lib/history-segments";
 import { keepOlderCards, refreshWindowStart } from "@/lib/day-strip";
 import { addDays, dayStartSec, finishedPlayDay, playStartSec, runtimeZone, type DayZone } from "@/lib/play-day";
 import { toast } from "@/lib/toast";
-import { addPlay, bumpToday, mergeSongsMax, mintBase, reconcilePlays, type Provisional } from "@/lib/optimistic-play";
+import { addPlay, bumpToday, mergeSongsMax, mintBase, openDays, PROVISIONAL_TTL_MS, reconcilePlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { historyOk, idbKV, libraryOk, PayloadCopy, readStoredCopy, slotFor, writeStored } from "@/lib/search-cache";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
@@ -474,10 +474,13 @@ export function DenHome({
     // with it discarded a handoff bump or a just-landed play (wave-2 audit, A18).
     setDaily((cur) => {
       const next = all.slice(0, days);
-      if (next[0] && cur[0] && next[0].day === cur[0].day && cur[0].plays > next[0].plays) {
-        next[0] = cur[0];
+      // A day Home opened itself is not in the store's set yet (lane 72755): it stays in front.
+      const opened = cur.filter((d) => d.day > next[0].day);
+      const head = cur[opened.length];
+      if (head && next[0].day === head.day && head.plays > next[0].plays) {
+        next[0] = head;
       }
-      return next;
+      return opened.length ? [...opened, ...next] : next;
     });
     return true;
   };
@@ -965,6 +968,9 @@ export function DenHome({
   // one endpoint with a daily quota (audit 2026-08-19, T2.1). Track changes force through;
   // ambient triggers (interval, visibility) skip if a refresh ran in the last 45s.
   const lastRefreshAt = useRef(0);
+  // The last time finish() moved the view onto a day it opened itself: from the strip's first day to
+  // today (lane 72755). A refresh of the first day's rows under way then is still of the view.
+  const openedFrom = useRef<{ from: string; to: string } | null>(null);
   useEffect(() => {
     doRefresh.current = async (force = false, catchUp = false) => {
       // 45 s normally; under the budget's economy and freeze, /api/sync's interval (sync-interval.ts).
@@ -1039,7 +1045,9 @@ export function DenHome({
           setHistory(p.hist);
         }
       }
-      if (!r.ok || selRef.current !== at || refreshRun.current !== run) return;
+      const view = selRef.current;
+      const followed = want === "latest" && openedFrom.current?.from === at && openedFrom.current.to === view;
+      if (!r.ok || (view !== at && !followed) || refreshRun.current !== run) return;
       // Fold the still-unconfirmed optimistic plays into the server truth before it hits
       // the screen — otherwise a sync that hasn't caught a play yet would make the row the
       // handoff just added flicker out (optimistic-play.ts owns the confirm/expire rules).
@@ -1062,7 +1070,11 @@ export function DenHome({
         canReconcile && provs.length
           ? reconcilePlays(r.tracks ?? [], provs, Date.now())
           : { rows: r.tracks ?? [], remaining: canReconcile ? [] : provsAll };
-      provisionalsRef.current = bump.remaining;
+      // The plays of a day newer than the store's newest: the answer cannot confirm them, and their
+      // card is Home's own until the store lists that day (openDays, lane 72755).
+      const now = Date.now();
+      const unlisted = provsAll.filter((p) => p.day > (r.daily[0]?.day ?? "") && now - p.at <= PROVISIONAL_TTL_MS);
+      provisionalsRef.current = canReconcile ? [...bump.remaining, ...unlisted] : bump.remaining;
       // Each re-applied provisional adds its play and its run, as the mint did (70144-4).
       const strip = canReconcile ? bumpToday(r.daily, bump.remaining) : r.daily;
       // The answer is a calendar window, so on a history with days off it holds fewer cards
@@ -1072,15 +1084,26 @@ export function DenHome({
       // held cards older than its window (finding 70155-12).
       const windowStart = refreshWindowStart(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10));
       setDaily((cur) => keepOlderCards(strip, cur, windowStart));
+      setDaily((cur) => openDays(cur, unlisted));
       setAllTime(r.allTime);
       // The strip moved; the newest day's rows in `cache` moved with it only when this answer carried them.
       latestRowsBehind.current = !(r.tracks && r.day && r.day === r.daily[0]?.day);
-      if (!r.day || !r.tracks) return;
       const rows = r.day === r.daily[0]?.day ? bump.rows : r.tracks;
-      cache.current.set(r.day, rows);
+      if (r.day && rows) cache.current.set(r.day, rows);
+      const opened = unlisted.filter((p) => p.day === view);
+      if (opened.length || (want === "latest" && !r.day && openedFrom.current?.to === view)) {
+        // The opened day is on screen: its rows are Home's own; none once its plays were never listed and
+        // the store has no day to go back to (a new user).
+        const own = reconcilePlays([], opened, now).rows;
+        cache.current.set(view, own);
+        setTracks(own);
+        shownDay.current = view;
+        return;
+      }
+      if (!r.day || !rows) return;
       // The local day rolled over while the tab sat open — follow it onto the new day instead
       // of leaving you parked on what used to be "today".
-      if (r.day !== at) setSelected(r.day);
+      if (r.day !== view) setSelected(r.day);
       setTracks(rows);
       shownDay.current = r.day;
     };
@@ -1177,7 +1200,12 @@ export function DenHome({
         .slice(0, 10);
       const predId = predIdRef.current;
       predIdRef.current = handoffPredToken(p);
-      const ruled = judgeFinished(f, Date.now(), daily[0]?.day === localToday);
+      // The first song finished each day: today has no card, so this play opens it, when the strip's
+      // first day is on screen (or the strip is empty and no search is). Until lane 72755 it was the
+      // sync's, on screen minutes after it ended.
+      const head = daily[0]?.day;
+      const opens = head === undefined ? selRef.current !== "all" : head < localToday && selRef.current === head;
+      const ruled = judgeFinished(f, Date.now(), head === localToday || opens);
       if (ruled !== "commit" && ruled !== "pending") return verdict(ruled);
       // A play is filed under the local day it started on (lib/play-day.ts, call 2 A): one that
       // started before midnight belongs to yesterday's card, which the sync's refresh brings. The
@@ -1185,20 +1213,19 @@ export function DenHome({
       // dated: an idle tab's start from last night would drop the morning's first song (review of
       // lane 72720, item 1).
       if (finishedPlayDay(p.startAt, endedAt, p.durationMs, runtimeZone()) !== localToday) return verdict("no-today");
-      // Only mint while the TODAY view is actually on screen: that's the one universe
+      // Only mint while the TODAY view is actually on screen (or opens now, above): that's the one universe
       // where `basePlays` (the song's current today-count, confirmation's baseline) is
       // known, and the whole point of the shortcut is instant feedback on the visible
       // list. Off-today/searching, the ~4s refresh covered it (that echo went with lane 71734
       // R6; the refreshes after the tick stores the play cover it now) — minting there was what
       // created the wrong-universe reconcile class (simplicity call, 2026-08-20).
-      const today = daily[0]?.day;
-      if (!today || selRef.current !== today) return verdict("not-viewing");
+      if (!opens && selRef.current !== localToday) return verdict("not-viewing");
       // Every row of the song, as the confirmation counts: one song can be two rows (8040-2).
       // Counted from the server's last answer when the screen is behind it (a play that ended
       // during a search or on an earlier day; call 21 A, optimistic-play.ts mintBase).
       const base = mintBase(
-        tracks,
-        memoryDays?.rows.get(today) ?? null,
+        opens ? [] : tracks,
+        memoryDays?.rows.get(localToday) ?? null,
         provisionalsRef.current.filter((q) => q.day === localToday),
         p.title,
         p.artist,
@@ -1223,20 +1250,30 @@ export function DenHome({
       verdict(ruled);
       const prov: Provisional = { row, at: Date.now(), day: localToday, basePlays, runMs: ran ?? 0 };
       provisionalsRef.current.push(prov);
-      setDaily((d) => bumpToday(d, [prov]));
-      if (today && selRef.current === today) {
+      if (opens) {
+        const next = addPlay(base.rows ?? [], row);
+        cache.current.set(localToday, next);
+        dayReq.current++; // a click's answer still on its way is of the day this leaves
+        setDayPending(false);
+        openedFrom.current = { from: selRef.current, to: localToday };
+        shownDay.current = localToday;
+        setSelected(localToday);
+        setDaily((d) => openDays(d, [prov]));
+        setTracks(next);
+      } else {
+        setDaily((d) => bumpToday(d, [prov]));
         setTracks((ts) => {
           // Per song: the server's rows only for a song it counts higher (mergeSongsMax).
           const next = addPlay(base.rows ? mergeSongsMax(ts, base.rows) : ts, row);
-          cache.current.set(today, next);
+          cache.current.set(localToday, next);
           return next;
         });
-        setFreshKey(`${row.artist.toLowerCase()}\n${row.name.toLowerCase()}`);
-        // Re-armed, not stacked: two commits inside 1.6s used to let the first timer clear
-        // the second's highlight early.
-        if (freshTimer.current) clearTimeout(freshTimer.current);
-        freshTimer.current = setTimeout(() => setFreshKey(null), 1600);
       }
+      setFreshKey(`${row.artist.toLowerCase()}\n${row.name.toLowerCase()}`);
+      // Re-armed, not stacked: two commits inside 1.6s used to let the first timer clear
+      // the second's highlight early.
+      if (freshTimer.current) clearTimeout(freshTimer.current);
+      freshTimer.current = setTimeout(() => setFreshKey(null), 1600);
     };
     // The fold (handoff.ts foldHandoff, tested on poll sequences): the answer, its receipt on
     // this tab's clock and when the provider took it → the song on the bar, and the song it
@@ -1263,10 +1300,11 @@ export function DenHome({
   // A new store's first plays land through the load's /api/sync step (or the next cron tick):
   // while the strip is still empty, each sync reply re-reads the store at once, so they reach
   // the cards and rows without waiting for the 2-minute timer below (lane 71740 A2). Once the
-  // strip has a day this does nothing, and the steady state is unchanged.
+  // strip has a day this does nothing, and the steady state is unchanged. A day Home opened for a
+  // play the store has not listed is not the store's first (lane 72755).
   const stripEmpty = useRef(daily.length === 0);
   useEffect(() => {
-    stripEmpty.current = daily.length === 0;
+    stripEmpty.current = daily.every((d) => provisionalsRef.current.some((p) => p.day === d.day));
   }, [daily]);
   useEffect(
     () =>

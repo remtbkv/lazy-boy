@@ -68,8 +68,8 @@ export function judgeHandoff(
   /** When the song stopped being current (the next song's start, or when nothing was playing). */
   endAt: number,
   now: number,
-  /** The strip's leading day vs the browser's local today — a mismatch means today has no
-   *  card yet and the play belongs entirely to the sync. */
+  /** Whether the play can go on a card for the browser's local today: the strip leads with it, or
+   *  Home opens it (den-home's finish, lane 72755). If not, the play is the sync's alone. */
   dailyHeadIsToday: boolean,
 ): HandoffVerdict {
   // STALE = the tab slept holding this song and woke to a different one; a song that old

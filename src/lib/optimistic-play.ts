@@ -235,3 +235,25 @@ export function bumpToday<C extends { plays: number; durationMs: number }>(
     ...daily.slice(1),
   ];
 }
+
+/** The day strip with a card in front for each day of `provs` newer than its first card: the day's plays Home
+ *  watched end before the store listed any (lane 72755; the first song finished each day used to wait for the
+ *  sync, minutes, where every later one shows as it ends). A provisional of the first card's day or an older one
+ *  is not this function's (bumpToday). Pure. */
+export function openDays<C extends { day: string; plays: number; uniqueTracks: number; durationMs: number }>(
+  daily: C[],
+  provs: Provisional[],
+): (C | { day: string; plays: number; uniqueTracks: number; durationMs: number })[] {
+  const head = daily[0]?.day ?? "";
+  const days = [...new Set(provs.map((p) => p.day))].filter((d) => d > head).sort().reverse();
+  const cards = days.map((day) => {
+    const of = provs.filter((p) => p.day === day);
+    return {
+      day,
+      plays: of.length,
+      uniqueTracks: new Set(of.map((p) => identity(p.row.name, p.row.artist))).size,
+      durationMs: of.reduce((ms, p) => ms + p.runMs, 0),
+    };
+  });
+  return cards.length ? [...cards, ...daily] : daily;
+}

@@ -75,6 +75,7 @@ describe("den-home.tsx wiring", () => {
   it("the refresh asks refreshWant with the strip's newest day, and a sync reply refreshes only while the strip is empty", () => {
     expect(src).toMatch(/const want = refreshWant\(selected, daily\[0\]\?\.day \?\? null, searching, memoryAllTime !== null\);/);
     expect(src).toMatch(/onSyncReply\(\(\) => \{\s*if \(stripEmpty\.current && document\.visibilityState === "visible"\) void doRefresh\.current\(true\);/);
-    expect(src).toMatch(/stripEmpty\.current = daily\.length === 0;/);
+    // Lane 72755: a day Home opened for a play the store has not listed leaves the strip empty in this sense.
+    expect(src).toMatch(/stripEmpty\.current = daily\.every\(\(d\) => provisionalsRef\.current\.some\(\(p\) => p\.day === d\.day\)\);/);
   });
 });
