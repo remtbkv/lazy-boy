@@ -133,6 +133,11 @@ describe("Disconnect", () => {
     const { default: Page } = await import("@/app/(auth)/disconnected/page");
     const html = renderToStaticMarkup(await Page());
     expect(html).toContain('href="https://www.spotify.com/account/apps/"');
-    expect(html).toContain("within five");
+    // Rem's rows (Dec 23).
+    const text = html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    expect(text).toContain("Your Lazy Boy account is closed and your Spotify is no longer being accessed.");
+    expect(text).toContain("Everything it stored is removed in about five days.");
+    expect(text).toContain("If you want to, navigate to spotify.com/account/apps to remove app access for good.");
+    expect(text).not.toContain("One step only you can take");
   });
 });
