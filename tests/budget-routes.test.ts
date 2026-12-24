@@ -102,7 +102,10 @@ describe("/api/now-playing carries the poll floor", () => {
       const first = await (await nowPlaying()).json();
       const again = await (await nowPlaying()).json();
       expect(state.playerCalls).toBe(1); // the second answer is the memo's
-      expect(again).toEqual(first);
+      // Every field but the replay's own mark, memoLeftMs (lane 72729: a replay confirms no stop).
+      const { memoLeftMs, ...rest } = again;
+      expect(rest).toEqual(first);
+      expect(memoLeftMs).toBe(5_000);
       expect(again.minPollMs).toBe(30_000);
     } finally {
       vi.useRealTimers();

@@ -5,7 +5,7 @@ import { forUser } from "@/lib/db";
 import { currentMode } from "@/lib/budget/mode";
 import { NOW_PLAYING_MIN_POLL_MS } from "@/lib/budget/modes";
 import { meteredBody } from "@/lib/budget/request-meter";
-import { memoizedNowPlaying, rememberNowPlaying } from "@/lib/now-playing-memo";
+import { memoizedNowPlaying, memoLeftMs, rememberNowPlaying } from "@/lib/now-playing-memo";
 import { allowUserCall, FRESH_NOW_PLAYING_LIMIT } from "@/lib/user-bucket";
 
 // Live "what's playing right now". Returns { playing: null } when no track is loaded (nothing,
@@ -70,7 +70,7 @@ export async function GET(req?: Request) {
     new URL(req.url).searchParams.get("fresh") === "1" &&
     allowUserCall("now-playing-fresh", uid, now, FRESH_NOW_PLAYING_LIMIT.limit, FRESH_NOW_PLAYING_LIMIT.windowMs);
   const memo = fresh ? null : memoizedNowPlaying(uid, now);
-  if (memo) return reply(memo.playing, uid, await floor, memo.leftMs);
+  if (memo) return reply(memo.playing, uid, await floor, memoLeftMs(uid, now));
   try {
     const sp = spotifyClient(uid, accessToken, false, "now-playing");
     const playing = await sp.currentlyPlaying();

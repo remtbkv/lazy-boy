@@ -22,14 +22,19 @@ const playingClock = (p: unknown): Clock | null => {
     : null;
 };
 
-/** The memoized answer and `leftMs`, how long until it lapses and the next request reads Spotify. */
-export function memoizedNowPlaying(uid: Uid, now: number): { playing: unknown; leftMs: number } | null {
+export function memoizedNowPlaying(uid: Uid, now: number): { playing: unknown } | null {
   const e = memo.get(uid);
   if (!e || now - e.at >= e.ttl) return null;
-  const leftMs = e.ttl - (now - e.at);
   const c = playingClock(e.playing);
-  if (!c) return { playing: e.playing, leftMs };
-  return { playing: { ...c, progressMs: Math.min(c.durationMs, c.progressMs + (now - e.at)) }, leftMs };
+  if (!c) return { playing: e.playing };
+  return { playing: { ...c, progressMs: Math.min(c.durationMs, c.progressMs + (now - e.at)) } };
+}
+
+/** How long until the user's memoized answer lapses and the next request reads Spotify; 0 when
+ *  none is held (lane 72729: the route's `memoLeftMs`). */
+export function memoLeftMs(uid: Uid, now: number): number {
+  const e = memo.get(uid);
+  return e && now - e.at < e.ttl ? e.ttl - (now - e.at) : 0;
 }
 
 export function rememberNowPlaying(uid: Uid, now: number, playing: unknown): void {

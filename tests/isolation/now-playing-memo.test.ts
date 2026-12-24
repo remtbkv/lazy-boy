@@ -70,7 +70,8 @@ describe("the now-playing memo", () => {
   // The memo's reply and the fresh one are built in two places in the route, and every later field
   // has had to be added to both: the budget's floor was dropped from the memo's (lane 34's stitch,
   // 64d35d6), and lane 13's `u`, which tells a tab its cookie now names someone else (mu/rv-p1
-  // 253ea15), meets this route only at lane 35's fold. A tab must not be able to tell them apart.
+  // 253ea15), meets this route only at lane 35's fold. A tab must not be able to tell them apart,
+  // but for the replay's own mark, memoLeftMs (lane 72729: a replayed empty answer confirms no stop).
   it("a reply from the memo is the fresh reply, field for field", async () => {
     vi.useFakeTimers({ now: 1_800_000_000_000 });
     state.mode = "economy";
@@ -78,7 +79,9 @@ describe("the now-playing memo", () => {
     const memoized = await (await GET()).json();
     expect(state.calls).toHaveLength(1); // the second answer is the memo's
     expect(fresh.minPollMs).toBe(30_000);
-    expect(memoized).toEqual(fresh);
+    const { memoLeftMs, ...rest } = memoized;
+    expect(rest).toEqual(fresh);
+    expect(memoLeftMs).toBe(5_000);
   });
 
   it("a failure is not remembered", async () => {
