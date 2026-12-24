@@ -3477,6 +3477,14 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
           AND substr(key, 13) NOT IN (SELECT id FROM playlists)`,
     args: [],
   });
+  // And the playlist page's kept header of a playlist in no list (plhead:<id>, getPlaylistHeader),
+  // which no statement dropped: one row for good per playlist opened by URL (lane 72734, item 5).
+  // The next visit reads the header from Spotify again, as its tracks are.
+  stmts.push({
+    sql: `DELETE FROM meta WHERE key LIKE 'plhead:%'
+          AND substr(key, 8) NOT IN (SELECT id FROM playlists)`,
+    args: [],
+  });
   stmts.push(...stampStmts);
   // Reached only when the LIST really changed (the unchanged and image-only tiers above return
   // before this), so both bumps are unconditional here.
