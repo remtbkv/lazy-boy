@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import type { UserStore } from "@/lib/db";
-import { isZoneName, type DayZone } from "@/lib/play-day";
+import { canonicalZone, type DayZone } from "@/lib/play-day";
 
 // The user's UTC offset in minutes (minutes to ADD to UTC for their local time, e.g.
 // +120 for UTC+2). Set from the browser by TimezoneCookie and read here so day-bucketed
@@ -26,8 +26,9 @@ export async function cookieTzOffsetMinutes(): Promise<number | null> {
  *  (the `tzname` cookie TimezoneCookie writes), else the last one any browser published (meta user_tz), else the
  *  fixed offset tzOffsetMinutes() reads, as every day read used before a zone existed. */
 export async function tzDayZone(store: UserStore): Promise<DayZone> {
-  const name = (await cookies()).get("tzname")?.value;
-  if (name && isZoneName(name)) return name;
+  // Intl's own spelling, so a case variant keys the same cached day reads (review of lane 72720, item 6).
+  const name = canonicalZone((await cookies()).get("tzname")?.value ?? "");
+  if (name) return name;
   const stored = await store.getUserTz().catch(() => null);
   if (stored) return stored;
   return tzOffsetMinutes(store);

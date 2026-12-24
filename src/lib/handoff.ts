@@ -188,11 +188,13 @@ export function foldHandoff(
   // last observed position, moved on only if it was playing: a pause past the old predicted
   // end followed by "previous" is a seek (review 0156 L-a).
   // A repeat first seen paused is a new play too (finding 70966-4, call 1 A): it used to fold into
-  // the old play, so Home finished one play where the store lists two. The same rule reads a
-  // pause near the end followed by "previous" as a new play.
+  // the old play, so Home finished one play where the store lists two. Only when the song was last
+  // seen playing, so it ran out: a pause near the end followed by "previous" ends no play Spotify is
+  // known to list, and stays a seek, as before call 1 A (review of lane 72720, item 6).
   const restarted =
     !!prev &&
     prev.id === playing.track.id &&
+    (playing.isPlaying || prev.lastWasPlaying) &&
     prev.durationMs > 0 &&
     prev.lastProgressMs + (prev.lastWasPlaying ? receivedAt - prev.lastObservedAt : 0) >= prev.durationMs - 2_000 &&
     playing.progressMs < 3_000;

@@ -31,9 +31,9 @@ import {
 import { SearchPair, SegmentHistory } from "@/lib/search-pair";
 import type { HistoryManifest } from "@/lib/history-segments";
 import { keepOlderCards, refreshWindowStart } from "@/lib/day-strip";
-import { addDays, dayStartSec, playStartSec, runtimeZone, todayIn, type DayZone } from "@/lib/play-day";
+import { addDays, dayStartSec, finishedPlayDay, playStartSec, runtimeZone, type DayZone } from "@/lib/play-day";
 import { toast } from "@/lib/toast";
-import { addPlay, bumpToday, mintBase, reconcilePlays, type Provisional } from "@/lib/optimistic-play";
+import { addPlay, bumpToday, mergeSongsMax, mintBase, reconcilePlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { historyOk, idbKV, libraryOk, PayloadCopy, readStoredCopy, slotFor, writeStored } from "@/lib/search-cache";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
@@ -1163,8 +1163,11 @@ export function DenHome({
       const ruled = judgeFinished(f, Date.now(), daily[0]?.day === localToday);
       if (ruled !== "commit" && ruled !== "pending") return verdict(ruled);
       // A play is filed under the local day it started on (lib/play-day.ts, call 2 A): one that
-      // started before midnight belongs to yesterday's card, which the sync's refresh brings.
-      if (todayIn(runtimeZone(), p.startAt ?? endedAt) !== localToday) return verdict("no-today");
+      // started before midnight belongs to yesterday's card, which the sync's refresh brings. The
+      // start is the store's (its end minute less the run it measures), not the instant this tab
+      // dated: an idle tab's start from last night would drop the morning's first song (review of
+      // lane 72720, item 1).
+      if (finishedPlayDay(p.startAt, endedAt, p.durationMs, runtimeZone()) !== localToday) return verdict("no-today");
       // Only mint while the TODAY view is actually on screen: that's the one universe
       // where `basePlays` (the song's current today-count, confirmation's baseline) is
       // known, and the whole point of the shortcut is instant feedback on the visible
@@ -1206,7 +1209,8 @@ export function DenHome({
       setDaily((d) => bumpToday(d, [prov]));
       if (today && selRef.current === today) {
         setTracks((ts) => {
-          const next = addPlay(base.rows ?? ts, row);
+          // Per song: the server's rows only for a song it counts higher (mergeSongsMax).
+          const next = addPlay(base.rows ? mergeSongsMax(ts, base.rows) : ts, row);
           cache.current.set(today, next);
           return next;
         });

@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { addPlay, mintBase, reconcilePlays, songPlays, type PlayRow, type Provisional } from "@/lib/optimistic-play";
+import { addPlay, mergeSongsMax, mintBase, reconcilePlays, songPlays, type PlayRow, type Provisional } from "@/lib/optimistic-play";
 
 const T0 = Date.parse("2026-12-14T13:00:00.000Z");
 const row = (plays: number, at: number, over: Partial<PlayRow> = {}): PlayRow => ({
@@ -23,12 +23,12 @@ const row = (plays: number, at: number, over: Partial<PlayRow> = {}): PlayRow =>
   source: null,
   ...over,
 });
-/** den-home's mint: the baseline and the rows from mintBase, then addPlay. */
+/** den-home's mint: the baseline and the rows from mintBase, merged per song, then addPlay. */
 function mint(screen: PlayRow[], server: PlayRow[] | null, provs: Provisional[], at: number) {
   const base = mintBase(screen, server, provs, "Song", "Artist", at);
   const r = row(1, at);
   return {
-    view: addPlay(base.rows ?? screen, r),
+    view: addPlay(base.rows ? mergeSongsMax(screen, base.rows) : screen, r),
     provs: [...provs, { row: r, at, day: "2026-12-14", basePlays: base.basePlays, runMs: 180_000 }],
   };
 }
@@ -70,6 +70,7 @@ describe("72720 Q21: the mint counts from the server's last answer", () => {
   it("den-home mints through mintBase with today's rows out of the payload", () => {
     const src = fs.readFileSync(path.resolve(__dirname, "..", "src/app/(app)/home/den-home.tsx"), "utf8");
     expect(src).toMatch(/const base = mintBase\(\s*tracks,\s*memoryDays\?\.rows\.get\(today\) \?\? null,/);
-    expect(src).toMatch(/addPlay\(base\.rows \?\? ts, row\)/);
+    // Lane 72733 (review item 5): the server's rows merge per song, never replace the list.
+    expect(src).toMatch(/addPlay\(base\.rows \? mergeSongsMax\(ts, base\.rows\) : ts, row\)/);
   });
 });

@@ -5,11 +5,12 @@
 // the user's zone, which callers may inject.
 //
 // A play lands on the local day it STARTED on, in the user's zone (lib/play-day.ts; Rem, Dec 23,
-// 2026, call 2 A), as the server files it: its end minute minus the seconds it ran (the segments'
-// fifth slot; a play without one, from the single body, is filed by its end).
+// 2026, call 2 A), as the server files it: its end minute minus the seconds it ran (the fifth slot, which the
+// segments and, since shape v4, the single body carry; a play without one, ruled 0 s or not yet ruled, is filed by
+// its end, as the store's SQL files it).
 
 import type { TrackStats } from "@/lib/db";
-import { addDays, dayStartSec, playDay, runtimeZone, type DayZone } from "@/lib/play-day";
+import { addDays, dayStartSec, MAX_RUN_S, playDay, runtimeZone, type DayZone } from "@/lib/play-day";
 
 /** The history payload's wire shape. Kept as tuples for size — see db.ts readHistoryIndex
  *  for what each slot means. */
@@ -21,7 +22,7 @@ export type HistoryPayload = {
   tracks: [string, string, number, number, number][];
   /** [track, minute, source, catalog?, listenedS?] — the fourth slot is 1 on a catalog (backfill) play. A play
    *  merged from the monthly segments (history-segments.ts) is [t, m, s, 0, listenedS], with the seconds
-   *  listened in the fifth slot; the single body's real plays stay three slots. */
+   *  listened in the fifth slot; the single body's real plays carry it too since shape v4 (three slots when 0). */
   plays: [track: number, minute: number, source: number, catalog?: 0 | 1, listenedS?: number][];
 };
 
@@ -124,7 +125,8 @@ function latestSources(hist: HistoryPayload): { map: Map<string, number>; maxRun
   let maxRunS = 0;
   for (const [t, , src, catalog, listenedS] of hist.plays) {
     if (catalog === 1) continue;
-    if (listenedS && listenedS > maxRunS) maxRunS = listenedS;
+    // A start is never read back more than MAX_RUN_S (play-day.ts), the store's bound too.
+    if (listenedS && listenedS > maxRunS) maxRunS = Math.min(listenedS, MAX_RUN_S);
     const track = hist.tracks[t];
     const key = track ? `${track[1].toLowerCase()}\n${track[0].toLowerCase()}` : null;
     if (key !== null && !latestSource.has(key)) latestSource.set(key, src);

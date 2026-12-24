@@ -11,7 +11,15 @@
 // plays.listened_ms (P2: from the previous play's end, capped at the song's length; NULL until ruled). The start is
 // the end's MINUTE minus the whole seconds listened, the two numbers the history segments carry per play
 // ([t, minute, s, 0, listenedS]), so the server and the browser file every play on the same day. A play not yet
-// ruled (NULL) is filed by its end until the store rules it.
+// ruled (NULL) is filed by its end in the store until it rules it (a patched one in the browser takes the song's
+// length, history-patch.ts, which is what the store rules a play with no predecessor).
+//
+// One bound on the run, MAX_RUN_S, everywhere a day is read (review of lane 72720, item 6): a play's start is never
+// read as more than six hours before its end, so a day's read needs played_at only up to six hours past the day's
+// end (db.ts), and the browser's day search (history-days.ts buildDay) widens by no more. A song over six hours,
+// played in full, is filed six hours before its end.
+
+import { listenedMs } from "@/lib/skip-rule";
 
 /** A user's zone for filing plays: an IANA name, or (no zone ever published) a fixed offset in minutes east of UTC,
  *  as the `tzoffset` cookie carries it. */
@@ -22,9 +30,13 @@ export function listenedSec(ms: number | null | undefined): number {
   return ms == null || !Number.isFinite(Number(ms)) ? 0 : Math.round(Number(ms) / 1000);
 }
 
-/** The epoch second a play is filed by: the minute it ended (epoch minutes) minus the seconds it ran. */
+/** The longest run a play's start is read back from its end, in seconds (the note above). */
+export const MAX_RUN_S = 6 * 3600;
+
+/** The epoch second a play is filed by: the minute it ended (epoch minutes) minus the seconds it ran, at most
+ *  MAX_RUN_S. */
 export function playStartSec(minute: number, listenedS: number | null | undefined): number {
-  return minute * 60 - (listenedS ?? 0);
+  return minute * 60 - Math.min(listenedS ?? 0, MAX_RUN_S);
 }
 
 /** playStartSec of a stored play: its played_at and plays.listened_ms. */
@@ -32,18 +44,54 @@ export function playStartOf(playedAt: string, listenedMs: number | null | undefi
   return playStartSec(Math.floor(Date.parse(playedAt) / 60_000), listenedSec(listenedMs));
 }
 
+/** The local day in `zone` of a song Home watched finish (den-home's mint), as the store will file it: the minute it
+ *  ended less the run the store measures, min(end − the previous song's end, the song's length) (skip-rule.ts
+ *  listenedMs). `startAt` is the instant the song before it stopped (handoff.ts: the store's run starts there), null
+ *  when Home never saw it, which the store reads as a play with no predecessor: the song's length. */
+export function finishedPlayDay(startAt: number | null, endedAt: number, durationMs: number, zone: DayZone): string {
+  const ran = listenedMs(
+    startAt === null ? null : new Date(startAt).toISOString(),
+    new Date(endedAt).toISOString(),
+    durationMs > 0 ? durationMs : null,
+  );
+  return playDay(Math.floor(endedAt / 60_000), listenedSec(ran), zone);
+}
+
+// Formatters by CANONICAL zone name (Intl's own spelling), so case variants share one; the names Intl has resolved,
+// by the spelling asked, capped. Both are bounded: the formats by the zones Intl knows, the names by NAME_MEMO_MAX.
 const formats = new Map<string, Intl.DateTimeFormat>();
+const canonical = new Map<string, string | null>();
+const NAME_MEMO_MAX = 256;
+
+/** Intl's own spelling of `zone` ("america/new_york" → "America/New_York"); null when Intl knows no such zone. */
+export function canonicalZone(zone: string): string | null {
+  if (!zone || zone.length > 64) return null;
+  const hit = canonical.get(zone);
+  if (hit !== undefined) return hit;
+  let name: string | null;
+  try {
+    name = new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone || null;
+  } catch {
+    name = null;
+  }
+  if (canonical.size >= NAME_MEMO_MAX) canonical.clear();
+  canonical.set(zone, name);
+  return name;
+}
+
 /** Whether Intl knows `zone`. */
 export function isZoneName(zone: string): boolean {
-  if (!zone || zone.length > 64) return false;
-  try {
-    zoneFormat(zone);
-    return true;
-  } catch {
-    return false;
-  }
+  return canonicalZone(zone) !== null;
 }
-function zoneFormat(zone: string): Intl.DateTimeFormat {
+
+/** The memos' sizes, for the test that bounds them. */
+export function zoneMemoSizes(): { formats: number; names: number; offsets: number } {
+  return { formats: formats.size, names: canonical.size, offsets: offsets.size };
+}
+
+function zoneFormat(name: string): Intl.DateTimeFormat {
+  const zone = canonicalZone(name);
+  if (zone === null) throw new RangeError(`unknown time zone ${name}`);
   let f = formats.get(zone);
   if (!f) {
     f = new Intl.DateTimeFormat("en-US", {

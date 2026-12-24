@@ -42,7 +42,18 @@ import {
 import type { ProbeState } from "@/lib/harvest-policy";
 import { likedDiff, type LikedFill, type LikedRow } from "@/lib/liked-diff";
 import { makeStoreFetch } from "@/lib/store-fetch";
-import { addDays, dayOf, dayStartSec, playStartOf, todayIn, zoneOffsetAt, type DayZone } from "@/lib/play-day";
+import {
+  addDays,
+  canonicalZone,
+  dayOf,
+  listenedSec,
+  dayStartSec,
+  MAX_RUN_S,
+  playStartOf,
+  todayIn,
+  zoneOffsetAt,
+  type DayZone,
+} from "@/lib/play-day";
 import { HISTORY_INDEX_SHAPE, HISTORY_SEGMENT_SHAPE, LIBRARY_INDEX_SHAPE } from "@/lib/search-shape";
 import {
   SEGMENT_CATALOG,
@@ -2333,19 +2344,23 @@ async function checkPlayedAtConvention(u: UserDb): Promise<ReturnType<typeof pla
 // reads used to shift every play by one offset, the one in force now, through SQLite's date(), so a play within an
 // hour of a past clock change landed a day off ("acceptable for personal history", the note said), and a play that
 // ran past midnight landed on the day it ended.
-// A play's start as an epoch second, in SQL: its end minute minus its whole seconds listened, lib/play-day.ts
-// playStartOf, the same numbers the history segments carry, so the browser files it on the same day.
-const PLAY_START_SQL = `((CAST(strftime('%s', p.played_at) AS INTEGER) / 60) * 60 - CAST(ROUND(COALESCE(p.listened_ms, 0) / 1000.0) AS INTEGER))`;
-// How far past a day's end a play that started on it can end, for the index range on played_at: a run is capped at
-// its song's length, and a song over six hours is filed by its start only if it ended inside this margin.
-const PLAY_RUN_MARGIN_MS = 6 * 3_600_000;
+// A play's start as an epoch second, in SQL: its end minute minus its whole seconds listened, at most MAX_RUN_S,
+// lib/play-day.ts playStartOf, the same numbers the history segments carry, so the browser files it on the same day.
+const PLAY_START_SQL = `((CAST(strftime('%s', p.played_at) AS INTEGER) / 60) * 60 - MIN(CAST(ROUND(COALESCE(p.listened_ms, 0) / 1000.0) AS INTEGER), ${MAX_RUN_S}))`;
+// How far past a day's end a play that started on it can end, for the index range on played_at: MAX_RUN_S, the most a
+// start is read back from its end, so the range holds every play filed on the day (review of lane 72720, item 6: one
+// bound everywhere; a song over six hours used to be filed by its start in the day strip and missed by the day read).
+const PLAY_RUN_MARGIN_MS = MAX_RUN_S * 1000;
+// The day reads' cache keys name the rule they file by: a numeric zone's key was the same as the old build's, which
+// filed each play by its end, so its entries were served on (review of lane 72720, item 6).
+const DAY_RULE = "start1";
 const isoAt = (sec: number) => new Date(sec * 1000).toISOString();
 
 const dailyStatsCached = userCache(
   "daily-stats",
   (uid: Uid, dbName: string, zone: DayZone, days: number, _seq: string) =>
     readDailyStats(userDb(uid, dbName), zone, days),
-  [],
+  [DAY_RULE],
   { revalidate: LIVE_TTL_S },
 );
 async function getDailyStats(u: UserDb, zone: DayZone = 0, days = 14): Promise<DayStats[]> {
@@ -2472,14 +2487,14 @@ const playsByDayFrozen = userCache(
   "plays-by-day-frozen",
   (uid: Uid, dbName: string, day: string, zone: DayZone, _seq: string) =>
     readPlaysByDay(userDb(uid, dbName), day, zone),
-  [],
+  [DAY_RULE],
   { revalidate: FROZEN_TTL_S },
 );
 const playsByDayLive = userCache(
   "plays-by-day-live",
   (uid: Uid, dbName: string, day: string, zone: DayZone, _seq: string) =>
     readPlaysByDay(userDb(uid, dbName), day, zone),
-  [],
+  [DAY_RULE],
   { revalidate: LIVE_TTL_S },
 );
 async function getPlaysByDay(u: UserDb, day: string, zone: DayZone = 0): Promise<TrackStats[]> {
@@ -2904,8 +2919,10 @@ export type HistoryTrack = [
  *  HistoryIndex.sources, -1 when the play has none). A catalog play (context_type =
  *  'backfill', see NOT_BACKFILL) carries a fourth slot, 1: search keeps it, Home's day lists
  *  skip it as getPlaysByDay does. Real plays stay three slots, so the mark costs bytes only
- *  where there is a catalog. */
-export type HistoryPlay = [track: number, minute: number, source: number, catalog?: 1];
+ *  where there is a catalog. A real play with listened seconds (plays.listened_ms, rounded, over
+ *  0) is [t, m, s, 0, listenedS], as a segment's merged play, so Home files it on the day it
+ *  started (shape v4; review of lane 72720, item 2). */
+export type HistoryPlay = [track: number, minute: number, source: number, catalog?: 0 | 1, listenedS?: number];
 export type HistoryIndex = {
   images: string[];
   albums: string[];
@@ -3122,7 +3139,7 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
     `SELECT t.name AS name, t.artist AS artist, t.album AS album, t.album_image AS image,
             t.duration_ms AS durationMs,
             p.played_at AS playedAt, ${sourceExpr("p", "c")} AS source,
-            NOT ${NOT_BACKFILL} AS catalog
+            NOT ${NOT_BACKFILL} AS catalog, p.listened_ms AS listenedMs
      FROM plays p JOIN tracks t ON t.id = p.track_id
        LEFT JOIN contexts c ON c.uri = p.context_uri
      WHERE ${NOT_SKIPPED}
@@ -3150,6 +3167,10 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
     }
     const play: HistoryPlay = [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), sources.put(r.source)];
     if (Number(r.catalog) === 1) play.push(1);
+    // The seconds it ran, so Home files it on the day it started (call 2 A; review of lane 72720, item 2), as a
+    // segment's play carries them. A play ruled 0 s or not yet ruled stays three slots, filed by its end as the
+    // store's SQL files it (COALESCE 0).
+    else if (listenedSec(r.listenedMs as number | null) > 0) play.push(0, listenedSec(r.listenedMs as number | null));
     return play;
   });
   // The scan reads every plays row; only the rows NOT_SKIPPED keeps came back and were probed,
@@ -3401,9 +3422,21 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
   }
 
   if (diff.tier === "unchanged") {
-    // Meta only, so no marker bump: nothing a cached read serves moved.
+    // Meta only, so no marker bump: nothing a cached read serves moved. A new me_id marks the
+    // unique-song count for a recount first (it counts the playlists me_id owns).
     await setMeta(u, "playlists_synced_at", now);
-    if (meId) await setMeta(u, "me_id", meId);
+    if (meId) {
+      await client.batch(
+        [
+          { sql: UNIQUE_COUNT_ME_STMT, args: { me: meId } },
+          {
+            sql: `INSERT INTO meta (key, value) VALUES ('me_id', :v) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+            args: { v: meId },
+          },
+        ],
+        "write",
+      );
+    }
     return;
   }
 
@@ -3417,6 +3450,7 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
     },
   ];
   if (meId) {
+    stampStmts.push({ sql: UNIQUE_COUNT_ME_STMT, args: { me: meId } });
     stampStmts.push({
       sql: `INSERT INTO meta (key, value) VALUES ('me_id', :v)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
@@ -3549,12 +3583,13 @@ async function readStoredPlaylists(u: UserDb): Promise<StoredPlaylist[]> {
   }));
 }
 
-/** Count of DISTINCT songs (by case-insensitive artist+title) in the user's own playlists and
- *  Liked Songs — the "real" library size, collapsing the same song appearing in many playlists
- *  (or a playlist accidentally duplicated). Own playlists plus Liked Songs is the set Home's search
- *  calls the library (Rem, Dec 23, 2026, call 25 C). It used to count every cached playlist_tracks
- *  row, and opening a followed playlist caches its tracks, so the count grew with each one opened
- *  (finding 70116-3).
+/** Count of DISTINCT songs (by case-insensitive artist+title) in the playlists the user owns (meta
+ *  me_id; every cached playlist while it is unknown) and Liked Songs — the "real" library size,
+ *  collapsing the same song appearing in many playlists (or a playlist accidentally duplicated).
+ *  A followed playlist's cached tracks do not count (Rem, Dec 23, 2026, call 25 C). It used to count
+ *  every cached playlist_tracks row, and opening a followed playlist caches its tracks, so the count
+ *  grew with each one opened (finding 70116-3). Home's search library (readLibraryIndex) still reads
+ *  every cached playlist_tracks row, followed ones included, so the two sets differ.
  *
  *  Read from a cached meta value: computing it live is a multi-second DISTINCT scan over
  *  playlist_tracks against the remote store, and it was blocking every Home render. It's refreshed
@@ -3570,8 +3605,11 @@ async function getUniqueSongCount(u: UserDb): Promise<number> {
   // diff; audit 2026-08-19, T2.3). Now: serve the cached number instantly, and when the
   // library marker has moved since it was computed, kick a background recompute so the next
   // render is right. Never blocks a render.
+  // `f` names the formula the count was taken by (UNIQUE_SONGS_FORMULA): a value without it, from the
+  // formula before call 25 C or marked by a change of me_id (storePlaylists), is recounted the same way
+  // (review of lane 72720, item 4: neither moves library_seq).
   try {
-    const parsed = JSON.parse(v) as { n: number; seq: string | null } | number;
+    const parsed = JSON.parse(v) as { n: number; seq: string | null; f?: number } | number;
     if (typeof parsed === "number") {
       // Legacy plain-number value: adopt it and refresh in the background. JSON.parse("3") is 3,
       // not a throw, so it lands here, not in the catch (finding 71284-1, lane 71323).
@@ -3579,7 +3617,7 @@ async function getUniqueSongCount(u: UserDb): Promise<number> {
       return Number.isFinite(parsed) ? parsed : 0;
     }
     const cur = await getMeta(u, LIBRARY_SEQ_KEY).catch(() => null);
-    if (parsed.seq !== cur) kickUniqueRecompute(u);
+    if (parsed.seq !== cur || parsed.f !== UNIQUE_SONGS_FORMULA) kickUniqueRecompute(u);
     return Number(parsed.n) || 0;
   } catch {
     // Not JSON: adopt what Number() reads of it and refresh in the background.
@@ -3587,6 +3625,15 @@ async function getUniqueSongCount(u: UserDb): Promise<number> {
     return Number(v) || 0;
   }
 }
+
+// The unique-song count's formula, stored with it as `f`: 2 = own playlists (meta me_id) plus Liked
+// Songs (call 25 C); none = every cached playlist, before it. A change of me_id removes `f`
+// (UNIQUE_COUNT_ME_STMT), since the count reads it.
+const UNIQUE_SONGS_FORMULA = 2;
+/** Marks the stored count for a recount when me_id is about to change to `:me`; run before the me_id write. */
+const UNIQUE_COUNT_ME_STMT = `UPDATE meta SET value = json_remove(value, '$.f')
+  WHERE key = 'unique_song_count' AND json_valid(value) AND json_type(value) = 'object'
+    AND (SELECT value FROM meta WHERE key = 'me_id') IS NOT :me`;
 
 // One background recompute per minute per instance: without a guard, a recompute whose
 // setMeta the platform froze mid-flight left seq stale, and every later render kicked a
@@ -3646,7 +3693,7 @@ async function recomputeUniqueSongCount(u: UserDb): Promise<number> {
   afterResponse(() => ledgerAdd("unique_song_count", uniqueSongCountRows(members, saved)));
   // `members` rides along for getLibraryTracks' charge (modeledLibraryMembers): the size of
   // the membership walk, recorded at no added read.
-  await setMeta(u, "unique_song_count", JSON.stringify({ n, seq, members }));
+  await setMeta(u, "unique_song_count", JSON.stringify({ n, seq, members, f: UNIQUE_SONGS_FORMULA }));
   return n;
 }
 
@@ -4196,7 +4243,8 @@ async function setUserTzOffset(u: UserDb, offsetMin: number): Promise<boolean> {
  *  Chicago is not read as New York an hour off. Null until a browser has published one. */
 async function getUserTz(u: UserDb): Promise<string | null> {
   const v = await getMeta(u, "user_tz").catch(() => null);
-  return v && isZone(v) ? v : null;
+  // Intl's own spelling (lib/play-day.ts canonicalZone): the day reads' cache keys and the payload's dayZone.
+  return v ? canonicalZone(v) : null;
 }
 /** Written only when it changes; a zone this runtime does not know is never stored. */
 async function setUserTz(u: UserDb, zone: string): Promise<boolean> {
