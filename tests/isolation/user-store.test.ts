@@ -26,6 +26,13 @@ import {
 type Kind = "write" | "marker" | "read";
 type Fixture = { kind: Kind; call: (s: UserStore, tag: Tag) => Promise<unknown>; why?: string };
 
+/** Lists pl-1 public at the snapshot its seeded tracks were stored at, which marks them UNVOUCHED. */
+const markPl1 = async (s: UserStore, t: Tag) => {
+  const p = { ...playlistOf(t), ownerId: `${t}-only-me`, isPublic: true, snapshot: `${t}-only-snap` };
+  await s.storePlaylists([p], `${t}-only-me`);
+  return s.getUnvouchedStamp("pl-1", p.snapshot);
+};
+
 const FIXTURES: Record<string, Fixture> = {
   acquireLock: { kind: "write", call: (s) => s.acquireLock("t1-lock", 60_000) },
   benchStore: { kind: "read", call: (s) => s.benchStore("core") },
@@ -82,6 +89,18 @@ const FIXTURES: Record<string, Fixture> = {
   getFriendVisiblePlaylists: { kind: "read", call: (s) => s.getFriendVisiblePlaylists() },
   getFriendVisiblePlaylistTracks: { kind: "read", call: (s) => s.getFriendVisiblePlaylistTracks("pl-1") },
   getFriendVisibleTracks: { kind: "read", call: (s) => s.getFriendVisibleTracks() },
+  // Lane 72764. While marked, getPlaylistSnapshot answers null; vouching brings the snapshot back.
+  getUnvouchedStamp: {
+    kind: "marker",
+    call: async (s, t) => ((await markPl1(s, t)) && (await s.getPlaylistSnapshot("pl-1")) === null ? `${t}-only-marked` : null),
+  },
+  vouchPlaylistTracks: {
+    kind: "marker",
+    call: async (s, t) => {
+      await s.vouchPlaylistTracks("pl-1", `${t}-only-snap`, (await markPl1(s, t)) ?? "");
+      return s.getPlaylistSnapshot("pl-1");
+    },
+  },
   getPlaylistTrackOrder: { kind: "marker", call: (s) => s.getPlaylistTrackOrder("pl-1") },
   getPlaylistTracks: { kind: "marker", call: (s) => s.getPlaylistTracks("pl-1") },
   getPlaysByDay: { kind: "marker", call: (s) => s.getPlaysByDay(PLAY_DAY, 0) },
