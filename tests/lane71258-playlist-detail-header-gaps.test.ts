@@ -18,6 +18,7 @@
 // Landed by lane 71319 for QUEUE finding 71258-1.
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { spotifyCooldownMs } from "@/lib/spotify";
 import { ownerStore } from "./owner-store";
 import { resetStore, track } from "./adversarial/helpers";
 
@@ -77,7 +78,12 @@ const { default: Page } = await import("@/app/(app)/playlists/[id]/page");
 const page = (id: string) => Page({ params: Promise.resolve({ id }) });
 
 describe("71258: the detail page's header fallbacks", () => {
-  beforeEach(resetStore);
+  // Review of lane 72721, item 5: the page makes no header read while the shared cooldown is open,
+  // and the 429 a case answers opens it for 250 ms, so each case starts after it has closed.
+  beforeEach(async () => {
+    await resetStore();
+    while (spotifyCooldownMs() > 0) await new Promise((r) => setTimeout(r, 50));
+  });
   afterEach(() => vi.unstubAllGlobals());
 
   it("1979eacb's empty playlist under its snapshot with no row: titled Playlist, 0 tracks, no cover (D5)", async () => {
@@ -88,8 +94,8 @@ describe("71258: the detail page's header fallbacks", () => {
     const h1 = tagText(root, "h1")[0];
     const subtitle = tagText(root, "p")[0];
     console.log(`[71258 D5] calls=${JSON.stringify(calls)} h1="${h1}" subtitle="${subtitle}" thumb=${thumb?.props.name}/${thumb?.props.src}`);
-    // Rem's call 20 A (Dec 23, 2026; 70787-2): no stored row, so one header read (the client resends
-    // it on each 429); the render falls back to the store when it fails.
+    // Rem's call 20 A (Dec 23, 2026; 70787-2): no stored row, so one header read (until the review
+    // of lane 72721 the client resent it on each 429; now it is sent once); the render falls back to the store when it fails.
     expect([...new Set(calls)]).toEqual(["/playlists/url"]);
     expect(h1).toBe("Playlist");
     expect(thumb?.props.name).toBe("Playlist");
@@ -104,8 +110,8 @@ describe("71258: the detail page's header fallbacks", () => {
     const subtitle = tagText(root, "p")[0];
     console.log(`[71258 D3/D6] snapshot=${await store.getPlaylistSnapshot("seen")} calls=${JSON.stringify(calls)} subtitle="${subtitle}" text="${text(root).slice(0, 120)}"`);
     expect(await store.getPlaylistSnapshot("seen")).toBeNull();
-    // Rem's call 20 A (Dec 23, 2026; 70787-2): no stored row, so one header read (the client resends
-    // it on each 429); the render falls back to the store when it fails.
+    // Rem's call 20 A (Dec 23, 2026; 70787-2): no stored row, so one header read (until the review
+    // of lane 72721 the client resent it on each 429; now it is sent once); the render falls back to the store when it fails.
     expect([...new Set(calls)]).toEqual(["/playlists/seen"]);
     expect(text(root)).not.toMatch(/rate-limited/);
     expect(tagText(root, "h1")[0]).toBe("Playlist");
