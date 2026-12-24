@@ -71,10 +71,10 @@ describe("the fixture against F1's plays", () => {
 describe("constants and segmentOfMinute", () => {
   it("names the catalog segment and the segment shape", () => {
     expect(SEGMENT_CATALOG).toBe("catalog");
-    expect(HISTORY_SEGMENT_SHAPE).toBe("s1");
+    expect(HISTORY_SEGMENT_SHAPE).toBe("s2");
     // The single body's token was unchanged by P3: an old tab's record stays its own slot. Lane 72733 moves it to v4,
     // as the single body now carries each real play's listened seconds (review of lane 72720, item 2).
-    expect(HISTORY_INDEX_SHAPE).toBe("v4");
+    expect(HISTORY_INDEX_SHAPE).toBe("v5");
   });
   it("answers the UTC month of a minute", () => {
     expect(segmentOfMinute(29891532)).toBe("2026-11");
@@ -92,7 +92,7 @@ describe("mergeSegments on F1's three bodies", () => {
     expect(resolved(merged)).toEqual([
       ["Song A", 29912280, null, 0, 200],
       ["Song C", 29891532, null, 0, 600],
-      ["Song A", 29891520, null, 0, 200],
+      ["Song A", 29891520, null, 0, 170],
       ["Song B", 29891513, null, 0, 180],
       ["Song A", 29891510, null, 0, 200],
       ["Song K", 29668320, "backfill", 1],

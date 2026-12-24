@@ -307,7 +307,8 @@ function Item({
       className={ITEM_CLASS}
     >
       <span className="text-muted-foreground">{icon}</span>
-      {label}
+      {/* "Play from <playlist>" can be wider than a phone's menu: it ends in an ellipsis. */}
+      <span className="truncate">{label}</span>
     </button>
   );
 }

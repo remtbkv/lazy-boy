@@ -817,8 +817,8 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### page /admin/requests
 
-- File: `src/app/(app)/admin/requests/page.tsx`. Gate today: `src/app/(app)/admin/requests/page.tsx:28`.
-- Does, when allowed: renders the admin's list of open join requests (name, e-mail, state) with Approve, Added and Decline.
+- File: `src/app/(app)/admin/requests/page.tsx`. Gate today: `src/app/(app)/admin/requests/page.tsx:20`.
+- Does, when allowed: renders the admin's list of open join requests (name, e-mail) with Approve, Added and Decline.
 - Calls (from the source): via `decisionsFor`, `listRequests`, `requirePageUser`, `allowlistMode`.
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)

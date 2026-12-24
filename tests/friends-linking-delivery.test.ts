@@ -30,6 +30,7 @@ beforeEach(async () => {
   for (const u of [A, B]) await q("INSERT INTO user_tokens (uid, blob, expires_at, granted_at) VALUES (:u, 'v1.x', 0, 0)", { u });
   vi.stubGlobal("fetch", tickSpotify({ [`at-${A}`]: playing(A), [`at-${B}`]: playing(B) }).fetch);
   stubCronSecrets();
+  vi.stubEnv("SIGNUPS", "invite"); // under owner every ping stamps off (lane 72748)
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });

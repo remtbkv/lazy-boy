@@ -48,7 +48,7 @@ export function liveTickDeps(dailyChores: TickDeps["dailyChores"] = async () => 
     caller: cronCaller,
     // The Zenbook's tick worker's standby (sync/handoff.ts): while it serves, this route claims
     // only users it left overdue, and stamps nothing but each pinger's stamp and FRIENDS_LINKING,
-    // which the worker's claim reads (docs/FRIENDS.md §10).
+    // which the worker's claim reads (docs/FRIENDS.md §10); under SIGNUPS=owner it stamps off.
     queue: standbyQueue(appQueue, (now) => stampFriendsLinking(friendsLinkingOn(), now)),
     storeFor: (u) => stepStoreOf(forUserAt(u.uid, u.dbName), u.spotifyId),
     tokenFor: tokenForTick,

@@ -1,6 +1,6 @@
 // Lane 72733: the fresh-context review of branch fix/72720-history (head 8234695c). Rem's rule (call 2 A): a play
 // counts on the day it STARTED, in the user's zone, everywhere the app shows a day; the store's start is the end
-// minute less min(gap from the previous play's end, the song's length) (skip-rule.ts listenedMs, db.ts
+// less min(gap from the previous play's end, the song's length) (skip-rule.ts listenedMs, db.ts
 // PLAY_START_SQL). Each block below was red at 8234695c. Real db.ts against the throwaway file store
 // (tests/setup.ts) where a block reads the store; synthetic rows, no one's real history. Item 4 (the unique-song
 // count) is tests/lane72733-unique-count-formula.test.ts.
@@ -54,15 +54,16 @@ describe("1: the mint files a finished song by the store's start (den-home's min
     expect(finishedPlayDay(startAt, endedAt, 200 * S, NY)).toBe("2026-12-24");
   });
 
-  it("a play from 00:00:20 to 00:03:40 is yesterday's, as the store files it", async () => {
+  // Lane 72745: both filed it yesterday, off the end's floored minute (00:03 less 200 s is 23:59:40).
+  it("a play from 00:00:20 to 00:03:40 is today's, as the store files it", async () => {
     const startAt = Date.parse("2026-12-24T05:00:20Z");
     const endedAt = Date.parse("2026-12-24T05:03:40Z");
-    expect(finishedPlayDay(startAt, endedAt, 200 * S, NY)).toBe("2026-12-23");
-    // The store, with the previous play ending at the song's start: end minute 00:03 less 200 s is 23:59:40.
+    expect(finishedPlayDay(startAt, endedAt, 200 * S, NY)).toBe("2026-12-24");
+    // The store, with the previous play ending at the song's start.
     await resetStore();
     await store.recordPlays([rec("p", "2026-12-24T05:00:20.000Z", 180_000)]);
     await store.recordPlays([rec("q", "2026-12-24T05:03:40.000Z", 200_000)]);
-    expect(await names("2026-12-23", NY)).toContain("Song q");
+    expect(await names("2026-12-24", NY)).toContain("Song q");
   }, 60_000);
 
   it("no start seen (the mount): the song's length, as the store runs a play with no predecessor", () => {

@@ -135,7 +135,10 @@ html:has(#den-root) body {
    (Putting `height/overflow` on Home's <main> doesn't work — it's `flex-1`, and
    flex-basis:0% wins over `height` on the flex main axis.) All widths since 2026-08-12:
    the phone runs the iMessage shape — a stable frame, the song box scrolling inside it,
-   the search pill always sitting underneath (Rem's reference screenshot). */
+   the search pill always sitting underneath (Rem's reference screenshot).
+   The :has() half locks Home from its first paint: the class waits for the JavaScript, and
+   until it ran the page was about 2,500 px too tall and the list ran under the pill (lane 72746). */
+#den-root:has([data-den-lock]),
 #den-root.den-locked {
   height: 100dvh;
   overflow: hidden;

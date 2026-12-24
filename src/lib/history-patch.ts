@@ -43,11 +43,17 @@ export type NewPlayRow = {
  *  A shorter delta is every real play at minutes >= the `since` it answered (finding 71783-F7). */
 export const DELTA_ROWS = 50;
 
-/** skip-rule.ts listenedMs for a play with no predecessor, in whole seconds: the song's length (LISTEN_FALLBACK_MS,
+/** skip-rule.ts listenedMs for a play with no predecessor: the song's length (LISTEN_FALLBACK_MS,
  *  600 s, when unknown), 0 under LISTEN_MIN_MS (5 s). Copied, not imported, so this file stays import-free. */
-function fullRunS(durationMs: number): number {
+function fullRunMs(durationMs: number): number {
   const ms = durationMs > 0 ? durationMs : 600_000;
-  return ms < 5_000 ? 0 : Math.round(ms / 1000);
+  return ms < 5_000 ? 0 : ms;
+}
+
+/** play-day.ts startBackSec, the segments' `listenedS`: the seconds from the play's start to the minute it ended.
+ *  Copied for the same reason. */
+function startBackS(endMs: number, ranMs: number): number {
+  return Math.max(0, Math.ceil((ranMs - (endMs - Math.floor(endMs / 60_000) * 60_000)) / 1000));
 }
 
 /** Returns a NEW payload with `newPlays` (newest-first, as searchHistory returns them)
@@ -225,8 +231,8 @@ export function patchHistoryPayload(
     }
     const play: HistoryPayloadShape["plays"][number] = [t, minute, intern(out.sources, p.source)];
     if (h !== undefined && hist.plays[h][3] === 1) play.push(1);
-    else if (typeof p.listenedMs === "number") play.push(0, Math.round(p.listenedMs / 1000));
-    else if (p.listenedMs === null) play.push(0, fullRunS(out.tracks[t][4]));
+    else if (p.listenedMs !== undefined)
+      play.push(0, startBackS(Date.parse(p.lastPlayed), p.listenedMs ?? fullRunMs(out.tracks[t][4])));
     fresh.push(play);
   });
   // Newest-first is a CONTRACT every consumer leans on (buildDays derives latestSource,

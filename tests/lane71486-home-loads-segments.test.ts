@@ -139,7 +139,7 @@ describe("71486: the segment loader (SegmentHistory)", () => {
     // Each segment stored in its own record, under the manifest's epoch, with its version and n.
     const keys = [...kv.map.keys()].map((k) => JSON.parse(k));
     expect(keys.map((k) => [k[1], k[3], k[4], k[5]]).sort()).toEqual(
-      [[EPOCH, "2026-10", "e7.2", "s1"], [EPOCH, "2026-11", "e7.3", "s1"], [EPOCH, "catalog", "e7.1", "s1"]].sort(),
+      [[EPOCH, "2026-10", "e7.2", "s2"], [EPOCH, "2026-11", "e7.3", "s2"], [EPOCH, "catalog", "e7.1", "s2"]].sort(),
     );
     for (const v of kv.map.values()) expect(typeof (v as { n?: unknown }).n).toBe("number");
   });
@@ -263,8 +263,8 @@ describe("71486: the segment loader (SegmentHistory)", () => {
     expect(h.setManifest({ epoch: EPOCH, segments: [["2026-11", 3, 5], ["2026-10", 3, 2], ["catalog", 1, 1]] })).toBe(true);
     const p = h.fetch();
     await flush();
-    expect(calls.map((c) => c.url)).toEqual([`/api/search/h/2026-10?v=${EPOCH}.3&s=s1`]);
-    answer(`/api/search/h/2026-10?v=${EPOCH}.3&s=s1`, res(seg("2026-10", "3")));
+    expect(calls.map((c) => c.url)).toEqual([`/api/search/h/2026-10?v=${EPOCH}.3&s=s2`]);
+    answer(`/api/search/h/2026-10?v=${EPOCH}.3&s=s2`, res(seg("2026-10", "3")));
     expect(await settle(p, run)).toEqual(F1_MERGED());
   });
 });

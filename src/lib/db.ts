@@ -46,10 +46,10 @@ import {
   addDays,
   canonicalZone,
   dayOf,
-  listenedSec,
   dayStartSec,
   MAX_RUN_S,
   playStartOf,
+  startBackSec,
   todayIn,
   zoneOffsetAt,
   type DayZone,
@@ -2344,16 +2344,17 @@ async function checkPlayedAtConvention(u: UserDb): Promise<ReturnType<typeof pla
 // reads used to shift every play by one offset, the one in force now, through SQLite's date(), so a play within an
 // hour of a past clock change landed a day off ("acceptable for personal history", the note said), and a play that
 // ran past midnight landed on the day it ended.
-// A play's start as an epoch second, in SQL: its end minute minus its whole seconds listened, at most MAX_RUN_S,
-// lib/play-day.ts playStartOf, the same numbers the history segments carry, so the browser files it on the same day.
-const PLAY_START_SQL = `((CAST(strftime('%s', p.played_at) AS INTEGER) / 60) * 60 - MIN(CAST(ROUND(COALESCE(p.listened_ms, 0) / 1000.0) AS INTEGER), ${MAX_RUN_S}))`;
+// A play's start as an epoch second, in SQL: its end minute minus its startBackSec, at most MAX_RUN_S, lib/play-day.ts
+// playStartOf, the same numbers the history segments carry, so the browser files it on the same day. '%f' is the end's
+// SS.SSS inside its minute; + 999 and the integer division round up.
+const PLAY_START_SQL = `((CAST(strftime('%s', p.played_at) AS INTEGER) / 60) * 60 - MIN(MAX((COALESCE(p.listened_ms, 0) - CAST(ROUND(strftime('%f', p.played_at) * 1000) AS INTEGER) + 999) / 1000, 0), ${MAX_RUN_S}))`;
 // How far past a day's end a play that started on it can end, for the index range on played_at: MAX_RUN_S, the most a
 // start is read back from its end, so the range holds every play filed on the day (review of lane 72720, item 6: one
 // bound everywhere; a song over six hours used to be filed by its start in the day strip and missed by the day read).
 const PLAY_RUN_MARGIN_MS = MAX_RUN_S * 1000;
 // The day reads' cache keys name the rule they file by: a numeric zone's key was the same as the old build's, which
-// filed each play by its end, so its entries were served on (review of lane 72720, item 6).
-const DAY_RULE = "start1";
+// filed each play by its end, so its entries were served on (review of lane 72720, item 6). start2: lane 72745.
+const DAY_RULE = "start2";
 const isoAt = (sec: number) => new Date(sec * 1000).toISOString();
 
 const dailyStatsCached = userCache(
@@ -2584,7 +2585,8 @@ async function readPlaysByDay(u: UserDb, day: string, zone: DayZone = 0): Promis
 // that resolves a context name rebuilds too, so for `source` the bound holds only for a name
 // the now-playing route records; `ctx_orphan` keeps it.
 // v3 (lane 72720, call 2 A): `dayZone`, and every day bucket filed by the play's start in that zone.
-export const HOME_PAYLOAD_SHAPE = "v3";
+// v4 (lane 72745): the start is exact to the second, so a play started just after midnight moves to its own day.
+export const HOME_PAYLOAD_SHAPE = "v4";
 const HOME_PAYLOAD_KEY = "home_payload";
 // The strip width Home renders on first paint; it extends on demand from dailyStatsAction.
 const HOME_DAILY_DAYS = 14;
@@ -2919,8 +2921,8 @@ export type HistoryTrack = [
  *  HistoryIndex.sources, -1 when the play has none). A catalog play (context_type =
  *  'backfill', see NOT_BACKFILL) carries a fourth slot, 1: search keeps it, Home's day lists
  *  skip it as getPlaysByDay does. Real plays stay three slots, so the mark costs bytes only
- *  where there is a catalog. A real play with listened seconds (plays.listened_ms, rounded, over
- *  0) is [t, m, s, 0, listenedS], as a segment's merged play, so Home files it on the day it
+ *  where there is a catalog. A real play that started before the minute it ended (play-day.ts
+ *  startBackSec, over 0) is [t, m, s, 0, listenedS], as a segment's merged play, so Home files it on the day it
  *  started (shape v4; review of lane 72720, item 2). */
 export type HistoryPlay = [track: number, minute: number, source: number, catalog?: 0 | 1, listenedS?: number];
 export type HistoryIndex = {
@@ -3165,12 +3167,14 @@ async function readHistoryIndex(u: UserDb): Promise<HistoryIndex> {
         Number(r.durationMs) || 0,
       ]);
     }
-    const play: HistoryPlay = [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), sources.put(r.source)];
+    const endMs = Date.parse(String(r.playedAt));
+    const play: HistoryPlay = [i, Math.floor(endMs / 60000), sources.put(r.source)];
+    const back = startBackSec(endMs, r.listenedMs as number | null);
     if (Number(r.catalog) === 1) play.push(1);
-    // The seconds it ran, so Home files it on the day it started (call 2 A; review of lane 72720, item 2), as a
-    // segment's play carries them. A play ruled 0 s or not yet ruled stays three slots, filed by its end as the
-    // store's SQL files it (COALESCE 0).
-    else if (listenedSec(r.listenedMs as number | null) > 0) play.push(0, listenedSec(r.listenedMs as number | null));
+    // The seconds back to its start, so Home files it on the day it started (call 2 A; review of lane 72720, item 2), as a
+    // segment's play carries them. A play at 0 (ruled 0 s, not yet ruled, or started in its end's minute) stays
+    // three slots, filed by its end's minute as the store's SQL files it (COALESCE 0).
+    else if (back > 0) play.push(0, back);
     return play;
   });
   // The scan reads every plays row; only the rows NOT_SKIPPED keeps came back and were probed,
@@ -3274,8 +3278,8 @@ async function readHistorySegment(u: UserDb, segment: string): Promise<HistorySe
       at.set(key, (i = tracks.length));
       tracks.push([String(r.name), String(r.artist), images.put(r.image), albums.put(r.album), Number(r.durationMs) || 0]);
     }
-    const listenedS = r.listenedMs == null ? 0 : Math.round(Number(r.listenedMs) / 1000);
-    return [i, Math.floor(Date.parse(String(r.playedAt)) / 60000), sources.put(r.source), listenedS];
+    const endMs = Date.parse(String(r.playedAt));
+    return [i, Math.floor(endMs / 60000), sources.put(r.source), startBackSec(endMs, r.listenedMs as number | null)];
   });
   // A month reads its range (its n rows, skipped ones included, plus any catalog row dated in
   // it) and probes tracks and contexts per returned row; the catalog reads its n rows through
@@ -3370,8 +3374,8 @@ export type StoredPlaylist = {
    *  playlist, even one marked public. */
   collaborative?: boolean | null;
   /** The list read's snapshot_id (Spotify's version of the playlist's songs). Not a column:
-   *  storePlaylists keeps it in meta `public_snaps` for the playlists the list read reports public,
-   *  and getStoredPlaylists never returns it (lane 72730). */
+   *  storePlaylists keeps it in meta `public_snaps` for the owned playlists the list read reports
+   *  public, and getStoredPlaylists never returns it (lane 72730). */
   snapshot?: string | null;
 };
 const publicCol = (v: boolean | null | undefined): number | null => (v === true ? 1 : v === false ? 0 : null);
@@ -3410,8 +3414,10 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
   // snapshot (`plsnap:<id>`, friends/cross.ts): the list carries the public flag, the tracks read may
   // be older, and a playlist made public after a private-era edit keeps its private-era songs until
   // a scan re-reads them. A playlist listed public with no snapshot gets no entry.
+  // Lane 72748: only playlists the user owns, the ones a friend can see and the only ones a scan reads
+  // tracks for: a followed one's `plsnap`, dropped by a visit (storePlaylistTracks), never came back.
   const snaps: Record<string, string> = {};
-  for (const r of rows) if (r.isPublic === true && r.snapshot) snaps[r.id] = r.snapshot;
+  for (const r of rows) if (meId && r.ownerId === meId && r.isPublic === true && r.snapshot) snaps[r.id] = r.snapshot;
   const snapsStmt: InStatement = {
     sql: `INSERT INTO meta (key, value) VALUES ('public_snaps', :v)
           ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE meta.value IS NOT excluded.value`,
@@ -3764,15 +3770,37 @@ async function getMeId(u: UserDb): Promise<string | null> {
 }
 
 // ---- playlist tracks (cached per playlist so detail pages load instantly) ----
+/** `pltracks_at:<id>`, written in every batch that changes the playlist's stored rows: the time, and a
+ *  random part so two writes in one millisecond differ (lane 72748). storePlaylistTracks compares it to
+ *  tell whether the rows moved after it read them. */
+const tracksStampStmt = (playlistId: string): InStatement => ({
+  sql: `INSERT INTO meta (key, value) VALUES (:k, :v)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+  args: { k: `pltracks_at:${playlistId}`, v: `${new Date().toISOString()} ${crypto.randomUUID()}` },
+});
+
 /** Replace a playlist's cached track list (kept in playlist order). `snapshot` is the
  *  playlist's Spotify snapshot_id, stored so we can skip re-fetching when unchanged.
  *  Returns whether a song's duration arrived; `deferRefresh` leaves the totals refresh that
- *  follows an arrival to the caller (the library sync, which runs it once). */
+ *  follows an arrival to the caller (the library sync, which runs it once).
+ *  Lane 72737 (review of 72730): `plsnap:<id>` is also what friends/cross.ts matches against the
+ *  snapshot the list reported the playlist public at, so it must not name a version older than the
+ *  tracks. Callers read the snapshot before the tracks (finding 70116-4), and an edit between the two
+ *  leaves the tracks newer than it. `confirmed` says the caller read the same snapshot again after
+ *  the tracks, so the tracks are that version. An unconfirmed snapshot is stored as before, except
+ *  when it equals the playlist's `public_snaps` entry, which is the one case a friend would be served
+ *  by it: then `plsnap` is deleted, in this batch, and the next scan reads the playlist again. A write
+ *  with no snapshot deletes `plsnap` (before, the old one stayed beside the new tracks).
+ *  Lane 72748: two rules on top. The rows this diffs against are read before the batch, so another
+ *  writer can commit in between, and the diff then leaves some of its rows in place; when the rows'
+ *  stamp (`pltracks_at:<id>`) moved since the read, no snapshot names the result: `plsnap` is deleted,
+ *  confirmed or not, and the next scan reads the playlist again. And a write that leaves every stored
+ *  row as it was keeps a `plsnap` that already names them, where an unconfirmed one would delete it. */
 async function storePlaylistTracks(u: UserDb, 
   playlistId: string,
   tracks: Track[],
   snapshot?: string,
-  opts: { deferRefresh?: boolean } = {},
+  opts: { deferRefresh?: boolean; confirmed?: boolean } = {},
 ): Promise<boolean> {
   const client = await u.client();
   // Diff against the cache instead of delete-all + reinsert: the old full rewrite billed
@@ -3780,13 +3808,15 @@ async function storePlaylistTracks(u: UserDb,
   // changed, even for a one-song edit to a large playlist. Now an append writes only the
   // new tail, and only tracks whose fields actually changed get re-upserted.
   const cachedPosRes = await client.execute({
-    sql: `SELECT track_id AS trackId, added_at AS addedAt
+    // The rows' stamp in the same statement, so it is never newer than the rows.
+    sql: `SELECT track_id AS trackId, added_at AS addedAt, (SELECT value FROM meta WHERE key = :at) AS stamp
           FROM playlist_tracks WHERE playlist_id = :pid ORDER BY position`,
-    args: { pid: playlistId },
+    args: { pid: playlistId, at: `pltracks_at:${playlistId}` },
   });
   const cachedPos = plainRows(cachedPosRes.rows) as unknown as {
     trackId: string;
     addedAt: string | null;
+    stamp: string | null;
   }[];
   const incoming: TrackFields[] = tracks.map((t) => ({
     id: t.id,
@@ -3799,17 +3829,24 @@ async function storePlaylistTracks(u: UserDb,
   }));
   const cachedTracks = await readCachedTracks(client, [...new Set(incoming.map((t) => t.id))]);
 
+  const { changed, deleteFrom } = diffPositions(
+    tracks.map((t) => ({ trackId: t.id, addedAt: t.addedAt ?? null })),
+    cachedPos,
+  );
+  // First in the batch, so they see the rows and the stamp as they are before this write.
+  const snapStmts = plsnapStmts(playlistId, snapshot, {
+    confirmed: opts.confirmed === true,
+    sameRows: changed.length === 0 && deleteFrom === null,
+    seen: cachedPos.length > 0 ? { stamp: cachedPos[0].stamp } : null,
+  });
+
   const toWrite = tracksNeedingWrite(incoming, cachedTracks);
-  const stmts: InStatement[] = toWrite.map(trackUpsertStmt);
+  const stmts: InStatement[] = [...snapStmts, ...toWrite.map(trackUpsertStmt)];
   // The segments that already hold plays of a written track (P3, PLAN §9.1).
   stmts.push(...trackSegBumpStmts(toWrite.map((t) => t.id)));
   const renamed = identityChanges(incoming, cachedTracks);
   const arrived = durationArrivals(incoming, cachedTracks);
   stmts.push(...reopenVerdictStmts(arrived));
-  const { changed, deleteFrom } = diffPositions(
-    tracks.map((t) => ({ trackId: t.id, addedAt: t.addedAt ?? null })),
-    cachedPos,
-  );
   for (const pos of changed) {
     const t = tracks[pos];
     stmts.push({
@@ -3826,12 +3863,12 @@ async function storePlaylistTracks(u: UserDb,
       args: { pid: playlistId, from: deleteFrom },
     });
   }
-  // Everything queued so far is playlist_tracks/tracks; nothing cached is derived from the two
-  // meta stamps below, so a call that diffed to no changes announces nothing.
-  const announced = stmts.length > 0;
+  // Everything queued after the snapshot is playlist_tracks/tracks; nothing cached is derived from
+  // the two meta stamps (`plsnap`, `pltracks_at`), so a call that diffed to no changes announces nothing.
+  const announced = stmts.length > snapStmts.length;
   if (announced) stmts.push(writeSeqStmt(), librarySeqStmt());
   // Membership for THIS playlist changed, so plays from it may flip orphan either way. The
-  // re-judgment rides the batch with the snapshot below: if it fails, the snapshot is not
+  // re-judgment rides the batch with the snapshot above: if it fails, the snapshot is not
   // stored either and the next snapshot-gated sync redoes this playlist (finding 7994-4).
   const orphanAt = stmts.length;
   const orphanStmts = playlistOrphanStmts([playlistId]);
@@ -3840,18 +3877,7 @@ async function storePlaylistTracks(u: UserDb,
   // reads, so a cut-off call never commits the rename without it (70116-2). A rename is a
   // `tracks` write, so the batch already carries the write_seq bump that announces its flips.
   stmts.push(...identityOrphanStmts(renamed));
-  stmts.push({
-    sql: `INSERT INTO meta (key, value) VALUES (:k, :v)
-          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-    args: { k: `pltracks_at:${playlistId}`, v: new Date().toISOString() },
-  });
-  if (snapshot) {
-    stmts.push({
-      sql: `INSERT INTO meta (key, value) VALUES (:k, :v)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      args: { k: `plsnap:${playlistId}`, v: snapshot },
-    });
-  }
+  stmts.push(tracksStampStmt(playlistId));
   const results = await client.batch(stmts, "write");
   // A verdict flipped with no membership write (one left stale earlier): the batch stamped no
   // write_seq, so announce it as recomputeOrphanFlags would; a steady re-store writes nothing.
@@ -3867,6 +3893,43 @@ async function storePlaylistTracks(u: UserDb,
   // The write moved the marker; drop this request's copy so the read that follows re-keys.
   dropWriteSeqCache(u);
   return arrived.length > 0;
+}
+
+/** storePlaylistTracks's `plsnap:<id>` statements (its comment has the rules). `seen`: the rows' stamp at
+ *  the diff read, null when there were no rows. `sameRows`: the write leaves every row as it was read. */
+function plsnapStmts(
+  playlistId: string,
+  snapshot: string | undefined,
+  o: { confirmed: boolean; sameRows: boolean; seen: { stamp: string | null } | null },
+): InStatement[] {
+  const k = `plsnap:${playlistId}`;
+  const moved = o.seen
+    ? "(SELECT value FROM meta WHERE key = :at) IS NOT :seen"
+    : "EXISTS (SELECT 1 FROM playlist_tracks WHERE playlist_id = :pid)";
+  const movedArgs: Record<string, string | null> = o.seen ? { at: `pltracks_at:${playlistId}`, seen: o.seen.stamp } : { pid: playlistId };
+  if (!snapshot) {
+    return o.sameRows
+      ? [{ sql: `DELETE FROM meta WHERE key = :k AND ${moved}`, args: { k, ...movedArgs } }]
+      : [{ sql: "DELETE FROM meta WHERE key = :k", args: { k } }];
+  }
+  const upsert = (unless: string, args: Record<string, string | null>): InStatement => ({
+    sql: `INSERT INTO meta (key, value) SELECT :k, :v WHERE NOT (${unless})
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    args: { k, v: snapshot, ...args },
+  });
+  if (o.confirmed) {
+    return [upsert(moved, movedArgs), { sql: `DELETE FROM meta WHERE key = :k AND ${moved}`, args: { k, ...movedArgs } }];
+  }
+  // Whether the last stored list reports the playlist public at this very snapshot.
+  const listed = `COALESCE((SELECT json_extract(value, :path) FROM meta WHERE key = 'public_snaps' AND json_valid(value)) = :v, 0)`;
+  const args = { ...movedArgs, path: `$."${playlistId}"` };
+  return [
+    upsert(`${moved} OR ${listed}`, args),
+    {
+      sql: `DELETE FROM meta WHERE key = :k AND (${moved} OR (${listed}${o.sameRows ? " AND value <> :v" : ""}))`,
+      args: { k, v: snapshot, ...args },
+    },
+  ];
 }
 
 /** The Spotify snapshot_id of the cached tracks, if known. */
@@ -3916,7 +3979,7 @@ async function getPlaylistSnapshots(u: UserDb): Promise<Map<string, string>> {
   return new Map(r.rows.map((x) => [String(x.key).slice("plsnap:".length), String(x.value)]));
 }
 
-/** meta `public_snaps` (storePlaylists, lane 72730): each playlist the last stored list reports
+/** meta `public_snaps` (storePlaylists, lane 72730): each owned playlist the last stored list reports
  *  public, and the snapshot_id it was listed at. Empty when none is stored (a list stored before
  *  lane 72730) or the value does not parse. */
 async function getPublicSnapshots(u: UserDb): Promise<Map<string, string>> {
@@ -3989,6 +4052,8 @@ async function removeCachedPlaylistTrack(u: UserDb,
               WHERE playlist_id = :pid`,
         args: { pid: playlistId },
       },
+      // A store that read the rows before this shift must not vouch for them after it (lane 72748).
+      tracksStampStmt(playlistId),
       writeSeqStmt(),
       librarySeqStmt(),
     ],

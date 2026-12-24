@@ -62,6 +62,8 @@ export const TAIL = [
   { cmd: ["node", "--test", "ops/zenbook-meter/meter-proxy.test.mjs"], entry: "ops/zenbook-meter/meter-proxy.test.mjs", prefixes: ["ops/zenbook-meter/"] },
   { cmd: ["node", "--test", "ops/zenbook-meter/meter-proxy-70212.test.mjs"], entry: "ops/zenbook-meter/meter-proxy-70212.test.mjs", prefixes: ["ops/zenbook-meter/"] },
   { cmd: ["node", "--test", "ops/zenbook-meter/meter-proxy-70690.test.mjs"], entry: "ops/zenbook-meter/meter-proxy-70690.test.mjs", prefixes: ["ops/zenbook-meter/"] },
+  { cmd: ["node", "--test", "ops/zenbook-meter/meter-proxy-72738.test.mjs"], entry: "ops/zenbook-meter/meter-proxy-72738.test.mjs", prefixes: ["ops/zenbook-meter/"] },
+  { cmd: ["node", "--test", "ops/zenbook-meter/meter-proxy-72747.test.mjs"], entry: "ops/zenbook-meter/meter-proxy-72747.test.mjs", prefixes: ["ops/zenbook-meter/"] },
   {
     cmd: ["python3", "-m", "unittest", "discover", "-s", "ops/zenbook-backup", "-p", "test_*.py"],
     entry: null,
