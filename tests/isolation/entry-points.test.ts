@@ -42,6 +42,7 @@ const REGISTRY: Record<string, Status> = {
   "src/app/(app)/home/page.tsx": { gated: true },
   "src/app/(app)/usage/page.tsx": { gated: true },
   "src/app/(app)/admin/requests/page.tsx": { gated: true },
+  "src/app/(app)/[...missing]/page.tsx": { gated: true }, // lane 72722: unknown addresses, notFound() after the gate
   "src/app/(app)/admin/requests/actions.ts": { gated: true },
   "src/app/(app)/playlists/page.tsx": { gated: true },
   "src/app/(app)/playlists/[id]/page.tsx": { gated: true },
