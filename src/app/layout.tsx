@@ -18,7 +18,9 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Lazy Boy",
   description: "The app that does stuff for you in Spotify.",
-  icons: { icon: "/icon.svg" },
+  // `apple` is named here because Next adds file-based icons (src/app/apple-icon.png) only when no
+  // layout sets `icons`; iOS's Add to Home Screen reads this link, not the manifest's SVG.
+  icons: { icon: "/icon.svg", apple: { url: "/apple-icon.png", sizes: "180x180", type: "image/png" } },
 };
 
 export default function RootLayout({
