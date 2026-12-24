@@ -31,6 +31,7 @@ import {
 import { SearchPair, SegmentHistory } from "@/lib/search-pair";
 import type { HistoryManifest } from "@/lib/history-segments";
 import { keepOlderCards, refreshWindowStart } from "@/lib/day-strip";
+import { addDays, dayStartSec, playStartSec, runtimeZone, todayIn, type DayZone } from "@/lib/play-day";
 import { toast } from "@/lib/toast";
 import { addPlay, bumpToday, mintBase, reconcilePlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
@@ -108,7 +109,7 @@ function compareTracks(a: TrackStats, b: TrackStats, sort: Sort): number {
 // strings already in the form the query is folded into.
 /** `catalog` marks a catalog (backfill) play, the history payload's fourth slot: not listening
  *  (db.ts NOT_BACKFILL), so a day-scoped search drops it as Home's day lists do. */
-type Play = { minute: number; source: string | null; catalog?: true };
+type Play = { minute: number; source: string | null; catalog?: true; listenedS?: number };
 type Entry = {
   key: string;
   name: string;
@@ -241,8 +242,10 @@ export function buildEntries(lib: LibraryPayload | null, hist: HistoryPayload | 
       add(name, artist, pick(hist.images, img), pick(hist.albums, alb)),
     );
     // Plays arrive newest-first and are pushed in order, so each song's list stays that way.
-    for (const [track, minute, source, catalog] of hist.plays) {
+    for (const [track, minute, source, catalog, listenedS] of hist.plays) {
       const play: Play = { minute, source: pick(hist.sources, source) };
+      // The seconds it ran, so the day scope files it by its start (scopeToDay).
+      if (listenedS) play.listenedS = listenedS;
       // A catalog (backfill) play: search lists it, the day scope drops it (scopeToDay).
       if (catalog === 1) play.catalog = true;
       byIndex[track]?.plays.push(play);
@@ -251,15 +254,19 @@ export function buildEntries(lib: LibraryPayload | null, hist: HistoryPayload | 
   return entries;
 }
 
-/** The search's day scope: an entry's plays narrowed to the LOCAL day `day` under the fixed
- *  offset `offMin` (minutes east of UTC, buildDays' bucket); an entry with none left is null.
- *  Catalog plays drop out here, as buildDays skips them, so a scoped count matches the day list;
- *  an unscoped search keeps them. */
-export function scopeToDay(day: string, offMin: number): (e: Entry) => Entry | null {
-  const m0 = Date.parse(`${day}T00:00:00Z`) / 60000 - offMin;
-  const m1 = m0 + 1440;
+/** The search's day scope: an entry's plays narrowed to those filed on the LOCAL day `day` in
+ *  `zone` (buildDays' bucket: the day each play started, lib/play-day.ts); an entry with none left
+ *  is null. Catalog plays drop out here, as buildDays skips them, so a scoped count matches the
+ *  day list; an unscoped search keeps them. */
+export function scopeToDay(day: string, zone: DayZone): (e: Entry) => Entry | null {
+  const s0 = dayStartSec(day, zone);
+  const s1 = dayStartSec(addDays(day, 1), zone);
   return (e) => {
-    const plays = e.plays.filter((p) => !p.catalog && p.minute >= m0 && p.minute < m1);
+    const plays = e.plays.filter((p) => {
+      if (p.catalog) return false;
+      const at = playStartSec(p.minute, p.listenedS);
+      return at >= s0 && at < s1;
+    });
     return plays.length ? { ...e, plays } : null;
   };
 }
@@ -278,12 +285,13 @@ export function scopeToDay(day: string, offMin: number): (e: Entry) => Entry | n
 // the seconds before the payload lands (and for the day the payload can't be complete for).
 //
 // Two things this has to reproduce, or the two paths would disagree on screen:
-//   • the DAY BUCKET. The server buckets with a fixed offset — the `tzoffset` cookie the
-//     browser publishes, applied to every historical play (db.ts localDay). So this uses the
-//     same fixed offset rather than per-instant local time: across a DST change the two agree
-//     with EACH OTHER, which is the only thing a user comparing a day card's count against its
-//     rows can see. (Per-instant local time would be the more "correct" bucket and would put a
-//     handful of plays on a different day than the strip counted them under.)
+//   • the DAY BUCKET. Both sides file a play under the local day it STARTED on, read off that
+//     instant in the user's zone (lib/play-day.ts; Rem, Dec 23, 2026, call 2 A). Until then the
+//     server bucketed with one fixed offset, the `tzoffset` cookie's, applied to every historical
+//     play (db.ts localDay, now gone), and this used the same offset so the two agreed with EACH
+//     OTHER across a DST change; per-instant local time was the more "correct" bucket and would
+//     have put a handful of plays on a different day than the strip counted them under. Both now
+//     take it, and the start: the end minute minus the seconds listened (the segments' fifth slot).
 //   • the ROW SHAPE and the initial ORDER: plays DESC then lastPlayed DESC, the order
 //     getPlaysByDay returns, so the list's default sort lands on the same sequence whichever
 //     path produced it.
@@ -1154,6 +1162,9 @@ export function DenHome({
       predIdRef.current = handoffPredToken(p);
       const ruled = judgeFinished(f, Date.now(), daily[0]?.day === localToday);
       if (ruled !== "commit" && ruled !== "pending") return verdict(ruled);
+      // A play is filed under the local day it started on (lib/play-day.ts, call 2 A): one that
+      // started before midnight belongs to yesterday's card, which the sync's refresh brings.
+      if (todayIn(runtimeZone(), p.startAt ?? endedAt) !== localToday) return verdict("no-today");
       // Only mint while the TODAY view is actually on screen: that's the one universe
       // where `basePlays` (the song's current today-count, confirmation's baseline) is
       // known, and the whole point of the shortcut is instant feedback on the visible
@@ -1301,8 +1312,8 @@ export function DenHome({
   }, [entries, fallback, answered]);
 
   // The search-mode day scope: when a day is picked on the strip while searching, results
-  // narrow to plays from that LOCAL day. Same fixed-offset day bucket as buildDays, so the
-  // scoped counts agree with the day cards.
+  // narrow to plays from that LOCAL day. Same day bucket as buildDays (the day each play
+  // started, in the user's zone), so the scoped counts agree with the day cards.
   const scopeDay = searchMode && selected !== "all" ? selected : null;
 
   // Matching, ranking and grouping, all in memory. `total` is what matched before the display
@@ -1317,7 +1328,7 @@ export function DenHome({
 
     // Scope an entry's plays to the picked day; an entry with none left drops out. The
     // copy keeps `entries` itself untouched — the scope is a view, not a mutation.
-    const scope = scopeDay ? scopeToDay(scopeDay, -new Date().getTimezoneOffset()) : null;
+    const scope = scopeDay ? scopeToDay(scopeDay, runtimeZone()) : null;
 
     if (mode === "songs") {
       let hits: Entry[];

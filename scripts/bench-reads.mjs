@@ -62,7 +62,7 @@ const HIST_ARGS = ["%the%", "%the%", 300];
 
 const DAILY = (join) =>
   `SELECT p.played_at AS playedAt, p.track_id AS trackId, t.duration_ms AS durationMs,
-                 p.skipped AS skipped
+                 p.skipped AS skipped, p.listened_ms AS listenedMs
           FROM plays p ${join} JOIN tracks t ON t.id = p.track_id
           WHERE ${NOT_BACKFILL}
             AND p.played_at >= COALESCE(
@@ -72,7 +72,8 @@ const DAILY = (join) =>
                   :cutoff)
           ORDER BY p.played_at ASC, p.track_id ASC`;
 // readDailyStats(offsetMin = 0, days = 14) → cutoff = the local midnight of the day days + 2 back
-// (finding 70115-1); the fetch reaches back to the last real play before it.
+// (finding 70115-1); the fetch reaches back to the last real play before it. db.ts reads it through
+// lib/play-day.ts since lane 72720 (a zone or an offset); for an offset it is this same instant.
 const dailyArgs = (offsetMin = 0, days = 14) => {
   const edgeOffMs = Math.max(-720, Math.min(840, Math.round(offsetMin) || 0)) * 60_000;
   const edgeDay = new Date(Date.now() - (days + 2) * 86_400_000 + edgeOffMs).toISOString().slice(0, 10);

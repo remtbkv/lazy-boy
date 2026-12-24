@@ -5,6 +5,7 @@
 
 import type { TrackStats } from "@/lib/db";
 import { buildDay, iso, type HistoryPayload } from "@/lib/history-days";
+import { playDay, runtimeZone, type DayZone } from "@/lib/play-day";
 
 /** The days as den-home reads them: one day's grouped rows and per-play rows (undefined for a day with no
  *  plays) and the payload's newest local day. buildDays' MemoryDays is one; lazyDays below is the one Home uses. */
@@ -15,18 +16,18 @@ export type DayLookup = {
 };
 
 /** buildDays' answers, built one day at a time and only when asked (multi-user PLAN §9.2, lazy days): a day is
- *  buildDay's run of that day's plays, kept once built. Same answers as buildDays(hist, offsetMin), so callers of
- *  rowsFromMemory keep theirs. The offset is fixed when the lookup is made, as buildDays fixes it for every day
+ *  buildDay's run of that day's plays, kept once built. Same answers as buildDays(hist, zone), so callers of
+ *  rowsFromMemory keep theirs. The zone is fixed when the lookup is made, as buildDays fixes it for every day
  *  at once. */
 export function lazyDays(
   hist: HistoryPayload,
-  offsetMin: number = -new Date().getTimezoneOffset(),
+  zone: DayZone = runtimeZone(),
 ): DayLookup {
   const built = new Map<string, { rows: TrackStats[]; playRows: TrackStats[] } | null>();
   const day = (d: string) => {
     let hit = built.get(d);
     if (hit === undefined) {
-      const got = buildDay(hist, d, offsetMin);
+      const got = buildDay(hist, d, zone);
       // A day with no plays is absent from buildDays' maps, so den-home falls back to the server's rows.
       hit = got.playRows.length > 0 ? got : null;
       built.set(d, hit);
@@ -38,7 +39,7 @@ export function lazyDays(
   return {
     rows: { get: (d) => day(d)?.rows },
     playRows: { get: (d) => day(d)?.playRows },
-    newest: first ? new Date((first[1] + offsetMin) * 60000).toISOString().slice(0, 10) : null,
+    newest: first ? playDay(first[1], first[4], zone) : null,
   };
 }
 

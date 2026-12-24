@@ -90,12 +90,12 @@ describe("lazyDays answers what buildDays answers (F1)", () => {
 describe("Codex item 14: bounds, a later source in another month, offsets", () => {
   it("local midnight is the first minute of its day (half-open [midnight, next midnight)) at offset 0", () => {
     const lazy = lazyDays(F1_MERGED(), 0);
-    // p3 lands at 2026-11-01T00:00 (minute floor of 00:00:30Z): the first minute of 2026-11-01 and of 2026-11.
-    expect(lazy.playRows.get("2026-11-01")!.map((r) => r.lastPlayed)).toEqual([
-      "2026-11-01T00:12:00.000Z",
-      "2026-11-01T00:00:00.000Z",
-    ]);
+    // A play lands on the day it STARTED (lane 72720, Rem's call 2 A): p3 ends at 2026-11-01T00:00 (minute floor of
+    // 00:00:30Z) after 200 s, so it started at 2026-10-31T23:56:40Z and stays on 2026-10-31; p5 ends at 00:12 after
+    // 600 s and started at 00:02, on 2026-11-01.
+    expect(lazy.playRows.get("2026-11-01")!.map((r) => r.lastPlayed)).toEqual(["2026-11-01T00:12:00.000Z"]);
     expect(lazy.playRows.get("2026-10-31")!.map((r) => r.lastPlayed)).toEqual([
+      "2026-11-01T00:00:00.000Z",
       "2026-10-31T23:53:00.000Z",
       "2026-10-31T23:50:00.000Z",
     ]);
@@ -106,10 +106,12 @@ describe("Codex item 14: bounds, a later source in another month, offsets", () =
   it("plays at local midnight and a minute before it, at -300 and -240", () => {
     for (const off of [-300, -240]) {
       const mid = minuteOf("2026-11-02T00:00:00.000Z") - off; // local midnight starting 2026-11-02
+      // Each lands on the day it started (lane 72720, call 2 A): Late started at midnight exactly (ended 2 min
+      // later after 120 s); Early ended at midnight after 100 s, so it started on 2026-11-01.
       const hist: HistoryPayload = {
         images: [], albums: [], sources: [],
         tracks: [["Late", "X", -1, -1, 0], ["Early", "X", -1, -1, 0]],
-        plays: [[0, mid, -1, 0, 100], [1, mid - 1, -1, 0, 100]],
+        plays: [[0, mid + 2, -1, 0, 120], [1, mid, -1, 0, 100]],
       };
       const lazy = lazyDays(hist, off);
       expect(lazy.playRows.get("2026-11-02")!.map((r) => r.name)).toEqual(["Late"]);
@@ -210,9 +212,11 @@ describe("one day reads the day's plays plus two binary searches (30,000 plays, 
   const base = seeded(N, 71487);
   const OFF = -300;
   const BOUND_PROBES = 2 * Math.ceil(Math.log2(N)); // 30
+  // The plays buildDay reads: those that ended on the day, plus those that ended within the payload's longest run
+  // (120 s here) after it, which may have started on it (lane 72720, call 2 A: a play lands on the day it started).
   const playsOn = (h: HistoryPayload, day: string) => {
     const m0 = Date.parse(`${day}T00:00:00Z`) / 60000 - OFF;
-    return h.plays.filter(([, m]) => m >= m0 && m < m0 + 1440).length;
+    return h.plays.filter(([, m]) => m >= m0 && m * 60 < (m0 + 1440) * 60 + 120).length;
   };
   const DAY = dayAt(base.plays[15000][1], OFF);
   const OTHER = dayAt(base.plays[2000][1], OFF);

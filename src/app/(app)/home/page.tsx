@@ -5,7 +5,8 @@ import { auth } from "@/lib/auth";
 import { readCapture } from "@/lib/capture-read";
 import { forUser, type HomePayload, type UserStore } from "@/lib/db";
 import { requirePageUser } from "@/lib/require-user";
-import { cookieTzOffsetMinutes, tzOffsetMinutes } from "@/lib/tz";
+import { cookieTzOffsetMinutes, tzDayZone } from "@/lib/tz";
+import { todayIn } from "@/lib/play-day";
 import { DenHome } from "./den-home";
 import { HomeNotices } from "./home-notices";
 import { DockLoader } from "./dock-loader";
@@ -47,9 +48,9 @@ type HomeData = Pick<HomePayload, "daily" | "allTime" | "initialDay" | "initialT
  *  load is a single read again. The rebuild is not awaited: this request already has its
  *  answer, and making the first visitor after a deploy wait on a write helps nobody. */
 async function readHomeInline(store: UserStore): Promise<HomeData> {
-  const tz = await tzOffsetMinutes(store);
+  const tz = await tzDayZone(store);
   const [daily, allTime] = await Promise.all([store.getDailyStats(tz, 14), store.getAllTimeStats()]);
-  const todayLocal = new Date(Date.now() + tz * 60_000).toISOString().slice(0, 10);
+  const todayLocal = todayIn(tz);
   // Serial by necessity: which day to open depends on which days have plays.
   const initialDay = daily[0]?.day ?? todayLocal;
   const initialTracks = await store.getPlaysByDay(initialDay, tz);

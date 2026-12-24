@@ -130,8 +130,15 @@ describe("mergeSegments on F1's three bodies", () => {
   it("gives buildEntries and buildDays the same answers as today's single body", () => {
     const merged = mergeSegments(F1_SEGMENTS());
     const single = SINGLE();
-    expect(buildEntries(null, merged)).toEqual(buildEntries(null, single));
-    for (const off of OFFSETS) expect(buildDays(merged, off)).toEqual(buildDays(single, off));
+    // The single body carries no seconds listened, so it files a play by its end; the segments file it by its
+    // start (lane 72720, call 2 A), which moves p3 (ended 00:00:30Z after 200 s) to 2026-10-31 at offset 0. With
+    // the segments' seconds copied onto the single body's plays (the same plays in the same order, case above),
+    // the entries and the days agree.
+    const timed: HistoryPayload = { ...single, plays: single.plays.map((p, i) => [p[0], p[1], p[2], p[3], merged.plays[i][4]]) };
+    expect(buildEntries(null, merged)).toEqual(buildEntries(null, timed));
+    for (const off of OFFSETS) expect(buildDays(merged, off)).toEqual(buildDays(timed, off));
+    expect(buildDays(merged, 0).playRows.get("2026-10-31")!.map((r) => r.lastPlayed)[0]).toBe("2026-11-01T00:00:00.000Z");
+    expect(buildDays(single, 0).playRows.get("2026-11-01")!.map((r) => r.lastPlayed)).toContain("2026-11-01T00:00:00.000Z");
   });
 
   it("keeps a month play before a catalog play of the same minute, and each segment's own order", () => {
@@ -188,12 +195,23 @@ describe("buildDay equals buildDays for every day", () => {
   });
 
   it("puts a play exactly at local midnight on the day it opens, not the day before", () => {
-    // Local midnight of 2026-11-02 at -240 is 04:00Z.
+    // Local midnight of 2026-11-02 at -240 is 04:00Z. A play lands on the day it STARTED (lane 72720, call 2 A):
+    // the 04:00Z play ran 0 s and starts the new day; the 04:02Z play ran 180 s from 03:59Z, so it stays on
+    // 2026-11-01 beside the 03:59Z one.
     const h = mergeSegments(F1_SEGMENTS());
     const midnight = minuteOf("2026-11-02T04:00:00.000Z");
-    h.plays = [...h.plays.slice(0, 1), [2, midnight, -1, 0, 180], [2, midnight - 1, -1, 0, 180], ...h.plays.slice(1)];
+    h.plays = [
+      ...h.plays.slice(0, 1),
+      [2, midnight + 2, -1, 0, 180],
+      [2, midnight, -1, 0, 0],
+      [2, midnight - 1, -1, 0, 180],
+      ...h.plays.slice(1),
+    ];
     expect(buildDay(h, "2026-11-02", -240).playRows.map((r) => r.lastPlayed)).toEqual(["2026-11-02T04:00:00.000Z"]);
-    expect(buildDay(h, "2026-11-01", -240).playRows.map((r) => r.lastPlayed)).toEqual(["2026-11-02T03:59:00.000Z"]);
+    expect(buildDay(h, "2026-11-01", -240).playRows.map((r) => r.lastPlayed)).toEqual([
+      "2026-11-02T04:02:00.000Z",
+      "2026-11-02T03:59:00.000Z",
+    ]);
     expectSame(h, -240, ["2026-11-01", "2026-11-02", "2026-11-03"]);
     // F1's p3 (00:00:30Z) is itself the first minute of 2026-11-01 at offset 0.
     expect(buildDay(SINGLE(), "2026-11-01", 0).playRows.map((r) => r.name)).toEqual(["Song C", "Song A"]);
