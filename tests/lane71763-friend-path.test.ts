@@ -475,10 +475,13 @@ describe("lane 71763: friend one's whole path on converge/final, six users", () 
     story.revokedHome = page;
     expect(page).toEqual({ kind: "redirect", to: "/reconnect" });
     const rc = await run(browsers.F5, async () => (await import("@/app/(auth)/reconnect/page")).default());
-    const rcText = text(renderToStaticMarkup((await import("@/app/(auth)/reconnect/page")).default()));
+    // The page is async since Rem's one-row /reconnect (Dec 23, 2026: it reads the stop time), so
+    // its markup is the run's own value; the four-day note is gone by that ruling.
+    const rcText = text(outcomeText(rc));
     expect(rc.kind).toBe("value");
     expect(rcText).toContain("Spotify needs you to sign in again");
-    expect(rcText).toContain("a friend's data is deleted after four days");
+    expect(rcText).toContain("Lazy Boy stopped recording your listening");
+    expect(rcText).not.toContain("four days");
     spotify.dead.delete("F5");
     expect(await signIn(browsers.F5, "F5")).not.toMatch(/error=/);
     expect((await statusOf(u)).status).toBe("active");

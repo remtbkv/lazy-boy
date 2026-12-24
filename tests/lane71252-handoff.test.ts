@@ -50,7 +50,10 @@ describe("71252 K1: a song first seen paused mid-progress starts at the change, 
     expect(b.verdict).toBe("commit");
   });
 
-  it("the same, B resumed at 165 s and C at 170 s: B current 70 s of 200, a skip on both sides (dated from A's last sample, 80 s, it would commit)", () => {
+  // Since Rem's call 1 A (Dec 23, 2026; lane 72720): B's first look is paused at 10 s, so A ended
+  // somewhere in [80 s, 100 s] and B ran 70-90 s; the bar lies inside that window, so Home shows
+  // the row as pending until the store lists it, where it used to rule the skip from 100 s.
+  it("the same, B resumed at 165 s and C at 170 s: B current 70-90 s of 200 (A ended between its last sample, 80 s, and 100 s), the bar inside: pending", () => {
     const polls: Poll[] = [];
     for (let t = 0; t <= 80; t += 20) polls.push([T + t * S, song("A", t * S)]);
     for (let t = 110; t <= 164; t += 6) polls.push([T + t * S, song("B", 10 * S, false)]);
@@ -58,8 +61,9 @@ describe("71252 K1: a song first seen paused mid-progress starts at the change, 
     polls.push([T + 171 * S, song("C", 1 * S)]);
     expect(isSkip(iso(T + 100 * S), iso(T + 170 * S), 200 * S)).toBe(1);
     const b = replay(polls).find((r) => r.id === "B")!;
+    expect(isSkip(iso(T + 80 * S), iso(T + 170 * S), 200 * S)).toBe(0);
     expect(b.endedAt).toBe(T + 170 * S);
-    expect(b.verdict).toBe("skip");
+    expect(b.verdict).toBe("pending");
   });
 });
 
