@@ -64,8 +64,11 @@ export default async function ReconnectPage() {
   return (
     <main className="flex flex-1 items-center justify-center px-9 py-6 sm:p-6">
       {/* A sign-in starts here, so this browser forgets every user's stored data first, as /login does
-          (lane 71737 F3): the next person through Connect Spotify may not be the one whose grant died. */}
-      <ClearUserStorage />
+          (lane 71737 F3): the next person through Connect Spotify may not be the one whose grant died.
+          Only on a confirmed dead grant: a gate that could not be read (null, or the identity read
+          unavailable) may be a healthy session's, whose stores were wiped (lane 72734, item 4). A
+          browser with no session has nothing here to clear: Log out cleared it, and /login clears. */}
+      {g?.kind !== "unavailable" && g?.deadGrant && <ClearUserStorage />}
       <div className="w-full max-w-sm space-y-4 text-center text-sm">
         <h1 className="text-2xl font-semibold tracking-tight">Spotify needs you to sign in again</h1>
         <p>{reconnectLine(at, tz)}</p>
