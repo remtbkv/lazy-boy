@@ -384,7 +384,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
           ? { kind: "error", retryAfterMs: retryAfterS * 1000 }
           : { kind: "error" };
       }
-      const data = (await res.json()) as { playing: Playing; build?: string; u?: string; minPollMs?: number };
+      const data = (await res.json()) as { playing: Playing; build?: string; u?: string; minPollMs?: number; memoLeftMs?: number };
       const receivedAt = Date.now();
       // The browser's cookie names someone else now (a sign-in in another tab): this answer is
       // theirs, so it is neither shown, cached nor relayed, and the page reloads as theirs.
@@ -413,13 +413,17 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
         }
         // A lone empty answer is asked again before Home finishes the song on it, and a flip back
         // to the song that just ended is ignored (now-playing-poll.ts screenAnswer).
-        const screened = screenAnswer(playingRef.current, data.playing, Date.now(), screenRef.current);
+        // A replayed answer (memoLeftMs) confirms no stop: past the fresh window the server answers
+        // the re-ask from its memo, maybe the very empty answer it re-asks (lane 72729).
+        const replayed = data.memoLeftMs !== undefined;
+        const screened = screenAnswer(playingRef.current, data.playing, Date.now(), screenRef.current, replayed);
         screenRef.current = screened.mem;
         if (screened.action === "hold") {
           freshRef.current = true; // the confirming re-ask must reach Spotify (review 0156 H2)
           // ...and runs under the server's floor: one extra check, or economy and freeze never
-          // confirm a stop (Rem's call Q4 A, 70120-3).
-          return { kind: "skipped", retryInMs: screened.retryInMs, confirm: true };
+          // confirm a stop (Rem's call Q4 A, 70120-3). After a replay, once the memo has lapsed.
+          const retryInMs = replayed ? Math.max(screened.retryInMs, (data.memoLeftMs ?? 0) + 100) : screened.retryInMs;
+          return { kind: "skipped", retryInMs, confirm: true };
         }
         if (screened.action === "ignore") return { kind: "ok", playing: playingRef.current, minPollMs: data.minPollMs };
         const shown = playingRef.current;

@@ -150,24 +150,33 @@ export const FLIP_BACK_MS = 3_000;
 export type ScreenMemory = {
   /** When the first of a run of empty answers came, or null. */
   emptySince: number | null;
+  /** When the run was last held, if after its first answer: a replayed answer's hold (lane 72729).
+   *  EMPTY_STALE_MS runs from here, since a tab that held again kept polling. */
+  heldAt?: number;
   /** The last change applied: the song it left and when. */
   lastChange: { fromId: string; at: number } | null;
 };
 export const NO_SCREEN_MEMORY: ScreenMemory = { emptySince: null, lastChange: null };
 
+/** `replayed`: the answer is the server's memo (route.ts `memoLeftMs`), which may be the very
+ *  sample that started the run, so an empty one starts a run but never confirms it (lane 72729). */
 export function screenAnswer(
   shown: PolledPlaying,
   incoming: PolledPlaying,
   now: number,
   mem: ScreenMemory,
+  replayed = false,
 ): { action: "apply" | "ignore"; mem: ScreenMemory } | { action: "hold"; retryInMs: number; mem: ScreenMemory } {
+  const { heldAt, ...rest } = mem;
   if (!incoming) {
-    if (!shown) return { action: "apply", mem: { ...mem, emptySince: null } };
-    const since = mem.emptySince !== null && now - mem.emptySince <= EMPTY_STALE_MS ? mem.emptySince : now;
-    if (now - since >= EMPTY_CONFIRM_MS) return { action: "apply", mem: { ...mem, emptySince: null } };
-    return { action: "hold", retryInMs: EMPTY_CONFIRM_MS - (now - since) + 100, mem: { ...mem, emptySince: since } };
+    if (!shown) return { action: "apply", mem: { ...rest, emptySince: null } };
+    const last = heldAt ?? mem.emptySince;
+    const since = mem.emptySince !== null && last !== null && now - last <= EMPTY_STALE_MS ? mem.emptySince : now;
+    if (replayed && since !== now) return { action: "hold", retryInMs: EMPTY_CONFIRM_MS + 100, mem: { ...rest, emptySince: since, heldAt: now } };
+    if (now - since >= EMPTY_CONFIRM_MS) return { action: "apply", mem: { ...rest, emptySince: null } };
+    return { action: "hold", retryInMs: EMPTY_CONFIRM_MS - (now - since) + 100, mem: { ...rest, emptySince: since } };
   }
-  const calm = { ...mem, emptySince: null };
+  const calm = { ...rest, emptySince: null };
   const back = mem.lastChange;
   if (
     shown &&

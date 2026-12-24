@@ -22,12 +22,14 @@ const playingClock = (p: unknown): Clock | null => {
     : null;
 };
 
-export function memoizedNowPlaying(uid: Uid, now: number): { playing: unknown } | null {
+/** The memoized answer and `leftMs`, how long until it lapses and the next request reads Spotify. */
+export function memoizedNowPlaying(uid: Uid, now: number): { playing: unknown; leftMs: number } | null {
   const e = memo.get(uid);
   if (!e || now - e.at >= e.ttl) return null;
+  const leftMs = e.ttl - (now - e.at);
   const c = playingClock(e.playing);
-  if (!c) return { playing: e.playing };
-  return { playing: { ...c, progressMs: Math.min(c.durationMs, c.progressMs + (now - e.at)) } };
+  if (!c) return { playing: e.playing, leftMs };
+  return { playing: { ...c, progressMs: Math.min(c.durationMs, c.progressMs + (now - e.at)) }, leftMs };
 }
 
 export function rememberNowPlaying(uid: Uid, now: number, playing: unknown): void {

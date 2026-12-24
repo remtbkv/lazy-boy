@@ -72,7 +72,8 @@ describe("72722 Q4: a stop is confirmed under the floor (70120-3)", () => {
 
   it("the provider marks the empty answer's re-ask, and only it, as the confirming check", () => {
     const src = fs.readFileSync(path.resolve(__dirname, "../src/components/now-playing-context.tsx"), "utf8");
-    expect(src).toMatch(/screened\.action === "hold"\)[\s\S]{0,300}?\{ kind: "skipped", retryInMs: screened\.retryInMs, confirm: true \}/);
+    // Lane 72729: after a replayed answer the re-ask waits for the memo to lapse (retryInMs).
+    expect(src).toMatch(/screened\.action === "hold"\)[\s\S]{0,700}?\{ kind: "skipped", retryInMs, confirm: true \}/);
     expect(src.match(/confirm: true/g)).toHaveLength(1);
   });
 });
