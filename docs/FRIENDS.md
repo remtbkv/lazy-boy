@@ -167,7 +167,9 @@ friend_reads (uid TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)
 every row deleted 7 days after it reached a final status. [Lane 72716: the 7 days run only while
 held songs are delivered; while delivery is paused (§6 step 4) a song stays held past them.]
 [Lane 72730: and they count only time delivery ran (`clock_at`, §6 step 4), so a held row can stay
-longer than 7 days by the length of the pauses it lived through, plus at most a day of grace.] When the pair unlinks, the pair's rows lose
+longer than 7 days by the length of the pauses it lived through, plus at most a day of grace.]
+[Lane 72737: the grace at a resume is now no longer than the pause it follows, so "at most a day"
+holds per resume, and each resume's grace is bounded by its own pause.] When the pair unlinks, the pair's rows lose
 their uri, title and artist at once and leave both pages (`reason = 'unlinked'`); the bare rows (two
 uids, two times) stay until the daily sweep after they are a day old, because the send limits count
 them, so unlinking and linking again does not reset a sender's 10 an hour and 30 a day
@@ -362,6 +364,16 @@ who sent it, when, and what happened.
    during the pause starts its 7 days at the resume; and no held song is left with under
    FRIEND_RESUME_GRACE_MS (a day) to go, so the receiver's step gets a day to deliver it before a
    sweep can expire it. A stamp that was missing has no time: only the day of grace applies.]
+   [Lane 72737 (review of 72730, three fixes to the clock). (1) The paused time starts when delivery
+   stopped: for an on stamp gone stale, its time plus FRIENDS_LINKING_FRESH_MS, since the worker
+   delivers by an on stamp until it is 10 minutes old; counting from the stamp's own time credited
+   those 10 minutes twice. (2) An off write over a stale on stamp moves every held song's clock on by
+   the time since delivery stopped, in the same batch, then writes `off:<now>` as before (so the
+   5-minute off hold still counts from the off ping); before, `off:<now>` dropped the on stamp's time,
+   and the stretch with no pinger counted against the 7 days. (3) The grace is never longer than the
+   pause it follows: a song is left with at least min(a day, the pause) to go, the full day only after
+   a missing stamp. Before, every resume topped each held song up to a day, so gaps in the pings at
+   least once a day kept held songs from ever expiring.]
 
 **Do not disturb** (receiver): on, new sends are refused ("<name> isn't taking songs right now") and
 held songs to them are dropped (`dnd`), which the sender sees as not delivered. Off by default.
