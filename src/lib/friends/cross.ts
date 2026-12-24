@@ -100,8 +100,8 @@ async function ownedPlaylists(store: UserStore): Promise<PickPlaylist[]> {
 
 /** The friend's side of a library compare: the songs of their public owned playlists, each once.
  *  Never their Liked Songs (private on Spotify) or a private or followed playlist, nor a public one
- *  whose stored songs predate the list's snapshot (lane 72730). One statement checks the playlists and
- *  reads their songs (lane 72751). */
+ *  whose stored songs predate the list's snapshot (lane 72730). Every statement that reads their songs
+ *  checks the playlists too (lane 72751; in pages since lane 72764). */
 async function publicLibrary(store: UserStore): Promise<Track[]> {
   const seen = new Map<string, Track>();
   for (const t of await store.getFriendVisibleTracks()) if (!seen.has(t.id)) seen.set(t.id, t);

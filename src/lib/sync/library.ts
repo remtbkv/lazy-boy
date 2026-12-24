@@ -2,7 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { DeadlineError, SpotifyError, spotifyClient } from "@/lib/spotify";
 import type { Playlist, Track } from "@/lib/spotify/types";
-import { type StoredPlaylist, type UserStore } from "@/lib/db";
+import { readBeforeList, UNVOUCHED, type StoredPlaylist, type UserStore } from "@/lib/db";
 import { likedFillRead, likedFillStep, likedHead, newLikedFill, type LikedFill, type LikedRow } from "@/lib/liked-diff";
 
 type Spotify = ReturnType<typeof spotifyClient>;
@@ -21,6 +21,9 @@ const READ_PAST_DEADLINE_MS = 30_000;
 // The snapshot re-read after a public playlist's tracks shares that stop, and is not begun with less
 // than this left before it: cut short it confirms nothing (lane 72748).
 const CONFIRM_MIN_MS = 2_000;
+// While stored tracks wait to be vouched for (below), the track reads stop this much sooner, so a cut
+// one leaves time to ask for the snapshot (lane 72764).
+const VOUCH_RESERVE_MS = 5_000;
 
 // Build/refresh the persistent library index the clean reads from: the playlist list,
 // each OWNED playlist's tracks (only re-fetched when its snapshot_id changed), and
@@ -99,6 +102,20 @@ export async function syncLibrary(
   // Track whether anything in the library actually changed this run, so the expensive
   // derived-index rebuilds below only fire when needed (not every hourly steady-state sync).
   const snapshots = await store.getPlaylistSnapshots();
+  // Lane 72764: tracks a visit stored at the listed snapshot too close to a list read for that list to
+  // vouch for them (storePlaylists marks them UNVOUCHED). This list does when they were read before it;
+  // the rest wait, by the stamp they carry, for the re-read below or the pass after it.
+  const waiting = new Map<string, { snapshot: string; stamp: string }>();
+  for (const { id, snapshot } of owned) {
+    if (!snapshot || snapshots.get(id) !== UNVOUCHED + snapshot) continue;
+    const stamp = await store.getUnvouchedStamp(id, snapshot);
+    if (!stamp) continue;
+    if (readBeforeList(stamp, listedAt) && (await held()) && (await store.vouchPlaylistTracks(id, snapshot, stamp))) {
+      snapshots.set(id, snapshot);
+    } else waiting.set(id, { snapshot, stamp });
+  }
+  const stop = opts.deadline === undefined ? undefined : opts.deadline + READ_PAST_DEADLINE_MS;
+  const readDeadline = stop === undefined || waiting.size === 0 ? stop : stop - VOUCH_RESERVE_MS;
   let changed = false;
   let cut = false;
   // A song's duration landed in a playlist writer below. The writer leaves the totals and Home
@@ -120,7 +137,6 @@ export async function syncLibrary(
         // must not end every scan there: it keeps its stored rows and snapshot, so the next scan
         // tries it again, and the rest of the library, Liked and the stamp still land (lane 71805,
         // audit 71804 F2). A 429 or a 401 still stops the scan, as does anything not Spotify's answer.
-        const readDeadline = opts.deadline === undefined ? undefined : opts.deadline + READ_PAST_DEADLINE_MS;
         let tracks: Track[];
         try {
           // Begun before the rescan's deadline, the read may page on 30 s past it, by 50 s into a tick
@@ -162,11 +178,31 @@ export async function syncLibrary(
           break;
         }
         if (await store.storePlaylistTracks(p.id, tracks, p.snapshot, { deferRefresh: true, confirmed })) arrived = true;
+        waiting.delete(p.id);
         changed = true;
         if (paceMs) await sleep(paceMs);
       }
       processed += p.trackCount;
       onProgress?.(processed, total);
+    }
+
+    // Lane 72764: a waiting playlist whose re-read failed or was cut. If Spotify still reports the
+    // snapshot, the stored tracks are that version (vouchPlaylistTracks), and one call says so. Failing
+    // that too, the playlist stays hidden until the next scan, whose list vouches for it (above).
+    for (const [id, w] of waiting) {
+      if (stop !== undefined && Date.now() + CONFIRM_MIN_MS > stop) break;
+      let same = false;
+      try {
+        same = (await sp.playlistSnapshot(id, { deadline: stop })) === w.snapshot;
+      } catch (e) {
+        if (e instanceof SpotifyError && (e.status === 429 || e.status === 401)) throw e;
+      }
+      if (!same) continue;
+      if (!(await held())) {
+        cut = true;
+        break;
+      }
+      await store.vouchPlaylistTracks(id, w.snapshot, w.stamp);
     }
 
     // Liked Songs: skip the read when the cheap probe matches, unless the last full check is
