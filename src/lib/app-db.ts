@@ -868,7 +868,7 @@ const GLOBAL_KEYS = [
   /^daily_failed$/, // the last daily run's failed chores, comma-separated, empty when none (71806-F4)
   /^lock:daily$/,
   /^worker_at$/, // the Zenbook tick worker's last claim that answered; the route's standby reads it (sync/handoff.ts)
-  /^friends_linking$/, // FRIENDS_LINKING as Vercel's route last saw it, `on:<ms>` or `off:<ms>`; the worker's claim and the friend sweep read it (stampFriendsLinking)
+  /^friends_linking$/, // FRIENDS_LINKING as Vercel's route last saw it, `on:<ms>` or `off:<ms>` (`off:<ms>:<ms delivery stopped>` over a stale on); the worker's claim and the friend sweep read it (stampFriendsLinking)
   /^budget_mode$/, // the app-wide budget mode the daily chores record (src/lib/budget/, CAPACITY §6)
   /^sentinel:v[0-9]+$/, // one encrypted sentinel per TOKEN_KEYS key (§5.3)
   /^token_copy:[a-z2-7]{12}$/, // the runtime's copy of a plaintext token row ran (§11.4 step 3)
@@ -1098,6 +1098,10 @@ const STAMP = "(SELECT value FROM app_meta WHERE key = 'friends_linking')";
 // unreadable stamp, which has no time.
 const stoppedAt = (v: string) =>
   `(CASE WHEN ${v} GLOB 'on:[0-9]*' THEN min(${stampAt(v)} + ${FRIENDS_LINKING_FRESH_MS}, :now) WHEN ${v} GLOB 'off:[0-9]*' THEN min(${stampAt(v)}, :now) END)`;
+// When the pause the stamp `v` is in began (lane 72748): an off stamp written over a stale on one carries
+// it as a second time, `off:<ms>:<stopped>`; any other stamp's pause began when delivery stopped.
+const pauseBegan = (v: string) =>
+  `(CASE WHEN ${v} GLOB 'off:[0-9]*:[0-9]*' THEN min(CAST(substr(${v}, 5 + instr(substr(${v}, 5), ':')) AS INTEGER), :now) ELSE ${stoppedAt(v)} END)`;
 
 /** Vercel's route records FRIENDS_LINKING for the Zenbook worker, which reads it in its claim
  *  (docs/FRIENDS.md §10): on, `on:<now>`, rewritten only when the stored stamp is not on or is over
@@ -1117,13 +1121,18 @@ const stoppedAt = (v: string) =>
  *  `off:<now>` replaces the stamp's time; before, that time was lost and the dead-pinger stretch
  *  counted against the 7 days. And the grace is never longer than the pause it follows (the full
  *  grace only after a missing stamp), so frequent short gaps give back only their own length; before,
- *  each resume topped every held song up to a day, and a gap at least daily kept them held forever. */
-export async function stampFriendsLinking(on: boolean, now: number): Promise<void> {
+ *  each resume topped every held song up to a day, and a gap at least daily kept them held forever.
+ *  Lane 72748: that pause is the whole of it: an off write over a stale on stamp writes
+ *  `off:<now>:<when delivery stopped>`, and the resume's grace counts from the second time (every other
+ *  reader takes the first, as from `off:<ms>`); before, it counted from the off write alone. And under
+ *  SIGNUPS=owner, which stops delivery as the switch does, an on ping stamps off. */
+export async function stampFriendsLinking(linking: boolean, now: number): Promise<void> {
+  const on = linking && signupsMode() === "invite";
   const writesOn = `(${STAMP} IS NULL OR ((${STAMP} NOT GLOB 'on:[0-9]*' OR ${stampAt(STAMP)} < :refresh)
                     AND NOT COALESCE(${STAMP} GLOB 'off:[0-9]*' AND ${stampAt(STAMP)} > :hold, 0)))`;
   const clock = "COALESCE(clock_at, created_at)";
   const pausedFrom = `COALESCE(${stoppedAt(STAMP)}, :now)`;
-  const grace = `min(:grace, :now - COALESCE(${stoppedAt(STAMP)}, :now - :grace))`;
+  const grace = `min(:grace, :now - COALESCE(${pauseBegan(STAMP)}, :now - :grace))`;
   await onTickClient<unknown>((c) =>
     on
       ? c.batch(
@@ -1153,8 +1162,11 @@ export async function stampFriendsLinking(on: boolean, now: number): Promise<voi
             },
             {
               sql: `INSERT INTO app_meta (key, value) VALUES ('friends_linking', :v)
-                    ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE app_meta.value NOT GLOB 'off:[0-9]*'`,
-              args: { v: `off:${now}` },
+                    ON CONFLICT(key) DO UPDATE SET value = CASE
+                      WHEN app_meta.value GLOB 'on:[0-9]*' AND NOT ${stampLive("app_meta.value")}
+                      THEN excluded.value || ':' || ${stoppedAt("app_meta.value")} ELSE excluded.value END
+                    WHERE app_meta.value NOT GLOB 'off:[0-9]*'`,
+              args: { v: `off:${now}`, now },
             },
           ],
           "write",
