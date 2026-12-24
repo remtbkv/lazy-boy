@@ -60,6 +60,6 @@ describe("call 8: Clean names the age of the scan it checked against", () => {
     const actions = readFileSync(path.join(process.cwd(), "src/app/(app)/actions.ts"), "utf8");
     expect(actions.match(/scannedAt: result\.scannedAt/g)?.length).toBe(2);
     const dock = readFileSync(path.join(process.cwd(), "src/app/(app)/home/dock.tsx"), "utf8");
-    expect(dock.match(/\$\{scanNote\(r\.scannedAt\)\}/g)?.length).toBe(2);
+    expect(dock.match(/\bscanNote\(r\.scannedAt\)/g)?.length).toBe(2);
   });
 });

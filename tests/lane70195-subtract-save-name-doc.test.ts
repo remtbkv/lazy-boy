@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { compare } from "@/lib/copy/compare";
 
 const root = path.resolve(__dirname, "..");
 const read = (p: string) => readFileSync(path.join(root, p), "utf8");
@@ -18,12 +19,13 @@ function featureSection(n: number): string {
   return flat(raw.slice(start, end < 0 ? undefined : end));
 }
 
-/** saveDiff's name template in dock.tsx: [separator, join, clamp], or null when it is not there. */
+/** saveDiff's name in dock.tsx, its separator from the copy line it fills: [separator, join, clamp], or null when it is not there. */
 function saveDiffName(): [string, string, number] | null {
   const m = read("src/app/(app)/home/dock.tsx").match(
-    /const name = `\$\{nameOf\(picked\[0\]\)\} (\S+) \$\{others\.map\(nameOf\)\.join\("([^"]*)"\)\}`\.slice\(0, (\d+)\);/,
+    /const name = compare\("CP9", \{ base: nameOf\(picked\[0\]\), others: others\.map\(nameOf\)\.join\("([^"]*)"\) \}\)\.slice\(0, (\d+)\);/,
   );
-  return m ? [m[1], m[2], Number(m[3])] : null;
+  const sep = compare.entries.CP9.match(/^\{base\} (\S+) \{others\}$/);
+  return m && sep ? [sep[1], m[1], Number(m[2])] : null;
 }
 
 describe("lane 70195 controls", () => {

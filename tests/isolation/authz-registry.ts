@@ -972,7 +972,7 @@ export const ENTRIES: Entry[] = [
     reaches: false,
     file: "src/app/(app)/admin/requests/actions.ts",
     kind: "action",
-    gate: "if (!gate.admin) return { ok: false, error: \"Not found\" };",
+    gate: "if (!gate.admin) return { ok: false, error: admin(\"AD12\") };",
     does: "Rem's Approve, Added or Decline on one join request (admin-requests.ts); Added provisions the friend's database as the approval does",
     cells: userCells("the session gate refuses → { ok: false } before anything is read", {
       friendA: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
@@ -989,7 +989,7 @@ export const ENTRIES: Entry[] = [
     reaches: false,
     file: "src/app/(app)/admin/requests/actions.ts",
     kind: "action",
-    gate: "if (!gate.admin) return { ok: false, error: \"Not found\" };",
+    gate: "if (!gate.admin) return { ok: false, error: admin(\"AD12\") };",
     does: "a join link for one approved, unclaimed request (admin-requests.ts mintJoinLink): its hash replaces the request's join_hash; answers the link's path",
     cells: userCells("the session gate refuses → { ok: false } before anything is read", {
       friendA: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },

@@ -15,6 +15,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { shell } from "@/lib/copy/shell";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth", () => ({}));
@@ -94,8 +95,9 @@ describe("71779 C2: every song menu links the song on Spotify", () => {
   it("Home's play-only menu (day and search rows)", () => menu({ withPlay: true, playOnly: true, playFrom: [{ id: "p1", name: "Mix" }] }));
   it("a like says Added to Liked Songs, Spotify's words", () => {
     const src = readFileSync(path.resolve(__dirname, "../src/components/track-context-menu.tsx"), "utf8");
-    expect(src).toContain('"Added to Liked Songs"');
-    expect(src).not.toContain("Saved to Liked Songs");
+    expect(src).toContain('saveToLikedAction(track.id), shell("SH34")');
+    expect(shell.entries.SH34).toBe("Added to Liked Songs");
+    expect(src + JSON.stringify(shell.entries)).not.toContain("Saved to Liked Songs");
   });
 });
 

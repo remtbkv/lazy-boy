@@ -174,6 +174,18 @@ function beforeGate(calls: ts.CallExpression[], gate: ts.CallExpression, sf: ts.
     .map((c) => callee(c, sf));
 }
 
+/** The names a file imports from src/lib/copy: each looks a line of text up by its label and reads
+ *  nothing else, so a refusal may name its text before the gate (lane 72762). */
+function copyNames(sf: ts.SourceFile): Set<string> {
+  const out = new Set<string>();
+  for (const s of sf.statements) {
+    if (!ts.isImportDeclaration(s) || !(s.moduleSpecifier as ts.StringLiteral).text.startsWith("@/lib/copy/")) continue;
+    const named = s.importClause?.namedBindings;
+    if (named && ts.isNamedImports(named)) for (const e of named.elements) out.add(e.name.text);
+  }
+  return out;
+}
+
 /** For each gated entry: the calls that run before its gate, or "NO GATE". */
 function gateOrder(): Record<string, string[] | "NO GATE"> {
   const out: Record<string, string[] | "NO GATE"> = {};
@@ -191,7 +203,8 @@ function gateOrder(): Record<string, string[] | "NO GATE"> {
         out[id] = "NO GATE";
         continue;
       }
-      out[id] = beforeGate(calls, gate, sf);
+      const copy = copyNames(sf);
+      out[id] = beforeGate(calls, gate, sf).filter((c) => !copy.has(c));
     }
   }
   return out;
