@@ -5,6 +5,7 @@ import { afterResponse } from "@/lib/after-response";
 import { requireActionUser, RetryableAuthError } from "@/lib/require-user";
 import { forUser, ledgerAdd, type DayStats, type StoredPlaylist, type TrackStats, type UserStore } from "@/lib/db";
 import { DAILY_STATS_DAYS } from "@/lib/history-days";
+import { REFRESH_STRIP_DAYS } from "@/lib/day-strip";
 import { DELTA_ROWS } from "@/lib/history-patch";
 import type { HistoryManifest } from "@/lib/history-segments";
 import { tzOffsetMinutes } from "@/lib/tz";
@@ -114,8 +115,6 @@ export type HistoryRefresh = {
 // browser, so the read stays bounded; a gap past it is answered by refetching the payload.
 const HISTORY_DELTA_MAX = 1000;
 const minuteOf = (r: TrackStats) => Math.floor(Date.parse(r.lastPlayed) / 60000);
-/** The refresh's strip: the first paint's 14 days (db.ts HOME_DAILY_DAYS). */
-const REFRESH_STRIP_DAYS = 14;
 
 const NO_REFRESH: HistoryRefresh = {
   ok: false,

@@ -29,7 +29,7 @@ import {
 } from "@/lib/home-recovery";
 import { SearchPair, SegmentHistory } from "@/lib/search-pair";
 import type { HistoryManifest } from "@/lib/history-segments";
-import { keepOlderCards } from "@/lib/day-strip";
+import { keepOlderCards, refreshWindowStart } from "@/lib/day-strip";
 import { toast } from "@/lib/toast";
 import { addPlay, bumpToday, reconcilePlays, songPlays, type Provisional } from "@/lib/optimistic-play";
 import { recordAppEvent } from "@/lib/metrics-client";
@@ -1042,8 +1042,10 @@ export function DenHome({
       // The answer is a calendar window, so on a history with days off it holds fewer cards
       // than "Show more days" / "See all" put up: keep the held cards older than its oldest
       // (frozen days, no store read; finding 7919-1). `cur`, not `daily`, so an extend that
-      // landed while this refresh was in flight keeps its cards too.
-      setDaily((cur) => keepOlderCards(strip, cur));
+      // landed while this refresh was in flight keeps its cards too. An empty answer keeps the
+      // held cards older than its window (finding 70155-12).
+      const windowStart = refreshWindowStart(new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10));
+      setDaily((cur) => keepOlderCards(strip, cur, windowStart));
       setAllTime(r.allTime);
       // The strip moved; the newest day's rows in `cache` moved with it only when this answer carried them.
       latestRowsBehind.current = !(r.tracks && r.day && r.day === r.daily[0]?.day);

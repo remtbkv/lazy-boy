@@ -12,6 +12,6 @@ import { describe, expect, it } from "vitest";
 describe("70804: the refresh merges into the strip the setter holds", () => {
   it("keepOlderCards takes the setter's `cur` as the held strip", () => {
     const src = fs.readFileSync(path.resolve(__dirname, "..", "src/app/(app)/home/den-home.tsx"), "utf8");
-    expect(src).toMatch(/setDaily\(\(cur\) => keepOlderCards\(strip, cur\)\)/);
+    expect(src).toMatch(/setDaily\(\(cur\) => keepOlderCards\(strip, cur[,)]/);
   });
 });
