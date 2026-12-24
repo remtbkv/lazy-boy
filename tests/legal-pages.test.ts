@@ -88,8 +88,22 @@ describe("/privacy and /terms", () => {
 
     const terms = renderToStaticMarkup(createElement(Layout, null, createElement(Terms)));
     expect(terms).toContain("Terms of Use");
-    expect(terms).toContain("third-party beneficiary");
-    expect(terms).toContain("non-infringement");
+    // Developer Terms §V item 11's five minimum terms, in Rem's one paragraph (Dec 23, 2026), and
+    // Spotify's own terms linked after it.
+    const t = terms.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
+    for (const s of [
+      // 1. no warranties on Spotify's behalf; implied warranties disclaimed
+      "makes no warranties on Spotify's behalf, and disclaims all implied warranties about Spotify's platform, service and content.",
+      // 4. the developer alone responsible; Spotify not liable
+      "Lazy Boy alone is responsible for it, and Spotify has no liability for it.",
+      // 2 and 3. no modifying or derivative works; no decompiling or reverse-engineering, as far as the law allows
+      "You may not modify, make derivative works of, decompile or reverse-engineer Spotify's platform, service or content, as far as the law allows.",
+      // 5. Spotify a third-party beneficiary, entitled to enforce
+      "Spotify is a third-party beneficiary of these terms and may enforce them.",
+    ]) {
+      expect(t, s).toContain(s);
+    }
+    expect(terms).toContain('<a href="https://www.spotify.com/legal/end-user-agreement/">Spotify&#x27;s terms</a>');
     expect(authMock).not.toHaveBeenCalled();
   });
 });

@@ -5,7 +5,7 @@ import { TERMS_DATE } from "@/lib/terms";
 export const metadata: Metadata = { title: "Terms of Use · Lazy Boy" };
 
 // The end-user agreement Spotify's Developer Terms (Section V) require: the "Spotify" section
-// restates its minimum terms, in its own words where they are legal terms of art.
+// restates its minimum terms in one short paragraph (Rem's text, Dec 23, 2026) and links Spotify's own.
 export default function TermsPage() {
   return (
     <>
@@ -40,32 +40,19 @@ export default function TermsPage() {
       </ul>
 
       <h2>Spotify</h2>
-      <ul>
-        <li>
-          Lazy Boy is not made, endorsed or supported by Spotify. Lazy Boy makes no warranties or
-          representations on Spotify&apos;s behalf, and disclaims all implied warranties with
-          respect to the Spotify Platform, the Spotify Service and Spotify Content, including the
-          implied warranties of merchantability, fitness for a particular purpose and
-          non-infringement.
-        </li>
-        <li>
-          You may not modify or create derivative works based on the Spotify Platform, the Spotify
-          Service or Spotify Content.
-        </li>
-        <li>
-          You may not decompile, reverse-engineer, disassemble or otherwise reduce the Spotify
-          Platform, the Spotify Service or Spotify Content to source code or other
-          human-perceivable form, to the full extent allowed by law.
-        </li>
-        <li>
-          Rem is responsible for Lazy Boy. Spotify and other third parties have no liability to
-          you for it.
-        </li>
-        <li>
-          Spotify is a third-party beneficiary of these terms and of the Privacy Policy, and is
-          entitled to enforce these terms directly.
-        </li>
-      </ul>
+      {/* One short paragraph in small text (Rem, Dec 23, 2026: "you can shorten it down to a few lines
+          ... Or just make it really small"), still the five minimum terms of Spotify's Developer Terms
+          Section V item 11: no warranties on Spotify's behalf and implied ones disclaimed; no modifying
+          or derivative works; no decompiling or reverse-engineering, as far as the law allows; Lazy Boy
+          alone responsible and Spotify not liable; Spotify a third-party beneficiary that may enforce. */}
+      <p className="text-xs">
+        Lazy Boy is not made or endorsed by Spotify, makes no warranties on Spotify&apos;s behalf, and
+        disclaims all implied warranties about Spotify&apos;s platform, service and content. Lazy Boy alone
+        is responsible for it, and Spotify has no liability for it. You may not modify, make derivative
+        works of, decompile or reverse-engineer Spotify&apos;s platform, service or content, as far as the
+        law allows. Spotify is a third-party beneficiary of these terms and may enforce them.{" "}
+        <a href="https://www.spotify.com/legal/end-user-agreement/">Spotify&apos;s terms</a>
+      </p>
 
       <h2>Leaving</h2>
       <p>
