@@ -1,14 +1,15 @@
 // Fixture F1's P3 bodies (lane 71479's PLAN_LANES.md, "Fixture F1", the segment table and today's single
 // body), copied byte for byte. Created by lane 71484 for the client's segment modules; lane 71485's builder
 // answers against the same bodies. The bodies here leave out `v`, `u`, `seg` and `n`, as the table does;
-// f1Segment adds them.
+// f1Segment adds them. Lane 72745 (shape s2): the fourth slot counts from the start to the end's minute, so p3, which
+// ended at 00:00:30 after 200 s, carries 170.
 
 /** Each segment's body without `v`, `u`, `seg`, `n` (239, 216 and 121 bytes). */
 export const F1_SEGMENT_BODIES = {
   "2026-10":
     '{"images":["https://i.scdn.co/image/b","https://i.scdn.co/image/a"],"albums":["Album Y","Album X"],"sources":[],"tracks":[["Song B","Artist 2",0,0,180000],["Song A","Artist 1",1,1,200000]],"plays":[[0,29891513,-1,180],[1,29891510,-1,200]]}',
   "2026-11":
-    '{"images":["https://i.scdn.co/image/a"],"albums":["Album X"],"sources":[],"tracks":[["Song A","Artist 1",0,0,200000],["Song C","Artist 1",0,0,0]],"plays":[[0,29912280,-1,200],[1,29891532,-1,600],[0,29891520,-1,200]]}',
+    '{"images":["https://i.scdn.co/image/a"],"albums":["Album X"],"sources":[],"tracks":[["Song A","Artist 1",0,0,200000],["Song C","Artist 1",0,0,0]],"plays":[[0,29912280,-1,200],[1,29891532,-1,600],[0,29891520,-1,170]]}',
   catalog:
     '{"images":[],"albums":[],"sources":["backfill"],"tracks":[["Song K","Artist 3",-1,-1,240000]],"plays":[[0,29668320,0,0]]}',
 } as const;

@@ -291,7 +291,7 @@ export function scopeToDay(day: string, zone: DayZone): (e: Entry) => Entry | nu
 //     play (db.ts localDay, now gone), and this used the same offset so the two agreed with EACH
 //     OTHER across a DST change; per-instant local time was the more "correct" bucket and would
 //     have put a handful of plays on a different day than the strip counted them under. Both now
-//     take it, and the start: the end minute minus the seconds listened (the segments' fifth slot).
+//     take it, and the start: the end minute minus the seconds back to it (the segments' fifth slot).
 //   • the ROW SHAPE and the initial ORDER: plays DESC then lastPlayed DESC, the order
 //     getPlaysByDay returns, so the list's default sort lands on the same sequence whichever
 //     path produced it.
@@ -1181,7 +1181,7 @@ export function DenHome({
       if (ruled !== "commit" && ruled !== "pending") return verdict(ruled);
       // A play is filed under the local day it started on (lib/play-day.ts, call 2 A): one that
       // started before midnight belongs to yesterday's card, which the sync's refresh brings. The
-      // start is the store's (its end minute less the run it measures), not the instant this tab
+      // start is the store's (its end less the run it measures), not the instant this tab
       // dated: an idle tab's start from last night would drop the morning's first song (review of
       // lane 72720, item 1).
       if (finishedPlayDay(p.startAt, endedAt, p.durationMs, runtimeZone()) !== localToday) return verdict("no-today");

@@ -369,7 +369,7 @@ describe("GET /api/search/h/<segment> (Codex item 10's answers)", () => {
   it("?v= one version behind, another epoch, or none: the current body with X-Segment-Version", async () => {
     await f1();
     const { epoch, v } = await versionOf("2026-11");
-    for (const q of [`?v=${epoch}.${v - 1}&s=s1`, `?v=otherepoch01.${v}&s=s1`, `?s=s1`]) {
+    for (const q of [`?v=${epoch}.${v - 1}&s=s2`, `?v=otherepoch01.${v}&s=s2`, `?s=s2`]) {
       const res = await route("2026-11", q);
       expect(res.status, q).toBe(200);
       expect(res.headers.get("x-segment-version"), q).toBe(`${epoch}.${v}`);
@@ -383,17 +383,17 @@ describe("GET /api/search/h/<segment> (Codex item 10's answers)", () => {
   it("a bad segment or a malformed query: 400; another shape: 409 naming the server's; a segment with no row: 404", async () => {
     await f1();
     for (const seg of ["2026-13", "2026-1", "abc", "2026-11x", "CATALOG", "..", ""]) {
-      const res = await route(seg, "?s=s1");
+      const res = await route(seg, "?s=s2");
       expect(res.status, seg).toBe(400);
       expect(res.headers.get("cache-control"), seg).toBe("private, no-store");
     }
     expect((await route("2026-11", "")).status).toBe(400);
-    expect((await route("2026-11", "?v=nodot&s=s1")).status).toBe(400);
-    expect((await route("2026-11", "?v=a.b&s=s1")).status).toBe(400);
+    expect((await route("2026-11", "?v=nodot&s=s2")).status).toBe(400);
+    expect((await route("2026-11", "?v=a.b&s=s2")).status).toBe(400);
     const other = await route("2026-11", "?s=s0");
     expect(other.status).toBe(409);
     expect(other.headers.get("x-segment-shape")).toBe(HISTORY_SEGMENT_SHAPE);
-    const missing = await route("2025-01", "?s=s1");
+    const missing = await route("2025-01", "?s=s2");
     expect(missing.status).toBe(404);
     expect(missing.headers.get("cache-control")).toBe("private, no-store");
   });
@@ -402,7 +402,7 @@ describe("GET /api/search/h/<segment> (Codex item 10's answers)", () => {
     await f1();
     __cache.clear();
     await sql(`UPDATE meta SET value = '{"v":"x","n":5}' WHERE key = 'seg_seq:2026-11'`);
-    const res = await route("2026-11", "?s=s1");
+    const res = await route("2026-11", "?s=s2");
     expect(res.status).toBe(503);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(__cache.keys().filter((k) => k.includes("u,history-segment,"))).toEqual([]);
@@ -412,7 +412,7 @@ describe("GET /api/search/h/<segment> (Codex item 10's answers)", () => {
     gate.refuse = true;
     recording = [];
     try {
-      const res = await route("2026-11", "?s=s1");
+      const res = await route("2026-11", "?s=s2");
       expect(res.status).toBe(401);
       expect(recording).toEqual([]);
     } finally {
