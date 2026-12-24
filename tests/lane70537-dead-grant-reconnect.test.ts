@@ -8,7 +8,6 @@
 //
 // Real chain: session-gate.ts, require-user.ts, the /reconnect page. Stubbed: auth() (the
 // session), redirect, and the login action the page's form posts to.
-import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -83,24 +82,18 @@ describe("requirePageUser: a dead grant goes to /reconnect, any other refusal to
 });
 
 describe("/reconnect says what happened and what to do, then offers the sign-in", () => {
-  it("renders signed out, reads no session, and every sentence is the reviewed text", async () => {
+  // Lane 72724 (Rem, Dec 23): one row, Connect Spotify, and no note about removing Lazy Boy at Spotify.
+  // The dated row is lane72724-reconnect-line.test.ts's; with no session there is no time to name.
+  it("renders signed out, and every sentence is the reviewed text", async () => {
     const { default: Reconnect } = await import("@/app/(auth)/reconnect/page");
-    const html = renderToStaticMarkup(createElement(Reconnect));
-    expect(state.authCalls).toBe(0);
+    const html = renderToStaticMarkup(await Reconnect());
+    expect(state.authCalls).toBe(1);
     expect(html).toContain("<h1");
-    // Production's reviewed text (lane 71710 converge; main's own wording differed).
     expect(html).toContain("Spotify needs you to sign in again");
-    expect(html).toContain(
-      "Spotify stopped accepting Lazy Boy&#x27;s sign-in for your account, so Lazy Boy has stopped recording your",
-    );
-    expect(html).toContain("Your history so far is kept.");
-    expect(html).toContain("Sign in again to pick up where you left off.");
-    expect(html).toContain(
-      "Songs you played in the meantime come back only as far as Spotify&#x27;s recently played list reaches: your last 50.",
-    );
+    expect(html).toContain("Lazy Boy stopped recording your listening. History up until then is still retained.");
+    expect(html).not.toContain("your last 50");
     // the sign-in: a form posting to the login action, with one submit button
-    expect(html).toMatch(/<form[^>]*>[\s\S]*<button[^>]*type="submit"[^>]*>Sign in again<\/button>[\s\S]*<\/form>/);
-    // production deletes a friend who removed the app at Spotify on day 4 (decision 21), and the page says so
-    expect(html).toContain("a friend&#x27;s data is deleted after four days.");
+    expect(html).toMatch(/<form[^>]*>[\s\S]*<button[^>]*type="submit"[^>]*>Connect Spotify<\/button>[\s\S]*<\/form>/);
+    expect(html).not.toContain("four days");
   });
 });

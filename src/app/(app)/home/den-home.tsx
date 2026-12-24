@@ -1714,7 +1714,11 @@ export function DenHome({
                         redundant. The Song column holds title + artist, so it offers both.
                         Widths: Song takes whatever the others leave, so a wider screen goes to
                         the titles; on the 24" column (den.css, 72rem) Album and From get 1rem
-                        each of its extra 8rem (Rem, Dec 22). */}
+                        each of its extra 8rem (Rem, Dec 22). From a 13" laptop up (xl) Song gives
+                        4rem more, so Album starts 4rem further left at every width: Length, Plays
+                        and Played keep their text widths with 0.5rem more space each (pr-6 to
+                        pr-8), and From takes the other 2.5rem for long playlist names (Rem, Dec 23:
+                        "the title thing has way too much spacing"). Phones are unchanged. */}
                     <tr className="border-b border-border/60 text-left text-[11px] sm:text-[0.6875rem] whitespace-nowrap uppercase tracking-wide text-muted-foreground/70">
                       <th className="py-2 pr-4 font-medium">
                         <SortHead k="title" label="Song" sort={sort} dir={dir} onSort={sortBy} />
@@ -1724,13 +1728,13 @@ export function DenHome({
                       <th className="hidden w-56 py-2 pr-4 font-medium md:table-cell min-[118.75rem]:w-60">
                         <SortHead k="album" label="Album" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
-                      <th className="hidden w-16 py-2 pr-6 text-right font-medium sm:table-cell">
+                      <th className="hidden w-16 py-2 pr-6 text-right font-medium sm:table-cell xl:w-[4.5rem] xl:pr-8">
                         <SortHead k="length" label="Length" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
-                      <th className="w-14 py-2 pr-6 text-right font-medium">
+                      <th className="w-14 py-2 pr-6 text-right font-medium xl:w-16 xl:pr-8">
                         <SortHead k="plays" label="Plays" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
-                      <th className="hidden w-24 py-2 pr-6 text-right font-medium sm:table-cell">
+                      <th className="hidden w-24 py-2 pr-6 text-right font-medium sm:table-cell xl:w-[6.5rem] xl:pr-8">
                         <SortHead
                           k="recent"
                           label={selected === "all" ? "Last played" : "Played"}
@@ -1739,7 +1743,7 @@ export function DenHome({
                           onSort={sortBy}
                         />
                       </th>
-                      <th className="hidden w-20 py-2 text-right font-medium lg:table-cell min-[118.75rem]:w-24">
+                      <th className="hidden w-20 py-2 text-right font-medium lg:table-cell xl:w-[7.5rem] min-[118.75rem]:w-[8.5rem]">
                         <SortHead k="source" label="From" sort={sort} dir={dir} onSort={sortBy} />
                       </th>
                     </tr>
@@ -1807,7 +1811,7 @@ export function DenHome({
                           <td className="hidden truncate py-2 pr-4 text-muted-foreground md:table-cell">
                             {t.album ?? "—"}
                           </td>
-                          <td className="hidden py-2 pr-6 text-right tabular-nums text-muted-foreground sm:table-cell">
+                          <td className="hidden py-2 pr-6 text-right tabular-nums text-muted-foreground sm:table-cell xl:pr-8">
                             {formatDuration(t.durationMs)}
                           </td>
                           {/* Explicit width on the phone: table-fixed takes its column
@@ -1815,7 +1819,7 @@ export function DenHome({
                               display:none under sm that first row is this one — no width
                               hint meant a 50/50 split with the Song column, truncating
                               titles at half the screen. Desktop still sizes off the th. */}
-                          <td className="hidden py-2 text-right tabular-nums text-muted-foreground sm:table-cell sm:w-14 sm:pr-6">
+                          <td className="hidden py-2 text-right tabular-nums text-muted-foreground sm:table-cell sm:w-14 sm:pr-6 xl:w-16 xl:pr-8">
                             {t.plays}
                           </td>
                           {/* suppressHydrationWarning: same two mechanisms as the phone fold
@@ -1824,7 +1828,7 @@ export function DenHome({
                               only a stale cookie or a DST change still differs). */}
                           <td
                             suppressHydrationWarning
-                            className="hidden py-2 pr-6 text-right tabular-nums text-muted-foreground sm:table-cell"
+                            className="hidden py-2 pr-6 text-right tabular-nums text-muted-foreground sm:table-cell xl:pr-8"
                           >
                             {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed, tz)}
                           </td>

@@ -276,6 +276,8 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     "RequestState (type)",
     "claimInvite (function)",
     "createJoinRequest (function)",
+    // An old join link whose request is claimed: one boolean, no row (lane72732-join-link-claimed.test.ts).
+    "joinTokenClaimed (function)",
     "requestForJoinToken (function)",
     "requestState (function)",
     // /join's counter: a count of held places, no row (join-request.test.ts).

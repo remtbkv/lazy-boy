@@ -142,7 +142,8 @@ describe("3. the pending view on /", () => {
   it("no request yet: two fields, Name and Spotify account e-mail, and one button, Send request, posting to /api/join", async () => {
     const h = html(await home({ from: "spotify" }));
     const t = text(h);
-    expect(t).toBe("Almost there Tell Rem who you are so he can let you in. Name Spotify account e-mail Send request");
+    // The consent line above Send request (lane 72732); text() leaves a space before the period after its link.
+    expect(t.replace("Policy .", "Policy.")).toBe(`Almost there Tell Rem who you are so he can let you in. Name Spotify account e-mail ${CONSENT} Send request`);
     const form = h.match(/<form[^>]*>/g) ?? [];
     expect(form).toHaveLength(1);
     expect(form[0]).toContain('action="/api/join"');
@@ -281,7 +282,8 @@ describe("5. once Rem approves, / starts the sign-in; declined or expired says s
     expect(h).not.toContain(PENDING_TITLE);
     expect(text(h)).toContain("Connect Spotify");
     expect(h).toMatch(/<form[^>]*>[\s\S]*<button[^>]*type="submit"[^>]*>Connect Spotify<\/button>/);
-    expect(prose(h.slice(h.indexOf("<form"), h.indexOf("</form>")))).toContain(CONSENT);
+    // No consent line after /login's (Rem, Dec 23).
+    expect(prose(h)).not.toContain(CONSENT);
   });
 
   it("the friend's sign-in then claims the invite, and / sends the connected browser to /login, which sends a live session to /home", async () => {
@@ -294,18 +296,18 @@ describe("5. once Rem approves, / starts the sign-in; declined or expired says s
 
   // Review of 4937c2da: an approval can reach the database before Spotify's allowlist has the account,
   // so this refusal must not claim the e-mail is wrong.
-  it("approved but Spotify refused the sign-in: a line naming both causes, Connect Spotify, the form, and no second automatic sign-in", async () => {
+  it("approved but Spotify refused the sign-in: one short line, Connect Spotify, the form, and no second automatic sign-in", async () => {
     const { id } = await sendRequest();
     await seedApprovedInvite(db.raw(), { rid: id, uid: "xxxxxxxxxxxx", invitedAt: Date.now() - 1000 });
     expect(await (await import("@/lib/auth")).signInDecision({ id: SPOTIFY_NOT_REGISTERED })).toBe("/?from=spotify");
     const t = text(html(await home({ from: "spotify" })));
     expect(t).not.toContain("doesn't match");
-    expect(t).toContain("Spotify hasn't let this account in yet.");
+    expect(t).toContain("Sorry, we ran into an issue.");
+    expect(t).not.toContain("Spotify hasn't let this account in yet.");
     expect(t).toContain("Connect Spotify");
     expect(t).toContain("Send request");
     expect(t).not.toContain("Taking you to Spotify");
-    const h = html(await home({ from: "spotify" }));
-    expect(prose(h.slice(h.indexOf("<form"), h.indexOf("</form>")))).toContain(CONSENT);
+    expect(prose(html(await home({ from: "spotify" })))).not.toContain(CONSENT);
   });
 
   for (const [why, end] of [
@@ -316,11 +318,11 @@ describe("5. once Rem approves, / starts the sign-in; declined or expired says s
       await sendRequest();
       await q(end);
       const h = html(await home());
-      expect(text(h)).toMatch(/^Rem couldn't add you\. Your request was declined or ran out\. You can send a new one\. Connect Spotify By connecting/);
-      // The Connect button carries /login's consent line inside its form (71779 C5).
+      expect(text(h)).toMatch(/^Rem couldn't add you\. Your request was declined or ran out\. You can send a new one\. Connect Spotify$/);
+      // No consent line under it: /login's was seen first (Rem, Dec 23).
       const form = h.slice(h.indexOf("<form"), h.indexOf("</form>"));
       expect(form).toContain(">Connect Spotify</button>");
-      expect(prose(form)).toContain(CONSENT);
+      expect(prose(h)).not.toContain(CONSENT);
       expect(text(html(await home({ from: "spotify" })))).toContain("Almost there");
     });
   }

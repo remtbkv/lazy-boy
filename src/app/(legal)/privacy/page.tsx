@@ -23,38 +23,38 @@ export default function PrivacyPage() {
       <h2>What it collects</h2>
       <ul>
         <li>
-          when you ask to join: the e-mail address on your Spotify account and the name you give
-          (or a placeholder). Rem uses the address to add you in Spotify&apos;s dashboard, which an
+          When you ask to join: the email address on your Spotify account and the name you give
+          (or a placeholder). Rem uses the email to add you in Spotify&apos;s dashboard, which an
           app like this needs before it may serve you, and to tell you about your account. Rem sees
-          your name and address on a page of the app only he can open; the phone notification that
-          tells him someone asked names no one. If Rem has approvals sent to him by e-mail instead,
-          each notice carries your name and address to his mailbox. A computer Rem owns may type
-          your name and address into Spotify&apos;s dashboard for him. If Rem declines your request,
-          it is kept, with your name and address, for up to 14 days after you asked, then deleted.
+          your name and email on a page of the app only he can open; the phone notification that
+          tells him someone asked names no one. If Rem has approvals sent to him by email instead,
+          each notice carries your name and email to his mailbox. A computer Rem owns may type
+          your name and email into Spotify&apos;s dashboard for him. If Rem declines your request,
+          it is kept, with your name and email, for up to 14 days after you asked, then deleted.
           While your request waits for Rem, it also keeps a code made from your IP address that cannot be
-          turned back into the address, so that each network can have only one request waiting; the
+          turned back into the IP address, so that each network can have only one request waiting; the
           code is deleted when Rem approves or declines the request;
         </li>
-        <li>your Spotify user ID and account ID, and a random ID Lazy Boy gives your account;</li>
+        <li>Your Spotify user ID and account ID, and a random ID Lazy Boy gives your account;</li>
         <li>
-          your listening history: each song you play, when it ended, and the playlist or album it
+          Your listening history: each song you play, when it ended, and the playlist or album it
           played from, read from Spotify every couple of minutes, including while the app is
           closed; and what the app works out from it: whether each play was a skip (you heard
           less than 40% of the song) and your listening totals;
         </li>
         <li>
-          a copy of your playlists (names, covers, their owners&apos; Spotify IDs, whether each is
+          A copy of your playlists (names, covers, their owners&apos; Spotify IDs, whether each is
           public or collaborative on Spotify, songs, their order and when each was added) and your Liked Songs (and
           when each was added);
         </li>
-        <li>song details: title, artist, album, cover-art link and length;</li>
+        <li>Song details: title, artist, album, cover-art link and length;</li>
         <li>
-          the sign-in tokens Spotify issues, stored encrypted, so the app can act for you without
+          The sign-in tokens Spotify issues, stored encrypted, so the app can act for you without
           asking you to sign in again every hour;
         </li>
-        <li>your timezone (its name and offset), so your days start at your midnight;</li>
+        <li>Your timezone (its name and offset), so your days start at your midnight;</li>
         <li>
-          if you use Friends: the name you type for a friend to see; a friend code you make, kept
+          If you use Friends: the name you type for a friend to see; a friend code you make, kept
           only as a code made from it that cannot be turned back into it, which stops working after
           24 hours and is deleted within 2 days of being made; each link between you and a friend
           (which of you asked, when, a four-digit number for checking who asked, and when each of
@@ -68,7 +68,7 @@ export default function PrivacyPage() {
           when, stay a day, so the sending limits still count it);
         </li>
         <li>
-          diagnostic logs, tagged with your account&apos;s random ID and kept 30 days: each call
+          Diagnostic logs, tagged with your account&apos;s random ID and kept 30 days: each call
           the app makes to Spotify (time, address, result and which part of the app made it); what
           your browser reports about each page of the app you open (load timings, how long the
           page stayed in view, which page of the app you went to next, and error messages), with a
@@ -88,7 +88,7 @@ export default function PrivacyPage() {
       </ul>
       <p>
         Spotify also passes along your display name, profile picture and, if it provides one, your
-        email address. They are kept in your sign-in cookie to show your name and picture; the
+        email. They are kept in your sign-in cookie to show your name and picture; the
         database does not keep them.
       </p>
 
@@ -183,7 +183,7 @@ export default function PrivacyPage() {
         your sign-in token, at once or the next time it sees you playing something, and you see
         every song sent to you. They learn whether a song they sent reached you only when it did
         not, and why (Do not disturb, an account without Spotify Premium, or nothing played on
-        your Spotify for 7 days). They never see your listening history, your e-mail address, your
+        your Spotify for 7 days). They never see your listening history, your email, your
         Spotify ID or your sign-in tokens. You see the name they typed and when they last compared
         with your public playlists. Either of you can unlink at any time, and that ends the sharing at once
         and deletes the songs queued between you.

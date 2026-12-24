@@ -379,6 +379,18 @@ export async function requestForJoinToken(tokenHash: string, now: number): Promi
   return r.rows[0] ? String(r.rows[0].id) : null;
 }
 
+/** True when the join link's token belongs to a request already claimed by an account that can
+ *  still sign in: the link route then sends its holder to /login instead of a form whose resend
+ *  would only count as a duplicate (review of fix/72724-pages). The claim keeps join_hash for this. */
+export async function joinTokenClaimed(tokenHash: string): Promise<boolean> {
+  const r = await one({
+    sql: `SELECT 1 FROM requests r JOIN users u ON u.uid = r.uid
+          WHERE r.join_hash = :h AND r.status = 'claimed' AND u.status IN ('active', 'needs_reconnect', 'revoked')`,
+    args: { h: tokenHash },
+  });
+  return r.rows.length > 0;
+}
+
 /** The claim (PLAN.md §5.1's compare-and-set, keyed on the request the cookie names): binds this
  *  account_id to that request's `invited` row, once, while it is unclaimed and under 14 days old,
  *  copying the terms the request accepted; and marks the request claimed. Cross-user by design (no
@@ -409,7 +421,9 @@ export async function claimInvite(requestId: string, accountId: string, spotifyI
         args,
       },
       {
-        sql: `UPDATE requests SET status = 'claimed', status_at = :now, join_hash = NULL
+        // join_hash stays: requestForJoinToken opens only an approved request, and joinTokenClaimed
+        // sends an old link's holder to /login.
+        sql: `UPDATE requests SET status = 'claimed', status_at = :now
               WHERE id = :rid AND status = 'approved' AND uid IN (SELECT uid FROM users WHERE account_id = :aid)`,
         args: { now, rid: requestId, aid: accountId },
       },

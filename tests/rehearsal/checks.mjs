@@ -621,7 +621,7 @@ async function check5(H, ev) {
     ev.aBeforeLogOut = { aIdsStored: (before.match(/FRIENDA-only-song-\d+/g) ?? []).length, idb: before.includes(`lb-search@${uid.FRIENDA}`) };
     assert.ok(ev.aBeforeLogOut.aIdsStored > 0 && ev.aBeforeLogOut.idb, "A's Home stored nothing in the browser (no positive control)");
     ev.signedOutPage = await logOutIn(page);
-    assert.match(ev.signedOutPage, /stopped recording/i, "the page after Log out must say capture stopped");
+    assert.match(ev.signedOutPage, /no longer being recorded/i, "the page after Log out must say capture stopped");
     assert.match(ev.signedOutPage, /sign in/i, "the page after Log out must say how to resume");
     ev.aTokenAfterLogOut = look(H.files().app, "SELECT count(*) AS n FROM user_tokens WHERE uid = ?", uid.FRIENDA)[0].n;
     assert.equal(ev.aTokenAfterLogOut, 0, "Log out left A's token row (capture not stopped)");

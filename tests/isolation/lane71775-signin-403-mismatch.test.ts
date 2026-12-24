@@ -28,7 +28,8 @@ import { SPOTIFY_NOT_REGISTERED } from "@/lib/spotify/userinfo";
 vi.setConfig({ testTimeout: 120_000 });
 
 const SECRET = "approver-test-secret-0123456789abcdef";
-const MISMATCH = "Spotify hasn't let this account in yet.";
+// Rem, Dec 23: one short line in place of the paragraph that named both causes.
+const MISMATCH = "Sorry, we ran into an issue.";
 
 beforeEach(async () => {
   resetContext();
@@ -92,7 +93,7 @@ async function joinPage(search: Record<string, string> = {}): Promise<string> {
 }
 
 describe("lane 71775: the 403 after the approver's approval", () => {
-  it("says Spotify has not let the account in yet, keeps Connect, and offers the form; a second request replaces the cookie", async () => {
+  it("says it ran into an issue, keeps Connect, and offers the form; a second request replaces the cookie", async () => {
     expect(await ask("typo@example.test")).toBe("/join");
     const { listRequests } = await import("@/lib/app-db");
     const [req] = await listRequests("pending");
@@ -104,7 +105,6 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     const t = await joinPage({ from: "spotify" });
     expect(t).toContain(MISMATCH);
     expect(t.indexOf(MISMATCH)).toBeLessThan(t.indexOf("Connect Spotify"));
-    expect(t).toContain("If you typed a different e-mail than your Spotify account uses, send the right one below.");
     expect(t).toContain("Send request");
     const { requestState } = await import("@/lib/app-db");
     expect(await requestState(req.id)).toEqual({ state: "approved", email: "typo@example.test" });

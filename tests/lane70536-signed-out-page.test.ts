@@ -63,11 +63,12 @@ describe("70461-1: Log out lands on a page that says recording stopped", () => {
     const html = renderToStaticMarkup(await SignedOutPage());
     const text = html.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
 
-    expect(text).toContain("stopped recording your listening history");
+    expect(text).toContain("Your listening history is no longer being recorded.");
     expect(html).toMatch(/<a[^>]*href="\/login"[^>]*>sign in<\/a>/);
-    expect(text).toContain("Your history so far is kept");
-    // True on production, whose Log out ends every browser (see the header); main left it out while 70461-3 was open.
-    expect(text).toContain("every browser");
+    expect(text).toContain("Your history so far is still stored.");
+    // Log out still ends every browser (see the header); Rem dropped the words "on every browser" from
+    // the page (lane 72724, Dec 23).
+    expect(text).not.toContain("every browser");
     expect(h.auth).toHaveBeenCalled();
   });
 });

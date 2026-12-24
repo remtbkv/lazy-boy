@@ -6,7 +6,6 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { login } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
-import { ConsentLine } from "@/components/consent-line";
 import { startPendingPoll, submitOnce } from "@/lib/signup-poll";
 
 /** Re-renders "/" while the tab is visible, so the approval shows without a reload. */
@@ -17,7 +16,7 @@ export function PendingPoll() {
 }
 
 /** The approved screen's Connect Spotify, submitted on mount; the button stays for a browser where
- *  the submit does not go through, with /login's consent line under it (71779 C5). */
+ *  the submit does not go through. No consent line: /login's was seen first (Rem, Dec 23). */
 export function AutoConnect({ label, className }: { label: string; className: string }) {
   const form = useRef<HTMLFormElement>(null);
   const sent = useRef(false);
@@ -27,7 +26,6 @@ export function AutoConnect({ label, className }: { label: string; className: st
       <Button type="submit" size="lg" className={className}>
         {label}
       </Button>
-      <ConsentLine />
     </form>
   );
 }

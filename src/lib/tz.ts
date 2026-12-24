@@ -16,9 +16,12 @@ export async function tzOffsetMinutes(store: UserStore): Promise<number> {
   return (await store.getUserTzOffset().catch(() => null)) ?? 0;
 }
 
-/** The `tzoffset` cookie alone, clamped as above; null when the request has none. No store read. */
+/** The `tzoffset` cookie alone, clamped as above; null when the request has none. No store read.
+ *  An empty or blank value is none: Number("") is 0, which read as UTC (review of fix/72724-pages). */
 export async function cookieTzOffsetMinutes(): Promise<number | null> {
-  const n = Number((await cookies()).get("tzoffset")?.value);
+  const v = (await cookies()).get("tzoffset")?.value;
+  if (v === undefined || v.trim() === "") return null;
+  const n = Number(v);
   return Number.isFinite(n) ? Math.max(-720, Math.min(840, Math.round(n))) : null;
 }
 

@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ClearUserStorage } from "@/components/clear-user-storage";
 import { ConsentLine } from "@/components/consent-line";
 import type { HomeScreen } from "@/lib/pending-request";
-import { SIGNUP_COPY as C } from "@/lib/signup-copy";
+import { SIGNUP_COPY as C, signupErrorLine } from "@/lib/signup-copy";
 import { AutoConnect, PendingPoll } from "./signup-client";
 
 // /login's Connect Spotify (its off-white, Dec 20).
@@ -53,22 +53,24 @@ const Alert = ({ children }: { children: ReactNode }) => (
   </p>
 );
 
-// Every Connect Spotify here carries /login's consent line inside its form, as /join's did (71779 C5).
+// No consent line under these Connect Spotify buttons: a person here saw /login's or the form's line
+// first (Rem, Dec 23: "if you're in this page, you already seen it once").
 function Connect({ label }: { label: string }) {
   return (
     <form action={login}>
       <Button type="submit" size="lg" className={PILL}>
         {label}
       </Button>
-      <ConsentLine />
     </form>
   );
 }
 
-// Two fields and one button (Rem, Dec 21, 12:42 AM). No terms box: the person pressed Connect
-// Spotify under /login's consent line to get here, and that line covers the request (Rem's ruling,
-// Dec 21, 12:43 AM), so the form posts the acceptance POST /api/join requires.
-function RequestForm() {
+// Two fields and one button (Rem, Dec 21, 12:42 AM). No terms box: the consent line covers the
+// request (Rem's ruling, Dec 21, 12:43 AM), so the form posts the acceptance POST /api/join requires.
+// The form screen shows that line above its submit (`consent`): it is the first screen on every path
+// into a request, and an old link's /?error=link reaches it without passing /login (review of
+// fix/72724-pages). The mismatch screen's copy of the form comes after it and has none.
+function RequestForm({ consent = false }: { consent?: boolean }) {
   return (
     <form method="post" action="/api/join" className="flex flex-col gap-4 text-left">
       <input type="hidden" name="agree" value="on" />
@@ -80,6 +82,7 @@ function RequestForm() {
         {C.form.email}
         <input name="email" type="email" required maxLength={254} autoComplete="email" className={FIELD} />
       </label>
+      {consent && <ConsentLine />}
       <Button type="submit" size="lg" className={PILL}>
         {C.form.button}
       </Button>
@@ -94,8 +97,8 @@ export function SignupScreen({ screen }: { screen: Exclude<HomeScreen, { kind: "
         <Frame>
           <Title>{C.form.title}</Title>
           <p className="text-sm text-muted-foreground">{C.form.sub}</p>
-          {screen.error && <Alert>{C.errors[screen.error]}</Alert>}
-          <RequestForm />
+          {screen.error && signupErrorLine(screen.error) && <Alert>{signupErrorLine(screen.error)}</Alert>}
+          <RequestForm consent />
         </Frame>
       );
     case "pending":
@@ -117,7 +120,7 @@ export function SignupScreen({ screen }: { screen: Exclude<HomeScreen, { kind: "
     case "mismatch":
       return (
         <Frame>
-          <Alert>{screen.error ? C.errors[screen.error] : C.mismatch.note}</Alert>
+          <Alert>{(screen.error && signupErrorLine(screen.error)) || C.mismatch.note}</Alert>
           <Connect label={C.mismatch.button} />
           <RequestForm />
         </Frame>
