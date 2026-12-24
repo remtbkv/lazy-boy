@@ -823,6 +823,9 @@ export const ENTRIES: Entry[] = [
     invoke: async () => {
       const fd = new FormData();
       fd.set("confirm", "disconnect");
+      // The uid the page renders for the session (disconnect-form.tsx), as the form posts it.
+      const uid = (await (await import("@/lib/auth")).auth().catch(() => null))?.uid;
+      if (uid) fd.set("uid", uid);
       return action("disconnectAction", fd);
     },
   },
