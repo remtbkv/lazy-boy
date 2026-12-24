@@ -29,6 +29,12 @@ describe("72746: what loads late does not move the page", () => {
     expect(read("components/touch-scrubber.tsx")).toContain('cn("relative h-2 touch-none select-none sm:hidden", className)');
   });
 
+  it("a dock sheet opened before the playlists land already has its full height (it grew 374 px on a phone)", () => {
+    const dock = read("app/(app)/home/dock.tsx");
+    const max = dock.match(/dock-surface relative flex outline-none max-h-\[(\d+dvh)\]/)![1];
+    expect(dock).toContain(`<p className="min-h-[${max}] px-5 py-6 text-sm text-muted-foreground">Loading your playlists…</p>`);
+  });
+
   it("Home is locked to the window from its first paint, not once the JavaScript runs (2,454 to 2,656 px too tall)", () => {
     expect(read("app/(app)/den.css")).toMatch(/#den-root:has\(\[data-den-lock\]\),\s*#den-root\.den-locked \{\s*height: 100dvh;\s*overflow: hidden;/);
     expect(read("app/(app)/home/page.tsx")).toContain('<main data-den-lock=""');

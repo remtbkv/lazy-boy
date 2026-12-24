@@ -619,7 +619,9 @@ function ActionSheet({
               // The scan ran and found none: "Loading" here never ended (lane 71787, finding 2).
               <p className="px-5 py-6 text-sm text-muted-foreground">No playlists yet.</p>
             ) : playlists.length === 0 ? (
-              <p className="px-5 py-6 text-sm text-muted-foreground">Loading your playlists…</p>
+              // As tall as the sheet can be, so the sheet opens at the height the list gives it: opened
+              // before the list landed, it grew 374 px on a phone and its X moved (lane 72746).
+              <p className="min-h-[78dvh] px-5 py-6 text-sm text-muted-foreground">Loading your playlists…</p>
             ) : null}
             {playlists.map((p) => {
               const sel = action.select!; // narrowed by the outer conditional
