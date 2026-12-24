@@ -138,9 +138,10 @@ export class Resources {
   }
 
   /** The playlist's current snapshot_id alone (lane 72737): the library scan reads it again after a
-   *  public playlist's tracks, to know the tracks are the version the list reported. */
-  async playlistSnapshot(id: string): Promise<string | null> {
-    const raw = await this.http.get<{ snapshot_id?: string | null }>(`/playlists/${id}?fields=snapshot_id`);
+   *  public playlist's tracks, to know the tracks are the version the list reported. No send, wait or
+   *  retry of it runs past `deadline` (lane 72748). */
+  async playlistSnapshot(id: string, opts: { deadline?: number } = {}): Promise<string | null> {
+    const raw = await this.http.get<{ snapshot_id?: string | null }>(`/playlists/${id}?fields=snapshot_id`, opts);
     return raw.snapshot_id ?? null;
   }
 
