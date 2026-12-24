@@ -45,8 +45,6 @@ const pl = (id: string, name: string, trackCount: number): StoredPlaylist => ({
   image: null,
   trackCount,
 });
-// Native library order: b, a, c.
-const LIB = [pl("b", "Bravo", 5), pl("a", "Alpha", 40), pl("c", "Charlie", 12)];
 
 function render(
   playlists: StoredPlaylist[],
@@ -57,7 +55,6 @@ function render(
   return renderToStaticMarkup(createElement(PlaylistsGrid, { playlists, owned: playlists.length, uniqueSongs }));
 }
 const order = (html: string) => [...html.matchAll(/href="\/playlists\/([^"]+)"/g)].map((m) => m[1]);
-const setterCalls = (i: number) => h.setters.filter(([j]) => j === i).map(([, v]) => v);
 
 beforeEach(() => {
   h.setters = [];

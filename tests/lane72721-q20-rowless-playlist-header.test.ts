@@ -43,7 +43,6 @@ function all(node: unknown, out: El[] = []): El[] {
   all(el.props?.children, out);
   return out;
 }
-const withProp = (root: unknown, prop: string) => all(root).filter((e) => e.props && prop in e.props);
 function text(node: unknown): string {
   if (node == null || typeof node === "boolean") return "";
   if (typeof node === "string" || typeof node === "number") return String(node);
