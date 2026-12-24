@@ -3347,7 +3347,6 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
   const seen = new Set<string>();
   const rows = incoming.filter((r) => !seen.has(r.id) && !!seen.add(r.id));
   const client = await u.client();
-  const now = new Date().toISOString();
 
   // Cheap change-probe (a read, never on a render path — this only runs in the background
   // library sync). Its verdict is three-way, not two-way (diffPlaylistList, store-diff.ts):
@@ -3389,20 +3388,15 @@ async function storePlaylists(u: UserDb, incoming: StoredPlaylist[], meId: strin
 
   if (diff.tier === "unchanged") {
     // Meta only, so no marker bump: nothing a cached read serves moved.
-    await setMeta(u, "playlists_synced_at", now);
     if (meId) await setMeta(u, "me_id", meId);
     return;
   }
 
-  // The synced-at / me_id stamps, as batchable statements — both write tiers below end with
-  // them, and no cached read is derived from either, so neither decides a marker bump.
-  const stampStmts: InStatement[] = [
-    {
-      sql: `INSERT INTO meta (key, value) VALUES ('playlists_synced_at', :v)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      args: { v: now },
-    },
-  ];
+  // The me_id stamp, as a batchable statement — both write tiers below end with it, and no cached
+  // read is derived from it, so it decides no marker bump. (Lane 72716: the `playlists_synced_at`
+  // stamp written here at the start of every scan went; nothing read it since the friends' 6-hour
+  // check moved to library.ts's stamps, docs/FRIENDS.md §3. Rows stored before stay unread.)
+  const stampStmts: InStatement[] = [];
   if (meId) {
     stampStmts.push({
       sql: `INSERT INTO meta (key, value) VALUES ('me_id', :v)

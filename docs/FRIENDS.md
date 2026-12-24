@@ -97,6 +97,9 @@ library.ts writes that stamp only when a scan reaches the end; `playlists_synced
 because storePlaylists writes it at the start of every scan, one later cut short or stopped by a 429
 included. The list a complete scan stored was read at that scan's start, so a playlist made private
 just before can show for 6 hours plus that scan's length.
+[Lane 72716, follow-up 4: storePlaylists no longer writes `playlists_synced_at`; nothing read it once
+this check moved off it (git grep found only scripts/test-playlist-sync.mjs, which checked the write
+itself). Rows written before stay in each user's meta, unread.]
 [Lane 72716: a user whose every scan is cut short (an owned playlist too long to read inside one
 tick, which is read again from its first page each time, or a Liked fill of thousands) never got
 `library_synced_at`, so their friends were refused until they opened the app. library.ts now also

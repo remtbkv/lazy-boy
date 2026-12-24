@@ -201,7 +201,8 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   `router.refresh()`es **only on a cold start** (empty grid → fills as the
   playlist list lands, settles when the scan ends). A routine stale kick stays
   silent so the grid never shifts under you.
-  `me_id` + `playlists_synced_at` live in the `meta` table. (The
+  `me_id` + `playlists_synced_at` live in the `meta` table [lane 72716: storePlaylists no longer
+  writes `playlists_synced_at`, which nothing read; rows written before stay, unread]. (The
   old per-page `/api/playlists?offset=` waterfall and its `myPlaylistsPage` chain
   were deleted.) `playlists-grid.tsx` has fuzzy search; thumbnails are lazy.
   **Creating a playlist must also write the store** — the
