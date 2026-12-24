@@ -18,7 +18,7 @@ import { useUid } from "@/components/user-context";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { playThenShow } from "@/lib/np-change";
 import { settleAction } from "@/lib/home-recovery";
-import { countText, leftOutNote } from "@/lib/format";
+import { countText, leftOutNote, scanNote } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import type { DockData } from "../history-actions";
@@ -452,10 +452,10 @@ function ActionSheet({
             if (r.taskId) writeCleanActive(uid, { taskId: r.taskId, playlistId: picked[0] }, from);
             toast.success(
               r.unique
-                ? `“${r.name}” — nothing to strip, every song is new`
+                ? `“${r.name}” — nothing to strip, every song is new${scanNote(r.scannedAt)}`
                 : `Cleaning “${r.name}” — ${countText(r.removed)} already-saved removed, ${countText(r.kept)} kept${
                     r.deduped ? `, ${countText(r.deduped)} duplicate cop${r.deduped === 1 ? "y" : "ies"} collapsed` : ""
-                  }${leftOutNote(r.leftOut)}`,
+                  }${leftOutNote(r.leftOut)}${scanNote(r.scannedAt)}`,
             );
           };
           break;

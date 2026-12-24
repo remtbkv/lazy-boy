@@ -115,6 +115,18 @@ export function countText(n: number): string {
   return n.toLocaleString("en-US");
 }
 
+/** The tail Clean's toast adds naming the library scan it checked against: ", checked against your
+ *  library as of 12 min ago"; empty without a time (Rem's call 8 A, Dec 23, 2026). */
+export function scanNote(iso: string | undefined, nowMs: number = Date.now()): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return "";
+  const m = Math.max(0, Math.floor((nowMs - t) / 60_000));
+  const d = Math.floor(m / 1440);
+  const age =
+    m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${d} day${d === 1 ? "" : "s"} ago`;
+  return `, checked against your library as of ${age}`;
+}
+
 /** The tail Merge's and Clean's toasts add when a copy had to leave entries out: ", 3 local files
  *  or episodes left out"; empty for none (71740 For Rem 6, pending Rem). */
 export function leftOutNote(n: number | undefined): string {

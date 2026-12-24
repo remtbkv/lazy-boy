@@ -222,6 +222,7 @@ export async function startCleanAction(
     leftOut?: number;
     taskId?: string;
     unique?: boolean;
+    scannedAt?: string;
   }>
 > {
   try {
@@ -252,7 +253,7 @@ export async function startCleanAction(
       );
       // Nothing removed → no playlist created, nothing to reconcile.
       if (!ctx || result.unique) {
-        return { ok: true, name: result.name, kept: result.kept, removed: 0, unique: true };
+        return { ok: true, name: result.name, kept: result.kept, removed: 0, unique: true, scannedAt: result.scannedAt };
       }
       // The new playlists show in the grid right away (reconcile's syncLibrary would
       // also get there, but only after the whole background pass).
@@ -276,7 +277,7 @@ export async function startCleanAction(
       // writes (api_log, the ledger) join the queue it holds open and land too (lane 71726).
       after(() => taskDone(task.id));
       revalidatePath("/playlists");
-      return { ok: true, name: result.name, kept: result.kept, removed: result.removed, deduped: result.deduped, leftOut: result.leftOut, taskId: task.id };
+      return { ok: true, name: result.name, kept: result.kept, removed: result.removed, deduped: result.deduped, leftOut: result.leftOut, taskId: task.id, scannedAt: result.scannedAt };
     } finally {
       await store.releaseLock(`clean:${playlistId}`, lock).catch(() => {});
     }

@@ -61,6 +61,9 @@ export type CleanResult = {
   backupId?: string;
   // True when nothing was a duplicate — no "Cleaned: …" playlist was created.
   unique?: boolean;
+  /** When the library scan this clean checked against finished (library_synced_at), for the
+   *  message's "as of 12 min ago" (Rem's call 8 A, Dec 23, 2026; 7994-1). */
+  scannedAt?: string;
 };
 
 export type ReconcileResult = {
@@ -83,7 +86,8 @@ export async function cleanPhase1(
   // one here was a second, unpaced full scan inside the action beside the paced first one (the
   // client kick's or the cron's), which the person waited on (lane 71740 A7). Refuse instead;
   // the first scan stamps library_synced_at when it reaches the end.
-  if (!(await store.getLibrarySyncedAt())) throw new Error(LIBRARY_NOT_READY);
+  const scannedAt = await store.getLibrarySyncedAt();
+  if (!scannedAt) throw new Error(LIBRARY_NOT_READY);
 
   // The target's reads only: a 403 there is another account's playlist in development mode (the
   // dock's picker lists followed ones, whose tracks the scan never caches), and the toast was
@@ -124,7 +128,7 @@ export async function cleanPhase1(
   // stayed (audit 2026-08-19 wave 2, A5) — the clean also dedupes, so run it.
   if (removed.length === 0 && kept.length === targetTracks.length) {
     return {
-      result: { name, kept: kept.length, removed: 0, unique: true },
+      result: { name, kept: kept.length, removed: 0, unique: true, scannedAt },
       ctx: null,
     };
   }
@@ -153,6 +157,7 @@ export async function cleanPhase1(
       deduped: deduped > 0 ? deduped : undefined,
       leftOut: leftOut ? leftOut : undefined,
       backupId: backupId ?? undefined,
+      scannedAt,
     },
     ctx: { targetId, name, cleanedId, backupId, backup, backupName, kept, removed },
   };
@@ -161,7 +166,9 @@ export async function cleanPhase1(
 // Phase 2: refresh the index + the target from Spotify, recompute the correct result,
 // and reconcile the cleaned playlist to match (exact-mirror). Fixes both directions of
 // staleness — wrongly-removed songs go back at their right position; wrongly-kept songs
-// come out (and the backup is mirrored to the true removed set).
+// come out (and the backup is mirrored to the true removed set). It matches songs only: a
+// reorder of the target after the scan is not carried into the cleaned copy (Rem's call 8 A,
+// Dec 23, 2026, 71013-1), and Phase 1's message names the scan's age instead (scannedAt).
 export async function reconcileClean(
   sp: Spotify,
   store: UserStore,
