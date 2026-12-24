@@ -20,10 +20,19 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
 /** Matches no page or route; what a rewrite to it serves is the global 404. */
 export const MISSING = "/_lb-missing";
 
+/** The secrets Auth.js decodes its session cookie with (next-auth 5.0.0-beta.31's setEnvDefaults,
+ *  then @auth/core's): AUTH_SECRET, else NEXTAUTH_SECRET, else AUTH_SECRET_3, _2, _1, those set.
+ *  AUTH_SECRET alone 404'd the admin on the numbered rotation list (lane 72731). */
+export function authSecrets(env: NodeJS.ProcessEnv = process.env): string[] {
+  const one = env.AUTH_SECRET ?? env.NEXTAUTH_SECRET;
+  if (one) return [one];
+  return [env.AUTH_SECRET_3, env.AUTH_SECRET_2, env.AUTH_SECRET_1].filter((s): s is string => !!s);
+}
+
 async function namesOwner(req: NextRequest): Promise<boolean> {
   const owner = ownerUid();
-  const secret = process.env.AUTH_SECRET;
-  if (!owner || !secret || !req.headers.get("cookie")) return false;
+  const secret = authSecrets();
+  if (!owner || secret.length === 0 || !req.headers.get("cookie")) return false;
   // Production's cookie is the __Secure- one; http (local) uses the plain name.
   for (const secureCookie of [true, false]) {
     try {
