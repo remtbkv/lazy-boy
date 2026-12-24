@@ -351,11 +351,11 @@ describe("a linked pair (the positive control)", () => {
       expect(await compareWithFriend(A, B, { kind: "library" })).toEqual(stale);
       expect(await compareWithFriend(A, B, { kind: "playlists", mine: "A-own", theirs: p.theirs[0].id })).toEqual(stale);
       expect(await friendDiffUris(A, B, { kind: "library" }, "onlyTheirs")).toEqual(stale);
-      // The refusals spent none of B's daily reads: only the first answer counted. Six hours on can be
-      // the next UTC day, where the stale mark starts the day's count at 0 (lane 72737: this failed
-      // whenever the suite ran after 18:00 UTC).
-      const sameDay = new Date(later).toISOString().slice(0, 10) === new Date(later - FRIEND_SCAN_MAX_AGE_MS - 60_000).toISOString().slice(0, 10);
-      expect(await sql("SELECT sum(n) AS n FROM friend_reads WHERE uid = :u", { u: B })).toEqual([expect.objectContaining({ n: sameDay ? 1 : 0 })]);
+      // The refusals spent none of B's daily reads: only the first answer counted. Six hours on can
+      // be the next UTC day (a run after 18:00 UTC), where the stale stamp starts the count at 0.
+      const utcDay = (t: number) => new Date(t).toISOString().slice(0, 10);
+      const firstCount = utcDay(later) === utcDay(later - FRIEND_SCAN_MAX_AGE_MS - 60_000) ? 1 : 0;
+      expect(await sql("SELECT sum(n) AS n FROM friend_reads WHERE uid = :u", { u: B })).toEqual([expect.objectContaining({ n: firstCount })]);
       // Only the first refusal opened B's store; the rest were refused from its stale stamp (lane 72716).
       expect(spies.opened).toEqual([B]);
       // A scan of B's library that reaches the end, at that time, serves again once the recheck is due.

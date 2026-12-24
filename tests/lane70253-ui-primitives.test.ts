@@ -67,12 +67,12 @@ describe("ui/dropdown-menu.tsx (lane 70253 hand mutants)", () => {
 });
 
 describe("ui/button.tsx (lane 70253 hand mutants)", () => {
-  it("the default button is the filled primary pill at the default height (mutant: another default variant)", () => {
+  it("the default button is the white filled pill at the default height (Rem, Dec 24, 2026: no amber buttons) (mutant: another default variant)", () => {
     const b = el(Button({ children: "Connect Spotify" }));
     const c = classes(b);
     console.log(`70253 default button: ${c.filter((x) => /^(bg-|h-|text-primary)/.test(x)).join(" ")}`);
-    expect(c).toContain("bg-primary");
-    expect(c).toContain("text-primary-foreground");
+    expect(c).toContain("bg-[#fafafa]");
+    expect(c).toContain("text-[#0a0a0c]");
     expect(c).toContain("h-8");
     expect(b.props.children).toBe("Connect Spotify");
   });
