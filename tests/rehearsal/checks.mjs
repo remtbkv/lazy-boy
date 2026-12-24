@@ -822,8 +822,7 @@ async function check7(H, ev) {
   const aBefore = aState();
   assert.ok(ev.before.database && ev.before.tokens && ev.before.telemetry.api_log > 0 && ev.before.telemetry.cpu_meter > 0, "B holds nothing to delete (no positive control)");
 
-  // Disconnect as B presses it: a fresh sign-in first when the last is over ten minutes old (the
-  // page's own button), the export offered and downloaded, the word typed.
+  // Disconnect as B presses it: the export offered and downloaded, the word typed.
   const page = await H.profiles.FRIENDB.ctx.newPage();
   const navs = [];
   ev.navigations = navs;
@@ -837,19 +836,6 @@ async function check7(H, ev) {
     r.headerValues("set-cookie").then((v) => v.filter((c) => c.includes("callback-url")).forEach((c) => navs.push(`  set ${decodeURIComponent(c.slice(0, 120))}`)));
   });
   await page.goto("/disconnect");
-  await hydrated(page, "Download my history");
-  if (await page.getByRole("button", { name: "Sign in again" }).count()) {
-    H.profiles.FRIENDB.who = "FRIENDB";
-    await hydrated(page, "Sign in again");
-    await page.getByRole("button", { name: "Sign in again" }).click();
-    // On 127.0.0.1 Auth.js sees the callback as localhost and so sends it to the root, not back to
-    // /disconnect (REHEARSAL.md: local only); the friend goes back to /disconnect.
-    await page.waitForURL((u) => u.pathname !== "/disconnect", { timeout: 60_000 });
-    ev.freshSignInLandedOn = new URL(page.url()).pathname;
-    await page.goto("/disconnect");
-    await page.getByRole("button", { name: "Disconnect and delete my data" }).waitFor({ timeout: 30_000 });
-    ev.freshSignIn = true;
-  }
   await hydrated(page, "Download my history");
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download my history" }).click()]);
   const saved = path.join(H.dir, "export-FRIENDB.json");

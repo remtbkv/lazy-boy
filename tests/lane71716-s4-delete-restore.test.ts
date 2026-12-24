@@ -85,6 +85,9 @@ async function disconnect(p: Person) {
     const { disconnectAction } = await import("@/app/(app)/actions");
     const fd = new FormData();
     fd.set("confirm", "disconnect");
+    // The uid the page renders for the session (disconnect-form.tsx), as the form posts it.
+    const formUid = (await (await import("@/lib/auth")).auth().catch(() => null))?.uid;
+    if (formUid) fd.set("uid", formUid);
     try {
       return { value: await disconnectAction(fd) };
     } catch (e) {

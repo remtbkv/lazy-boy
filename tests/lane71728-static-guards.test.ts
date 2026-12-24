@@ -94,7 +94,6 @@ const EXEMPT_ROUTES: Record<string, string> = {
 /** Server actions gated another way, each with the gate it uses. */
 const EXEMPT_ACTIONS: Record<string, string> = {
   "src/app/(app)/actions.ts: login": "starts Auth.js's sign-in; reads no store",
-  "src/app/(app)/actions.ts: reauthForDisconnect": "starts Auth.js's sign-in; reads no store",
   "src/app/(app)/actions.ts: logout": "gateFromSession(await auth()); logOutFrom refuses a gate that is not allowed",
   "src/app/(app)/actions.ts: disconnectAction": "gateFromSession(await auth()), returns before any other call unless allowed",
 };

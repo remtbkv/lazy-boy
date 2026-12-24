@@ -43,6 +43,9 @@ describe("Disconnect when the deletion job's checks cannot run", () => {
 
     const fd = new FormData();
     fd.set("confirm", "disconnect");
+    // The uid the page renders for the session (disconnect-form.tsx), as the form posts it.
+    const formUid = (await (await import("@/lib/auth")).auth().catch(() => null))?.uid;
+    if (formUid) fd.set("uid", formUid);
     const out = await disconnectAction(fd).catch((e: unknown) => e);
     expect(out).toEqual({ ok: false, error: "Couldn't disconnect just now, and nothing was changed. Try again in a few minutes." });
 
