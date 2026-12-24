@@ -88,21 +88,27 @@ describe("/privacy and /terms", () => {
 
     const terms = renderToStaticMarkup(createElement(Layout, null, createElement(Terms)));
     expect(terms).toContain("Terms of Use");
-    // Developer Terms §V item 11's five minimum terms, in Rem's one paragraph (Dec 23, 2026), and
-    // Spotify's own terms linked after it.
+    // Developer Terms §V item 11's five minimum terms, in Rem's one paragraph (Dec 23, 2026), with
+    // the words its review restored (lane 72732), and Spotify's own terms linked after it.
     const t = terms.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
     for (const s of [
-      // 1. no warranties on Spotify's behalf; implied warranties disclaimed
-      "makes no warranties on Spotify's behalf, and disclaims all implied warranties about Spotify's platform, service and content.",
-      // 4. the developer alone responsible; Spotify not liable
-      "Lazy Boy alone is responsible for it, and Spotify has no liability for it.",
-      // 2 and 3. no modifying or derivative works; no decompiling or reverse-engineering, as far as the law allows
-      "You may not modify, make derivative works of, decompile or reverse-engineer Spotify's platform, service or content, as far as the law allows.",
-      // 5. Spotify a third-party beneficiary, entitled to enforce
-      "Spotify is a third-party beneficiary of these terms and may enforce them.",
+      "Lazy Boy is not made or endorsed by Spotify.",
+      // 1. no warranties or representations on Spotify's behalf; implied warranties disclaimed, named
+      "Lazy Boy makes no warranties or representations on Spotify's behalf and disclaims all implied warranties about the Spotify Platform, Service and Content, including merchantability, fitness for a particular purpose and non-infringement.",
+      // 2 and 3. no modifying or derivative works; no decompiling, reverse-engineering, disassembling or
+      // otherwise reducing to source code, to the full extent the law allows
+      "You may not modify or create derivative works based on them, or decompile, reverse-engineer, disassemble or otherwise reduce them to source code, to the full extent the law allows.",
+      // 4. the developer responsible; no third party, Spotify included, liable
+      "Lazy Boy is responsible for Lazy Boy, and no third party, including Spotify, has any liability for it.",
+      // 5. Spotify a third-party beneficiary, entitled to enforce directly
+      "Spotify is a third-party beneficiary of these terms and may enforce them directly.",
     ]) {
       expect(t, s).toContain(s);
     }
+    // The paragraph is exactly these five sentences, then the link, in the same small text.
+    expect(terms).toMatch(
+      /<p class="text-xs">Lazy Boy is not made or endorsed by Spotify\.[^<]*may enforce them directly\. <a href="https:\/\/www\.spotify\.com\/legal\/end-user-agreement\/">Spotify&#x27;s terms<\/a><\/p>/,
+    );
     expect(terms).toContain('<a href="https://www.spotify.com/legal/end-user-agreement/">Spotify&#x27;s terms</a>');
     expect(authMock).not.toHaveBeenCalled();
   });
