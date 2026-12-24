@@ -88,21 +88,25 @@ describe("71258: the detail page's header fallbacks", () => {
     const h1 = tagText(root, "h1")[0];
     const subtitle = tagText(root, "p")[0];
     console.log(`[71258 D5] calls=${JSON.stringify(calls)} h1="${h1}" subtitle="${subtitle}" thumb=${thumb?.props.name}/${thumb?.props.src}`);
-    expect(calls).toEqual([]);
+    // Rem's call 20 A (Dec 23, 2026; 70787-2): no stored row, so one header read (the client resends
+    // it on each 429); the render falls back to the store when it fails.
+    expect([...new Set(calls)]).toEqual(["/playlists/url"]);
     expect(h1).toBe("Playlist");
     expect(thumb?.props.name).toBe("Playlist");
     expect(thumb?.props.src).toBeNull();
     expect(subtitle).toBe("0 tracks");
   });
 
-  it("tracks cached with no row and no snapshot (a resume or preview read): no Spotify call, titled Playlist, the cached count (D3, D5, D6)", async () => {
+  it("tracks cached with no row and no snapshot (a resume or preview read): a failed header read, titled Playlist, the cached count (D3, D5, D6)", async () => {
     await store.storePlaylistTracks("seen", [track("A"), track("B")]);
     const calls = rateLimited();
     const root = await page("seen");
     const subtitle = tagText(root, "p")[0];
     console.log(`[71258 D3/D6] snapshot=${await store.getPlaylistSnapshot("seen")} calls=${JSON.stringify(calls)} subtitle="${subtitle}" text="${text(root).slice(0, 120)}"`);
     expect(await store.getPlaylistSnapshot("seen")).toBeNull();
-    expect(calls).toEqual([]);
+    // Rem's call 20 A (Dec 23, 2026; 70787-2): no stored row, so one header read (the client resends
+    // it on each 429); the render falls back to the store when it fails.
+    expect([...new Set(calls)]).toEqual(["/playlists/seen"]);
     expect(text(root)).not.toMatch(/rate-limited/);
     expect(tagText(root, "h1")[0]).toBe("Playlist");
     expect(subtitle).toMatch(/^2 tracks/);

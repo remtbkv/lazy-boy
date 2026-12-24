@@ -30,7 +30,8 @@ export default async function PlaylistDetailPage({
   // PLAN.md §5.4, decision 20); identity check down → a retryable error, never a read.
   const store = forUser((await requirePageUser()).uid);
 
-  // Render entirely from the local store — no Spotify call on the critical path. A live
+  // Render entirely from the local store — no Spotify call on the critical path, except one header
+  // read for a playlist with no stored row (below, Rem's call 20). A live
   // call here (even the single "get header" one) blocks the whole page for the full
   // Retry-After window whenever Spotify is rate-limiting, which is what made detail pages
   // take 10+ seconds. Freshness is checked in the background instead (PlaylistTracksSync),
@@ -46,9 +47,13 @@ export default async function PlaylistDetailPage({
   // re-fetch the same playlist a second time.
   let coldLive: Playlist | undefined;
 
-  // Only when we have nothing cached at all (unknown id — e.g. a stale link to a deleted
-  // playlist) do we have to ask Spotify, both for the header and to surface a real 404.
-  if (!cached && cachedTracks.length === 0 && cachedSnapshot === null) {
+  // With no stored row we ask Spotify once, for the header and to surface a real 404: an unknown
+  // id (a stale link to a deleted playlist), and a playlist opened by link outside the library,
+  // whose tracks may be stored with no row, which a scan never gives one. That read shows its real
+  // name and track count where the page said "Playlist" over the stored count (Rem's call 20 A,
+  // Dec 23, 2026; 70787-2). A stored row still renders with no Spotify call.
+  const hasStoredTracks = cachedTracks.length > 0 || cachedSnapshot !== null;
+  if (!cached) {
     const sp = await getSpotify(store.uid, "playlist-detail");
     try {
       const live = await sp.playlist(id);
@@ -62,30 +67,33 @@ export default async function PlaylistDetailPage({
       };
     } catch (e) {
       if (e instanceof SpotifyError && e.status === 404) notFound();
-      // Nothing cached to fall back on — show a note naming the cause instead of a 500
-      // error page: another account's playlist (403), or anything else, a rate limit included,
-      // which is the app's own pacing and never blamed on Spotify (Rem's call 3). In the
-      // page container every other return uses: the layout has no <main>, so without it the note ran
-      // edge to edge under the header (lane 71787, finding 8).
-      const status = e instanceof SpotifyError ? e.status : 0;
-      const message =
-        status === 403 ? FORBIDDEN_PLAYLIST : "Couldn't load this playlist right now. Refresh to try again.";
-      return (
-        <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-6 sm:pt-6">
-          <div className="space-y-6">
-            <Link
-              href="/playlists"
-              className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
-            >
-              <ArrowLeft className="size-4" />
-              All playlists
-            </Link>
-            <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-              {message}
+      // Stored tracks to fall back on render under the plain title, as before call 20; only
+      if (!hasStoredTracks) {
+        // with nothing cached to fall back on — show a note naming the cause instead of a 500
+        // error page: another account's playlist (403), or anything else, a rate limit included,
+        // which is the app's own pacing and never blamed on Spotify (Rem's call 3). In the
+        // page container every other return uses: the layout has no <main>, so without it the note ran
+        // edge to edge under the header (lane 71787, finding 8).
+        const status = e instanceof SpotifyError ? e.status : 0;
+        const message =
+          status === 403 ? FORBIDDEN_PLAYLIST : "Couldn't load this playlist right now. Refresh to try again.";
+        return (
+          <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-6 sm:pt-6">
+            <div className="space-y-6">
+              <Link
+                href="/playlists"
+                className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
+              >
+                <ArrowLeft className="size-4" />
+                All playlists
+              </Link>
+              <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
+                {message}
+              </div>
             </div>
-          </div>
-        </main>
-      );
+          </main>
+        );
+      }
     }
   }
 
