@@ -60,10 +60,7 @@ export default async function PlaylistDetailPage({
   const hasStoredTracks = cachedTracks.length > 0 || cachedSnapshot !== null;
   const kept = cached ? null : await store.getPlaylistHeader(id).catch(() => null);
   if (kept) cached = { id, ...kept };
-  const mayRead = () =>
-    spotifyCooldownMs() === 0 &&
-    allowUserCall("playlist-header", store.uid, Date.now(), PLAYLIST_HEADER_LIMIT.limit, PLAYLIST_HEADER_LIMIT.windowMs);
-  if (!cached && mayRead()) {
+  if (!cached && headerReadAllowed(store.uid)) {
     const sp = await getSpotify(store.uid, "playlist-detail", "tick");
     try {
       const live = await sp.playlist(id);
@@ -187,6 +184,13 @@ export default async function PlaylistDetailPage({
       </div>
     </main>
   );
+}
+
+// The row-less header read: none while Spotify's shared cooldown is open, and at most the per-user
+// limit's reads a minute (review of lane 72721, item 5).
+function headerReadAllowed(uid: UserStore["uid"]): boolean {
+  if (spotifyCooldownMs() > 0) return false;
+  return allowUserCall("playlist-header", uid, Date.now(), PLAYLIST_HEADER_LIMIT.limit, PLAYLIST_HEADER_LIMIT.windowMs);
 }
 
 // Cold-cache path: fetch live from Spotify, fill the cache (with the real snapshot so
