@@ -169,6 +169,22 @@ adds or changes deletes, in the same batch, a `plsnap` that already equals it, u
 for two machines' clocks). Tracks read before the list was, under the snapshot the list still reports, are
 that version. The scan then reads a dropped playlist again: one more read of it and a confirm, only when a
 visit's store fell in that minute or during the list read.]
+[Lane 72764 (review 72761 of 72751), two changes. (1) That deletion did more than cost a read: it hid the
+playlist from friends, one public all along included, until a scan's re-read finished, so a re-read that
+failed or was cut left it hidden, and one too long for a tick left it hidden for good. The `plsnap` is now
+marked instead of deleted (`?` before its value, db.ts `UNVOUCHED`): it still equals no snapshot, so the
+playlist is hidden and the scan still reads it again, but the scan can also vouch for the songs already
+stored. They were read after the playlist was seen at that snapshot, so any later sight of it at the same
+snapshot shows they are that version. When the re-read fails or is cut, the scan asks for the snapshot once
+(`/playlists/{id}?fields=snapshot_id`; the track reads stop 5 s sooner while a playlist waits, to leave
+time for it). Failing that, the next list that still reports the snapshot vouches for them if they were
+read over a minute before it, with no Spotify call. The mark is cleared only if the tracks were not stored
+again meanwhile (`pltracks_at`). A snapshot that moved vouches for nothing, so a private period's song is
+still never served. What remains: when the confirm fails too, has no time left, or a 429 or a 401 stops the
+scan first, the playlist is hidden until the next scan stores a list. (2) The library compare's one
+statement returned every song in one answer, and sqld refuses one over 10 MB: 20,000 songs worked and
+22,000 failed. `getFriendVisibleTracks` now reads 5,000 songs a statement and each statement makes the
+whole check, so a playlist hidden between two pages gives no more songs.]
 Past the bound it answers "<name>'s playlists
 aren't available right now.", which says nothing about when the friend was last active.
 The bound comes from the rescan intervals: every 30 minutes for an active user, every 150 for an
@@ -290,6 +306,9 @@ inside those 5 minutes is refused until they pass. No refusal counts toward the 
 a library compare 6,962 (it was 7,246, or 7,606 when the playlist list was not cached), the picker 122 (406
 or 766), a playlist compare 298, its handle's match included (577 or 937). The old check read all
 of `meta` for its `plsnap` rows.]
+[Lane 72764: the same three figures hold. Past 5,000 songs, each further page checks every listed playlist
+again: 60,000 songs in 300 playlists read 129,005 rows for the whole compare, its songs in 13 statements. Turso's docs state no limit on an
+answer's size (docs.turso.tech, its full-text copy searched Dec 24, 2026); 10 MB is sqld's default.]
 
 No match score, percentage or other metric is computed or shown (Developer Policy III.13, §8). The
 comparison's tabs show one count, on the selected tab only: the length of the list on screen, which the
