@@ -82,7 +82,8 @@ const MIN_ELAPSED_MS = H;
  *  days: the first record that can slow it is the 4th's, from 3 days 9 hours (x ~9), and the
  *  week's Turso pace it also projects from (projectFromPace) is then mostly this month's days. A
  *  mode carried in from last month is lifted with the month's reset quotas; the projections are
- *  still recorded. A dimension that could not be measured keeps its rule below. */
+ *  still recorded. A dimension that could not be measured keeps its rule below. Month-to-date use
+ *  itself past ECONOMY_ABOVE or FREEZE_ABOVE of the hard limit still slows it (lane 72729). */
 export const MONTH_WARMUP_MS = 3 * 24 * H;
 
 /** The UTC calendar month `now` is in (Turso resets on it; CAPACITY §6 uses it for Vercel). */
@@ -185,7 +186,11 @@ export function budgetReport(
       (week === null ? pace : Math.max(pace, projectFromPace(used, week, now))) * factor + OTHER_PROJECTS[dimension];
     const fraction = projected / limit;
     const young = now - monthSpan(now).start < MONTH_WARMUP_MS;
-    return { dimension, used, projected, limit, fraction, mode: young ? "normal" : nextMode(was, fraction) };
+    // Young, the projection moves nothing, but the month's real use does: past ECONOMY_ABOVE or
+    // FREEZE_ABOVE of the hard limit already, it slows the app as a projection would (lane 72729,
+    // review of Q24). Month-to-date only grows, so "normal" stands in for the lifted carry-in.
+    const mode = young ? nextMode("normal", (used * factor) / limit) : nextMode(was, fraction);
+    return { dimension, used, projected, limit, fraction, mode };
   });
   return { dims, mode: worstMode(dims.map((d) => d.mode)) };
 }
