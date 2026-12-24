@@ -14,7 +14,7 @@
 //     tick again and serves everyone due. With cron-job.org pinging every 2 minutes, no user waits
 //     more than 5 minutes past their due time while the worker is down
 //     (tests/lane71797-takeover.test.ts; the standby's rules, tests/lane71797-standby-handoff.test.ts).
-import type { Claim, ClaimedUser, Release } from "@/lib/app-db";
+import { FRIENDS_LINKING_AHEAD_MS, FRIENDS_LINKING_FRESH_MS, type Claim, type ClaimedUser, type Release } from "@/lib/app-db";
 import type { TickQueue } from "@/lib/sync/tick";
 
 export const WORKER_AT = "worker_at";
@@ -26,19 +26,18 @@ export const STANDBY_OVERDUE_MS = 3 * 60_000;
 export const WORKER_AHEAD_MS = 30_000;
 
 /** The worker delivers held songs only while Vercel's route stamped FRIENDS_LINKING on
- *  (app-db stampFriendsLinking) within this long. Every ping rewrites an on stamp at most a minute
- *  old, and the two pingers call about once a minute, so a live on stamp is about 2 minutes old at
- *  most; a deployment that writes no stamp (one older than this rule) leaves it to age out, which
- *  reads as off, as an older lease reply without the field did. */
-export const FRIENDS_LINKING_FRESH_MS = 10 * 60_000;
+ *  (app-db stampFriendsLinking) within FRIENDS_LINKING_FRESH_MS (app-db, where the daily sweep's
+ *  expiry reads the same rule, lane 72730); an older lease reply without the field read as off too. */
+export { FRIENDS_LINKING_FRESH_MS };
 
 /** Whether the claim's `friendsLinkingAt` says FRIENDS_LINKING is on: a stamp younger than
- *  FRIENDS_LINKING_FRESH_MS and not more than WORKER_AHEAD_MS in the future. `off`, no stamp, an
- *  old one or a claim that names none: off. */
+ *  FRIENDS_LINKING_FRESH_MS and not more than FRIENDS_LINKING_AHEAD_MS in the future (5 minutes since
+ *  lane 72730: WORKER_AHEAD_MS's 30 s read a fresh stamp as off on a Zenbook clock 30 s behind).
+ *  `off:<ms>`, no stamp, an old one or a claim that names none: off. */
 export function friendsLinkingSeen(at: number | null | undefined, now: number): boolean {
   if (at == null || !Number.isFinite(at)) return false;
   const age = now - at;
-  return age > -WORKER_AHEAD_MS && age < FRIENDS_LINKING_FRESH_MS;
+  return age > -FRIENDS_LINKING_AHEAD_MS && age < FRIENDS_LINKING_FRESH_MS;
 }
 
 /** Whether a `worker_at` stamp says the worker is serving: younger than WORKER_SILENT_MS and not

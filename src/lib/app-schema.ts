@@ -194,6 +194,15 @@ export const APP_SCHEMA: readonly SchemaStep[] = [
     kind: "additive",
     statements: [`ALTER TABLE friend_reads ADD COLUMN stale_at INTEGER`],
   },
+  {
+    // When a held song's 7 days count from (FRIENDS.md §6, lane 72730): NULL is created_at. Each
+    // resume of delivery after a pause moves it on by the paused time the song lived through, so the
+    // 7 days count only time delivery ran (app-db stampFriendsLinking, friendSweeps). Additive: older
+    // code names friend_queue's other columns only.
+    version: 8,
+    kind: "additive",
+    statements: [`ALTER TABLE friend_queue ADD COLUMN clock_at INTEGER`],
+  },
 ];
 
 export const APP_SCHEMA_VERSION = APP_SCHEMA[APP_SCHEMA.length - 1].version;

@@ -112,7 +112,24 @@ scan that threw (a 429 or a 401 from Spotify, a store failure) writes neither, s
 even when it stored the list before it threw. For a cut scan the bound counts from its list read,
 so the "plus that scan's length" above applies only to a complete one. The songs of a playlist a
 cut scan did not reach are those an earlier scan stored; which playlists are shown is the list's,
-and /privacy says "ended without an error" in place of "finished".] Past the bound it answers "<name>'s playlists
+and /privacy says "ended without an error" in place of "finished".]
+[Lane 72730 (review of 72716, the blocker): that last sentence was a leak. A playlist edited while
+private (a song removed) and then made public was listed public by the next scan while its stored
+songs were still the private era's, and a scan cut before it re-read them (or a friend's read before
+any scan re-read them) served them; on main the hole lasted until the next scan reached the
+playlist, at most the 6 hours, and `library_listed_at` let cut scans extend it without end. The
+rule now: a playlist's songs reach a friend only when its stored tracks were read at the
+snapshot_id the last stored list reported it public at. storePlaylists keeps that list's snapshots
+of its public playlists in meta `public_snaps` (one JSON row, written in every tier with the list,
+no write when unchanged; no schema step); cross.ts ownedPlaylists compares each with the playlist's
+`plsnap:<id>` (the snapshot its stored tracks were read at). A playlist whose two differ, or that
+has either missing, is left out of the library compare, the picker and the playlist compare, with
+no error, until a scan reads its songs at the listed snapshot. Equal snapshots mean the stored
+songs are the playlist's songs at a version the list saw public. A list stored by code older than
+this rule (the Zenbook worker before its rebuild) rewrites `playlists` without touching
+`public_snaps`: a flag it flips to public meets an entry the newer code wrote while the playlist was
+public, or none, so it can hold a playlist back but never serve a private era's songs.]
+Past the bound it answers "<name>'s playlists
 aren't available right now.", which says nothing about when the friend was last active.
 The bound comes from the rescan intervals: every 30 minutes for an active user, every 150 for an
 idle one (tick.ts RESCAN_ACTIVE_MS, RESCAN_IDLE_MS), economy's floor 120 (budget/modes.ts); 6 hours
@@ -138,6 +155,8 @@ friend_queue (id TEXT PRIMARY KEY, from_uid TEXT NOT NULL, to_uid TEXT NOT NULL,
               reason TEXT,            -- premium | dnd | expired | failed | unlinked
               attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, status_at INTEGER NOT NULL)
               + index (to_uid, status), index (from_uid, created_at)
+              + clock_at INTEGER   -- app schema step 8 (lane 72730): when a held song's 7 days count
+                                   -- from; NULL = created_at (§6 step 4)
 friend_reads (uid TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)
               -- friends' reads of uid's database on one UTC day (§4's cap); only today's row is kept
               + stale_at INTEGER   -- app schema step 7 (lane 72716): when a read last found uid's
@@ -146,7 +165,9 @@ friend_reads (uid TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL)
 
 `friend_queue` holds a song's uri, title and artist only while it is needed: held at most 7 days, and
 every row deleted 7 days after it reached a final status. [Lane 72716: the 7 days run only while
-held songs are delivered; while delivery is paused (§6 step 4) a song stays held past them.] When the pair unlinks, the pair's rows lose
+held songs are delivered; while delivery is paused (§6 step 4) a song stays held past them.]
+[Lane 72730: and they count only time delivery ran (`clock_at`, §6 step 4), so a held row can stay
+longer than 7 days by the length of the pauses it lived through, plus at most a day of grace.] When the pair unlinks, the pair's rows lose
 their uri, title and artist at once and leave both pages (`reason = 'unlinked'`); the bare rows (two
 uids, two times) stay until the daily sweep after they are a day old, because the send limits count
 them, so unlinking and linking again does not reset a sender's 10 an hour and 30 a day
@@ -180,7 +201,9 @@ cross.ts:
 **What the friend's side is.** Only playlists the friend owns that Spotify marks public. Liked Songs are
 private on Spotify, so they are out; a private playlist is out; a playlist they follow or only
 collaborate on is out (they do not own it, and Spotify does not let a collaborative playlist be public).
-The library compare's friend side is the union of those playlists' songs. **My side stays my full
+The library compare's friend side is the union of those playlists' songs. [Lane 72730: of those
+whose stored songs were read at the snapshot the list reported them public at (§3); any other is
+left out, with no error.] **My side stays my full
 library** (Liked Songs and every playlist I own, private included), and the playlist picker lists all my
 owned playlists: those are my own data shown to me, which needs no one's consent, and the useful answer
 to "what do they have that I don't" is against everything I have. Nothing of my side reaches the friend:
@@ -323,6 +346,22 @@ who sent it, when, and what happened.
    because that needs a column or a record of when the switch moved, and the send limits read
    `created_at`. With the switch off no new song can be queued (linkedFriend answers null), so the
    rows that wait are only those queued before it went off.
+   [Lane 72730 (review of 72716 items 2 and 3) replaces two parts of this. The signal: the sweep read
+   Vercel's environment while the worker delivers by the `friends_linking` stamp, so a stamp gone
+   stale (no ping for 10 minutes, with cron-job.org the only pinger once the Zenbook pinger is
+   disabled) stopped delivery and the sweep went on expiring. friendSweeps now expires a held song
+   only while SIGNUPS=invite and the stamp is live at the sweep's time by the worker's own rule
+   (`on:<ms>` under FRIENDS_LINKING_FRESH_MS old, at most FRIENDS_LINKING_AHEAD_MS ahead; missing,
+   old or `off:<ms>` reads as off). The clock: "the 7 days still count from the send" let a pause over
+   7 days drop every song at the first sweep after it, and the sender read "didn't open Spotify within
+   7 days" for days the receiver could not get it. The 7 days now count from `clock_at` (app schema
+   step 8; NULL is `created_at`, and the send limits still read `created_at`). The on ping that
+   resumes delivery (stampFriendsLinking writing on over a stamp that was not live) moves every held
+   song's clock on by the paused time it lived through, from the stamp's own time (its last on, or
+   when it went off) to now, in the same transaction, so two pings cannot move it twice; a song sent
+   during the pause starts its 7 days at the resume; and no held song is left with under
+   FRIEND_RESUME_GRACE_MS (a day) to go, so the receiver's step gets a day to deliver it before a
+   sweep can expire it. A stamp that was missing has no time: only the day of grace applies.]
 
 **Do not disturb** (receiver): on, new sends are refused ("<name> isn't taking songs right now") and
 held songs to them are dropped (`dnd`), which the sender sees as not delivered. Off by default.
@@ -406,7 +445,10 @@ true for someone who links (their public playlists are shown to the friend they 
    so the next nightly copy after the tables exist fails until the new script is in place.
 2. Deploy: the production build applies schema step 6 (additive; older code ignores the tables).
    [Lane 72716: and step 7, `friend_reads.stale_at`, additive; older code names the table's other
-   columns only.]
+   columns only.] [Lane 72730: and step 8, `friend_queue.clock_at`, additive the same way; invite.mjs
+   is at 8. Two instances applying a step at once: the one whose ALTER finds the column there re-reads
+   the version and goes on when the other applied it (ensureAppSchema), so the race no longer costs a
+   tick.]
    It also applies user schema 4 (playlists.is_public, additive) to each user's database at its first
    production open. Every stored playlist's flag is unknown until that user's next library scan, so
    until then a friend sees none of their playlists (unknown counts as not public).
@@ -445,7 +487,14 @@ after the next ping, about a minute, with no lease call; before, it read the lea
 which it saw only when it renewed a token, up to an hour apart. A deployment that writes no stamp
 (one older than this rule) leaves the last one to age out, which reads as off, as an older lease
 reply without the field did; so does a stretch of 10 minutes with no ping (both pingers down). The
-lease reply still names `friendsLinking` for a worker built before the change. Turning it on is the last step of the rollout.
+lease reply still names `friendsLinking` for a worker built before the change. [Lane 72730: off is
+now `off:<ms>`, written once when the switch goes off, so it keeps the time delivery stopped (§6 step
+4); an on ping does not write over an off stamp under 5 minutes old
+(FRIENDS_LINKING_OFF_HOLD_MS), so an instance of the old deployment still pinging during a deploy
+that turns the switch off cannot turn it back on, and turning it on waits at most 5 minutes after
+the last off ping; and the worker believes an on stamp up to 5 minutes ahead of its clock
+(FRIENDS_LINKING_AHEAD_MS, was WORKER_AHEAD_MS's 30 s), so a Zenbook clock a little behind does not
+read a fresh stamp as off. The daily sweep's expiry reads the same stamp by the same rule.] Turning it on is the last step of the rollout.
 tests/isolation/friends-linking-switch.test.ts covers both states, tests/friends-linking-delivery.test.ts
 the delivery on Vercel's step and the worker's.
 

@@ -62,13 +62,28 @@ describe("Vercel's step", () => {
 describe("Vercel's stamp (app_meta friends_linking)", () => {
   const ping = (now: number) => liveTickDeps().queue.stampTick(now, 45_000, "zenbook");
 
-  it("each ping stamps the switch as this deployment has it: on:<ms>, or off", async () => {
+  it("each ping stamps the switch as this deployment has it: on:<ms>, or off:<ms> from when it went off", async () => {
     vi.stubEnv("FRIENDS_LINKING", "on");
     await ping(T0);
     expect(await getAppMeta("friends_linking")).toBe(`on:${T0}`);
     vi.stubEnv("FRIENDS_LINKING", "off");
     await ping(T0 + 1_000);
-    expect(await getAppMeta("friends_linking")).toBe("off");
+    expect(await getAppMeta("friends_linking")).toBe(`off:${T0 + 1_000}`);
+    await ping(T0 + 90_000);
+    expect(await getAppMeta("friends_linking")).toBe(`off:${T0 + 1_000}`);
+  });
+
+  // Lane 72730, review of 72716 nit 1: a deploy that turns the switch off overlaps the old
+  // deployment, whose instances may still ping with it on.
+  it("an on ping does not write over an off stamp under 5 minutes old (a deploy overlap)", async () => {
+    vi.stubEnv("FRIENDS_LINKING", "off");
+    await ping(T0);
+    vi.stubEnv("FRIENDS_LINKING", "on");
+    await ping(T0 + 30_000);
+    await ping(T0 + 4 * 60_000);
+    expect(await getAppMeta("friends_linking")).toBe(`off:${T0}`);
+    await ping(T0 + 5 * 60_000 + 1_000);
+    expect(await getAppMeta("friends_linking")).toBe(`on:${T0 + 5 * 60_000 + 1_000}`);
   });
 
   it("rewrites an on stamp only when it is over a minute old, an off one never", async () => {
@@ -126,12 +141,21 @@ describe("the Zenbook worker", () => {
     ["no stamp (a deployment before lane 72716)", null],
     ["an on stamp 11 minutes old (no deployment refreshes it)", `on:${T0 - 11 * MIN}`],
     ["an on stamp 10 minutes ahead", `on:${T0 + 10 * MIN}`],
+    ["an off stamp", `off:${T0 - MIN}`],
   ])("delivers nothing with %s, even when the lease says on", async (_, v) => {
     vi.stubEnv("FRIENDS_LINKING", "on");
     if (v !== null) await stamp(v);
     const delivered: string[] = [];
     expect(await worker({ friendsLinking: true }, delivered).w.once()).toMatchObject({ ran: true });
     expect(delivered).toEqual([]);
+  }, 30_000);
+
+  // Lane 72730, review of 72716 nit 2: Vercel stamps by its clock, the worker reads by the Zenbook's.
+  it.each([30_000, 2 * MIN, 4 * MIN])("delivers with a fresh stamp %i ms ahead of a Zenbook clock that runs behind", async (ahead) => {
+    await stamp(`on:${T0 + ahead}`);
+    const delivered: string[] = [];
+    expect(await worker({ friendsLinking: true }, delivered).w.once()).toMatchObject({ ran: true });
+    expect(delivered.length).toBeGreaterThan(0);
   }, 30_000);
 
   it("learns a switch turned off, and on again, at its next tick after a ping, with no lease call", async () => {

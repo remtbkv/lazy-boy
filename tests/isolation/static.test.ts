@@ -258,6 +258,12 @@ describe("S3: app-db.ts's exports match the reviewed snapshot", () => {
     // Vercel's FRIENDS_LINKING for the Zenbook worker's claim (lane 72716): one global app_meta
     // key, no user's row.
     "stampFriendsLinking (function)",
+    // Lane 72730: the stamp's rule as numbers (the worker's delivery and the sweep's expiry read it),
+    // and the day of grace a resume leaves each held song. Constants, no statement.
+    "FRIENDS_LINKING_FRESH_MS (const)",
+    "FRIENDS_LINKING_AHEAD_MS (const)",
+    "FRIENDS_LINKING_OFF_HOLD_MS (const)",
+    "FRIEND_RESUME_GRACE_MS (const)",
     // Phase 4a, sign-up. Cross-user by design: createJoinRequest (no uid: a stranger's insert,
     // bounded in SQL), requestForJoinToken (the join link), claimInvite (binds the signing-in
     // account to the invite its request cookie names, once); join-request.test.ts, t9-claim.test.ts.

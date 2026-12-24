@@ -23,6 +23,7 @@ import {
   removeFriend,
   setDoNotDisturb,
   setFriendCode,
+  stampFriendsLinking,
 } from "@/lib/app-db";
 import { forUserAt } from "@/lib/db";
 import { premiumSentence, queueForFriend } from "@/lib/friends/cross";
@@ -71,6 +72,17 @@ const rowsTo = async (u: Uid) =>
     reason: r.reason,
     attempts: Number(r.attempts),
   }));
+
+/** Delivery ran up to `t`: the stamp as the pingers leave it, refreshed each minute (lane 72730: the
+ *  sweep's expiry reads it, as the worker's delivery does). */
+const live = (t: number) =>
+  sql("INSERT INTO app_meta (key, value) VALUES ('friends_linking', :v) ON CONFLICT(key) DO UPDATE SET value = excluded.value", { v: `on:${t}` });
+/** The daily sweep at `t`, with delivery running up to `t`. */
+const sweepLive = async (t: number) => {
+  await live(t);
+  return friendSweeps(t);
+};
+const DAY = 86_400_000;
 
 /** B's own step: B's client, as the tick's step builds it. */
 const bStep = (deadline = Date.now() + 15_000) => {
@@ -281,25 +293,94 @@ describe("limits and sweeps", () => {
     expect(JSON.stringify(r)).not.toContain("Bee");
   });
 
-  it.each([
-    ["FRIENDS_LINKING off", { FRIENDS_LINKING: "off" }],
-    ["SIGNUPS=owner", { SIGNUPS: "owner" }],
-  ])("no held song expires while delivery is paused (%s), and the 7 days still count from the send once it resumes (lane 72716)", async (_, env) => {
+  it("no held song expires under SIGNUPS=owner, and the 7 days count from the send while delivery runs (lane 72716)", async () => {
     await queueForFriend(A, B, song(0));
-    for (const [k, v] of Object.entries(env)) vi.stubEnv(k, v);
-    const paused = await friendSweeps(Date.now() + 30 * 86_400_000);
-    expect(paused.expired).toBe(0);
+    vi.stubEnv("SIGNUPS", "owner");
+    expect((await sweepLive(Date.now() + 30 * DAY)).expired).toBe(0);
     expect(await rowsTo(B)).toEqual([{ status: "held", reason: null, attempts: 0 }]);
     vi.stubEnv("SIGNUPS", "invite");
-    vi.stubEnv("FRIENDS_LINKING", "on");
-    expect((await friendSweeps(Date.now() + 6 * 86_400_000)).expired).toBe(0);
-    expect((await friendSweeps(Date.now() + 7 * 86_400_000 + 1000)).expired).toBe(1);
+    await sql("DELETE FROM app_meta WHERE key = 'friends_linking'");
+    expect((await sweepLive(Date.now() + 6 * DAY)).expired).toBe(0);
+    expect((await sweepLive(Date.now() + 7 * DAY + 1000)).expired).toBe(1);
     expect(await rowsTo(B)).toEqual([{ status: "dropped", reason: "expired", attempts: 0 }]);
+  });
+
+  // Lane 72730, review of 72716 item 2: delivery and expiry read one signal, the stamp the worker
+  // delivers by. Vercel's environment saying on does not expire a song the worker could not deliver.
+  it.each([
+    ["no stamp (a deployment before lane 72716, or none yet)", null],
+    ["a stamp gone stale (no ping for 10 minutes)", (t: number) => `on:${t - 10 * 60_000 - 1}`],
+    ["the switch stamped off", (t: number) => `off:${t - DAY}`],
+    ["a stamp too far ahead", (t: number) => `on:${t + 10 * 60_000}`],
+  ])("no held song expires while the worker's stamp pauses delivery, whatever Vercel's environment says: %s (lane 72730)", async (_, v) => {
+    await queueForFriend(A, B, song(0));
+    const t = Date.now() + 30 * DAY;
+    if (v) await sql("INSERT INTO app_meta (key, value) VALUES ('friends_linking', :v)", { v: v(t) });
+    vi.stubEnv("FRIENDS_LINKING", "on");
+    expect((await friendSweeps(t)).expired).toBe(0);
+    expect(await rowsTo(B)).toEqual([{ status: "held", reason: null, attempts: 0 }]);
+  });
+
+  // Lane 72730, review of 72716 item 3: the 7 days count only time delivery ran.
+  describe("a pause longer than 7 days", () => {
+    const resume = (t: number) => stampFriendsLinking(true, t);
+
+    it("a song sent before the pause keeps the running days it had left; the sender never hears 'expired' for the pause", async () => {
+      const t0 = Date.now();
+      await queueForFriend(A, B, song(0));
+      await live(t0 + 2 * DAY); // ran 2 days, then no ping
+      const r = t0 + 12 * DAY; // 10 days paused
+      await resume(r);
+      expect((await friendSweeps(r + 60_000)).expired).toBe(0);
+      expect((await readFriendsView(A, NOW)).sent[0]).toMatchObject({ state: "sent" });
+      // 2 days ran before the pause: 5 more after it.
+      expect((await sweepLive(r + 5 * DAY - 60_000)).expired).toBe(0);
+      expect((await sweepLive(r + 5 * DAY + 60_000)).expired).toBe(1);
+    });
+
+    it("an off switch pauses from the time it went off; a second ping of the resume moves nothing", async () => {
+      const t0 = Date.now();
+      await queueForFriend(A, B, song(0));
+      await live(t0 + DAY);
+      await stampFriendsLinking(false, t0 + DAY + 30_000);
+      await stampFriendsLinking(false, t0 + 3 * DAY); // still off: keeps the time it went off
+      const r = t0 + 11 * DAY;
+      await resume(r);
+      await resume(r + 30_000);
+      await resume(r + 2 * 60_000);
+      const [row] = await sql("SELECT created_at, clock_at FROM friend_queue");
+      expect(Number(row.clock_at)).toBe(Number(row.created_at) + (r - (t0 + DAY + 30_000)));
+      expect((await sweepLive(r + 6 * DAY - 60_000)).expired).toBe(0);
+      expect((await sweepLive(r + 6 * DAY + 60_000)).expired).toBe(1);
+    });
+
+    it("a song sent during the pause gets its 7 days from the resume", async () => {
+      const t0 = Date.now();
+      await live(t0 - 9 * DAY); // delivery stopped 9 days ago
+      await queueForFriend(A, B, song(0)); // sent now, while paused
+      const r = t0 + DAY;
+      await resume(r);
+      expect((await sweepLive(r + 7 * DAY - 60_000)).expired).toBe(0);
+      expect((await sweepLive(r + 7 * DAY + 60_000)).expired).toBe(1);
+    });
+
+    it("a song with less than a day left when delivery paused gets a day after the resume, and B's step delivers it first", async () => {
+      const t0 = Date.now();
+      await queueForFriend(A, B, song(0));
+      await live(t0 + 7 * DAY - 60 * 60_000); // an hour to go
+      const r = t0 + 20 * DAY;
+      await resume(r);
+      expect((await sweepLive(r + 23 * 60 * 60_000)).expired).toBe(0);
+      expect(await bStep()).toBe(1);
+      expect(queued).toEqual([{ bearer: "at-B", uri: SONGS[0].uri }]);
+      expect(await rowsTo(B)).toEqual([{ status: "delivered", reason: null, attempts: 0 }]);
+      expect((await sweepLive(r + DAY + 60_000)).expired).toBe(0);
+    });
   });
 
   it("a song held 7 days expires, a stuck send fails, a final row goes 7 days later", async () => {
     await queueForFriend(A, B, song(0));
-    const out = await friendSweeps(Date.now() + 7 * 86_400_000 + 1000);
+    const out = await sweepLive(Date.now() + 7 * 86_400_000 + 1000);
     expect(out.expired).toBe(1);
     expect(await rowsTo(B)).toEqual([{ status: "dropped", reason: "expired", attempts: 0 }]);
     expect((await readFriendsView(A, NOW)).sent[0]).toMatchObject({ state: "not-delivered", reason: "expired" });

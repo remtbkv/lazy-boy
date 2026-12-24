@@ -115,7 +115,20 @@ export async function ensureAppSchema(client: Client, mayApply: boolean): Promis
     throw new Error("app database: waiting for the migrate script");
   }
   if (!mayApply) throw new Error("app database: behind the code; waiting for the production deploy");
-  for (const batch of appSchemaBatches(version, minReader)) await client.batch(batch, "write");
+  for (const batch of appSchemaBatches(version, minReader)) {
+    try {
+      await client.batch(batch, "write");
+    } catch (e) {
+      // Two cold instances can both read the old version; the second's ALTER (steps 7, 8) fails with
+      // "duplicate column name" and its whole batch rolls back. When the version has moved since this
+      // open read it, the other instance applied the step: start again from there (lane 72730, review
+      // of 72716 nit 3). Otherwise the error stands.
+      if (!/duplicate column name/i.test(String(e))) throw e;
+      const now = await client.execute("SELECT value FROM app_meta WHERE key = 'schema_version'");
+      if (!(Number(now.rows[0]?.value) > version)) throw e;
+      return ensureAppSchema(client, mayApply);
+    }
+  }
 }
 
 const one = async (stmt: InStatement) => (await appClient()).execute(stmt);
@@ -841,7 +854,7 @@ const GLOBAL_KEYS = [
   /^daily_failed$/, // the last daily run's failed chores, comma-separated, empty when none (71806-F4)
   /^lock:daily$/,
   /^worker_at$/, // the Zenbook tick worker's last claim that answered; the route's standby reads it (sync/handoff.ts)
-  /^friends_linking$/, // FRIENDS_LINKING as Vercel's route last saw it, `on:<ms>` or `off`; the worker's claim reads it (stampFriendsLinking)
+  /^friends_linking$/, // FRIENDS_LINKING as Vercel's route last saw it, `on:<ms>` or `off:<ms>`; the worker's claim and the friend sweep read it (stampFriendsLinking)
   /^budget_mode$/, // the app-wide budget mode the daily chores record (src/lib/budget/, CAPACITY §6)
   /^sentinel:v[0-9]+$/, // one encrypted sentinel per TOKEN_KEYS key (§5.3)
   /^token_copy:[a-z2-7]{12}$/, // the runtime's copy of a plaintext token row ran (§11.4 step 3)
@@ -1040,21 +1053,74 @@ export async function stampTick(now: number, windowMs: number, pinger?: "zenbook
   return r.rowsAffected === 1;
 }
 
+/** Delivery of held songs runs while the `friends_linking` stamp is `on:<ms>` with <ms> under this old
+ *  (and not more than FRIENDS_LINKING_AHEAD_MS ahead): the worker's claim (sync/handoff.ts
+ *  friendsLinkingSeen) and the daily sweep's expiry (friendSweeps) read it by this one rule. Every
+ *  ping rewrites an on stamp at most a minute old, and the pingers call about once a minute, so a
+ *  live on stamp is about 2 minutes old at most; a deployment that writes no stamp (one older than
+ *  lane 72716) leaves it to age out, which reads as off. */
+export const FRIENDS_LINKING_FRESH_MS = 10 * 60_000;
+/** An on stamp this far ahead of the reader's clock still counts (lane 72730): Vercel writes it by its
+ *  clock, the Zenbook reads it by its own, and a Zenbook clock a little behind must not read a fresh
+ *  stamp as off. Further ahead is a clock gone wrong, and reads as off. */
+export const FRIENDS_LINKING_AHEAD_MS = 5 * 60_000;
+/** An `off:<ms>` stamp younger than this is not overwritten by an on ping (lane 72730): during a
+ *  deploy that turns the switch off, an instance of the old deployment still pinging would write on
+ *  back over it. Turning the switch on waits at most this long after the last off ping. */
+export const FRIENDS_LINKING_OFF_HOLD_MS = 5 * 60_000;
+/** After a resume, every held song has at least this long of running delivery before it can expire,
+ *  so the friend's own step gets a chance to deliver it first (lane 72730). */
+export const FRIEND_RESUME_GRACE_MS = 86_400_000;
+
+// SQL over the stamp's value `v`: its time (`on:<ms>` or `off:<ms>`, else NULL), and whether delivery
+// runs at :now. A missing row or any other value reads as not running.
+const stampAt = (v: string) =>
+  `(CASE WHEN ${v} GLOB 'on:[0-9]*' THEN CAST(substr(${v}, 4) AS INTEGER) WHEN ${v} GLOB 'off:[0-9]*' THEN CAST(substr(${v}, 5) AS INTEGER) END)`;
+const stampLive = (v: string) =>
+  `COALESCE(${v} GLOB 'on:[0-9]*' AND ${stampAt(v)} > :now - ${FRIENDS_LINKING_FRESH_MS} AND ${stampAt(v)} < :now + ${FRIENDS_LINKING_AHEAD_MS}, 0)`;
+const STAMP = "(SELECT value FROM app_meta WHERE key = 'friends_linking')";
+
 /** Vercel's route records FRIENDS_LINKING for the Zenbook worker, which reads it in its claim
  *  (docs/FRIENDS.md §10): on, `on:<now>`, rewritten only when the stored stamp is not on or is over
- *  a minute old; off, `off`, written only when the stored value is something else. So a ping writes
- *  at most one row a minute while on and none while off, and the worker learns a change at its next
- *  claim after the next ping. Only Vercel calls it (sync/handoff.ts standbyQueue). */
+ *  a minute old, and never over an `off:<ms>` under FRIENDS_LINKING_OFF_HOLD_MS old; off, `off:<now>`,
+ *  written only when the stored value is not off already (so it keeps the time delivery stopped). So
+ *  a ping writes at most one row a minute while on and none while off, and the worker learns a
+ *  change at its next claim after the next ping. Only Vercel calls it (sync/handoff.ts standbyQueue).
+ *  Lane 72730: an on write over a stamp that had stopped delivery (off, missing, or on and stale) is a
+ *  resume. In the same transaction, every held song's clock (`clock_at`, the start of its 7 days)
+ *  moves on by the paused time it lived through, from the stamp's own time (the last on, or the off),
+ *  to now; a song sent during the pause starts its 7 days now; and none is left with under
+ *  FRIEND_RESUME_GRACE_MS to go. A missing stamp has no time: only the grace applies. */
 export async function stampFriendsLinking(on: boolean, now: number): Promise<void> {
-  await onTickClient((c) =>
-    c.execute({
-      sql: `INSERT INTO app_meta (key, value) VALUES ('friends_linking', :v)
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value
-            WHERE CASE WHEN :on = 1
-                       THEN app_meta.value NOT LIKE 'on:%' OR CAST(substr(app_meta.value, 4) AS INTEGER) < :refresh
-                       ELSE app_meta.value <> 'off' END`,
-      args: { v: on ? `on:${now}` : "off", on: on ? 1 : 0, refresh: now - 60_000 },
-    }),
+  const writesOn = `(${STAMP} IS NULL OR ((${STAMP} NOT GLOB 'on:[0-9]*' OR ${stampAt(STAMP)} < :refresh)
+                    AND NOT COALESCE(${STAMP} GLOB 'off:[0-9]*' AND ${stampAt(STAMP)} > :hold, 0)))`;
+  const clock = "COALESCE(clock_at, created_at)";
+  const pausedFrom = `min(COALESCE(${stampAt(STAMP)}, :now), :now)`;
+  await onTickClient<unknown>((c) =>
+    on
+      ? c.batch(
+          [
+            {
+              sql: `UPDATE friend_queue
+                    SET clock_at = max(${clock} + :now - max(${pausedFrom}, ${clock}), :now - :ttl + :grace)
+                    WHERE status = 'held' AND ${writesOn} AND NOT ${stampLive(STAMP)}`,
+              args: { now, refresh: now - 60_000, hold: now - FRIENDS_LINKING_OFF_HOLD_MS, ttl: FRIEND_SONG_TTL_MS, grace: FRIEND_RESUME_GRACE_MS },
+            },
+            {
+              sql: `INSERT INTO app_meta (key, value) VALUES ('friends_linking', :v)
+                    ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                    WHERE (app_meta.value NOT GLOB 'on:[0-9]*' OR CAST(substr(app_meta.value, 4) AS INTEGER) < :refresh)
+                      AND NOT (app_meta.value GLOB 'off:[0-9]*' AND CAST(substr(app_meta.value, 5) AS INTEGER) > :hold)`,
+              args: { v: `on:${now}`, refresh: now - 60_000, hold: now - FRIENDS_LINKING_OFF_HOLD_MS },
+            },
+          ],
+          "write",
+        )
+      : c.execute({
+          sql: `INSERT INTO app_meta (key, value) VALUES ('friends_linking', :v)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE app_meta.value NOT GLOB 'off:[0-9]*'`,
+          args: { v: `off:${now}` },
+        }),
   );
 }
 
@@ -1949,10 +2015,14 @@ export async function settleFriendSong(
 }
 
 /** The daily chores' friend sweeps (FRIENDS.md §2, §6, §7). Counts per sweep. A held song expires
- *  only while the tick delivers held songs (SIGNUPS=invite and FRIENDS_LINKING on, tick.ts): while
- *  delivery is paused, none does (lane 72716; FRIENDS.md §6 step 4). */
+ *  only while held songs are delivered (SIGNUPS=invite and FRIENDS_LINKING on, tick.ts): while
+ *  delivery is paused, none does (lane 72716; FRIENDS.md §6 step 4). Lane 72730: "delivered" is the
+ *  signal the worker's delivery reads, the `friends_linking` stamp live at `now`
+ *  (FRIENDS_LINKING_FRESH_MS), not this deployment's environment, so a stamp gone stale (no pinger
+ *  for 10 minutes) pauses expiry as it pauses delivery; and the 7 days count from the song's clock
+ *  (`clock_at`, moved on at each resume by stampFriendsLinking), so they count only time delivery ran. */
 export async function friendSweeps(now: number): Promise<Record<string, number>> {
-  const delivering = signupsMode() === "invite" && friendsLinkingOn() ? 1 : 0;
+  const invite = signupsMode() === "invite" ? 1 : 0;
   const names = [
     "codes", "pending", "expired", "stuck", "finalRows", "unlinkedRows", "oldReads",
     "orphanLinks", "orphanCodes", "orphanPrefs", "orphanSongs", "orphanReads",
@@ -1962,8 +2032,9 @@ export async function friendSweeps(now: number): Promise<Record<string, number>>
       { sql: "DELETE FROM friend_codes WHERE expires_at <= :now", args: { now } },
       { sql: "DELETE FROM friend_links WHERE state = 'pending' AND created_at <= :before", args: { before: now - FRIEND_PENDING_TTL_MS } },
       {
-        sql: "UPDATE friend_queue SET status = 'dropped', reason = 'expired', status_at = :now WHERE :delivering = 1 AND status = 'held' AND created_at <= :before",
-        args: { now, before: now - FRIEND_SONG_TTL_MS, delivering },
+        sql: `UPDATE friend_queue SET status = 'dropped', reason = 'expired', status_at = :now
+              WHERE :invite = 1 AND ${stampLive(STAMP)} AND status = 'held' AND COALESCE(clock_at, created_at) <= :before`,
+        args: { now, before: now - FRIEND_SONG_TTL_MS, invite },
       },
       {
         sql: "UPDATE friend_queue SET status = 'dropped', reason = 'failed', status_at = :now WHERE status = 'sending' AND status_at <= :before",
