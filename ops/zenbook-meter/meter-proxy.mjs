@@ -130,6 +130,206 @@ export function coreStatement(body) {
   return null;
 }
 
+// HRANA OVER PROTOBUF (lane 72738, QUEUE 71547-1; 71590 DECIDED.md Q17). sqld answers
+// `GET /v3-protobuf` 200 (lane 72722, Dec 23), so a client that opens hrana at version 3 posts
+// protobuf bodies to /v3-protobuf/pipeline and /v3-protobuf/cursor. The fence and the meter read
+// them into the JSON shapes above and treat them alike; they never refuse one for its encoding.
+// Field numbers: libsql-hrana's src/proto.rs and src/protobuf.rs (StmtResult rows_read = 6,
+// rows_written = 7, query_duration_ms = 8). As in prost, a repeated singular message merges into
+// the one before it and a repeated scalar keeps the last value. A body the reader cannot parse
+// (a group, a cut field) is core while the fence is on: fail closed.
+const PROTO_PATH = /\/v3-protobuf\/(pipeline|cursor)$/;
+
+/** The path of a request URL without its query string (sqld routes on the path alone). */
+function pathOf(url) {
+  return String(url ?? "").split("?")[0];
+}
+
+/** One protobuf message's fields, in order: {tag, wt, v} with v a BigInt (varint), a Buffer
+ *  (length-delimited) or the 8 or 4 raw bytes (fixed64, fixed32). Throws on a malformed body. */
+function protoFields(buf) {
+  const out = [];
+  let i = 0;
+  const varint = () => {
+    let v = 0n;
+    for (let shift = 0n; ; shift += 7n) {
+      if (i >= buf.length || shift > 63n) throw new Error("protobuf: bad varint");
+      const b = buf[i++];
+      v |= BigInt(b & 0x7f) << shift;
+      if (!(b & 0x80)) return v;
+    }
+  };
+  const take = (n) => {
+    if (n < 0 || i + n > buf.length) throw new Error("protobuf: field past the end");
+    const v = buf.subarray(i, i + n);
+    i += n;
+    return v;
+  };
+  while (i < buf.length) {
+    const key = varint();
+    const tag = Number(key >> 3n);
+    const wt = Number(key & 7n);
+    if (tag === 0) throw new Error("protobuf: tag 0");
+    if (wt === 0) out.push({ tag, wt, v: varint() });
+    else if (wt === 1) out.push({ tag, wt, v: take(8) });
+    else if (wt === 2) out.push({ tag, wt, v: take(Number(varint())) });
+    else if (wt === 5) out.push({ tag, wt, v: take(4) });
+    else throw new Error(`protobuf: wire type ${wt}`);
+  }
+  return out;
+}
+
+const pbString = (f) => (f.wt === 2 ? f.v.toString("utf8") : null);
+const pbInt32 = (f) => (f.wt === 0 ? Number(BigInt.asIntN(32, f.v)) : null);
+const pbUint = (f) => (f.wt === 0 ? Number(f.v) : null);
+const pbDouble = (f) => (f.wt === 1 ? f.v.readDoubleLE(0) : null);
+const pbMsg = (f) => (f.wt === 2 ? f.v : Buffer.alloc(0));
+
+/** Stmt (sql 1, sql_id 2), SequenceStreamReq and DescribeStreamReq (the same two fields). */
+function pbStmtInto(o, buf) {
+  for (const f of protoFields(buf)) {
+    if (f.tag === 1) o.sql = pbString(f);
+    else if (f.tag === 2) o.sql_id = pbInt32(f);
+  }
+  return o;
+}
+
+/** Batch (steps 1) -> {steps: [{stmt}]}; BatchStep's stmt is field 2. */
+function pbBatchInto(o, buf) {
+  o.steps ??= [];
+  for (const f of protoFields(buf)) {
+    if (f.tag !== 1) continue;
+    const step = {};
+    for (const g of protoFields(pbMsg(f))) if (g.tag === 2) step.stmt = pbStmtInto(step.stmt ?? {}, pbMsg(g));
+    o.steps.push(step);
+  }
+  return o;
+}
+
+const PB_REQUEST_TYPES = ["", "close", "execute", "batch", "sequence", "describe", "store_sql", "close_sql", "get_autocommit"];
+
+/** StreamRequest, a oneof: the same variant again merges, another replaces (prost's rule). */
+function pbStreamRequest(buf) {
+  let r = { type: "none" };
+  for (const f of protoFields(buf)) {
+    const type = PB_REQUEST_TYPES[f.tag];
+    if (!type) continue;
+    if (r.type !== type) r = { type };
+    const body = pbMsg(f);
+    if (type === "execute") {
+      for (const g of protoFields(body)) if (g.tag === 1) r.stmt = pbStmtInto(r.stmt ?? {}, pbMsg(g));
+    } else if (type === "batch") {
+      for (const g of protoFields(body)) if (g.tag === 1) r.batch = pbBatchInto(r.batch ?? {}, pbMsg(g));
+    } else if (type === "sequence" || type === "describe") {
+      pbStmtInto(r, body);
+    } else if (type === "store_sql") {
+      for (const g of protoFields(body)) {
+        if (g.tag === 1) r.sql_id = pbInt32(g);
+        else if (g.tag === 2) r.sql = pbString(g);
+      }
+    }
+  }
+  return r;
+}
+
+/** A /v3-protobuf request body in the JSON body's shape: PipelineReqBody (requests 2) or
+ *  CursorReqBody (batch 2). */
+export function protoRequest(urlPath, buf) {
+  const cursor = pathOf(urlPath).endsWith("/cursor");
+  const body = cursor ? {} : { requests: [] };
+  for (const f of protoFields(buf)) {
+    if (f.tag === 1) body.baton = pbString(f);
+    else if (f.tag === 2 && cursor) body.batch = pbBatchInto(body.batch ?? {}, pbMsg(f));
+    else if (f.tag === 2) body.requests.push(pbStreamRequest(pbMsg(f)));
+  }
+  return body;
+}
+
+/** StmtResult's counters (rows_read 6, rows_written 7, query_duration_ms 8). */
+function pbStmtResult(buf) {
+  const r = { rows_read: 0, rows_written: 0, query_duration_ms: 0 };
+  for (const f of protoFields(buf)) {
+    if (f.tag === 6) r.rows_read = pbUint(f);
+    else if (f.tag === 7) r.rows_written = pbUint(f);
+    else if (f.tag === 8) r.query_duration_ms = pbDouble(f);
+  }
+  return r;
+}
+
+/** A /v3-protobuf/pipeline response in the JSON response's shape: PipelineRespBody's results
+ *  (3) are StreamResult {ok 1: StreamResponse}; execute (2) holds a StmtResult at 1, batch (3)
+ *  a BatchResult at 1 whose step_results (1) are map entries {key 1, StmtResult 2}. */
+function protoPipelineResponse(buf) {
+  const results = [];
+  for (const f of protoFields(buf)) {
+    if (f.tag !== 3) continue;
+    let res = { type: "error" };
+    for (const ok of protoFields(pbMsg(f))) {
+      if (ok.tag !== 1) continue;
+      res = { type: "ok", response: {} };
+      for (const r of protoFields(pbMsg(ok))) {
+        if (r.tag === 2) {
+          for (const g of protoFields(pbMsg(r))) if (g.tag === 1) res.response = { type: "execute", result: pbStmtResult(pbMsg(g)) };
+        } else if (r.tag === 3) {
+          const stepResults = [];
+          for (const g of protoFields(pbMsg(r))) {
+            if (g.tag !== 1) continue;
+            for (const e of protoFields(pbMsg(g))) {
+              if (e.tag !== 1) continue;
+              let key = 0;
+              let val = null;
+              for (const kv of protoFields(pbMsg(e))) {
+                if (kv.tag === 1) key = pbUint(kv);
+                else if (kv.tag === 2) val = pbStmtResult(pbMsg(kv));
+              }
+              stepResults[key] = val;
+            }
+          }
+          res.response = { type: "batch", result: { step_results: stepResults } };
+        }
+      }
+    }
+    results.push(res);
+  }
+  return { results };
+}
+
+/** A /v3-protobuf/cursor response: a length-prefixed CursorRespBody, then length-prefixed
+ *  CursorEntry messages (step_begin 1 {step 1}, step_end 2), as the JSON cursor's entries.
+ *  sqld's StepEndEntry carries no counters, so a step's rows are 0 here, as the JSON path
+ *  reads a step_end without them. */
+function protoCursorEntries(buf) {
+  const entries = [];
+  let i = 0;
+  let header = true;
+  while (i < buf.length) {
+    let n = 0n;
+    for (let shift = 0n; ; shift += 7n) {
+      if (i >= buf.length || shift > 63n) throw new Error("protobuf: bad cursor frame");
+      const b = buf[i++];
+      n |= BigInt(b & 0x7f) << shift;
+      if (!(b & 0x80)) break;
+    }
+    if (i + Number(n) > buf.length) throw new Error("protobuf: cursor frame past the end");
+    const item = buf.subarray(i, i + Number(n));
+    i += Number(n);
+    if (header) {
+      header = false; // CursorRespBody (baton, base_url)
+      continue;
+    }
+    for (const f of protoFields(item)) {
+      if (f.tag === 1) {
+        let step = 0;
+        for (const g of protoFields(pbMsg(f))) if (g.tag === 1) step = pbUint(g);
+        entries.push({ type: "step_begin", step });
+      } else if (f.tag === 2) {
+        entries.push({ type: "step_end", ...pbStmtResult(pbMsg(f)) });
+      }
+    }
+  }
+  return entries;
+}
+
 const agent = new http.Agent({ keepAlive: true, maxSockets: 64 });
 
 /** Whitespace-collapsed SQL plus a short hash of it: the key a rollup groups by. */
@@ -157,8 +357,9 @@ function requestStmts(body) {
   return stmts;
 }
 
-/** Pair each statement with the counters sqld reported for it. */
-function measure(urlPath, reqBody, resText) {
+/** Pair each statement with the counters sqld reported for it. `decoded` is a protobuf
+ *  response already read into the JSON shape (the cursor's entries, or the pipeline's body). */
+function measure(urlPath, reqBody, resText, decoded = null) {
   const out = [];
   // Batches (and transactions) send their SQL once as `store_sql` and then refer to it by id.
   const stored = new Map();
@@ -174,15 +375,14 @@ function measure(urlPath, reqBody, resText) {
     // NDJSON: first line is the cursor header, then step_begin/row/step_end entries.
     let i = 0;
     const steps = reqBody?.batch?.steps ?? [];
-    for (const line of resText.split("\n")) {
-      if (!line.trim()) continue;
-      const e = JSON.parse(line);
+    const entries = decoded ?? resText.split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line));
+    for (const e of entries) {
       if (e.type === "step_begin") i = e.step;
       if (e.type === "step_end") add(steps[i]?.stmt, e);
     }
     return out;
   }
-  const json = JSON.parse(resText);
+  const json = decoded ?? JSON.parse(resText);
   let si = 0;
   for (const [k, r] of (json.results ?? []).entries()) {
     const reqItem = reqBody?.requests?.[k];
@@ -216,6 +416,13 @@ function decode(buf, enc) {
 
 function fenced(req, reqBuf) {
   if (req.method !== "POST" || !fs.existsSync(FENCE_FILE)) return null;
+  if (PROTO_PATH.test(pathOf(req.url))) {
+    try {
+      return coreStatement(protoRequest(req.url, reqBuf));
+    } catch {
+      return "(a protobuf body the fence could not read)";
+    }
+  }
   let body;
   try {
     body = JSON.parse(reqBuf.toString("utf8"));
@@ -275,7 +482,12 @@ const server = http.createServer((req, res) => {
           res.end();
           const entry = entryOf();
           try {
-            if (req.method === "POST" && /\/v[23]\/(pipeline|cursor)$/.test(req.url ?? "")) {
+            if (req.method === "POST" && PROTO_PATH.test(pathOf(req.url))) {
+              const p = pathOf(req.url);
+              const body = protoRequest(p, reqBuf);
+              const raw = decode(Buffer.concat(resChunks), ures.headers["content-encoding"]);
+              entry.stmts = measure(p, body, "", p.endsWith("/cursor") ? protoCursorEntries(raw) : protoPipelineResponse(raw));
+            } else if (req.method === "POST" && /\/v[23]\/(pipeline|cursor)$/.test(req.url ?? "")) {
               const body = reqBuf.length ? JSON.parse(reqBuf.toString("utf8")) : null;
               const text = decode(Buffer.concat(resChunks), ures.headers["content-encoding"]).toString("utf8");
               entry.stmts = measure(req.url, body, text);

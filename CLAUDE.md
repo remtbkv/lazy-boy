@@ -362,7 +362,8 @@ npm test         # once before every push to main and at every merge of two line
                  # Every audit-class bug fix gets a regression test here (vitest), plus the
                  # known-answer suites: node:test (store-diff, meter fence, and the meter proxy's
                  # endpoints in ops/zenbook-meter/meter-proxy-70212.test.mjs and meter-proxy-70690.test.mjs
-                 # (the fence's list scan, the statement index, the 502 log line)) and plain node scripts
+                 # (the fence's list scan, the statement index, the 502 log line), and meter-proxy-72738.test.mjs
+                 # (hrana over protobuf: /v3-protobuf pipelines and cursors fenced and metered)) and plain node scripts
                  # that exit 1 on failure (scripts/test-build-skew.mjs, scripts/test-ledger.mjs,
                  # scripts/test-playlist-sync.mjs),
                  # then `python3 -m unittest discover -s ops/zenbook-backup` (backup.py's tests)
