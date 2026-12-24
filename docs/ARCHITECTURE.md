@@ -421,7 +421,9 @@ hour-old cache and the probe cadences in §6's table are not built here (Phase 3
   visible when the leading window is hidden follows the hidden leader's track-boundary polls
   until it goes 24 s without a fresh state (4 periods of the server's now-playing floor in
   economy and freeze, 120 s and 240 s; finding 70160-1) and the provider's staleness rescue, checked every
-  12 s, takes the lead), on the schedule in `lib/now-playing-poll.ts`:
+  12 s, takes the lead; since lane 72729 the hidden leader marks its relayed states `hidden` and
+  announces `leader-hidden` when its tab hides, and a visible follower takes the lead at once,
+  so the staleness rescue covers only a leader that went silent), on the schedule in `lib/now-playing-poll.ts`:
   every 6s while playing and visible, ~300 ms after the track's predicted end with a short
   burst if Spotify has not moved yet, every 15s paused or idle, boundaries only while hidden (since lane 72722, Rem's call Q4 A: boundaries plus a
   45 s check while hidden and playing, and in economy and freeze the re-ask that confirms a stop
