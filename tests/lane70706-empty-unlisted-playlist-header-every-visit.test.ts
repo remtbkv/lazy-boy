@@ -65,7 +65,7 @@ describe("70706: an empty playlist cached under its snapshot with no library row
   beforeEach(resetStore);
   afterEach(() => vi.unstubAllGlobals());
 
-  it("no Spotify call on render, the empty list and its snapshot handed to the freshness check", async () => {
+  it("one failed header read on render (call 20), the empty list and its snapshot handed to the freshness check", async () => {
     await store.storePlaylistTracks("url", [], "snap-u");
     const calls: string[] = [];
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
@@ -76,7 +76,9 @@ describe("70706: an empty playlist cached under its snapshot with no library row
     const sync = withProp(root, "snapshot")[0];
     console.log(`[70706 unlisted-empty] snapshot=${await store.getPlaylistSnapshot("url")} calls=${JSON.stringify(calls)} text="${text(root).slice(0, 140)}" syncSnapshot=${sync?.props.snapshot}`);
     expect(await store.getPlaylistSnapshot("url")).toBe("snap-u");
-    expect(calls).toEqual([]);
+    // Rem's call 20 A (Dec 23, 2026; 70787-2): no stored row, so one header read (the client resends
+    // it on each 429); the render falls back to the store when it fails.
+    expect([...new Set(calls)]).toEqual(["/playlists/url"]);
     expect(text(root)).not.toMatch(/rate-limited/);
     expect(sync?.props.snapshot).toBe("snap-u");
   });

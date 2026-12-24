@@ -47,7 +47,7 @@ export default function RootLayout({
           }}
         />
         {children}
-        {/* Subtle, Spotify-style toasts: neutral, centered, low on the screen — sitting
+        {/* Subtle toasts: neutral, centered, low on the screen — sitting
             just above the bottom search pill (from sm up 20–60px from the bottom; phones
             10.2–58.2px plus the safe area, at den.css's 85% root under 640px) with a small
             gap, so it lands in the same spot on every page. Sonner uses mobileOffset

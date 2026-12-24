@@ -35,7 +35,7 @@ vi.mock("@/lib/auth", async () => {
 });
 
 const FORBIDDEN =
-  "This playlist belongs to another account, so Spotify won't let this app read its tracks. Sorry, the API update is bad.";
+  "This playlist belongs to another account, so Spotify won't let this app read it.";
 const RATE_LIMITED =
   "Couldn't load this playlist's tracks — Spotify rate-limited the request. Refresh to try again.";
 const NEUTRAL = "Couldn't load this playlist's tracks right now. Refresh to try again.";
@@ -113,9 +113,11 @@ describe("8313-1: <Tracks>' fallback names the cause like the cold header read",
     expect(text).toBe(NEUTRAL);
   });
 
-  it("control: a 429 on the track read keeps the rate-limit sentence", async () => {
+  // Rem's call 3 (Dec 23, 2026): a rate limit is the app's own pacing, never blamed on Spotify.
+  it("control: a 429 on the track read answers the neutral sentence", async () => {
     const text = await render("pl429", 429);
-    expect(text).toBe(RATE_LIMITED);
+    expect(text).not.toBe(RATE_LIMITED);
+    expect(text).toBe(NEUTRAL);
     // The 429 leaves client.ts's module cooldownUntil ~250 ms ahead (client.ts:193); wait it out so a
     // case after this one, under fake setTimeout, does not owe an extra cooldown sleep (71291-1, lane 71331).
     await new Promise((r) => setTimeout(r, spotifyCooldownMs()));

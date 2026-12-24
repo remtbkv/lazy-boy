@@ -529,7 +529,7 @@ export function DenHome({
     // it used to leave the new card lit over the old rows with no message (U1).
     // Except All time in phone search mode: there the strip is the search's scope, and putting a day back would
     // answer every query for that day alone, a day the user did not pick (finding 71783-F5). The scope stays global.
-    const keepScope = day === "all" && searchMode;
+    const keepScope = day === "all" && searchScope;
     const apply = (r: DaySettle<TrackStats[]>) => {
       if (r.kind === "show") setTracks(r.rows);
       if (r.kind === "restore") {
@@ -633,9 +633,13 @@ export function DenHome({
   const [searchKbUp, setSearchKbUp] = useState(false);
   const searchMode = phone && (searchFocused || searching);
   useSearchMode(searchMode, searchKbUp);
+  // The strip as the search's scope: phone search mode, and on a computer a standing query, where
+  // typing selects All time and clearing the query restores the day before (COMMON.md section 6;
+  // Rem's call 12, Dec 23, 2026, 70992-6). The folded bands and the viewport stay phone-only.
+  const searchScope = searchMode || searching;
   const prevSel = useRef<string | null>(null);
   useEffect(() => {
-    if (searchMode) {
+    if (searchScope) {
       if (prevSel.current === null) {
         prevSel.current = selected;
         // eslint-disable-next-line react-hooks/set-state-in-effect -- one transition, one flip
@@ -651,7 +655,7 @@ export function DenHome({
     // select/selected are read at transition time only; re-running on their changes
     // would re-trigger the entry branch mid-mode.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchMode]);
+  }, [searchScope]);
 
   // The payloads are fetched off the render path and then held in memory for the rest of the
   // visit. Persistence across visits is the last good body of each half in IndexedDB
@@ -1331,7 +1335,7 @@ export function DenHome({
   // The search-mode day scope: when a day is picked on the strip while searching, results
   // narrow to plays from that LOCAL day. Same day bucket as buildDays (the day each play
   // started, in the user's zone), so the scoped counts agree with the day cards.
-  const scopeDay = searchMode && selected !== "all" ? selected : null;
+  const scopeDay = searchScope && selected !== "all" ? selected : null;
 
   // Matching, ranking and grouping, all in memory. `total` is what matched before the display
   // cap, so the list can say what it dropped instead of silently truncating.

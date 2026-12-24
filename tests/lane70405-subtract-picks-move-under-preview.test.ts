@@ -84,7 +84,7 @@ describe("70405-1: Subtract's preview and save keep the picks the request was se
     });
     console.log(`70405-1 Clear: ${r.did}; sent ${JSON.stringify(r.sent)}; header ${JSON.stringify(r.header)}; saved ${JSON.stringify(r.saved)}`);
     expect(r.sent).toEqual(["preview", "p2", [{ id: "p3", name: "Three" }]]);
-    expect(r.header).toContain('2 only in "Two"');
+    expect(r.header).toContain('2 only in “Two”');
     expect(r.saved?.[1]).toBe("Two minus Three");
   });
 
@@ -96,14 +96,14 @@ describe("70405-1: Subtract's preview and save keep the picks the request was se
     });
     console.log(`70405-1 row: ${r.did}; sent ${JSON.stringify(r.sent)}; header ${JSON.stringify(r.header)}; saved ${JSON.stringify(r.saved)}`);
     expect(r.sent).toEqual(["preview", "p2", [{ id: "p3", name: "Three" }]]);
-    expect(r.header).toContain('2 only in "Two"');
+    expect(r.header).toContain('2 only in “Two”');
     expect(r.saved?.[1]).toBe("Two minus Three");
   });
 
   it("control: with no tap during the request, the preview and the save carry the picks", async () => {
     const r = await previewWith(() => "no tap");
     console.log(`70405-1 control: header ${JSON.stringify(r.header)}; saved ${JSON.stringify(r.saved)}`);
-    expect(r.header).toContain('2 only in "Two" · 1 shared');
+    expect(r.header).toContain('2 only in “Two” · 1 shared');
     expect(r.saved).toEqual(["saveDiff", "Two minus Three", ["spotify:track:a", "spotify:track:b"]]);
   });
 

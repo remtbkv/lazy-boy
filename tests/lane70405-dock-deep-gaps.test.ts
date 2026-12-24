@@ -142,7 +142,7 @@ describe("70405: Merge (dock.tsx ActionSheet)", () => {
     console.log(`N44 N30 N34 N06 N14: while running ${JSON.stringify(held)}; toasts ${JSON.stringify(S.toasts)}; open before 230 ms ${openBefore}, after ${h.sheetOpen()}; overflow ${locked} -> ${document.body.style.overflow}`);
     expect(held).toEqual({ disabled: true, label: "Working…" });
     expect(named("merge").length).toBe(1);
-    expect(S.toasts).toEqual(['ok: Merged 3 songs into "One + Three"']);
+    expect(S.toasts).toEqual(['ok: Merged 3 songs into “One + Three”']);
     expect(locked).toBe("hidden");
     expect([openBefore, h.sheetOpen()]).toEqual([true, false]);
     expect(document.body.style.overflow).toBe("auto");
@@ -197,7 +197,7 @@ describe("70405: Save queue's bubble (dock.tsx QueuePopover)", () => {
     expect(afterKey).toBe(true);
     expect(S.calls).toEqual([["holdDuring"], ["queue"]]);
     expect(held).toEqual({ disabled: true, label: "Saving…" });
-    expect(S.toasts).toEqual(['ok: Saved to "Saved queue — Dec 11"']);
+    expect(S.toasts).toEqual(['ok: Saved to “Saved queue — Dec 11”']);
     expect(h.popOpen()).toBe(false);
   });
 
@@ -258,7 +258,7 @@ describe("70405: Resume and Clean (one pick)", () => {
     expect(named("resume")).toEqual([["resume", "p1"]]);
     expect(opt).toEqual([[{ id: "t9", title: "Song 9", artist: "Artist", albumImage: null }, 200_000]]);
     expect(named("refresh").length).toBe(1);
-    expect(S.toasts).toEqual(['ok: Resuming "One"']);
+    expect(S.toasts).toEqual(['ok: Resuming “One”']);
   });
 
   it("N23 N24: a refused Resume shows the refusal and puts nothing on the bar", async () => {
@@ -298,9 +298,9 @@ describe("70405: Resume and Clean (one pick)", () => {
       ["writeCleanActive", "ownerownerow", { taskId: "task-2", playlistId: "p2" }],
     ]);
     expect(S.toasts).toEqual([
-      'ok: Cleaning "One" — 3 already-saved removed, 7 kept, 1 duplicate copy collapsed',
-      'ok: Cleaning "One" — 3 already-saved removed, 7 kept, 2 duplicate copies collapsed',
-      'ok: "Three" — nothing to strip, every song is new',
+      'ok: Cleaning “One” — 3 already-saved removed, 7 kept, 1 duplicate copy collapsed',
+      'ok: Cleaning “One” — 3 already-saved removed, 7 kept, 2 duplicate copies collapsed',
+      'ok: “Three” — nothing to strip, every song is new',
     ]);
   });
 
@@ -372,13 +372,13 @@ describe("70405: Subtract (two groups, a preview, then the save)", () => {
     console.log(`N31 N32 N33 N38 N39 N36 N37: preview call ${JSON.stringify(named("preview"))}; shown ${JSON.stringify(shown)}; save ${JSON.stringify(named("saveDiff"))}; toasts ${JSON.stringify(S.toasts)}; open after ${h.sheetOpen()}`);
     expect(named("preview")).toEqual([["preview", "p2", [{ id: "p3", name: "Three" }, { id: "p1", name: "One" }]]]);
     expect(shown.open).toBe(true);
-    expect(shown.text).toContain('2 only in "Two" · 1 shared');
+    expect(shown.text).toContain('2 only in “Two” · 1 shared');
     expect(shown.text).toContain("Song a");
     expect(shown.text).not.toContain("Song c");
     expect(shown.text).not.toContain("Every song is already in the playlists you subtracted.");
     expect([shown.save, shown.disabled]).toEqual(["Save 2 songs", false]);
     expect(named("saveDiff")).toEqual([["saveDiff", "Two minus Three + One", ["spotify:track:a", "spotify:track:b"]]]);
-    expect(S.toasts).toEqual(['ok: Saved 2 songs to "Two minus Three + One"']);
+    expect(S.toasts).toEqual(['ok: Saved 2 songs to “Two minus Three + One”']);
     expect(h.sheetOpen()).toBe(false);
   });
 

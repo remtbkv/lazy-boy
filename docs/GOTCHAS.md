@@ -154,11 +154,24 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   `GET /users/{id}/playlists` is still absent from the reference (sources: lane 70296's REPORT).
   What the app shows for it: Merge and Subtract picking a followed playlist, Resume starting one
   the library sync never cached, and the playlist page opening one, show `FORBIDDEN_PLAYLIST` (`lib/spotify/messages.ts`). Only a 403 maps to
-  it; any other status keeps its own message (Merge and Subtract pass Spotify's on, the playlist
-  page shows not-found for a 404 and its own rate-limit or retry note; Resume still answers a 404
-  on that read with its "No active device" sentence, the open half of 70159-1), so a deleted
-  playlist or a rate limit is never reported as another account's (findings 8362-2, 8388-1,
-  8472-1, 8472-2, 70159-1's 403 half).
+  it; any other status keeps its own message, so a deleted playlist or a rate limit is never
+  reported as another account's (findings 8362-2, 8388-1, 8472-1, 8472-2, 70159-1's 403 half).
+  Since Rem's call 3 (Dec 23, 2026, lane 72721) no toast or page shows Spotify's text: a 404 on
+  those reads (Merge, Subtract, Clean's target, Resume) is `PLAYLIST_GONE`, the playlist page
+  shows not-found for a 404, a 429 is `TRY_AGAIN_SHORTLY` (the app's own pacing, never blamed on
+  Spotify; the page shows its retry note), anything else `SOMETHING_WENT_WRONG`; actions.ts's
+  fail() logs the status and body as a scrubbed server-error row in client_metrics. Until then
+  Merge and Subtract passed Spotify's body on, the playlist page had its own rate-limit note, and
+  Resume answered a 404 on that read with its "No active device" sentence (70159-1's 404 half).
+  [Review of lane 72721, Dec 24, 2026: a 404 is `PLAYLIST_GONE` only for a playlist the app knew
+  was readable, a stored row the user owns or tracks it read before (`lib/missing-playlist.ts`); a
+  stored row of another owner is `FORBIDDEN_PLAYLIST` and a playlist the app knows nothing of
+  `SOMETHING_WENT_WRONG`. The review reports that Spotify answers 404 to apps registered since its
+  November 2024 change for its own editorial and algorithmic playlists (Discover Weekly and the
+  like); this file did not record that before, and no such read is in the app's logs. fail() also
+  answers every error that is not a Spotify refusal (a dropped connection, an abort, Save queue's
+  stall) with `SOMETHING_WENT_WRONG` and logs its text as the same scrubbed row; only a
+  `ShownError`, one of the app's own sentences, is shown.]
 - **Sign-in by an account outside that allowlist:** `/v1/me` answers 403 with a plain-text
   body ("The user is not registered for this application..."). Auth.js JSON-parsed it and
   showed its generic "problem with the server configuration" page (production, 2026-10-14).
@@ -786,8 +799,10 @@ are easy to break:
   `error.reason` (a free account's PREMIUM_REQUIRED names Premium; finding 7898-3, lane 8308).
   Save queue does the same with a 403 or 404 that ends its walk before any song was collected
   (finding 8313-2, lane 8356). A 403 or 404 on the playlist write after the walk is not a player
-  error: `saveQueue` rethrows it as a plain Error, so it shows Spotify's message through `fail`
-  (finding 8362-1, lane 8380).
+  error: `saveQueue` rethrows it as a plain Error, so it goes through `fail` (finding 8362-1, lane
+  8380), which since Rem's call 3 (lane 72721) shows one of messages.ts's sentences by status
+  (`SOMETHING_WENT_WRONG` for a 403 or 404, `TRY_AGAIN_SHORTLY` for a 429) and logs Spotify's
+  status and body; until then it showed Spotify's message.
 
 ## Reuse, don't recreate (post-refactor)
 

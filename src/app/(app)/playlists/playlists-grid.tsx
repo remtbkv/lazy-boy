@@ -51,8 +51,12 @@ export function PlaylistsGrid({
   };
   const toggleDir = () => setDir((d) => (d === "asc" ? "desc" : "asc"));
 
-  const filtered = query.trim() ? fuzzyFilter(playlists, query, (p) => p.name) : playlists;
+  const searching = query.trim().length > 0;
+  const filtered = searching ? fuzzyFilter(playlists, query, (p) => p.name) : playlists;
   const shown = useMemo(() => {
+    // Under a search, fuzzyFilter's rank, best match first, whatever the sort (Rem's call 22 A,
+    // Dec 23, 2026; 70807-2): Recents descending reversed the rank and listed the exact name last.
+    if (searching) return filtered;
     // "Recents" is native library order (asc); desc reverses it. Name/Songs sort explicitly.
     if (sort === "recents") return dir === "asc" ? filtered : [...filtered].reverse();
     const f = dir === "asc" ? 1 : -1;
@@ -60,7 +64,7 @@ export function PlaylistsGrid({
     if (sort === "name") arr.sort((a, b) => f * a.name.localeCompare(b.name));
     else arr.sort((a, b) => f * (a.trackCount - b.trackCount));
     return arr;
-  }, [filtered, sort, dir]);
+  }, [filtered, searching, sort, dir]);
 
   // One songs number, not two: the app's computed unique-song count (dedupes the same song
   // across playlists), falling back to the raw track-count sum until it's first computed.

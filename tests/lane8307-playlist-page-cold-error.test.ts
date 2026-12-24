@@ -31,7 +31,7 @@ vi.mock("@/lib/auth", async () => {
 });
 
 const FORBIDDEN =
-  "This playlist belongs to another account, so Spotify won't let this app read its tracks. Sorry, the API update is bad.";
+  "This playlist belongs to another account, so Spotify won't let this app read it.";
 const RATE_LIMITED =
   "Couldn't load this playlist right now — Spotify rate-limited the request. Refresh to try again.";
 const NEUTRAL = "Couldn't load this playlist right now. Refresh to try again.";
@@ -73,12 +73,16 @@ describe("7898-4: the playlist page's cold-path error names the real cause", () 
     expect(text).not.toMatch(/rate-limited|another account/);
   });
 
-  it("a 429 keeps the rate-limit sentence", async () => {
-    const { text } = await render(429);
-    expect(text).toContain(RATE_LIMITED);
-  });
-
   it("a 404 still calls notFound", async () => {
     await expect(render(404)).rejects.toThrow("NOT_FOUND");
+  });
+
+  // Last: the 429 opens client.ts's shared cooldown, inside which the page makes no header read
+  // (review of lane 72721, item 5), so a case after it would not reach Spotify.
+  // Rem's call 3 (Dec 23, 2026): a rate limit is the app's own pacing, never blamed on Spotify.
+  it("a 429 answers the neutral sentence, not the old rate-limit one", async () => {
+    const { text } = await render(429);
+    expect(text).toContain(NEUTRAL);
+    expect(text).not.toContain(RATE_LIMITED);
   });
 });

@@ -35,6 +35,10 @@ export function clearUserBuckets(): void {
 /** §6.6: `/api/playlists/[id]/tracks`, ten a minute per user per instance (01b S13). */
 export const PLAYLIST_TRACKS_LIMIT = { limit: 10, windowMs: 60_000 } as const;
 
+/** The playlist page's header read for a playlist with no stored row, the same ten a minute in a
+ *  window of its own (review of lane 72721, item 5). */
+export const PLAYLIST_HEADER_LIMIT = PLAYLIST_TRACKS_LIMIT;
+
 /** §6.6: `searchPlaysAction`, an unindexable LIKE per call: ten a minute per user per instance. */
 export const SEARCH_PLAYS_LIMIT = { limit: 10, windowMs: 60_000 } as const;
 

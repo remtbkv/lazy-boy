@@ -208,7 +208,7 @@
   background-color: rgb(255 255 255 / 0.38);
 }
 
-/* Toasts: a compact, soft-white pill (Spotify-style) — light bg + dark text come from
+/* Toasts: a compact, soft-white pill — light bg + dark text come from
    the palette vars in ui/sonner.tsx; here we make it hug its content, center it, and
    keep the weight/size comfortable rather than big and bold. */
 /* Higher specificity + !important to beat sonner's own runtime-injected styles

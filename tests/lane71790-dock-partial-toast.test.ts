@@ -11,12 +11,12 @@ describe("71785-1: the dock's Save queue toast", () => {
   it("a partial save names the count and the songs still queued", async () => {
     const { queueSavedText } = await import("@/app/(app)/home/dock");
     expect(queueSavedText({ name: "Saved queue — x", count: 2, partial: true })).toBe(
-      'Saved the first 2 songs to "Saved queue — x". The rest are still in your queue.',
+      "Saved the first 2 songs to “Saved queue — x”. The rest are still in your queue.",
     );
   });
 
   it("a whole save reads as before", async () => {
     const { queueSavedText } = await import("@/app/(app)/home/dock");
-    expect(queueSavedText({ name: "Saved queue — y", count: 5 })).toBe('Saved to "Saved queue — y"');
+    expect(queueSavedText({ name: "Saved queue — y", count: 5 })).toBe("Saved to “Saved queue — y”");
   });
 });

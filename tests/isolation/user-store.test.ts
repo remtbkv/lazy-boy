@@ -72,6 +72,8 @@ const FIXTURES: Record<string, Fixture> = {
   getLikedFill: { kind: "read", call: (s) => s.getLikedFill() },
   getLikedSignals: { kind: "read", call: (s) => s.getLikedSignals() },
   getMeId: { kind: "marker", call: (s) => s.getMeId() },
+  // Review of lane 72721, item 5: the playlist page's kept header (meta plhead:<id>); the seed has none.
+  getPlaylistHeader: { kind: "read", call: (s) => s.getPlaylistHeader("pl-1") },
   getPlaylistSnapshot: { kind: "marker", call: (s) => s.getPlaylistSnapshot("pl-1") },
   getPlaylistSnapshots: { kind: "marker", call: async (s) => [...(await s.getPlaylistSnapshots()).values()] },
   // Lane 72730: meta `public_snaps`, the seed's list carries no snapshot, so it reads empty.
@@ -121,6 +123,10 @@ const FIXTURES: Record<string, Fixture> = {
   setUserTz: { kind: "write", call: (s) => s.setUserTz("America/Chicago") },
   setUserTzOffset: { kind: "write", call: (s) => s.setUserTzOffset(-300) },
   storePlaylists: { kind: "write", call: (s, t) => s.storePlaylists([playlistOf(t, "pl-2")], `${t}-only-me`) },
+  storePlaylistHeader: {
+    kind: "write",
+    call: (s, t) => s.storePlaylistHeader("pl-1", { name: `${t}-only-head`, ownerId: null, image: null, trackCount: 1 }),
+  },
   storePlaylistTracks: { kind: "write", call: (s, t) => s.storePlaylistTracks("pl-1", [trackOf(t, 6)], `${t}-only-snap2`) },
   storeLikedFillPage: {
     kind: "write",
