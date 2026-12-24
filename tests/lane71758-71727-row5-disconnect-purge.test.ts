@@ -57,6 +57,7 @@ describe("71727 row 5: Disconnect purges the user's Data Cache entries at once",
   it("the action's after() expires the user's entries before the job's lease-window retry", async () => {
     const fd = new FormData();
     fd.set("confirm", "disconnect");
+    fd.set("uid", UID);
     await disconnectAction(fd);
     expect(spy.afters).toHaveLength(1);
     vi.useFakeTimers();

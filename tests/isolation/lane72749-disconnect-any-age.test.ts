@@ -42,6 +42,8 @@ async function signedIn(uid: string, ageS: number) {
 const press = (word: string) => {
   const fd = new FormData();
   fd.set("confirm", word);
+  const uid = (spy.session as { uid?: string } | null)?.uid;
+  if (uid) fd.set("uid", uid);
   return disconnectAction(fd);
 };
 

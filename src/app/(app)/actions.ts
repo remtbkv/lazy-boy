@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { unstable_rethrow } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { disconnect, disconnectError, DISCONNECT_WORD, logOutFrom } from "@/lib/account";
 import { auth, signIn, signOut, getValidAccessTokenFor, readSpotifyAccessToken } from "@/lib/auth";
 import type { Uid } from "@/lib/identity";
@@ -116,6 +116,9 @@ export async function logout() {
 export async function disconnectAction(formData: FormData): Promise<{ ok: false; error: string } | void> {
   const g = gateFromSession(await auth());
   if (g.kind !== "allowed") return { ok: false, error: "Sign in again first." };
+  // The form posts the uid its page was rendered for: a tab opened as A, in a browser since signed
+  // in as B, deletes nothing and reloads the page for B (lane 72756 F1).
+  if (String(formData.get("uid") ?? "") !== g.gate.uid) redirect("/disconnect");
   const r = await disconnect(g.gate, String(formData.get("confirm") ?? ""));
   if (!r.ok) {
     return { ok: false, error: r.reason === "admin" ? "Rem's account is never deleted." : `Type ${DISCONNECT_WORD} to confirm.` };
