@@ -156,6 +156,19 @@ that already names them. (3) `public_snaps` holds only the playlists the user ow
 `plsnap`, deleted by a visit, never came back, since scans read only owned playlists. The scan's
 snapshot re-read also ends by the tracks read's own stop, 30 s past the scan's deadline, and is not
 begun with under 2 s left; the tracks are then stored unconfirmed.]
+[Lane 72751, two changes. (1) cross.ts checked `public_snaps` against `plsnap` in statements of their own
+and read the tracks after, so a private-era store landing in between was served once. Every read of a
+friend's playlists or songs now starts from one clause in db.ts (`FRIEND_VISIBLE`) that makes the whole
+check (owned, public, not collaborative, not a Clean backup, the two snapshots equal), so the check and the
+songs are one statement. The playlist compare matches the handle first and its tracks read checks again: a
+playlist that stopped being visible in between is refused. (2) The window lane 72737 left open above is
+closed. Such a visit's `plsnap`, stored before the list is, was accepted when the list's snapshot matched
+it. storePlaylists now gets the time just before its list was read, and for each `public_snaps` entry it
+adds or changes deletes, in the same batch, a `plsnap` that already equals it, unless the tracks
+(`pltracks_at`, stamped after they were read) are over a minute older than that time (the minute allows
+for two machines' clocks). Tracks read before the list was, under the snapshot the list still reports, are
+that version. The scan then reads a dropped playlist again: one more read of it and a confirm, only when a
+visit's store fell in that minute or during the list read.]
 Past the bound it answers "<name>'s playlists
 aren't available right now.", which says nothing about when the friend was last active.
 The bound comes from the rescan intervals: every 30 minutes for an active user, every 150 for an
@@ -223,9 +236,9 @@ cross.ts:
 
 | function | reads of the friend | returns about the friend |
 |---|---|---|
-| `compareLibraries` | `getStoredPlaylists()`, `getMeId()`, then `getPlaylistTracks(id)` for each owned public playlist; never Liked Songs | per song in "only them" and "both": title, artist, album, cover link, uri, id; three counts |
-| `friendPlaylists` | `getStoredPlaylists()` filtered to their owned public ones, `getMeId()` | each owned public playlist's handle (below), name, song count |
-| `comparePlaylists` | `getPlaylistTracks(id)` for the owned public playlist whose handle the client sent; a handle of one made private since is refused | the same per-song fields for "only theirs" and "both" |
+| `compareLibraries` | `getFriendVisibleTracks()`: every visible playlist's songs, checked in the same statement [lane 72751; it was `getStoredPlaylists()`, `getMeId()`, then `getPlaylistTracks(id)` for each owned public playlist]; never Liked Songs | per song in "only them" and "both": title, artist, album, cover link, uri, id; three counts |
+| `friendPlaylists` | `getFriendVisiblePlaylists()` [lane 72751; it was `getStoredPlaylists()` filtered to their owned public ones, `getMeId()`] | each owned public playlist's handle (below), name, song count |
+| `comparePlaylists` | `getFriendVisiblePlaylists()`, then `getFriendVisiblePlaylistTracks(id)`, which checks again [lane 72751; it was `getPlaylistTracks(id)`], for the owned public playlist whose handle the client sent; a handle of one made private since is refused | the same per-song fields for "only theirs" and "both" |
 
 **What the friend's side is.** Only playlists the friend owns that Spotify marks public. Liked Songs are
 private on Spotify, so they are out; a private playlist is out; a playlist they follow or only
@@ -273,6 +286,10 @@ next 5 minutes (FRIEND_STALE_RECHECK_MS) every friend's read of them answers the
 without opening their store: about one meta row per friend every 5 minutes, from all their friends
 together, at most 288 a day plus the reads already under way. The cost: a friend whose scan lands
 inside those 5 minutes is refused until they pass. No refusal counts toward the 40.]
+[Lane 72751: rows read on a local sqld, 180 playlists, 110 owned, 40 of them public with 85 songs each:
+a library compare 6,962 (it was 7,246, or 7,606 when the playlist list was not cached), the picker 122 (406
+or 766), a playlist compare 298, its handle's match included (577 or 937). The old check read all
+of `meta` for its `plsnap` rows.]
 
 No match score, percentage or other metric is computed or shown (Developer Policy III.13, §8). The
 comparison's tabs show one count, on the selected tab only: the length of the list on screen, which the

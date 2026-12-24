@@ -4026,24 +4026,38 @@ async function getPlaylistTracks(u: UserDb, playlistId: string): Promise<Track[]
  *  Lane 72751: every read of a friend's playlists or songs starts from this clause, so the check and the
  *  rows it vouches for are one statement and see one version of the store. Checked in a statement of its
  *  own, a private-era store landing before the tracks read was served. It starts from the few ids in
- *  `public_snaps` and finds the rest by key (CROSS JOIN pins that order), never reading all of `meta`. */
-const FRIEND_VISIBLE = `
-  FROM json_each(COALESCE((SELECT value FROM meta WHERE key = 'public_snaps' AND json_valid(value)), '{}')) s
+ *  `public_snaps` and finds the rest by key (CROSS JOIN pins that order), never reading all of `meta`.
+ *  `entries`: that map, or one id's part of it. */
+const friendVisible = (entries: string) => `
+  FROM json_each(COALESCE((SELECT ${entries} FROM meta WHERE key = 'public_snaps' AND json_valid(value)), '{}')) s
     CROSS JOIN meta r ON r.key = 'plsnap:' || s.key AND r.value = s.value
     CROSS JOIN playlists p ON p.id = s.key AND p.is_public = 1 AND p.is_collab = 0
       AND p.owner_id = (SELECT value FROM meta WHERE key = 'me_id')
       AND substr(p.name, 1, length(:backup)) <> :backup`;
+const FRIEND_VISIBLE = friendVisible("value");
+const FRIEND_VISIBLE_ONE = friendVisible(`json_object(:pid, json_extract(value, '$."' || :pid || '"'))`);
 const FRIEND_TRACK_COLS = `t.id, t.name AS title, t.artist, t.uri, t.album,
-            t.album_image AS albumImage, t.duration_ms AS durationMs, pt.added_at AS addedAt`;
+            t.album_image AS albumImage, t.duration_ms AS durationMs, pt.added_at AS addedAt,
+            p.position AS listPos, pt.position AS pos`;
+/** In list then playlist order. Sorted here, not in SQL: an ORDER BY bills every sorted row again
+ *  (10,362 rows read against 6,962 on a local sqld, 40 playlists of 85 songs). */
+function friendTracks(rows: ResultSet["rows"]): Track[] {
+  type Row = Track & { listPos: number; pos: number | null };
+  return (plainRows(rows) as unknown as Row[])
+    .filter((r) => r.pos !== null)
+    .sort((a, b) => a.listPos - b.listPos || Number(a.pos) - Number(b.pos))
+    .map(({ listPos: _l, pos: _p, ...t }) => t);
+}
 
 /** The playlists a friend may see, in list order. */
 async function getFriendVisiblePlaylists(u: UserDb): Promise<{ id: string; name: string; trackCount: number }[]> {
   const client = await u.client();
   const res = await client.execute({
-    sql: `SELECT p.id, p.name, p.track_count AS trackCount ${FRIEND_VISIBLE} ORDER BY p.position`,
+    sql: `SELECT p.id, p.name, p.track_count AS trackCount, p.position AS pos ${FRIEND_VISIBLE}`,
     args: { backup: BACKUP_PREFIX },
   });
-  return res.rows.map((r) => ({ id: String(r.id), name: String(r.name), trackCount: Number(r.trackCount ?? 0) }));
+  const rows = [...res.rows].sort((a, b) => Number(a.pos) - Number(b.pos)); // not in SQL: friendTracks
+  return rows.map((r) => ({ id: String(r.id), name: String(r.name), trackCount: Number(r.trackCount ?? 0) }));
 }
 
 /** The songs of every playlist a friend may see, in list then playlist order, repeats included. */
@@ -4052,11 +4066,10 @@ async function getFriendVisibleTracks(u: UserDb): Promise<Track[]> {
   const res = await client.execute({
     sql: `SELECT ${FRIEND_TRACK_COLS} ${FRIEND_VISIBLE}
             CROSS JOIN playlist_tracks pt ON pt.playlist_id = p.id
-            LEFT JOIN tracks t ON t.id = pt.track_id
-          ORDER BY p.position, pt.position`,
+            LEFT JOIN tracks t ON t.id = pt.track_id`,
     args: { backup: BACKUP_PREFIX },
   });
-  return plainRows(res.rows) as unknown as Track[];
+  return friendTracks(res.rows);
 }
 
 /** One playlist's songs, or null when a friend may not see it (now, whatever an earlier read said). */
@@ -4064,15 +4077,12 @@ async function getFriendVisiblePlaylistTracks(u: UserDb, playlistId: string): Pr
   const client = await u.client();
   const res = await client.execute({
     // LEFT JOIN: a visible playlist with no songs answers one row with no position.
-    sql: `SELECT ${FRIEND_TRACK_COLS}, pt.position AS pos ${FRIEND_VISIBLE}
+    sql: `SELECT ${FRIEND_TRACK_COLS} ${FRIEND_VISIBLE_ONE}
             LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
-            LEFT JOIN tracks t ON t.id = pt.track_id
-          WHERE s.key = :pid ORDER BY pt.position`,
+            LEFT JOIN tracks t ON t.id = pt.track_id`,
     args: { backup: BACKUP_PREFIX, pid: playlistId },
   });
-  if (res.rows.length === 0) return null;
-  const rows = plainRows(res.rows) as unknown as (Track & { pos: number | null })[];
-  return rows.filter((r) => r.pos !== null).map(({ pos: _pos, ...t }) => t);
+  return res.rows.length === 0 ? null : friendTracks(res.rows);
 }
 
 // Just the ordered id/uri/name/artist — all Resume needs to map plays → positions and pick

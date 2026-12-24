@@ -136,6 +136,15 @@ describe("the check and the songs are one statement", () => {
     expect(race.sent.filter((q) => /LIKE 'plsnap:%'/.test(q))).toEqual([]);
   });
 
+  it("songs come in list order, then playlist order, a repeat at its first place", async () => {
+    const [p, q, r2] = ["P", "Q", "R"].map((t) => tr(t.toLowerCase(), t));
+    await b().storePlaylists([row("own", "v2"), row("aaa", "a1")], "me-B");
+    await b().storePlaylistTracks("own", [r2, X, p], "v2", CONFIRMED);
+    await b().storePlaylistTracks("aaa", [q, p, Z], "a1", CONFIRMED);
+    expect(await library()).toEqual(["R", "X", "P", "Q", "Z"]);
+    expect(await onePlaylist("aaa")).toMatchObject({ onlyTheirs: { songs: [{ title: "Q" }, { title: "P" }, { title: "Z" }] } });
+  });
+
   it("an empty public playlist is served empty, not refused", async () => {
     await b().storePlaylists([row("own", "v2"), row("empty", "e1")], "me-B");
     await b().storePlaylistTracks("empty", [], "e1", CONFIRMED);
