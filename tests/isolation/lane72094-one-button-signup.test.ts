@@ -142,7 +142,8 @@ describe("3. the pending view on /", () => {
   it("no request yet: two fields, Name and Spotify account e-mail, and one button, Send request, posting to /api/join", async () => {
     const h = html(await home({ from: "spotify" }));
     const t = text(h);
-    expect(t).toBe("Almost there Tell Rem who you are so he can let you in. Name Spotify account e-mail Send request");
+    // The consent line above Send request (lane 72732); text() leaves a space before the period after its link.
+    expect(t.replace("Policy .", "Policy.")).toBe(`Almost there Tell Rem who you are so he can let you in. Name Spotify account e-mail ${CONSENT} Send request`);
     const form = h.match(/<form[^>]*>/g) ?? [];
     expect(form).toHaveLength(1);
     expect(form[0]).toContain('action="/api/join"');
