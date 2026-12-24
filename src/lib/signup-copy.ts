@@ -48,12 +48,13 @@ export const SIGNUP_COPY = {
   },
 } as const;
 
-// An old or used join link (the link route's ?error=link) still lands on the form, with no message
-// (Rem, Dec 23: its line, T21, is gone).
+// An old or unknown join link (the link route's ?error=link) still lands on the form, with no message
+// (Rem, Dec 23: its line, T21, is gone). A used one, whose request is claimed, goes to /login instead
+// (review of fix/72724-pages; api/join/link/route.ts).
 export type SignupError = keyof typeof SIGNUP_COPY.errors | "link";
 
 export const isSignupError = (code: unknown): code is SignupError =>
   typeof code === "string" && (code === "link" || Object.hasOwn(SIGNUP_COPY.errors, code));
 
-/** The short message a refusal shows, or null for one that shows none (an old or used link). */
+/** The short message a refusal shows, or null for one that shows none (an old or unknown link). */
 export const signupErrorLine = (code: SignupError): string | null => (code === "link" ? null : SIGNUP_COPY.errors[code]);

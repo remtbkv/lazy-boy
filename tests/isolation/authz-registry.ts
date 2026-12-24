@@ -602,7 +602,7 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/join/link/route.ts",
     kind: "route",
     gate: null,
-    does: "the join link: a token whose hash opens one approved, unclaimed, live invite sets the request cookie; anything else goes back to /join; reads no user data",
+    does: "the join link: a token whose hash opens one approved, unclaimed, live invite sets the request cookie; one whose request is claimed by a live account goes to /login (lane 72732); anything else goes back to /join; reads no user data",
     cells: publicCells("public: the token is the capability (only its hash is stored); an unknown one is sent back to /join with nothing set"),
     invoke: async () =>
       (await route("@/app/api/join/link/route", "GET")())(request(`/api/join/link?t=${"A".repeat(43)}`)),
@@ -1119,8 +1119,8 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(auth)/reconnect/page.tsx",
     kind: "page",
     gate: null,
-    does: "decision 20's page for a dead Spotify grant: when recording stopped (the session's own last capture), then the sign-in",
-    cells: publicCells("public: the sign-in; a session logOutGate allows sees its own last capture time, anyone else none"),
+    does: "decision 20's page for a dead Spotify grant: when recording stopped (the session's own last capture), then the sign-in; a live session is sent on to /home",
+    cells: publicCells("public: the sign-in; a dead-grant session logOutGate allows sees its own last capture time, anyone else none (a live session is sent on to /home, lane 72732)"),
     invoke: async () => (await import("@/app/(auth)/reconnect/page")).default(),
   },
   {
