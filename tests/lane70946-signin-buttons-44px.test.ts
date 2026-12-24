@@ -18,10 +18,10 @@ function submitClasses(html: string): string[] {
 }
 
 describe("70827-2: the sign-in buttons are 44px tall, in px", () => {
-  it("/reconnect's Sign in again", async () => {
+  it("/reconnect's Connect Spotify (its label since lane 72724)", async () => {
     const { default: Reconnect } = await import("@/app/(auth)/reconnect/page");
-    const html = renderToStaticMarkup(Reconnect());
-    expect(html).toContain("Sign in again");
+    const html = renderToStaticMarkup(await Reconnect());
+    expect(html).toContain("Connect Spotify");
     const c = submitClasses(html);
     console.log(`70946 /reconnect height classes: ${c.filter((x) => /^h-/.test(x)).join(" ")}`);
     expect(c).toContain("h-[44px]");

@@ -1119,8 +1119,8 @@ export const ENTRIES: Entry[] = [
     file: "src/app/(auth)/reconnect/page.tsx",
     kind: "page",
     gate: null,
-    does: "decision 20's page for a dead Spotify grant: what happened, what to do, then the sign-in",
-    cells: publicCells("public: static text and the sign-in, no session or reads"),
+    does: "decision 20's page for a dead Spotify grant: when recording stopped (the session's own last capture), then the sign-in",
+    cells: publicCells("public: the sign-in; a session logOutGate allows sees its own last capture time, anyone else none"),
     invoke: async () => (await import("@/app/(auth)/reconnect/page")).default(),
   },
   {

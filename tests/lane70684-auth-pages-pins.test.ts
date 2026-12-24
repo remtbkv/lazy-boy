@@ -33,7 +33,9 @@ const text = (html: string) =>
 describe("70684: /reconnect's sign-in button posts to the login action", () => {
   it("the page's one form has action={login}", async () => {
     const { default: Reconnect } = await import("@/app/(auth)/reconnect/page");
-    const found = forms(Reconnect());
+    // Lane 72724: /reconnect reads the session for its own last capture time; none here.
+    h.sessionRead = true;
+    const found = forms(await Reconnect());
     expect(found).toHaveLength(1);
     expect(found[0].props.action).toBe(h.login);
   });

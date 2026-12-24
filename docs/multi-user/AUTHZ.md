@@ -1082,8 +1082,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 ### page /reconnect
 
 - File: `src/app/(auth)/reconnect/page.tsx`. Gate today: none (public).
-- Does, when allowed: decision 20's page for a dead Spotify grant: what happened, what to do, then the sign-in.
-- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: static text and the sign-in, no session or reads
+- Does, when allowed: decision 20's page for a dead Spotify grant: when recording stopped (the session's own last capture), then the sign-in.
+- Calls (from the source): store `forUser`; via `readIdentityRow`, `reconnectLine`, `logOutGate`, `cookieTzOffsetMinutes`.
+- `anon`, `rem`, `friendA`, `friendB`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `staleLogout`, `forged`: A — public: the sign-in; a session logOutGate allows sees its own last capture time, anyone else none
 
 ### page /privacy
 
