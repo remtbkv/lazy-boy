@@ -35,7 +35,9 @@ export type LeaseReply = {
   /** Vercel's SIGNUPS, the rule this lease applied: the worker's claim runs under it, never under the
    *  Zenbook's own environment (lane 71798, finding 1). */
   signups: "owner" | "invite";
-  /** Vercel's FRIENDS_LINKING: the worker delivers held songs only when true (docs/FRIENDS.md §10). */
+  /** Vercel's FRIENDS_LINKING, for a worker built before lane 72716, which delivered held songs only
+   *  when it was true. A worker built since reads the switch from its claim (app-db
+   *  stampFriendsLinking) and ignores this field (docs/FRIENDS.md §10). */
   friendsLinking: boolean;
   tokens: LeasedToken[];
   refused: LeaseRefusal[];

@@ -272,8 +272,10 @@ who sent it, when, and what happened.
    timeout or 5xx fails it; the fifth attempt drops it (`failed`). The query runs only on a step that
    saw a player, through the `(to_uid, status)` index. The tick hands a step this delivery only under
    SIGNUPS=invite with FRIENDS_LINKING on (tick.ts; §10): Vercel's route reads both from its own
-   environment, the Zenbook worker from each lease reply (`signups`, `friendsLinking`), never from
-   its tick.env. With the switch off nothing is delivered and held songs stay held.
+   environment, the Zenbook worker SIGNUPS from each lease reply (`signups`) and FRIENDS_LINKING from
+   the stamp Vercel's route writes at every ping (app_meta `friends_linking`, read by the worker's own
+   claim; lane 72716), never from its tick.env. With the switch off nothing is delivered and held
+   songs stay held.
    **Latency bound:** a user's step runs every 2 minutes while they have played in the last 30 minutes
    and every 5 minutes when idle (harvest-policy.ts PROBE_EVERY_MS, IDLE_PROBE_EVERY_MS), on ticks about
    a minute apart; an open Lazy Boy tab claims a step at load. So, in normal running, a held song reaches
@@ -392,9 +394,17 @@ an empty list, so no compare, playlist list, save or queue reads anyone else, pa
 included (none exist in production); the Friends page shows "Linking with friends opens soon." in
 place of the link controls, disables Accept and each linked pair's Compare controls. Held songs
 are not delivered: the tick hands no step its delivery
-(TickConfig.friendsLinking, which the Zenbook worker takes from the lease reply and an
-older deployment's reply leaves false), so they stay `held` until the switch is on or the 7-day
-sweep expires them. Turning it on is the last step of the rollout.
+(TickConfig.friendsLinking), so they stay `held` until the switch is on or the 7-day
+sweep expires them. The Zenbook worker takes the switch from Vercel (lane 72716): every call of
+`/api/cron/sync`, standby included, stamps app_meta `friends_linking` (`on:<ms>`, rewritten when over
+a minute old, or `off`; app-db stampFriendsLinking), and each worker tick's claim reads it in the
+batch it already sends. The worker delivers only while the stamp is on and under 10 minutes old
+(handoff.ts FRIENDS_LINKING_FRESH_MS), so a switch turned off stops its delivery at the first tick
+after the next ping, about a minute, with no lease call; before, it read the lease reply's field,
+which it saw only when it renewed a token, up to an hour apart. A deployment that writes no stamp
+(one older than this rule) leaves the last one to age out, which reads as off, as an older lease
+reply without the field did; so does a stretch of 10 minutes with no ping (both pingers down). The
+lease reply still names `friendsLinking` for a worker built before the change. Turning it on is the last step of the rollout.
 tests/isolation/friends-linking-switch.test.ts covers both states, tests/friends-linking-delivery.test.ts
 the delivery on Vercel's step and the worker's.
 

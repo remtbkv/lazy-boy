@@ -841,6 +841,7 @@ const GLOBAL_KEYS = [
   /^daily_failed$/, // the last daily run's failed chores, comma-separated, empty when none (71806-F4)
   /^lock:daily$/,
   /^worker_at$/, // the Zenbook tick worker's last claim that answered; the route's standby reads it (sync/handoff.ts)
+  /^friends_linking$/, // FRIENDS_LINKING as Vercel's route last saw it, `on:<ms>` or `off`; the worker's claim reads it (stampFriendsLinking)
   /^budget_mode$/, // the app-wide budget mode the daily chores record (src/lib/budget/, CAPACITY §6)
   /^sentinel:v[0-9]+$/, // one encrypted sentinel per TOKEN_KEYS key (§5.3)
   /^token_copy:[a-z2-7]{12}$/, // the runtime's copy of a plaintext token row ran (§11.4 step 3)
@@ -1039,6 +1040,24 @@ export async function stampTick(now: number, windowMs: number, pinger?: "zenbook
   return r.rowsAffected === 1;
 }
 
+/** Vercel's route records FRIENDS_LINKING for the Zenbook worker, which reads it in its claim
+ *  (docs/FRIENDS.md §10): on, `on:<now>`, rewritten only when the stored stamp is not on or is over
+ *  a minute old; off, `off`, written only when the stored value is something else. So a ping writes
+ *  at most one row a minute while on and none while off, and the worker learns a change at its next
+ *  claim after the next ping. Only Vercel calls it (sync/handoff.ts standbyQueue). */
+export async function stampFriendsLinking(on: boolean, now: number): Promise<void> {
+  await onTickClient((c) =>
+    c.execute({
+      sql: `INSERT INTO app_meta (key, value) VALUES ('friends_linking', :v)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            WHERE CASE WHEN :on = 1
+                       THEN app_meta.value NOT LIKE 'on:%' OR CAST(substr(app_meta.value, 4) AS INTEGER) < :refresh
+                       ELSE app_meta.value <> 'off' END`,
+      args: { v: on ? `on:${now}` : "off", on: on ? 1 : 0, refresh: now - 60_000 },
+    }),
+  );
+}
+
 /** The user's own tab pinged /api/sync (`sync_state.tab_at`): the policy harvests a track change at
  *  once while the tab was seen in the last 5 minutes (harvest-policy.ts WATCHED_MS). Written at most
  *  once a minute, so a visible tab's 2-minute timer costs one row a ping. No row, no write: the
@@ -1107,6 +1126,10 @@ export type Claim = {
    *  bucket was refused and nothing has landed since, so once it lapses a tick sends one harvest,
    *  not one per pending user (lane 71750, 71735 row 2; PLAN §7.8). */
   rpProbation: boolean;
+  /** When Vercel's route last stamped FRIENDS_LINKING on (`friends_linking` = `on:<ms>`); null when
+   *  it stamped it off or never stamped it. The Zenbook worker delivers held songs only while this is
+   *  fresh (sync/handoff.ts friendsLinkingSeen; docs/FRIENDS.md §10). */
+  friendsLinkingAt: number | null;
 };
 
 const ACTIVE_LEASABLE = `u.status = 'active' AND (:signups = 'invite' OR u.is_admin = 1)`;
@@ -1150,6 +1173,7 @@ const viewStatements = ({ day, signups, recent }: ClaimArgs): InStatement[] => [
             (SELECT COALESCE(SUM(rp_calls), 0) FROM sync_state WHERE quota_day = :day) AS rp_total,
             (SELECT count(*) FROM users u WHERE ${ACTIVE_LEASABLE}) AS active_users,
             (SELECT value FROM app_meta WHERE key = 'daily_at') AS daily_at,
+            (SELECT value FROM app_meta WHERE key = 'friends_linking') AS friends_linking,
             (SELECT NOT EXISTS (SELECT 1 FROM sync_state h WHERE h.last_harvest_at >= CAST(c.value AS INTEGER))
                FROM app_meta c WHERE c.key = 'cooldown:recently-played') AS rp_probation`,
     args: { day, signups },
@@ -1171,7 +1195,14 @@ function toClaim(leased: ResultSet, [view, cooldowns, ok]: ResultSet[]): Claim {
     cooldowns: Object.fromEntries(cooldowns.rows.map((r) => [String(r.key).slice("cooldown:".length), Number(r.value)])),
     okRecent: ok.rows.map((r) => ({ uid: mintUid(String(r.uid)), at: Number(r.last_ok_at) })),
     rpProbation: Number(v.rp_probation) === 1,
+    friendsLinkingAt: friendsLinkingAt(v.friends_linking),
   };
+}
+
+/** `on:<ms>` → the ms; `off`, no row or anything else → null. */
+function friendsLinkingAt(v: unknown): number | null {
+  const m = typeof v === "string" ? /^on:([0-9]{1,15})$/.exec(v) : null;
+  return m ? Number(m[1]) : null;
 }
 
 /** The claim (§7.2 step 2, security R2): one write batch, one round trip. Gives every active user
