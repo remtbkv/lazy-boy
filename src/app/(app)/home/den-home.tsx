@@ -17,6 +17,7 @@ import {
   handoffPredToken,
   handoffRun,
   judgeFinished,
+  type HandoffFold,
   type HandoffTrack,
 } from "@/lib/handoff";
 import { hanFold } from "@/lib/han-fold";
@@ -1110,13 +1111,29 @@ export function DenHome({
   // When the last song this tab watched stopped being current. The next song cannot have
   // started before it; a seek before our first look would otherwise date its start earlier.
   const lastChangeAtRef = useRef<number | null>(null);
+  // The window that instant lies in when no answer dated it (handoff.ts lastChangeSpan).
+  const lastChangeSpanRef = useRef<[number, number] | null>(null);
+  // A song first seen after nothing was playing starts at that instant, as the store's run does
+  // (handoff.ts, call 1 A), which holds only while this tab watched the whole empty stretch. A
+  // tab that went hidden or came back with nothing on the bar may have missed songs played
+  // elsewhere, so the next song starts at its first look instead.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (lastPlayingRef.current) return;
+      lastChangeAtRef.current = null;
+      lastChangeSpanRef.current = null;
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
   // False until the fold's first run, Home's mount: the state the provider holds then is as old
   // as playingAt(), and its progress with it (handoff.ts foldHandoff `held`; lane 7644, F4).
   const foldedRef = useRef(false);
   // The last song this tab finished, for the handoff beacon's `pred`.
   const predIdRef = useRef<string | null>(null);
   useEffect(() => {
-    const finish = (p: HandoffTrack, endedAt: number) => {
+    const finish = (f: NonNullable<HandoffFold["finished"]>) => {
+      const { p, endedAt } = f;
       const ran = p.startAt === null ? null : handoffRun({ startAt: p.startAt, durationMs: p.durationMs }, endedAt);
       // Every verdict this shortcut reaches is beaconed to client_metrics ("handoff"): the
       // mint happens purely in the browser, so a wrong row on screen is undiagnosable from
@@ -1135,7 +1152,7 @@ export function DenHome({
         .slice(0, 10);
       const predId = predIdRef.current;
       predIdRef.current = handoffPredToken(p);
-      const ruled = judgeFinished({ p, endedAt }, Date.now(), daily[0]?.day === localToday);
+      const ruled = judgeFinished(f, Date.now(), daily[0]?.day === localToday);
       if (ruled !== "commit" && ruled !== "pending") return verdict(ruled);
       // Only mint while the TODAY view is actually on screen: that's the one universe
       // where `basePlays` (the song's current today-count, confirmation's baseline) is
@@ -1194,10 +1211,19 @@ export function DenHome({
     // ended with the instant it stopped. On mount the held state's sample is its receipt.
     const held = !foldedRef.current;
     foldedRef.current = true;
-    const fold = foldHandoff(lastPlayingRef.current, playing, Date.now(), lastChangeAtRef.current, playingAt(), held);
+    const fold = foldHandoff(
+      lastPlayingRef.current,
+      playing,
+      Date.now(),
+      lastChangeAtRef.current,
+      playingAt(),
+      held,
+      lastChangeSpanRef.current,
+    );
     lastPlayingRef.current = fold.current;
     lastChangeAtRef.current = fold.lastChangeAt;
-    if (fold.finished) finish(fold.finished.p, fold.finished.endedAt);
+    lastChangeSpanRef.current = fold.lastChangeSpan;
+    if (fold.finished) finish(fold.finished);
     // `daily` is deliberately not a dep: the effect must fire exactly on player movement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
