@@ -239,10 +239,13 @@ export function bumpToday<C extends { plays: number; durationMs: number }>(
 /** The day strip with a card in front for each day of `provs` newer than its first card: the day's plays Home
  *  watched end before the store listed any (lane 72755; the first song finished each day used to wait for the
  *  sync, minutes, where every later one shows as it ends). A provisional of the first card's day or an older one
- *  is not this function's (bumpToday). Pure. */
+ *  is not this function's (bumpToday). `listed`: the opened day's rows the history payload already held at the mint,
+ *  which the table shows under the card, so the card counts them too (lane 72760); their listened time is not in
+ *  the rows, so each play adds its song's length until the next refresh. Pure. */
 export function openDays<C extends { day: string; plays: number; uniqueTracks: number; durationMs: number }>(
   daily: C[],
   provs: Provisional[],
+  listed: PlayRow[] = [],
 ): (C | { day: string; plays: number; uniqueTracks: number; durationMs: number })[] {
   const head = daily[0]?.day ?? "";
   const days = [...new Set(provs.map((p) => p.day))].filter((d) => d > head).sort().reverse();
@@ -250,9 +253,9 @@ export function openDays<C extends { day: string; plays: number; uniqueTracks: n
     const of = provs.filter((p) => p.day === day);
     return {
       day,
-      plays: of.length,
-      uniqueTracks: new Set(of.map((p) => identity(p.row.name, p.row.artist))).size,
-      durationMs: of.reduce((ms, p) => ms + p.runMs, 0),
+      plays: listed.reduce((n, r) => n + r.plays, of.length),
+      uniqueTracks: new Set([...of.map((p) => p.row), ...listed].map((r) => identity(r.name, r.artist))).size,
+      durationMs: listed.reduce((ms, r) => ms + r.plays * (r.durationMs ?? 0), of.reduce((ms, p) => ms + p.runMs, 0)),
     };
   });
   return cards.length ? [...cards, ...daily] : daily;
