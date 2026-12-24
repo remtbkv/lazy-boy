@@ -100,7 +100,7 @@ describe("72722 Q4: a background tab keeps a slow check (70120-2)", () => {
 
   it("hidden, paused or idle: still no poll (unchanged)", () => {
     expect(planNextPoll(INITIAL_POLL_STATE, { kind: "ok", playing: null }, false).delay).toBeNull();
-    expect(planNextPoll(INITIAL_POLL_STATE, { kind: "ok", playing: { ...song("a", 1), isPlaying: false } }, false).delay).toBeNull();
+    expect(planNextPoll(INITIAL_POLL_STATE, { kind: "ok", playing: { track: { id: "a" }, isPlaying: false, progressMs: 1, durationMs: 200_000 } }, false).delay).toBeNull();
   });
 });
 

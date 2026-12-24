@@ -4,6 +4,7 @@
 // "server /api/now-playing <message>", the same text as onRequestError's row. Now every row
 // names its source ("server" or "browser") in a label outside the page's own span.
 // Built on lane 8181's end-to-end setup: real onRequestError, real /api/metrics, real UsagePage.
+import { rmSync } from "node:fs";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
