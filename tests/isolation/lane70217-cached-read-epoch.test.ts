@@ -21,9 +21,10 @@ vi.mock("next/server", () => ({ after: () => {} }));
 
 import { __cache } from "../stubs/next-cache-faithful";
 import { forUserAt, type UserStore } from "@/lib/db";
-import { A, PLAY_DAY, seedUser, useUserFiles } from "./user-dbs";
+import { A, PLAY_DAY, playToday, seedUser, useUserFiles } from "./user-dbs";
 
-const TODAY = new Date().toISOString().slice(0, 10);
+// rewrite() doubles the song's 200 s, and the play must still have started today.
+const { day: TODAY, playedAt: PLAYED_TODAY } = playToday(400_000);
 
 // cached-reads.test.ts's READS: each wrapper by its userCache name, with the read that reaches it.
 const READS: Record<string, (s: UserStore) => Promise<unknown>> = {
@@ -59,7 +60,7 @@ async function seed(s: UserStore): Promise<void> {
       album: null,
       albumImage: null,
       durationMs: 200_000,
-      playedAt: new Date(Math.max(Date.now() - 5 * 60_000, Date.parse(`${TODAY}T00:00:30Z`))).toISOString(),
+      playedAt: PLAYED_TODAY,
       contextType: null,
       contextUri: null,
     },
