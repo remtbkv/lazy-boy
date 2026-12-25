@@ -59,9 +59,6 @@ export function TrackList({
   // Spotify-ported row selection: click or right-click holds a wash on the row (see
   // den.css .den-rowstate) so the context menu's target is visible; outside click clears.
   const [selRow, setSelRow] = useState<string | null>(null);
-  const selectRow = (key: string) => {
-    if (window.matchMedia("(hover: hover)").matches) setSelRow(key);
-  };
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
       const el = e.target;
@@ -83,28 +80,6 @@ export function TrackList({
   if (prevTracks !== tracks) {
     setPrevTracks(tracks);
     if (removed.size) setRemoved(new Set());
-  }
-
-  // Double-click a row → play that track within the playlist context, so playback
-  // continues through the rest of the playlist (like Spotify). Clears the accidental
-  // word-selection a double-click makes on the title text.
-  function play(t: Track) {
-    if (!playlistId) return;
-    window.getSelection?.()?.removeAllRanges();
-    // On success, show the now-playing highlight on this row right away; the poll confirms.
-    // playThenShow stamps when the action went out, for the np-change beacon's click → render.
-    // settleAction turns a transport failure into {ok:false}, so it is a toast, not a rejection.
-    void playThenShow(
-      () => settleAction(playPlaylistTrackAction(playlistId, t.uri)),
-      (startedAt) =>
-        playOptimistic(
-          { id: t.id, title: t.title, artist: t.artist, albumImage: t.albumImage ?? null },
-          t.durationMs ?? 0,
-          startedAt,
-        ),
-    ).then((r) => {
-      if (!r.ok) toast.error(r.error);
-    });
   }
 
   function selectSort(k: Sort) {
@@ -140,6 +115,47 @@ export function TrackList({
     }
     return arr;
   }, [tracks, sort, dir, removed]);
+
+  // What a row's events do. One object while the playlist is the same, so the rows below keep it.
+  const on = useMemo<RowEvents>(() => {
+    const select = (key: string) => {
+      if (window.matchMedia("(hover: hover)").matches) setSelRow(key);
+    };
+    return {
+      select,
+      menu: setMenu,
+      toggle,
+      // Double-click a row → play that track within the playlist context, so playback
+      // continues through the rest of the playlist (like Spotify). Clears the accidental
+      // word-selection a double-click makes on the title text.
+      play(t) {
+        if (!playlistId) return;
+        window.getSelection?.()?.removeAllRanges();
+        // On success, show the now-playing highlight on this row right away; the poll confirms.
+        // playThenShow stamps when the action went out, for the np-change beacon's click → render.
+        // settleAction turns a transport failure into {ok:false}, so it is a toast, not a rejection.
+        void playThenShow(
+          () => settleAction(playPlaylistTrackAction(playlistId, t.uri)),
+          (startedAt) =>
+            playOptimistic(
+              { id: t.id, title: t.title, artist: t.artist, albumImage: t.albumImage ?? null },
+              t.durationMs ?? 0,
+              startedAt,
+            ),
+        ).then((r) => {
+          if (!r.ok) toast.error(r.error);
+        });
+      },
+    };
+  }, [playlistId, playOptimistic, toggle]);
+  // Every row at rest, made once per list and order. A now-playing answer, a click or a menu renders
+  // this component again, and React skips a row handed the element it already has, so only the
+  // playing and the selected rows, made below, are redrawn (lane 72755: all 3,000 rows of a long
+  // playlist were, a 0.2 s stall every 15 s).
+  const resting = useMemo(
+    () => sorted.map((r, i) => trackRow(r, i, { dupe: dupes.has(r.pos), current: false, playing: false, selected: false }, on)),
+    [sorted, dupes, on],
+  );
 
   return (
     <div className="space-y-2">
@@ -181,96 +197,12 @@ export function TrackList({
         </div>
 
         <ul>
-          {sorted.map(({ t, pos }, i) => {
-            const isCurrent = !!currentId && currentId === t.id;
-            return (
-            <li key={`${t.id}-${i}`} id={`t-${t.id}`} className="scroll-mt-24">
-              <div
-                className={
-                  "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:bg-white/[0.06] md:grid-cols-[1.5rem_2fr_1.4fr_auto] xl:grid-cols-[1.5rem_2fr_1.4fr_6.05rem_auto]" +
-                  (selRow === `${t.id}-${i}` ? " den-rowsel" : "") +
-                  (isCurrent ? " bg-white/5" : "")
-                }
-                onClick={() => selectRow(`${t.id}-${i}`)}
-                onDoubleClick={() => play(t)}
-                // The keyboard path (lane 71787, finding 7): a row takes focus, Enter plays it as a
-                // double-click does, and the menu key or Shift+F10 (the browser's keyboard
-                // contextmenu, which may carry no pointer position) opens the menu at the row.
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter" || e.target !== e.currentTarget) return;
-                  e.preventDefault();
-                  selectRow(`${t.id}-${i}`);
-                  play(t);
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation(); // don't let the menu's own outside-click closer fire
-                  selectRow(`${t.id}-${i}`);
-                  const r = e.clientX === 0 && e.clientY === 0 ? e.currentTarget.getBoundingClientRect() : null;
-                  setMenu({ x: r ? r.left + 16 : e.clientX, y: r ? r.bottom : e.clientY, track: t, pos });
-                }}
-              >
-                <span className="flex items-center justify-end text-right text-xs tabular-nums text-muted-foreground">
-                  {isCurrent ? (
-                    <HoverTip label={isPlayingNow ? "Pause" : "Play"} placement="top">
-                      <button
-                        type="button"
-                        aria-label={isPlayingNow ? "Pause" : "Play"}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          // Same failure surface as the now-playing chip: a Premium or
-                          // no-device refusal flips the icon back, so say why.
-                          void toggle().then((r) => {
-                            if (!r.ok) toast.error(r.error ?? "Playback control failed");
-                          });
-                        }}
-                        onDoubleClick={(e) => e.stopPropagation()}
-                        className="flex size-5 items-center justify-center text-primary"
-                      >
-                        {isPlayingNow ? (
-                          <Pause className="size-3.5" fill="currentColor" />
-                        ) : (
-                          <Play className="size-3.5 translate-x-px" fill="currentColor" />
-                        )}
-                      </button>
-                    </HoverTip>
-                  ) : (
-                    i + 1
-                  )}
-                </span>
-                <div className="flex min-w-0 items-center gap-3">
-                  <AlbumThumb src={t.albumImage} />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={
-                          "truncate text-sm select-none sm:select-text" +
-                          (isCurrent ? " text-primary" : "")
-                        }
-                      >
-                        {t.title}
-                      </span>
-                      {dupes.has(pos) ? (
-                        <Badge variant="secondary" className="shrink-0 text-[10px] sm:text-[0.625rem]">
-                          duplicate
-                        </Badge>
-                      ) : null}
-                    </div>
-                    <span className="block truncate text-xs text-muted-foreground select-none sm:select-text">
-                      {t.artist}
-                    </span>
-                  </div>
-                </div>
-                <span className="hidden truncate text-sm text-muted-foreground select-none sm:select-text md:block xl:col-span-2">
-                  {t.album ?? "—"}
-                </span>
-                <span className="pr-1 text-right text-sm tabular-nums text-muted-foreground">
-                  {formatDuration(t.durationMs)}
-                </span>
-              </div>
-            </li>
-            );
+          {resting.map((row, i) => {
+            const { t, pos } = sorted[i];
+            const current = !!currentId && currentId === t.id;
+            const selected = selRow === `${t.id}-${i}`;
+            if (!current && !selected) return row;
+            return trackRow(sorted[i], i, { dupe: dupes.has(pos), current, playing: current && isPlayingNow, selected }, on);
           })}
         </ul>
       </div>
@@ -296,5 +228,110 @@ export function TrackList({
         />
       ) : null}
     </div>
+  );
+}
+
+type RowEvents = {
+  select: (key: string) => void;
+  play: (t: Track) => void;
+  menu: (m: { x: number; y: number; track: Track; pos: number }) => void;
+  toggle: () => Promise<{ ok: boolean; error?: string }>;
+};
+
+// One row, `i` its place in the order shown and `pos` its place in the playlist.
+function trackRow(
+  { t, pos }: { t: Track; pos: number },
+  i: number,
+  { dupe, current, playing, selected }: { dupe: boolean; current: boolean; playing: boolean; selected: boolean },
+  on: RowEvents,
+) {
+  const key = `${t.id}-${i}`;
+  return (
+    <li key={key} id={`t-${t.id}`} className="scroll-mt-24">
+      <div
+        className={
+          "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:bg-white/[0.06] md:grid-cols-[1.5rem_2fr_1.4fr_auto] xl:grid-cols-[1.5rem_2fr_1.4fr_6.05rem_auto]" +
+          (selected ? " den-rowsel" : "") +
+          (current ? " bg-white/5" : "")
+        }
+        onClick={() => on.select(key)}
+        onDoubleClick={() => on.play(t)}
+        // The keyboard path (lane 71787, finding 7): a row takes focus, Enter plays it as a
+        // double-click does, and the menu key or Shift+F10 (the browser's keyboard
+        // contextmenu, which may carry no pointer position) opens the menu at the row.
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.target !== e.currentTarget) return;
+          e.preventDefault();
+          on.select(key);
+          on.play(t);
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation(); // don't let the menu's own outside-click closer fire
+          on.select(key);
+          const r = e.clientX === 0 && e.clientY === 0 ? e.currentTarget.getBoundingClientRect() : null;
+          on.menu({ x: r ? r.left + 16 : e.clientX, y: r ? r.bottom : e.clientY, track: t, pos });
+        }}
+      >
+        <span className="flex items-center justify-end text-right text-xs tabular-nums text-muted-foreground">
+          {current ? (
+            <HoverTip label={playing ? "Pause" : "Play"} placement="top">
+              <button
+                type="button"
+                aria-label={playing ? "Pause" : "Play"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  // Same failure surface as the now-playing chip: a Premium or
+                  // no-device refusal flips the icon back, so say why.
+                  void on.toggle().then((r) => {
+                    if (!r.ok) toast.error(r.error ?? "Playback control failed");
+                  });
+                }}
+                onDoubleClick={(e) => e.stopPropagation()}
+                className="flex size-5 items-center justify-center text-primary"
+              >
+                {playing ? (
+                  <Pause className="size-3.5" fill="currentColor" />
+                ) : (
+                  <Play className="size-3.5 translate-x-px" fill="currentColor" />
+                )}
+              </button>
+            </HoverTip>
+          ) : (
+            i + 1
+          )}
+        </span>
+        <div className="flex min-w-0 items-center gap-3">
+          <AlbumThumb src={t.albumImage} />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span
+                className={
+                  "truncate text-sm select-none sm:select-text" +
+                  (current ? " text-primary" : "")
+                }
+              >
+                {t.title}
+              </span>
+              {dupe ? (
+                <Badge variant="secondary" className="shrink-0 text-[10px] sm:text-[0.625rem]">
+                  duplicate
+                </Badge>
+              ) : null}
+            </div>
+            <span className="block truncate text-xs text-muted-foreground select-none sm:select-text">
+              {t.artist}
+            </span>
+          </div>
+        </div>
+        <span className="hidden truncate text-sm text-muted-foreground select-none sm:select-text md:block xl:col-span-2">
+          {t.album ?? "—"}
+        </span>
+        <span className="pr-1 text-right text-sm tabular-nums text-muted-foreground">
+          {formatDuration(t.durationMs)}
+        </span>
+      </div>
+    </li>
   );
 }

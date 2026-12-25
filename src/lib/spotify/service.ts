@@ -29,6 +29,18 @@ const SAVE_QUEUE_WRITE_MS = 20_000;
  *  fails and its store write never runs; the answer still arrives inside Vercel's 300 s (270 + 15 s,
  *  and a send in flight ends at it). */
 const SAVE_QUEUE_RESTORE_PAST_MS = 15_000;
+/** Merge, Save diff and Clean, from their start: a playlist whose fill failed is unfollowed by here, 30 s under
+ *  Vercel's 300-s function limit, the cooldown of the 429 that failed the fill waited out first (lane 72755). */
+export const UNFOLLOW_DEADLINE_MS = 270_000;
+/** Clean's creates and adds end by here, one send's 10-s timeout before that (lane 72760). */
+export const FILL_DEADLINE_MS = UNFOLLOW_DEADLINE_MS - 10_000;
+/** Clean sends a rate-limited add again only up to here, room after it for the longest cooldown a patient client
+ *  waits out (2 min): 12 retries of a 429 took 393 s, so the function was killed before its cleanup (lane 72755).
+ *  An add that is not refused goes on past it: slow reads alone do not fail a Clean (lane 72760). */
+export const FILL_RESEND_MS = UNFOLLOW_DEADLINE_MS - 130_000;
+/** Merge's and Save diff's unfollow, refused with a 429 of its own, is sent again only within this long of the
+ *  fill's failure: a limit that stayed took 8 unfollows and 242 s to answer (lane 72760). */
+const UNFOLLOW_RESEND_MS = 60_000;
 /** At most this many stray pairs are remembered (saveQueue's `strays`). */
 const MAX_STRAYS = 5;
 
@@ -70,7 +82,8 @@ export class Service {
   // Always patient, for writes that must finish whatever client the caller asked for: Save
   // queue's playlist write runs after the walk has skipped the device past every queued song,
   // and its volume restore after the walk muted the device; Remove's put-back of the copies
-  // Spotify's DELETE took with the one removed (lane 71805, audit 71804 F3).
+  // Spotify's DELETE took with the one removed (lane 71805, audit 71804 F3); the unfollow of a
+  // playlist whose fill failed, which the fast client refused in the 429's own cooldown (lane 72755).
   readonly patientResources: Resources;
   // `patient` rides out rate limits for background bulk work (e.g. cleaning a
   // playlist); forwarded to Resources/HttpClient. Interactive callers omit it so
@@ -144,15 +157,33 @@ export class Service {
 
   // Lower-level passthroughs used by the sync + clean orchestration modules
   // (src/lib/sync, src/lib/clean), which compose Spotify writes with the DB store.
-  async createPlaylist(name: string, isPublic = false) {
-    return (await this.resources.createPlaylist(name, isPublic)).id;
+  /** `until` (epoch ms), here and below: no wait or send runs past it (HttpClient.setDeadline). */
+  async createPlaylist(name: string, isPublic = false, until: number | null = null) {
+    return (await this.endingBy(this.resources, until, (r) => r.createPlaylist(name, isPublic))).id;
   }
-  addItems(playlistId: string, uris: string[]) {
-    return this.resources.addItems(playlistId, uris);
+  /** `resendBy` (epoch ms), here and below: no 429 is sent again past it (HttpClient.setResendBy). */
+  addItems(playlistId: string, uris: string[], until: number | null = null, resendBy: number | null = null) {
+    return this.endingBy(this.resources, until, (r) => r.addItems(playlistId, uris), resendBy);
   }
-  /** A create-and-fill's cleanup when the fill fails (finding 71785-4); no action deletes a playlist. */
-  unfollowPlaylist(playlistId: string) {
-    return this.resources.unfollowPlaylist(playlistId);
+  /** A create-and-fill's cleanup when the fill fails (finding 71785-4); no action deletes a playlist. Always
+   *  patient, so it waits out the rate limit that failed the fill and then reaches Spotify, up to `until`. */
+  unfollowPlaylist(playlistId: string, until: number | null = null, resendBy: number | null = null) {
+    return this.endingBy(this.patientResources, until, (r) => r.unfollowPlaylist(playlistId), resendBy);
+  }
+  private async endingBy<T>(
+    r: Resources,
+    until: number | null,
+    run: (r: Resources) => Promise<T>,
+    resendBy: number | null = null,
+  ): Promise<T> {
+    r.http.setDeadline(until);
+    r.http.setResendBy(resendBy);
+    try {
+      return await run(r);
+    } finally {
+      r.http.setDeadline(null);
+      r.http.setResendBy(null);
+    }
   }
   addItemsAt(playlistId: string, uris: string[], position: number) {
     return this.resources.addItemsAt(playlistId, uris, position);
@@ -176,13 +207,16 @@ export class Service {
   /** Create a playlist and fill it. When the fill fails, the half-filled playlist is
    *  unfollowed (best-effort) and the fill's error goes on: no playlist is left on Spotify that
    *  the store has no row for, which the next scan would list and Clean would count as
-   *  library (finding 71785-4). Merge, Save diff and Clean's Phase 1 write through this. */
-  async createFilled(name: string, uris: string[]): Promise<{ id: string; name: string }> {
+   *  library (finding 71785-4). Merge and Save diff write through this, Clean through its own
+   *  (clean/run.ts). After a 429 the error is answered once the unfollow has waited the cooldown out, at most
+   *  UNFOLLOW_DEADLINE_MS after `began`; a ban over 2 minutes is not waited for, and the playlist stays, as it
+   *  does when the limit outlasts UNFOLLOW_RESEND_MS. */
+  async createFilled(name: string, uris: string[], began = Date.now()): Promise<{ id: string; name: string }> {
     const created = await this.resources.createPlaylist(name);
     try {
       await this.resources.addItems(created.id, uris);
     } catch (e) {
-      await this.resources.unfollowPlaylist(created.id).catch(() => {});
+      await this.unfollowPlaylist(created.id, began + UNFOLLOW_DEADLINE_MS, Date.now() + UNFOLLOW_RESEND_MS).catch(() => {});
       throw e;
     }
     return created;
@@ -222,6 +256,7 @@ export class Service {
     sourceIds: string[],
     missing?: (id: string, e: SpotifyError) => Promise<Error>,
   ): Promise<{ id: string; name: string; count: number; leftOut: number }> {
+    const began = Date.now();
     const names: string[] = [];
     const lists: Track[][] = [];
     let leftOut = 0;
@@ -245,7 +280,7 @@ export class Service {
     }
     const merged = mergeUnique(lists);
     // The joined name can pass Spotify's 100 characters; record the clamped name the create sent.
-    const created = await this.createFilled(names.join(" + "), merged.map((t) => t.uri));
+    const created = await this.createFilled(names.join(" + "), merged.map((t) => t.uri), began);
     return { id: created.id, name: created.name, count: merged.length, leftOut };
   }
 

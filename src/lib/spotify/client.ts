@@ -167,6 +167,14 @@ export class HttpClient {
 
   private nextSendAt = 0;
 
+  /** A 429 is sent again only when the whole wait Spotify asked ends before this time (epoch ms; null = no such
+   *  limit); after that it is the answer at once. Sends that are not refused go on up to setDeadline's time
+   *  (lane 72760). */
+  private resendBy: number | null = null;
+  setResendBy(at: number | null): void {
+    this.resendBy = at;
+  }
+
   /** No wait or send of this client runs past this time (epoch ms; null = none): a wait that would
    *  end after it answers the rate limit or the error it waited on, the fetch's timeout ends at it,
    *  and a send after it throws DeadlineError. Save queue's one deadline for the whole action, so a
@@ -361,6 +369,7 @@ export class HttpClient {
           );
           return res;
         }
+        if (this.resendBy !== null && Date.now() + askMs + 250 >= this.resendBy) return res;
         // A fast caller sleeps at most its cap and then gives up while the window left is over
         // the cap, so a Retry-After over twice the cap can only end in that refusal: return the
         // 429 now instead of after a 5.25 s sleep (lane 71805, audit 71804 F4).

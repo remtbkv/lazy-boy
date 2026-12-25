@@ -69,7 +69,8 @@ describe("72720 Q21: the mint counts from the server's last answer", () => {
 
   it("den-home mints through mintBase with today's rows out of the payload", () => {
     const src = fs.readFileSync(path.resolve(__dirname, "..", "src/app/(app)/home/den-home.tsx"), "utf8");
-    expect(src).toMatch(/const base = mintBase\(\s*tracks,\s*memoryDays\?\.rows\.get\(today\) \?\? null,/);
+    // Lane 72755: the day's first song opens Today, whose rows on screen are none yet.
+    expect(src).toMatch(/const base = mintBase\(\s*opens \? \[\] : tracks,\s*memoryDays\?\.rows\.get\(localToday\) \?\? null,/);
     // Lane 72733 (review item 5): the server's rows merge per song, never replace the list.
     expect(src).toMatch(/addPlay\(base\.rows \? mergeSongsMax\(ts, base\.rows\) : ts, row\)/);
   });
