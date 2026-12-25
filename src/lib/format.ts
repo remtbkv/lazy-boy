@@ -1,14 +1,12 @@
-// Small, dependency-free formatting helpers shared by the track and history UIs.
+// Small formatting helpers shared by the track and history UIs.
 //
-// HYDRATION: everything below `formatListenTime` reads either the clock (`timeAgo`,
-// `dayLabel`) or the rendering runtime's zone (`exactTime`, `exactTimeShort`, `shortDate`,
-// `dayLabel`). A client component that calls one of these renders it TWICE — once on the
-// server, in UTC, and once in the browser, in the user's zone — so the two strings can
-// differ on every load, not just across a minute boundary. Call sites that are in the first
-// render carry `suppressHydrationWarning` on the smallest element that holds the text; see
-// docs/GOTCHAS.md "Hydration mismatches". `formatDuration`/`formatListenTime` take a plain
-// number and are safe anywhere. `clockTime` shifts the server's render by the browser's offset,
-// so its two renders differ only when that offset is stale or a DST change lies between.
+// HYDRATION: a client component renders TWICE, once on the server (UTC on Vercel) and once in the
+// browser, and the two strings must match. `clockTime`, `shortDate` and `dayLabel` take the
+// person's zone (or their today), never the runtime's, and a pinned locale, so they do (lane
+// 72783). `timeAgo` reads the clock and `exactTime` (without its `timeZone`)/`exactTimeShort` the
+// runtime's zone: keep those out of a first render; see docs/GOTCHAS.md "Hydration mismatches".
+// `formatDuration`/`formatListenTime` take a plain number and are safe anywhere.
+import { addDays, dayOf, type DayZone } from "@/lib/play-day";
 import { shell } from "@/lib/copy/shell";
 
 /** Track length, e.g. 5:29. */
@@ -70,41 +68,34 @@ export function exactTimeShort(iso: string): string {
 }
 
 /** Time of day only, e.g. "4:30 PM" (Home's day rows already sit under a picked day, so
- *  repeating the date on every line would be noise). The browser formats in its own zone; the
- *  server (UTC on Vercel) shifts by `tzMin`, the browser's offset from the `tzoffset` cookie,
- *  so its HTML holds the browser's text and hydration matches (7806-5, DECIDED.md Q53). A
- *  stale cookie or a time across a DST change from now still differs; which text React then
- *  shows depends on where the call site puts suppressHydrationWarning. */
-export function clockTime(at: string | number, tzMin: number): string {
-  const opts = { hour: "numeric", minute: "2-digit" } as const;
-  if (typeof window !== "undefined") return new Date(at).toLocaleTimeString(undefined, opts);
-  return new Date(new Date(at).getTime() + tzMin * 60_000).toLocaleTimeString(undefined, {
-    ...opts,
-    timeZone: "UTC",
-  });
+ *  repeating the date on every line would be noise), on the clock of `tz`, the person's zone. */
+export function clockTime(at: string | number, tz: DayZone): string {
+  const [local, timeZone] =
+    typeof tz === "string" ? [new Date(at), tz] : [new Date(new Date(at).getTime() + tz * 60_000), "UTC"];
+  // Some runtimes put a narrow no-break space before "PM"; the server and the browser must agree.
+  return local.toLocaleTimeString("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
 }
 
-/** Calendar date as m/d/yy with no zero-padding (e.g. "6/8/26"). Local time. */
-export function shortDate(iso: string): string {
-  const d = new Date(iso);
-  return `${d.getMonth() + 1}/${d.getDate()}/${String(d.getFullYear()).slice(-2)}`;
+/** Calendar date as m/d/yy with no zero-padding (e.g. "6/8/26"), in `tz`, the person's zone. */
+export function shortDate(iso: string, tz: DayZone): string {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "—";
+  const [y, m, d] = dayOf(Math.floor(t / 1000), tz).split("-").map(Number);
+  return `${m}/${d}/${String(y).slice(-2)}`;
 }
 
-/** "Today" / "Yesterday", else short month + day (e.g. "Jun 2") — no weekday. */
-export function dayLabel(day: string): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  const today = new Date();
-  const yest = new Date(today);
-  yest.setDate(yest.getDate() - 1);
-  if (day === local(today)) return shell("SH49");
-  if (day === local(yest)) return shell("SH50");
-  const parsed = new Date(`${day}T00:00:00`);
+/** "Today" / "Yesterday", else short month + day (e.g. "Jun 2") — no weekday. `today`: the
+ *  person's local day (play-day.ts todayIn), so the label never depends on where it renders. */
+export function dayLabel(day: string, today: string): string {
+  const parsed = new Date(`${day}T00:00:00Z`);
   // Junk in → the raw string out, matching this file's other guards ("—", never "NaN…").
   // A key that names no calendar date ("2018-02-29") parses, rolled into the next month, so
-  // it must also round-trip through `local` (finding 70922-1).
-  if (Number.isNaN(parsed.getTime()) || local(parsed) !== day) return day;
-  return parsed.toLocaleDateString(undefined, {
+  // it must also round-trip (finding 70922-1).
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) return day;
+  if (day === today) return shell("SH49");
+  if (addDays(day, 1) === today) return shell("SH50");
+  return parsed.toLocaleDateString("en-US", {
+    timeZone: "UTC",
     month: "short",
     day: "numeric",
   });

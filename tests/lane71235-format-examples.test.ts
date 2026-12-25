@@ -12,8 +12,8 @@ const plain = (s: string) => s.replace(/[\u202f\u00a0]/g, " ");
 
 describe("lane 71235: format.ts JSDoc example forms", () => {
   it("dayLabel renders an older valid key as short month + day, e.g. Jun 2", () => {
-    expect(dayLabel("2026-06-02")).toBe("Jun 2");
-    expect(dayLabel("2024-02-29")).toBe("Feb 29");
+    expect(dayLabel("2026-06-02", "2026-12-24")).toBe("Jun 2");
+    expect(dayLabel("2024-02-29", "2026-12-24")).toBe("Feb 29");
   });
 
   it("exactTimeShort renders local 2026-06-06 9:29 AM as Jun 6, 9:29 AM", () => {

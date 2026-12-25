@@ -35,6 +35,7 @@ import { signup } from "@/lib/copy/signup";
 import { DISCONNECT_WORD } from "@/lib/disconnect-word";
 import { exactTime } from "@/lib/format";
 import type { CaptureHealth } from "@/lib/capture-health";
+import { runtimeZone } from "@/lib/play-day";
 import { reconnectLine } from "@/lib/reconnect-line";
 import { leftOutNote, scanNote } from "@/lib/toast-notes";
 import * as sample from "./data";
@@ -181,7 +182,7 @@ export const SCENES: Record<string, Scene> = {
   "home-first-visit": signedIn(() => <pages.HomePage empty noGreetings />, { api: { "/api/search/library": HANG, "/api/search/history": HANG } }),
   "home-status": signedIn(() => (
     <main className="mx-auto w-full max-w-5xl flex-1 space-y-3 px-4 pt-5 sm:px-6">
-      <HomeNotices status={{ health: null, rpCooldownUntil: Date.now() + 12 * MIN }} renderedAt={Date.now()} tz={0} admin={false} />
+      <HomeNotices status={{ health: null, rpCooldownUntil: Date.now() + 12 * MIN }} renderedAt={Date.now()} tz={runtimeZone()} admin={false} />
       {(
         [
           [health("stale", null), false],
@@ -193,7 +194,7 @@ export const SCENES: Record<string, Scene> = {
           [health("stale", 72 * HOUR), true],
         ] as const
       ).map(([h, rem], i) => (
-        <HomeNotices key={i} status={{ health: h, rpCooldownUntil: 0 }} renderedAt={Date.now()} tz={0} admin={rem} />
+        <HomeNotices key={i} status={{ health: h, rpCooldownUntil: 0 }} renderedAt={Date.now()} tz={runtimeZone()} admin={rem} />
       ))}
     </main>
   )),
