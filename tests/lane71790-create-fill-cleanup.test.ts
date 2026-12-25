@@ -55,6 +55,9 @@ function scripted(script: Script) {
         made.uris.push(...uris.slice(i, i + 100));
       }
     },
+  });
+  // Lane 72755: the unfollow runs on the patient client, which waits out the fill's rate limit.
+  Object.assign(svc.patientResources, {
     unfollowPlaylist: async (id: string) => {
       if (script.failUnfollow) throw new SpotifyError(500, "unfollow failed");
       s.unfollowed.push(id);

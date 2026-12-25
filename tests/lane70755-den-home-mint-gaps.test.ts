@@ -358,7 +358,8 @@ describe("70755: what the mint hands the card and the rows (den-home.tsx finish)
   });
 
   it("N04: with no card for today yet, a finished song mints nothing on the strip's head day", async () => {
-    // Dec 10 at noon, but the strip leads with Dec 9 (no play today yet): the sync owns the play.
+    // Dec 10 at noon, but the strip leads with Dec 9 (no play today yet). Lane 72755: the play opens
+    // Today (it was the sync's alone); Dec 9's card still takes none of it.
     const strip = STRIP.slice(1);
     H.playing = answer("a1", "Song A", 0);
     H.playingAt = T0;
@@ -366,9 +367,10 @@ describe("70755: what the mint hands the card and the rows (den-home.tsx finish)
     await answerRefresh(0, NOT_OK);
     await bar(T0, [[150 * S, answer("a1", "Song A", 150 * S)], [200 * S, answer("b1", "Song B", 0)]]);
     console.log(`N04: head ${cards().daily[0].day} ${cards().daily[0].plays} plays, rows ${tracks().map((r) => r.name)}, verdicts ${verdicts()}`);
-    expect(verdicts()).toEqual(["no-today"]);
-    expect(cards().daily[0]).toMatchObject({ day: Y, plays: 20, durationMs: 1_800_000 });
-    expect(tracks().map((r) => r.name)).toEqual(["Song Y"]);
+    expect(verdicts()).toEqual(["commit"]);
+    expect(cards().daily[0]).toMatchObject({ day: T, plays: 1, durationMs: 200 * S });
+    expect(cards().daily[1]).toMatchObject({ day: Y, plays: 20, durationMs: 1_800_000 });
+    expect(tracks().map((r) => r.name)).toEqual(["Song A"]);
   });
 
   it("N05 N06: a run within 1.5 s of the 40% bar mints a pending row; a full listen mints a plain one", async () => {

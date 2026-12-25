@@ -1,6 +1,7 @@
 import "server-only";
 import { spotifyClient, SpotifyError } from "@/lib/spotify";
 import { FORBIDDEN_PLAYLIST, ShownError } from "@/lib/spotify/messages";
+import { FILL_DEADLINE_MS, FILL_RESEND_MS, UNFOLLOW_DEADLINE_MS } from "@/lib/spotify/service";
 import { playlist404 } from "@/lib/missing-playlist";
 import { intersect, subtract } from "@/lib/spotify/domain";
 import type { Track } from "@/lib/spotify/types";
@@ -12,22 +13,24 @@ import { errors } from "@/lib/copy/errors";
 type Spotify = ReturnType<typeof spotifyClient>;
 
 /** Create one playlist and fill it. A fill that fails unfollows the new playlist and its error goes on, so a failed
- *  clean leaves no playlist the store does not know (finding 71785-4, lane 71790). */
-async function createFilled(sp: Spotify, name: string, uris: string[]): Promise<string> {
-  const id = await sp.createPlaylist(name);
+ *  clean leaves no playlist the store does not know (finding 71785-4, lane 71790). `began`, Phase 1's start: a
+ *  rate-limited add is not sent again past FILL_RESEND_MS after it, so a limit that outlasts it leaves time for the
+ *  unfollow (lane 72755); the create and the adds go on to FILL_DEADLINE_MS (lane 72760). */
+async function createFilled(sp: Spotify, name: string, uris: string[], began: number): Promise<string> {
+  const id = await sp.createPlaylist(name, false, began + FILL_DEADLINE_MS);
   try {
-    await sp.addItems(id, uris);
+    await sp.addItems(id, uris, began + FILL_DEADLINE_MS, began + FILL_RESEND_MS);
   } catch (e) {
-    await unfollow(sp, id);
+    await unfollow(sp, id, began);
     throw e;
   }
   return id;
 }
 
 /** Best effort: the clean's own error is the answer. */
-async function unfollow(sp: Spotify, id: string): Promise<void> {
+async function unfollow(sp: Spotify, id: string, began: number): Promise<void> {
   try {
-    await sp.unfollowPlaylist(id);
+    await sp.unfollowPlaylist(id, began + UNFOLLOW_DEADLINE_MS);
   } catch {
     /* the playlist stays; the error that brought us here is reported */
   }
@@ -46,6 +49,7 @@ export type CleanContext = {
   backupName: string; // "Dupes removed from: X"
   kept: Track[]; // exactly what Phase 1 wrote to the cleaned playlist (target order)
   removed: Track[]; // exactly what Phase 1 wrote to the backup (dupes at clean time)
+  began?: number; // Phase 1's start (epoch ms): Phase 2 runs in the same invocation, under its one time limit
 };
 
 export type CleanResult = {
@@ -84,6 +88,7 @@ export async function cleanPhase1(
   targetId: string,
   backup: boolean,
 ): Promise<{ result: CleanResult; ctx: CleanContext | null }> {
+  const began = Date.now();
   // Before the first full scan has finished there is no index to clean against, and building
   // one here was a second, unpaced full scan inside the action beside the paced first one (the
   // client kick's or the cron's), which the person waited on (lane 71740 A7). Refuse instead;
@@ -138,14 +143,14 @@ export async function cleanPhase1(
 
   // A fill that fails unfollows what this clean created, so a failed clean leaves no playlist
   // the store does not know (finding 71785-4). The target is never written, so nothing is lost.
-  const cleanedId = await createFilled(sp, name, kept.map((t) => t.uri));
+  const cleanedId = await createFilled(sp, name, kept.map((t) => t.uri), began);
 
   let backupId: string | null = null;
   if (backup && removed.length > 0) {
     try {
-      backupId = await createFilled(sp, backupName, removed.map((t) => t.uri));
+      backupId = await createFilled(sp, backupName, removed.map((t) => t.uri), began);
     } catch (e) {
-      await unfollow(sp, cleanedId);
+      await unfollow(sp, cleanedId, began);
       throw e;
     }
   }
@@ -162,7 +167,7 @@ export async function cleanPhase1(
       backupId: backupId ?? undefined,
       scannedAt,
     },
-    ctx: { targetId, name, cleanedId, backupId, backup, backupName, kept, removed },
+    ctx: { targetId, name, cleanedId, backupId, backup, backupName, kept, removed, began },
   };
 }
 
@@ -177,6 +182,7 @@ export async function reconcileClean(
   store: UserStore,
   ctx: CleanContext,
 ): Promise<ReconcileResult> {
+  const began = ctx.began ?? Date.now();
   await syncLibrary(sp, store);
   const target = await sp.playlist(ctx.targetId);
   const targetFresh = await sp.playlistTracks(ctx.targetId);
@@ -223,8 +229,7 @@ export async function reconcileClean(
       await sp.replaceItems(ctx.backupId, removedFresh.map((t) => t.uri));
     } else if (removedFresh.length) {
       // Phase 1 found no dupes (no backup made), but the refresh did — create it now.
-      const id = await sp.createPlaylist(ctx.backupName);
-      await sp.addItems(id, removedFresh.map((t) => t.uri));
+      const id = await createFilled(sp, ctx.backupName, removedFresh.map((t) => t.uri), began);
       // The scan above ran before this create, so write the grid's row now, as
       // recordNewPlaylist (actions.ts) does for Phase 1's two. Best-effort: the backup
       // exists on Spotify either way and the next scan records it (finding 70170-1).
