@@ -533,3 +533,36 @@ describe("72776 F8, the phone's All time list", { timeout: 120_000 }, () => {
     expect(line2()).toBe(want);
   });
 });
+
+describe("72776 F1, a cut-off title on Home", { timeout: 120_000 }, () => {
+  // HoldTitle holds two refs and a third for the press it read; kept across its renders here.
+  async function title(over: number) {
+    H.phone = true;
+    await mount();
+    const e = named(tree, "HoldTitle")[0];
+    const at = H.slots.length;
+    H.i = at;
+    const p = (e.type as (p: unknown) => unknown)(e.props) as El;
+    H.slots[at].ref!.current = { scrollWidth: 200 + over, clientWidth: 200, style: { setProperty() {} }, dataset: {} };
+    const on = p.props as Record<string, (e: unknown) => void>;
+    return async (ms: number) => {
+      let stopped = false;
+      on.onTouchStart({});
+      await wait(ms);
+      on.onTouchEnd({});
+      on.onClick({ stopPropagation: () => void (stopped = true) });
+      return stopped;
+    };
+  }
+
+  it("a hold that scrolled the title does not reach the row as a tap; the next tap does", async () => {
+    const press = await title(100);
+    expect(await press(900)).toBe(true);
+    expect(await press(80)).toBe(false);
+  });
+
+  it("a title that fits passes every click on", async () => {
+    const press = await title(0);
+    expect(await press(900)).toBe(false);
+  });
+});

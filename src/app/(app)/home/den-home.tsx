@@ -2096,7 +2096,10 @@ function Art({
 function HoldTitle({ text }: { text: string }) {
   const box = useRef<HTMLParagraphElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // This press scrolled the title: the click as it lifts is no tap on the row (lane 72776).
+  const read = useRef(false);
   const start = () => {
+    read.current = false;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       const el = box.current;
@@ -2109,6 +2112,7 @@ function HoldTitle({ text }: { text: string }) {
         `${(over / MARQUEE_PX_PER_S / MARQUEE_MOVING).toFixed(2)}s`,
       );
       el.dataset.run = "";
+      read.current = true;
     }, 350);
   };
   const stop = () => {
@@ -2124,6 +2128,10 @@ function HoldTitle({ text }: { text: string }) {
       onTouchCancel={stop}
       // A moving finger is a scroll, not a hold.
       onTouchMove={stop}
+      onClick={(e) => {
+        if (read.current) e.stopPropagation();
+        read.current = false;
+      }}
       className="den-marquee truncate select-none sm:select-text"
     >
       <span>{text}</span>
