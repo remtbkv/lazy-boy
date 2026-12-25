@@ -67,3 +67,45 @@ function swallowRest(row: HTMLElement): void {
   );
   window.addEventListener("pointerdown", () => click.abort(), opts);
 }
+
+// The second tap of a double tap comes at most about 350 ms after the first, and may land a little off it.
+const DOUBLE_TAP_MS = 400;
+const DOUBLE_TAP_PX = 40;
+
+/** Keeps a second tap off a song menu that a tap or a hold opened at `at` (review 72782, 1 and 4).
+ *  Armed as the menu appears, and while its song is still being looked up. A touch that went down
+ *  before then, or within DOUBLE_TAP_MS of then or of the opening finger's lift, presses nothing in
+ *  the menu; one back on `at` closes it. A mouse and the keyboard are never held back. Returns the
+ *  disarm. */
+export function guardSecondTap(at: { x: number; y: number }, close: () => void): () => void {
+  let until = performance.now() + DOUBLE_TAP_MS;
+  // Each finger down since the menu appeared: did it come too soon?
+  const down = new Map<number, boolean>();
+  let early = false;
+  const onDown = (e: PointerEvent) => {
+    early = false;
+    down.set(e.pointerId, e.pointerType !== "mouse" && e.timeStamp < until);
+  };
+  const onUp = (e: PointerEvent) => {
+    const soon = down.get(e.pointerId);
+    down.delete(e.pointerId);
+    early = e.pointerType !== "mouse" && soon !== false;
+    // It went down before the menu appeared: the double tap's time runs from its lift.
+    if (early && soon === undefined) until = e.timeStamp + DOUBLE_TAP_MS;
+  };
+  const onClick = (e: MouseEvent) => {
+    if (!early) return;
+    early = false;
+    const back = Math.hypot(e.clientX - at.x, e.clientY - at.y) <= DOUBLE_TAP_PX;
+    if (!back && !(e.target as Element | null)?.closest?.("[data-den-menu]")) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (back) close();
+  };
+  const armed = new AbortController();
+  const opts = { capture: true, signal: armed.signal };
+  window.addEventListener("pointerdown", onDown, opts);
+  window.addEventListener("pointerup", onUp, opts);
+  window.addEventListener("click", onClick, opts);
+  return () => armed.abort();
+}

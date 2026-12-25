@@ -208,14 +208,14 @@ describe("the menu stays on the screen (review 72775, 2; the study's F2)", () =>
     return { box, el, style, cleanup: cleanup as () => void };
   }
 
-  it("two friend rows that arrive late move it up: its bottom stays 8 px inside", () => {
+  it("two friend rows that arrive late move it up: it stays over the finger, 16 px clear, and on the screen", () => {
     const m = open(600);
-    expect(m.style()).toEqual({ left: 162, top: 384 });
+    expect(m.style()).toEqual({ left: 162, top: 312 });
     m.box.height += 88;
     expect(watched).toBe(m.el);
     grow();
-    expect(m.style()).toEqual({ left: 162, top: 296 });
-    expect(m.style().top + m.box.height).toBeLessThanOrEqual(win.innerHeight - 8);
+    expect(m.style()).toEqual({ left: 162, top: 224 });
+    expect(m.style().top + m.box.height).toBe(600 - 16);
     m.cleanup();
     expect(disconnected).toBe(1);
   });
@@ -225,7 +225,7 @@ describe("the menu stays on the screen (review 72775, 2; the study's F2)", () =>
     const slot = H.slots.find((x) => x.v && typeof x.v === "object" && "top" in x.v)!;
     const placed = slot.v;
     grow();
-    expect(placed).toEqual({ left: 162, top: 100 });
+    expect(placed).toEqual({ left: 162, top: 116 });
     expect(slot.v).toBe(placed);
   });
 

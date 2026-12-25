@@ -477,7 +477,7 @@ describe("72767 B2, after the hold", { timeout: 120_000 }, () => {
 });
 
 // Lane 72776, the phone study's F1: without a mouse a tap opens the menu the hold opens (it did
-// nothing), 10 px under the finger; with one a click selects, as before. Home's search rows keep
+// nothing), clear of the finger; with one a click selects, as before. Home's search rows keep
 // tap = expand. Red with the rows' onClick put back to select alone.
 describe.each(ROWS.filter(([name]) => name !== "Home search row"))("72776 F1, %s", { timeout: 120_000 }, (_name, open) => {
   let c: Case;
@@ -489,9 +489,19 @@ describe.each(ROWS.filter(([name]) => name !== "Home search row"))("72776 F1, %s
     (c.row().onClick as (e: unknown) => void)({ clientX: 120, clientY: 340, target, currentTarget: rowEl, ...over });
   const selected = () => String(c.row().className).split(/\s+/).includes("den-rowsel");
 
-  it("a tap opens the menu 10 px under the finger and selects nothing", () => {
-    tap();
-    expect(c.menu()).toEqual({ x: 120, y: 350 });
+  // The placed menu's rectangle against the finger, low on the screen too: the offset alone missed a
+  // menu moved back up under it (review 72782, 1 and 5). 165x361 is a playlist's menu with two friends.
+  it.each([40, 340, 480, 560, 700, 820])("a tap at y %i opens the menu clear of the finger, on the screen, and selects nothing", async (y) => {
+    const { placeMenu } = await import("@/components/track-context-menu");
+    Object.assign(window, { innerWidth: 390, innerHeight: 844 });
+    for (const x of [20, 120, 250, 370]) {
+      tap({ clientX: x, clientY: y });
+      const at = c.menu()!;
+      const { left, top } = placeMenu(at.x, at.y, 165, 361);
+      expect({ x, clear: x < left || x > left + 165 || y < top || y > top + 361 }).toEqual({ x, clear: true });
+      expect(Math.min(left, top, 390 - left - 165, 844 - top - 361)).toBeGreaterThanOrEqual(8);
+      c.close();
+    }
     expect(selected()).toBe(false);
   });
 

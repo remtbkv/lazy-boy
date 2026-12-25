@@ -259,11 +259,11 @@ function trackRow(
           (selected ? " den-rowsel" : "") +
           (current ? " bg-white/5" : "")
         }
-        // Without a mouse a tap opens the menu, 10 px under the finger so that a second tap in the
-        // same place lands outside it (lane 72776).
+        // Without a mouse a tap opens the menu, placed clear of the finger so that a second tap in
+        // the same place lands outside it (lane 72776; placeMenu, track-context-menu.tsx).
         onClick={(e) => {
           if (window.matchMedia("(hover: hover)").matches) on.select(key);
-          else on.menu({ x: e.clientX, y: e.clientY + 10, track: t, pos });
+          else on.menu({ x: e.clientX, y: e.clientY, track: t, pos });
         }}
         onDoubleClick={() => on.play(t)}
         // The keyboard path (lane 71787, finding 7): a row takes focus, Enter plays it as a

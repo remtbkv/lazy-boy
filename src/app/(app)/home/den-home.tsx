@@ -1820,11 +1820,12 @@ export function DenHome({
                       return (
                         <tr
                           key={rowKey}
-                          // Without a mouse a tap opens the menu, 10 px under the finger so that a
-                          // second tap in the same place lands outside it (lane 72776).
+                          // Without a mouse a tap opens the menu, placed clear of the finger so that a
+                          // second tap in the same place lands outside it (lane 72776; placeMenu,
+                          // track-context-menu.tsx).
                           onClick={(e) => {
                             if (window.matchMedia("(hover: hover)").matches) selectRow(rowKey);
-                            else showMenu(t.name, t.artist, from)(e.clientX, e.clientY + 10);
+                            else showMenu(t.name, t.artist, from)(e.clientX, e.clientY);
                           }}
                           onContextMenu={(e) => {
                             selectRow(rowKey);

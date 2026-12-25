@@ -15,11 +15,15 @@ import { useNowPlaying } from "@/components/now-playing-context";
 import { settleAction } from "@/lib/home-recovery";
 import { playThenShow } from "@/lib/np-change";
 import { spotifyTrackUrl } from "@/lib/spotify-brand";
+import { guardSecondTap } from "@/lib/touch-hold";
 import { queueForFriendAction } from "@/app/(app)/friends/actions";
 import { QueueForFriend } from "@/components/queue-for-friend";
 
 // "Play from <playlist>" lists at most this many before it stops being a menu.
 const PLAY_FROM_MAX = 3;
+// The menu keeps this far from the screen's edges, and without a mouse this far from the finger.
+const EDGE = 8;
+const FINGER_GAP = 16;
 
 // The menu's dismiss listeners: a click or right-click elsewhere, a scroll, a resize or Escape
 // calls onClose. Returns the disarm. IdentityTrackMenu arms the same ones while its menu is
@@ -30,8 +34,12 @@ const PLAY_FROM_MAX = 3;
 //   (the phone turned) closes the menu (review 72775, 1).
 // - A scroll closes it only after a new press. The finger that opened it may still be down and
 //   drifting (72775, 6), and the page can scroll by itself as the keyboard goes.
-// - A tap outside an open menu only closes it, as a phone's own menus do. While nothing is on screen
-//   yet (`shown` false: IdentityTrackMenu resolving) the tap goes through.
+// - A tap outside an open menu only closes it, as a phone's own menus do. Its mousedown is stopped
+//   too: Sort and Account open on that, and a search box takes focus on it (review 72782, 2 and 3).
+//   While nothing is on screen yet (`shown` false: IdentityTrackMenu resolving) the tap goes through.
+// - The click is heard at once, not from the next frame: a press that renders the page re-arms these
+//   closers, and its own click follows within the frame (72782, 2). The click of the tap that opened
+//   the menu is already past the window, and a hold's is taken by holdOpensMenu.
 export function armMenuClosers(onClose: () => void, shown = true): () => void {
   const touch = window.matchMedia?.("(hover: hover)").matches === false;
   const width = window.innerWidth;
@@ -48,6 +56,11 @@ export function armMenuClosers(onClose: () => void, shown = true): () => void {
     }
     onClose();
   };
+  const onMouseDown = (e: Event) => {
+    if (inMenu(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   const onPress = () => {
     pressed = true;
   };
@@ -63,10 +76,12 @@ export function armMenuClosers(onClose: () => void, shown = true): () => void {
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") onClose();
   };
+  if (touch) window.addEventListener("click", onClick, true);
+  if (touch && shown) window.addEventListener("mousedown", onMouseDown, true);
   // Arm the dismiss listeners on the next frame so the trailing events of the
   // right-click that opened the menu (mouseup/contextmenu) don't instantly close it.
   const raf = requestAnimationFrame(() => {
-    window.addEventListener("click", onClick, true);
+    if (!touch) window.addEventListener("click", onClick, true);
     window.addEventListener("contextmenu", close);
     window.addEventListener("pointerdown", onPress, true);
     window.addEventListener("scroll", onScroll, true);
@@ -76,6 +91,7 @@ export function armMenuClosers(onClose: () => void, shown = true): () => void {
   return () => {
     cancelAnimationFrame(raf);
     window.removeEventListener("click", onClick, true);
+    window.removeEventListener("mousedown", onMouseDown, true);
     window.removeEventListener("contextmenu", close);
     window.removeEventListener("pointerdown", onPress, true);
     window.removeEventListener("scroll", onScroll, true);
@@ -84,8 +100,28 @@ export function armMenuClosers(onClose: () => void, shown = true): () => void {
   };
 }
 
+// Where the menu goes, its size measured. With a mouse its corner sits at the pointer, moved inward
+// when it would leave the screen. Without one (x, y) is the finger, and the menu keeps clear of it so
+// that a second tap in the same place lands outside (review 72782, 1): under it, else over it, else
+// beside it. On a screen with room for none of these it is moved inward as with a mouse, and
+// guardSecondTap alone holds the second tap back.
+export function placeMenu(x: number, y: number, w: number, h: number): { left: number; top: number } {
+  const right = window.innerWidth - w - EDGE;
+  const bottom = window.innerHeight - h - EDGE;
+  const left = Math.max(EDGE, Math.min(x, right));
+  if (window.matchMedia?.("(hover: hover)").matches !== false) return { left, top: Math.max(EDGE, Math.min(y, bottom)) };
+  const under = y + FINGER_GAP;
+  const over = y - FINGER_GAP - h;
+  const top = Math.max(EDGE, Math.min(under, bottom));
+  if (under <= bottom) return { left, top };
+  if (over >= EDGE) return { left, top: over };
+  if (x + FINGER_GAP <= right) return { left: x + FINGER_GAP, top };
+  if (x - FINGER_GAP - w >= EDGE) return { left: x - FINGER_GAP - w, top };
+  return { left, top };
+}
+
 // A lightweight right-click menu for a track — custom (not Base UI) so it's
-// reliable. Positioned at the cursor and clamped to the viewport. Mirrors the
+// reliable. Positioned at the cursor, or clear of the finger, inside the viewport (placeMenu). Mirrors the
 // useful slice of Spotify's own track menu.
 export function TrackContextMenu({
   track,
@@ -164,8 +200,7 @@ export function TrackContextMenu({
   }
 
   // Keep the menu fully on-screen by measuring its real size (it sizes to its content,
-  // so this stays correct no matter what the labels are) and nudging it inward from the
-  // cursor if it would overflow. useLayoutEffect runs before paint, so there's no flash. The
+  // so this stays correct no matter what the labels are) and placing it by that (placeMenu). useLayoutEffect runs before paint, so there's no flash. The
   // "Queue for <friend>" rows arrive after that, so it is placed again when its size changes
   // (review 72775, 2; lane 72776).
   const ref = useRef<HTMLDivElement>(null);
@@ -173,11 +208,9 @@ export function TrackContextMenu({
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const pad = 8;
     const place = () => {
       const r = el.getBoundingClientRect();
-      const left = Math.max(pad, Math.min(x, window.innerWidth - r.width - pad));
-      const top = Math.max(pad, Math.min(y, window.innerHeight - r.height - pad));
+      const { left, top } = placeMenu(x, y, r.width, r.height);
       setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
     };
     place();
@@ -186,6 +219,9 @@ export function TrackContextMenu({
     ro.observe(el);
     return () => ro.disconnect();
   }, [x, y]);
+  // One guard per opening: a new onClose, which each render of Home makes, must not restart its clock.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => guardSecondTap({ x, y }, onClose), [x, y]);
 
   // Menu semantics for the keyboard and screen readers: the first item takes focus when the menu
   // opens, and the arrows, Home and End move it (Escape closes, as before). It had no role, focus

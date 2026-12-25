@@ -235,7 +235,8 @@ src/lib/np-early.ts      the document's first /api/now-playing request, sent by 
                          applied only after the state the tab holds, and a fresh poll drops it (lane 72727)
 src/lib/dock-motion.ts   Home's dock motion: the pressed control as transform-origin, the exit's end
                          (den.css "The dock's motion"; tests/dock-motion.test.ts)
-src/lib/touch-hold.ts    the 500 ms touch hold that opens a song row's menu (iOS sends no contextmenu)
+src/lib/touch-hold.ts    the 500 ms touch hold that opens a song row's menu (iOS sends no contextmenu),
+                         and the guard that keeps a double tap's second tap from pressing its items
 src/lib/tab-nav.ts       the top tabs' ←/→ and click navigation as pure steps (chrome.tsx): a press
                          moves from the last choice, and a late commit of a place left is undone
 src/lib/format.ts        duration/time/day formatting (shared)
