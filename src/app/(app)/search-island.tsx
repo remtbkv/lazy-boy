@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { SearchIcon, Undo2, X } from "lucide-react";
+import { SpotifyMark } from "@/components/spotify-mark";
 import { cn } from "@/lib/utils";
 
 // A centered search "island" pinned to the bottom of the screen — brought back from the
@@ -30,6 +31,7 @@ export function SearchIsland({
   onFocusChange,
   onKeyboardChange,
   stayDocked,
+  headerLogo,
   placeholder,
   children,
 }: {
@@ -50,6 +52,9 @@ export function SearchIsland({
    *  scroll-dismissed keyboard the pill and Cancel must stay at the top while a query
    *  stands. Pages without a search mode (Playlists) leave this unset — focus-only. */
   stayDocked?: boolean;
+  /** Show Spotify's logo under the header while the pill covers the one in it (Playlists). Home
+   *  leaves this unset: its search mode folds the whole header away and places the logo itself. */
+  headerLogo?: boolean;
   placeholder: string;
   children?: React.ReactNode;
 }) {
@@ -189,6 +194,24 @@ export function SearchIsland({
           : "bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-30 sm:bottom-5",
       )}
     >
+      {/* The docked pill covers the header's Spotify logo, so the same row Home's phone search shows
+          hangs under the header for as long as that lasts (Developer Policy II.4.1; lane 72785). The
+          backdrop starts at the screen's top (the wrapper is at top-2), since a scrolled page has slid
+          the header away: 4rem + 1px is the header's box, and the page makes room for the 3.5rem under
+          it (playlists-grid.tsx). In the page before then, undisplayed, so the file is loaded when
+          search opens. */}
+      {headerLogo ? (
+        <div
+          data-search-logo={topDocked ? "" : undefined}
+          className={
+            topDocked
+              ? "pointer-events-auto absolute inset-x-0 -top-2 flex h-[calc(7.5rem+1px)] items-center justify-end border-b border-border/70 bg-background/70 px-4 pt-[calc(4rem+1px)] backdrop-blur-xl"
+              : "hidden"
+          }
+        >
+          <SpotifyMark />
+        </div>
+      ) : null}
       {/* A fixed height (not padding-derived) so the pill is the same on both pages — Home's
           trailing switch would otherwise make it taller than the Playlists one. Desktop sizes
           ride den.css's --pill-u: 44px tall with an 18-unit field on a 13" laptop, growing with

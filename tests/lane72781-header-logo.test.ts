@@ -1,5 +1,5 @@
 // Lane 72781 (Rem, Dec 24, 2026, reversing Dec 22 and 23): Spotify's logo is in the app header, on every page, and
-// nowhere else but over Home's songs while phone search hides that header. Known answers from Spotify's design
+// nowhere else but in phone search while it hides that header (Playlists' half: lane72785-playlists-search-logo). Known answers from Spotify's design
 // guidelines: the full logo at least 70px wide, the icon at least 21px, half the icon's height clear around it. The
 // geometry (centered, no overlap at 360 to 1920 px, the cards' padding) was measured in a browser on the lane's build;
 // here the markup and the CSS that produce it.
@@ -42,12 +42,12 @@ describe("72781: the logo", () => {
 });
 
 describe("72781: where the logo is", () => {
-  it("the header, once, and Home's phone search, only in search mode; no page or other component", () => {
+  it("the header, once, and phone search, only while it hides that one; no page or other component", () => {
     const at = readdirSync(path.join(ROOT, "src"), { recursive: true, encoding: "utf8" })
       .filter((f) => f.endsWith(".tsx"))
       .flatMap((f) => (src(`src/${f}`).match(/<SpotifyMark\b/g) ?? []).map(() => f))
       .sort();
-    expect(at).toEqual(["app/(app)/chrome.tsx", "app/(app)/home/den-home.tsx"]);
+    expect(at).toEqual(["app/(app)/chrome.tsx", "app/(app)/home/den-home.tsx", "app/(app)/search-island.tsx"]);
     expect(src("src/app/(app)/home/den-home.tsx")).toMatch(/<div className=\{searchMode \? "flex shrink-0 justify-end" : "hidden"\}>\s*<SpotifyMark \/>\s*<\/div>/);
   });
   it("sits between the tabs and the playing song, centered from sm up", () => {

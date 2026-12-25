@@ -79,7 +79,8 @@ export function PlaylistsGrid({
   }, []);
 
   return (
-    <div className="space-y-6">
+    // The top padding: room for the logo row the docked search pill hangs under the header (search-island.tsx).
+    <div className="space-y-6 has-[[data-search-logo]]:pt-14">
       {/* No "Playlists" title — the active nav tab already names the page. The stats line is
           the header (numbers foreground, labels muted); the sort sits inline at its right.
           Search moved to the bottom island. */}
@@ -166,7 +167,7 @@ export function PlaylistsGrid({
       {/* Bottom-centered search island (search moved out of the header row). Under 20
           playlists the page is too short to need searching — the island just covers tiles. */}
       {playlists.length >= 20 && (
-        <SearchIsland query={query} onQuery={setQuery} placeholder="Search your playlists…" />
+        <SearchIsland query={query} onQuery={setQuery} headerLogo placeholder="Search your playlists…" />
       )}
     </div>
   );

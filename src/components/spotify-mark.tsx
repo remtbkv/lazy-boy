@@ -13,7 +13,7 @@ import {
 
 // Spotify's logo (Developer Policy II.4.1; Design guidelines "Attribution"). It is in the app header,
 // so on every page there (Rem, Dec 24: the header "stays there the entire time", "not in every literal
-// view"), and over Home's songs while phone search hides that header; no page carries its own. The
+// view"), and on Home and Playlists while phone search hides that one; no page carries its own. The
 // header shows the full logo from 768px and the icon alone below, where the full one does not fit;
 // search shows the full one. 70px wide is their minimum, growing with the root on big screens. The
 // padding is the clear space they ask for, half the icon's height, and makes a 45px tap target; the
