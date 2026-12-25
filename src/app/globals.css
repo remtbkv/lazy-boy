@@ -175,6 +175,33 @@
   }
 }
 
+/* Text is the same size on a phone as on a laptop (Rem's ask, Dec 24, 2026). den.css scales the
+   signed-in app to 85% on a phone through the root font-size, which also shrank every size class: a
+   playlist's songs were 11.9 px there and 14 px on a laptop, while Home's, set in px, were 15 px on
+   both. So on a phone the reading sizes undo that 85%; spacing, art and control heights keep it. Titles
+   and the day cards' counts (text-xl and up) stay a step smaller: at 20 px "14,030 plays" is wider than
+   its card. Same width as den.css's block, and its 85%: change the two together. */
+@media (max-width: 639.98px) {
+  html:has(#den-root) {
+    --text-xs: calc(0.75rem / 0.85);
+    --text-sm: calc(0.875rem / 0.85);
+    --text-base: calc(1rem / 0.85);
+    --text-lg: calc(1.125rem / 0.85);
+  }
+  /* Text with no size class. */
+  html:has(#den-root) body {
+    font-size: var(--text-base);
+  }
+  html:has(#den-root) [data-sonner-toaster] [data-sonner-toast].cn-toast {
+    font-size: calc(0.8125rem / 0.85);
+  }
+  /* A page outside the app opened from inside it (Privacy, from Friends) keeps den.css, and so its 85%,
+     until a full load: 11.9 px text there, 14 px when opened directly. */
+  html:not(:has(#den-root)) {
+    font-size: 100%;
+  }
+}
+
 /* Thin, unobtrusive scrollbar shared by every scroll area (history day tray + tables,
    playlist track list, compare list, menus). Defining the webkit pseudo-elements forces
    a slim scrollbar that takes its own track space, so it never floats over content the

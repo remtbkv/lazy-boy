@@ -765,6 +765,10 @@ are easy to break:
   `text-[13px] sm:text-[0.8125rem]`; `tests/dec22-bigger-screens-pass2.test.ts` fails on a px text
   size left without one. CSS `zoom` on `<html>` was tried and dropped: it scales `100dvh` too, so
   Home and Friends ran taller than the window.
+- On a phone the size classes `text-xs` to `text-lg` are the laptop's px sizes (12, 14, 16, 18), not 85% of
+  them: globals.css divides those four by den.css's 85% (lane 0770, Dec 24, 2026; `tests/lane0770-phone-type.test.ts`).
+  `text-xl` and up, spacing and control heights still take the 85%, and so does an arbitrary rem size
+  (`text-[0.8rem]`), which still needs the px form above.
 - Write an arbitrary breakpoint in rem (`min-[118.75rem]:`), never px: Tailwind v4 places
   `min-[1900px]:` before the theme's rem breakpoints in the built CSS, so `lg:grid-cols-4` beat
   `min-[1900px]:grid-cols-5` at 1920 px. Media-query rem is the browser's 16 px, not the root's.
