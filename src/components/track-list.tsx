@@ -16,6 +16,7 @@ import { playThenShow } from "@/lib/np-change";
 import type { Track } from "@/lib/spotify";
 import { errors } from "@/lib/copy/errors";
 import { playlist } from "@/lib/copy/playlist";
+import { holdOpensMenu } from "@/lib/touch-hold";
 
 type Sort = "original" | "title" | "artist" | "album" | "recent";
 
@@ -39,6 +40,7 @@ export function TrackList({
   tracks,
   duplicatePositions,
   playlistId,
+  playlistName,
   canRemove = false,
 }: {
   tracks: Track[];
@@ -47,6 +49,8 @@ export function TrackList({
   // The playlist these tracks belong to; only passed to the menu (for "Remove
   // from this playlist") when it's one the user owns.
   playlistId?: string;
+  // With the id: the menu's "Play from <name>", the double-click's action by name (lane 72776).
+  playlistName?: string;
   canRemove?: boolean;
 }) {
   const { playing, toggle, playOptimistic } = useNowPlaying();
@@ -215,6 +219,7 @@ export function TrackList({
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
+          playFrom={playlistId && playlistName ? [{ id: playlistId, name: playlistName }] : undefined}
           removeFrom={
             canRemove && playlistId
               ? {
@@ -252,11 +257,16 @@ function trackRow(
     <li key={key} id={`t-${t.id}`} className="scroll-mt-24">
       <div
         className={
-          "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:bg-white/[0.06] md:grid-cols-[1.5rem_2fr_1.4fr_auto] xl:grid-cols-[1.5rem_2fr_1.4fr_6.05rem_auto]" +
+          "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] max-sm:select-none grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:bg-white/[0.06] md:grid-cols-[1.5rem_2fr_1.4fr_auto] xl:grid-cols-[1.5rem_2fr_1.4fr_6.05rem_auto]" +
           (selected ? " den-rowsel" : "") +
           (current ? " bg-white/5" : "")
         }
-        onClick={() => on.select(key)}
+        // Without a mouse a tap opens the menu, placed clear of the finger so that a second tap in
+        // the same place lands outside it (lane 72776; placeMenu, track-context-menu.tsx).
+        onClick={(e) => {
+          if (window.matchMedia("(hover: hover)").matches) on.select(key);
+          else on.menu({ x: e.clientX, y: e.clientY, track: t, pos });
+        }}
         onDoubleClick={() => on.play(t)}
         // The keyboard path (lane 71787, finding 7): a row takes focus, Enter plays it as a
         // double-click does, and the menu key or Shift+F10 (the browser's keyboard
@@ -275,6 +285,13 @@ function trackRow(
           const r = e.clientX === 0 && e.clientY === 0 ? e.currentTarget.getBoundingClientRect() : null;
           on.menu({ x: r ? r.left + 16 : e.clientX, y: r ? r.bottom : e.clientY, track: t, pos });
         }}
+        // iOS sends no contextmenu: a touch hold opens the same menu.
+        onPointerDown={(e) =>
+          holdOpensMenu(e, (x, y) => {
+            on.select(key);
+            on.menu({ x, y, track: t, pos });
+          })
+        }
       >
         <span className="flex items-center justify-end text-right text-xs tabular-nums text-muted-foreground">
           {current ? (
@@ -291,7 +308,7 @@ function trackRow(
                   });
                 }}
                 onDoubleClick={(e) => e.stopPropagation()}
-                className="flex size-5 items-center justify-center text-primary"
+                className="relative tap44 flex size-5 items-center justify-center text-primary"
               >
                 {playing ? (
                   <Pause className="size-3.5" fill="currentColor" />

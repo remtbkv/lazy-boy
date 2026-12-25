@@ -1,7 +1,7 @@
 // Lane 71503 (findings 71356-1, 71356-4, 71356-5): three behaviors of DenHome a seeded mutant
 // sample (lane 71356) found no test holding.
 //   71356-1  PlayedAt's `if (!known)`: a played row reads its time ago, a row whose history did not
-//            load reads "—" and never "Never played".
+//            load says so (a dash until lane 72776) and never "Never played".
 //   71356-4  extendDays answers true when the full strip loaded; DayCards advances its rung only on
 //            a non-false answer (day-cards.tsx `if (ok !== false) setLevel(lvl + 1);`).
 //   71356-5  the browser's stored copy is settled as (library, history): a stored library with no
@@ -277,6 +277,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// The words, not a dash with a tooltip: a phone shows no tooltip (lane 72776).
+const UNKNOWN = copy("HM86");
+
 describe("71356-1: a search row's played-at slot (den-home.tsx PlayedAt, through SongResult)", () => {
   async function withSet() {
     await mount();
@@ -286,23 +289,23 @@ describe("71356-1: a search row's played-at slot (den-home.tsx PlayedAt, through
     await type("love");
   }
 
-  it("a played song reads its time ago when plays are known, and \"—\" when they are not", async () => {
+  it("a played song reads its time ago when plays are known, and that the history did not load when they are not", async () => {
     await withSet();
     const el = result("Love Me");
     const known = playedAtText(el, { playsKnown: true });
     const unknown = playedAtText(el, { playsKnown: false });
     const want = timeAgo(iso(PLAYED));
-    console.log(`71356-1: Love Me known=${JSON.stringify(known)} unknown=${JSON.stringify(unknown)} (want ${JSON.stringify(want)}, "—")`);
+    console.log(`71356-1: Love Me known=${JSON.stringify(known)} unknown=${JSON.stringify(unknown)} (want ${JSON.stringify(want)}, ${JSON.stringify(UNKNOWN)})`);
     expect(want).toBe(copy("SH46", { n: 1 }));
     expect(known).toBe(want);
-    expect(unknown).toBe("—");
+    expect(unknown).toBe(UNKNOWN);
   });
 
   it("a never-played song reads \"Never played\" only when plays are known", async () => {
     await withSet();
     const el = result("Lovely");
     expect(playedAtText(el, { playsKnown: true })).toBe(copy("HM75"));
-    expect(playedAtText(el, { playsKnown: false })).toBe("—");
+    expect(playedAtText(el, { playsKnown: false })).toBe(UNKNOWN);
   });
 });
 
@@ -329,7 +332,7 @@ describe("71356-4: the strip's extend answer (den-home.tsx extendDays)", () => {
 });
 
 describe("71356-5: the browser's stored copy on mount (den-home.tsx settlePayloads(l, h))", () => {
-  it("a stored library with no stored history leaves plays unknown: rows read \"—\", not \"Never played\"", async () => {
+  it("a stored library with no stored history leaves plays unknown: rows say the history did not load, not \"Never played\"", async () => {
     H.stored = { library: LIB };
     await mount();
     await type("love");
@@ -339,7 +342,7 @@ describe("71356-5: the browser's stored copy on mount (den-home.tsx settlePayloa
     console.log(`71356-5: stored library only: songs=${rows.map((e) => (e.props.entry as { name: string }).name)} playsKnown=${flags} text=${JSON.stringify(texts)}`);
     expect(rows.length).toBe(2);
     expect(flags).toEqual([false, false]);
-    expect(texts).toEqual(["—", "—"]);
+    expect(texts).toEqual([UNKNOWN, UNKNOWN]);
   });
 
   it("control: a stored library and history make plays known", async () => {

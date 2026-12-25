@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import type { DayStats, TrackStats } from "@/lib/db";
 import { clockTime, exactTimeShort, formatDuration, timeAgo } from "@/lib/format";
 import { switchSide } from "@/lib/switch-side";
+import { holdOpensMenu } from "@/lib/touch-hold";
 import { cn } from "@/lib/utils";
 import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/search-perf";
 import { DELTA_ROWS, patchHistoryPayload } from "@/lib/history-patch";
@@ -1517,6 +1518,8 @@ export function DenHome({
      *  in; that broader list belongs to search rows, which leave this undefined). */
     from?: string | null;
   } | null>(null);
+  const showMenu = (name: string, artist: string, from?: string | null) => (x: number, y: number) =>
+    setCtxMenu({ name, artist, x, y, from });
   const openMenu =
     (name: string, artist: string, from?: string | null) => (e: React.MouseEvent) => {
       e.preventDefault();
@@ -1524,7 +1527,7 @@ export function DenHome({
       // menu's window-level contextmenu closer fire on the SAME event — the menu closed
       // instead of moving (wave-2 audit, A12).
       e.stopPropagation();
-      setCtxMenu({ name, artist, x: e.clientX, y: e.clientY, from });
+      showMenu(name, artist, from)(e.clientX, e.clientY);
     };
 
   // ---- Row selection (Spotify-ported): click or right-click holds a wash on the row so
@@ -1683,6 +1686,7 @@ export function DenHome({
                             setExpanded((e) => (e === g.entry.key ? null : g.entry.key))
                           }
                           onMenu={openMenu(g.entry.name, g.entry.artist)}
+                          onHold={showMenu(g.entry.name, g.entry.artist)}
                           playsKnown={playsKnown}
                         />
                       ) : (
@@ -1809,18 +1813,33 @@ export function DenHome({
                   <tbody className="divide-y divide-border/50">
                     {displayRows.map((t, i) => {
                       const from = t.source;
+                      // The phone's line 2: All time counts a song's plays, a day names the playlist
+                      // (each play is its own row there; lane 72776).
+                      const phoneFact = selected === "all" ? playsText(t.plays) : from;
                       const rowKey = `${t.id}-${t.lastPlayed}-${i}`;
                       return (
                         <tr
                           key={rowKey}
-                          onClick={() => selectRow(rowKey)}
+                          // Without a mouse a tap opens the menu, placed clear of the finger so that a
+                          // second tap in the same place lands outside it (lane 72776; placeMenu,
+                          // track-context-menu.tsx).
+                          onClick={(e) => {
+                            if (window.matchMedia("(hover: hover)").matches) selectRow(rowKey);
+                            else showMenu(t.name, t.artist, from)(e.clientX, e.clientY);
+                          }}
                           onContextMenu={(e) => {
                             selectRow(rowKey);
                             openMenu(t.name, t.artist, from)(e);
                           }}
+                          onPointerDown={(e) =>
+                            holdOpensMenu(e, (x, y) => {
+                              selectRow(rowKey);
+                              showMenu(t.name, t.artist, from)(x, y);
+                            })
+                          }
                           style={{ "--i": i } as React.CSSProperties}
                           className={cn(
-                            "den-row den-rowstate",
+                            "den-row den-rowstate max-sm:select-none",
                             selRow === rowKey && "den-rowsel",
                             freshKey === `${t.artist.toLowerCase()}\n${t.name.toLowerCase()}` &&
                               "row-fresh",
@@ -1840,8 +1859,8 @@ export function DenHome({
                               <div className="min-w-0 flex-1">
                                 <HoldTitle text={t.name} />
                                 {/* Phone line 2: artist left; playlist · time right-flush
-                                    where the plays count used to sit (the count is gone —
-                                    a repeat play is its own row). suppressHydrationWarning
+                                    where the plays count used to sit (a day has no count:
+                                    a repeat play is its own row; All time shows it). suppressHydrationWarning
                                     on the time: same clock/zone mechanisms as the cells
                                     below. It sits on the <p>, so it does not cover the
                                     time's <span>: a time that still differs (a stale
@@ -1857,9 +1876,9 @@ export function DenHome({
                                   >
                                     {/* The dot outside the clipped name: inside, a long name's cut took it
                                         too and the ellipsis ran into the time (lane 72746). */}
-                                    {from ? (
+                                    {phoneFact ? (
                                       <>
-                                        <span className="truncate">{from}</span>
+                                        <span className="truncate">{phoneFact}</span>
                                         <span className="shrink-0">&nbsp;·&nbsp;</span>
                                       </>
                                     ) : null}
@@ -1944,7 +1963,7 @@ export function DenHome({
               }}
               aria-pressed={mode === m}
               className={cn(
-                "h-8 rounded-full px-3.5 text-[13px] font-medium capitalize transition-colors sm:h-[calc(1.75*var(--pill-u))] sm:px-[calc(0.75*var(--pill-u))] sm:text-[length:calc(0.75*var(--pill-u))]",
+                "relative tap44 h-8 rounded-full px-3.5 text-[13px] font-medium capitalize transition-colors sm:h-[calc(1.75*var(--pill-u))] sm:px-[calc(0.75*var(--pill-u))] sm:text-[length:calc(0.75*var(--pill-u))]",
                 switchSide(mode === m),
               )}
             >
@@ -2078,7 +2097,10 @@ function Art({
 function HoldTitle({ text }: { text: string }) {
   const box = useRef<HTMLParagraphElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // This press scrolled the title: the click as it lifts is no tap on the row (lane 72776).
+  const read = useRef(false);
   const start = () => {
+    read.current = false;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       const el = box.current;
@@ -2091,6 +2113,7 @@ function HoldTitle({ text }: { text: string }) {
         `${(over / MARQUEE_PX_PER_S / MARQUEE_MOVING).toFixed(2)}s`,
       );
       el.dataset.run = "";
+      read.current = true;
     }, 350);
   };
   const stop = () => {
@@ -2106,6 +2129,10 @@ function HoldTitle({ text }: { text: string }) {
       onTouchCancel={stop}
       // A moving finger is a scroll, not a hold.
       onTouchMove={stop}
+      onClick={(e) => {
+        if (read.current) e.stopPropagation();
+        read.current = false;
+      }}
       className="den-marquee truncate select-none sm:select-text"
     >
       <span>{text}</span>
@@ -2126,9 +2153,7 @@ function HoldTitle({ text }: { text: string }) {
 function PlayedAt({ last, known = true }: { last: number | null; known?: boolean }) {
   if (!known) {
     return (
-      <p className="text-xs text-muted-foreground/40" title={home("HM76")}>
-        —
-      </p>
+      <p className="text-xs text-muted-foreground/40">{home("HM86")}</p>
     );
   }
   return last == null ? (
@@ -2241,6 +2266,7 @@ function SongResult({
   expanded,
   onToggle,
   onMenu,
+  onHold,
   playsKnown = true,
 }: {
   entry: Entry;
@@ -2249,6 +2275,8 @@ function SongResult({
   expanded: boolean;
   onToggle: () => void;
   onMenu?: (e: React.MouseEvent) => void;
+  /** The same menu from a touch hold at (x, y): iOS sends no contextmenu (lib/touch-hold.ts). */
+  onHold: (x: number, y: number) => void;
   /** False when the history payload failed — the row then shows no play verdict at all. */
   playsKnown?: boolean;
 }) {
@@ -2266,8 +2294,9 @@ function SongResult({
         type="button"
         onClick={onToggle}
         onContextMenu={onMenu}
+        onPointerDown={(e) => holdOpensMenu(e, onHold)}
         aria-expanded={expanded}
-        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left [-webkit-touch-callout:none] sm:gap-4 md:grid-cols-[auto_minmax(0,5fr)_minmax(0,4fr)_auto_auto]"
+        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left [-webkit-touch-callout:none] max-sm:select-none sm:gap-4 md:grid-cols-[auto_minmax(0,5fr)_minmax(0,4fr)_auto_auto]"
       >
         <Art image={image} />
         <div className="min-w-0">

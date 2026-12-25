@@ -133,7 +133,7 @@ export function DayCards({
               disabled={extending}
               aria-label={spans[level + 1] >= 100000 ? home("HM47") : home("HM48")}
               title={spans[level + 1] >= 100000 ? home("HM47") : home("HM48")}
-              className="flex shrink-0 items-center gap-1 self-stretch px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+              className="relative tap44 flex shrink-0 items-center gap-1 self-stretch px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
             >
               {spans[level + 1] >= 100000 ? <span>{home("HM49")}</span> : null}
               <ChevronRight className={cn("size-5", extending && "animate-pulse")} />

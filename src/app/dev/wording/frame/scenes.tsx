@@ -420,6 +420,12 @@ export const SCENES: Record<string, Scene> = {
     before: () => Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => {} }, configurable: true }),
     act: (s) => s.click("AD10"),
   }),
+  "requests-link-refused": signedIn(() => <pages.RequestsPage />, {
+    path: "/admin/requests",
+    actions: { joinLinkAction: { ok: true, path: "/join" } },
+    before: () => Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error()) }, configurable: true }),
+    act: (s) => s.click("AD10"),
+  }),
   "requests-none": signedIn(() => <pages.RequestsPage empty />, { path: "/admin/requests" }),
   "requests-errors": inTurn(
     () => [admin("AD12"), admin("AD13"), admin("AD14"), admin("AD15"), admin("AD16", { state: "declined" }), admin("AD17"), admin("AD18")],

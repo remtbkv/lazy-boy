@@ -93,10 +93,11 @@ describe("ui/button.tsx (lane 70253 hand mutants)", () => {
 
 describe("ui/sonner.tsx (lane 70253 hand mutants)", () => {
   it("the layout's position and offset reach sonner (mutant: drop {...props})", () => {
-    const t = el(Toaster({ position: "bottom-center", offset: "6rem" }));
-    console.log(`70253 toaster: position=${t.props.position} offset=${t.props.offset}`);
+    const offset = { bottom: "max(6rem, calc(env(safe-area-inset-bottom) + 72px))" };
+    const t = el(Toaster({ position: "bottom-center", offset }));
+    console.log(`70253 toaster: position=${t.props.position} offset=${JSON.stringify(t.props.offset)}`);
     expect(t.props.position).toBe("bottom-center");
-    expect(t.props.offset).toBe("6rem");
+    expect(t.props.offset).toEqual(offset);
   });
 
   it("every toast carries the class globals.css styles, and globals.css still styles it (mutant: rename cn-toast)", () => {

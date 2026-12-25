@@ -63,6 +63,9 @@ export function SortMenu<K extends string>({
   const openMenu = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
     if (openTimer.current) clearTimeout(openTimer.current);
+    // A tap sends mouseenter too: without a mouse only the press opens it, so the tap that closes a
+    // song menu here (armMenuClosers stops its press) opens nothing (review 72782, 3).
+    if (window.matchMedia?.("(hover: hover)").matches === false) return;
     openTimer.current = setTimeout(() => {
       openedByHover.current = true;
       openedAt.current = Date.now();
@@ -164,7 +167,8 @@ export function SortMenu<K extends string>({
               <Button
                 variant="ghost"
                 size="sm"
-                className="group gap-1.5 px-1.5 text-muted-foreground transition-colors hover:bg-transparent hover:text-foreground active:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground"
+                // Above the direction button, whose tap area reaches over this one's chevron.
+                className="group relative z-[1] tap44 gap-1.5 px-1.5 text-muted-foreground transition-colors hover:bg-transparent hover:text-foreground active:bg-transparent dark:hover:bg-transparent aria-expanded:bg-transparent aria-expanded:text-foreground"
               />
             }
           >
@@ -200,7 +204,7 @@ export function SortMenu<K extends string>({
                   onSelect(o.key);
                 }}
                 className={cn(
-                  "justify-between gap-6",
+                  "min-h-[44px] justify-between gap-6 sm:min-h-0",
                   split &&
                     cn(
                       "h-8 rounded-lg px-2.5 text-[13px] sm:text-[0.8125rem]",
@@ -238,7 +242,7 @@ export function SortMenu<K extends string>({
             direction === "asc" ? shell("SH13") : shell("SH14")
           }
           title={direction === "asc" ? shell("SH15") : shell("SH16")}
-          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
+          className="relative tap44 flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
         >
           <DirArrow className="size-4" />
         </button>

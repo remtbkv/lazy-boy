@@ -157,6 +157,16 @@ describe("AccountMenu hover-open (71359-6)", () => {
     expect(h.setters).toEqual([true]);
   });
 
+  it("lane 72784 (review 72782, 3): without a mouse the mouseenter a tap sends opens nothing", () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", Object.assign(Object.create(window), { matchMedia: () => ({ matches: false }) }));
+    const div = wrapper();
+    h.setters = [];
+    (div.props.onMouseEnter as () => void)();
+    vi.advanceTimersByTime(1000);
+    expect(h.setters).toEqual([]);
+  });
+
   it("leaving before 180 ms cancels the open and closes after 150 ms", () => {
     vi.useFakeTimers();
     const div = wrapper();

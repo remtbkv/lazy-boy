@@ -33,6 +33,7 @@ export function RequestRow(p: { id: string; name: string; email: string; decisio
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [link, setLink] = useState<string | null>(null);
   return (
     <li className="space-y-2 rounded-md border p-3">
       <div className="flex items-center justify-between gap-2">
@@ -72,9 +73,17 @@ export function RequestRow(p: { id: string; name: string; email: string; decisio
               start(async () => {
                 setError(null);
                 setNote(null);
+                setLink(null);
                 const r = await joinLinkAction(p.id);
                 if (!r.ok) return setError(r.error);
-                await navigator.clipboard.writeText(`${window.location.origin}${r.path}`);
+                const url = `${window.location.origin}${r.path}`;
+                // A phone can refuse a copy that waited on the server for longer than its tap counts:
+                // show the address, and its own Copy link copies inside a new tap (lane 72776).
+                try {
+                  await navigator.clipboard.writeText(url);
+                } catch {
+                  return setLink(url);
+                }
                 setNote(admin("AD11"));
               })
             }
@@ -85,6 +94,12 @@ export function RequestRow(p: { id: string; name: string; email: string; decisio
       </div>
       {error ? <p className="text-destructive">{error}</p> : null}
       {note ? <p className="text-muted-foreground">{note}</p> : null}
+      {link ? (
+        <div className="flex items-center justify-between gap-2">
+          <span className="break-all">{link}</span>
+          <CopyButton text={link} label={admin("AD19")} />
+        </div>
+      ) : null}
     </li>
   );
 }

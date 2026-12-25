@@ -20,4 +20,5 @@ export const admin = copyOf({
   AD16: "Not from {state}.",
   AD17: "That didn't go through. Try again.",
   AD18: "Only an approved request that has not signed in gets a link.",
+  AD19: "Copy link",
 });
