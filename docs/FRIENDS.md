@@ -181,10 +181,31 @@ time for it). Failing that, the next list that still reports the snapshot vouche
 read over a minute before it, with no Spotify call. The mark is cleared only if the tracks were not stored
 again meanwhile (`pltracks_at`). A snapshot that moved vouches for nothing, so a private period's song is
 still never served. What remains: when the confirm fails too, has no time left, or a 429 or a 401 stops the
-scan first, the playlist is hidden until the next scan stores a list. (2) The library compare's one
+scan first, the playlist is hidden until the next scan stores a list [lane 72766: a 429 or a 401 on the
+confirm itself no longer stops the scan; more that remains, below]. (2) The library compare's one
 statement returned every song in one answer, and sqld refuses one over 10 MB: 20,000 songs worked and
 22,000 failed. `getFriendVisibleTracks` now reads 5,000 songs a statement and each statement makes the
-whole check, so a playlist hidden between two pages gives no more songs.]
+whole check, so a playlist hidden between two pages gives no more songs [lane 72766: and none of those
+already read].]
+[Lane 72766 (review 72765 of 72764), four changes. (1) A playlist made private between two pages gave no
+more songs, but the ones earlier pages had read were still served. Each page now also answers which
+playlists are visible at that moment, and a playlist a later page refuses loses the songs already read: the
+answer holds only playlists visible at the last page. (2) An unconfirmed store at the snapshot the list
+already reports (the owner's visit after a scan listed the new version, or a scan's own store whose
+snapshot re-read failed or had no time) deleted `plsnap`, so a playlist too long for one tick, public all
+along, was hidden for good. It is now marked as above. The guarantee is the same: the tracks were read
+after the playlist was seen at that snapshot, and only a later sight of the same snapshot clears the mark.
+A re-read that answered another snapshot still deletes it. What remains hidden, and until when: a marked
+playlist, until the next scan whose list still reports the snapshot (at least a minute after the store) or
+whose confirm does; and one whose `plsnap` is deleted (that differing re-read, a tracks write with no
+snapshot, or two writers' rows mixed, lane 72748), or whose stored songs are an older version than the
+list's, until its songs are read whole, by a scan or, when it is too long for one, by the owner opening it,
+and then vouched for as a marked one is. (3) A song removed between two pages moved the later positions
+down one, and the song at the page boundary was skipped. The page also answers the rows' stamp
+(`pltracks_at`); when it moved, the playlist the page ended in is read again from its start. One that keeps
+changing is started over 5 times, then the compare answers that the playlists couldn't be read. (4) A 429
+or a 401 on the confirm of lane 72764 ends those calls, not the scan, so a cut scan writes
+`library_listed_at` as it did before them.]
 Past the bound it answers "<name>'s playlists
 aren't available right now.", which says nothing about when the friend was last active.
 The bound comes from the rescan intervals: every 30 minutes for an active user, every 150 for an
@@ -309,6 +330,9 @@ of `meta` for its `plsnap` rows.]
 [Lane 72764: the same three figures hold. Past 5,000 songs, each further page checks every listed playlist
 again: 60,000 songs in 300 playlists read 129,005 rows for the whole compare, its songs in 13 statements. Turso's docs state no limit on an
 answer's size (docs.turso.tech, its full-text copy searched Dec 24, 2026); 10 MB is sqld's default.]
+[Lane 72766: the 180-playlist store's library compare reads 7,082 rows (3 more for each visible playlist,
+on each page); the picker and a playlist compare are unchanged. The 60,000-song compare above reads
+142,079.]
 
 No match score, percentage or other metric is computed or shown (Developer Policy III.13, §8). The
 comparison's tabs show one count, on the selected tab only: the length of the list on screen, which the

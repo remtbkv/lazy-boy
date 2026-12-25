@@ -159,16 +159,18 @@ export async function syncLibrary(
         // Lane 72737: the list's snapshot was read before these tracks, so an edit in between (made
         // private, then a song added) leaves them newer than it, and friends/cross.ts would serve them
         // as the version the list saw public. For a playlist the list reports public, the snapshot is
-        // read again: the same one means the tracks are that version (`confirmed`). Anything else,
-        // or a failed read, stores them unconfirmed, which drops `plsnap` and the next scan reads it
-        // again. A 429 or a 401 stops the scan, as it does for the tracks read. Lane 72748: it ends by the
-        // tracks read's own stop; without one, the patient client's retries on a hanging answer took it
-        // past the function's 60 s and the tracks were lost.
-        let confirmed = false;
+        // read again: the same one means the tracks are that version (`confirmed`). Another one drops
+        // `plsnap` (`confirmed` false) and the next scan reads it again. A failed read, or none, leaves it
+        // undefined: the tracks are marked UNVOUCHED, and the next list that still reports the snapshot
+        // vouches for them (lane 72766). A 429 or a 401 stops the scan, as it does for the tracks read.
+        // Lane 72748: it ends by the tracks read's own stop; without one, the patient client's retries on
+        // a hanging answer took it past the function's 60 s and the tracks were lost.
+        let confirmed: boolean | undefined;
         const timeToConfirm = readDeadline === undefined || Date.now() + CONFIRM_MIN_MS <= readDeadline;
         if (p.snapshot && storedPlaylistOf(p).isPublic === true && timeToConfirm) {
           try {
-            confirmed = (await sp.playlistSnapshot(p.id, { deadline: readDeadline })) === p.snapshot;
+            const at = await sp.playlistSnapshot(p.id, { deadline: readDeadline });
+            if (at !== null) confirmed = at === p.snapshot;
           } catch (e) {
             if (e instanceof SpotifyError && (e.status === 429 || e.status === 401)) throw e;
           }
@@ -188,14 +190,16 @@ export async function syncLibrary(
 
     // Lane 72764: a waiting playlist whose re-read failed or was cut. If Spotify still reports the
     // snapshot, the stored tracks are that version (vouchPlaylistTracks), and one call says so. Failing
-    // that too, the playlist stays hidden until the next scan, whose list vouches for it (above).
+    // that too, the playlist stays hidden until the next scan, whose list vouches for it (above). Lane
+    // 72766: a 429 or a 401 ends these calls, not the scan, which stamps what it stored as it would
+    // without them.
     for (const [id, w] of waiting) {
       if (stop !== undefined && Date.now() + CONFIRM_MIN_MS > stop) break;
       let same = false;
       try {
         same = (await sp.playlistSnapshot(id, { deadline: stop })) === w.snapshot;
       } catch (e) {
-        if (e instanceof SpotifyError && (e.status === 429 || e.status === 401)) throw e;
+        if (e instanceof SpotifyError && (e.status === 429 || e.status === 401)) break;
       }
       if (!same) continue;
       if (!(await held())) {

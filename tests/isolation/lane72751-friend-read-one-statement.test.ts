@@ -11,7 +11,7 @@ vi.mock("@libsql/client", async (orig) => {
   const text = (s: unknown) => (typeof s === "string" ? s : (s as { sql: string }).sql);
   const after = async (sqls: string[]) => {
     race.sent?.push(...sqls);
-    if (!race.hook || !sqls.some((q) => /^\s*SELECT\b/.test(q) && q.includes("plsnap:"))) return;
+    if (!race.hook || !sqls.some((q) => /^\s*(SELECT|WITH)\b/.test(q) && q.includes("plsnap:"))) return;
     const h = race.hook;
     race.hook = null;
     race.ran++;

@@ -85,10 +85,10 @@ describe("a friend's songs in pages of 5,000", () => {
     expect(race.pages).toBe(3);
   });
 
-  it("a playlist hidden between two pages gives nothing more", async () => {
+  it("a playlist hidden between two pages gives nothing, its songs on the first page included (lane 72766)", async () => {
     race.hook = () => b().storePlaylists([row("c", "c1"), row("a", "a2", false), row("b", "b1")], "me-B");
     const got = await seen();
-    expect(got.filter((id) => id.startsWith("a"))).toHaveLength(1000); // the first page's, read while it was visible
+    expect(got.filter((id) => id.startsWith("a"))).toEqual([]); // 1,000 of them were on the first page
     expect(got.filter((id) => !id.startsWith("a"))).toEqual(songs("c", "b"));
   });
 
@@ -97,6 +97,48 @@ describe("a friend's songs in pages of 5,000", () => {
     const got = await seen();
     expect(got).toHaveLength(12_000);
     expect(new Set(got)).toEqual(new Set(songs("a", "b", "c")));
+  });
+
+  // Lane 72766.
+  it("songs removed from finished and unfinished playlists between pages cost no other song, and none repeats", async () => {
+    // First position first, as the app stores them: the renumbering after a removal needs that order.
+    await sql(
+      "CREATE TABLE asc_rows AS SELECT playlist_id, position, track_id FROM playlist_tracks",
+      "DELETE FROM playlist_tracks",
+      "INSERT INTO playlist_tracks (playlist_id, position, track_id) SELECT playlist_id, position, track_id FROM asc_rows ORDER BY playlist_id, position",
+      "DROP TABLE asc_rows",
+    );
+    race.hook = async () => {
+      for (const id of ["a", "b", "c"]) {
+        await b().removeCachedPlaylistTrack(id, "u0", 0);
+      }
+    };
+    const got = await seen();
+    expect(new Set(got).size).toBe(got.length);
+    const has = new Set(got);
+    expect(songs("a", "b", "c").filter((id) => !/^[abc]0$/.test(id) && !has.has(id))).toEqual([]);
+    expect(got.length).toBeGreaterThanOrEqual(11_997);
+  });
+
+  it("private when one page is read and public again by the next: read again, whole", async () => {
+    const list = (pub: boolean) => b().storePlaylists(["c", "a", "b"].map((id) => row(id, `${id}1`, id !== "c" || pub)), "me-B", { listedAt: new Date(Date.now() + 5 * MIN).toISOString() });
+    race.hook = async () => {
+      await list(false);
+      race.hook = () => list(true);
+    };
+    expect(await seen()).toEqual(songs("c", "a", "b"));
+  });
+
+  it("a playlist rewritten after every page ends in a refusal, not an endless read", async () => {
+    const touch = async () => {
+      for (const id of ["a", "b", "c"]) await sql(`UPDATE meta SET value = value || 'x' WHERE key = 'pltracks_at:${id}'`);
+      race.hook = touch;
+    };
+    race.hook = touch;
+    await sql("DELETE FROM playlist_tracks WHERE playlist_id <> 'a'", "UPDATE playlist_tracks SET playlist_id = 'b' WHERE playlist_id = 'a'");
+    await sql("INSERT INTO playlist_tracks (playlist_id, position, track_id) SELECT 'b', position + 4000, track_id FROM playlist_tracks");
+    await expect(seen()).rejects.toThrow("kept changing");
+    expect(race.pages).toBeLessThan(10);
   });
 });
 
@@ -180,6 +222,55 @@ describe("a visit's tracks stored in the minute before a scan's list read", () =
     await scan({ tracks: cut, snapshot: () => "v4", list: "v4" }, { deadline: Date.now() });
     expect(calls).toEqual(["confirm"]);
     expect(await seen()).toEqual(["x"]);
+  });
+
+  // Lane 72766: a visit or a scan's own store at a snapshot already listed is marked, not deleted.
+  const plsnap = async () => (await b().getPlaylistSnapshots()).get("own") ?? null;
+  it("a visit after the list: marked, and a list at another snapshot never serves its songs", async () => {
+    await scan({ tracks: bad });
+    pass(10 * MIN);
+    await visit([X, SECRET]); // made private after the visit's header read; the tracks read saw the added song
+    expect(await plsnap()).toBe("?v2");
+    expect(await seen()).toEqual([]);
+    pass(30 * MIN);
+    await scan({ tracks: bad, snapshot: () => "v3", list: "v3" });
+    expect(await seen()).toEqual([]);
+  });
+
+  it("a visit after the list with no snapshot, or over another writer's rows, still drops it", async () => {
+    await scan({ tracks: bad });
+    await visit([X, Z]);
+    expect(await plsnap()).toBe("?v2");
+    await b().storePlaylistTracks("own", [X]);
+    expect(await plsnap()).toBeNull();
+  });
+
+  it("a scan whose snapshot re-read answers another snapshot drops it; one whose re-read fails marks it", async () => {
+    await scan({ tracks: () => [X, SECRET], snapshot: () => "v3" });
+    expect(await plsnap()).toBeNull();
+    pass(30 * MIN);
+    await scan({ tracks: () => [X, Z], snapshot: bad });
+    expect(await plsnap()).toBe("?v2");
+    expect(await seen()).toEqual([]);
+    pass(30 * MIN);
+    calls.length = 0;
+    await scan({ tracks: bad, snapshot: bad });
+    expect(calls).toEqual([]);
+    expect(await seen()).toEqual(["x", "z"]);
+  });
+
+  it.each([429, 401])("a %i on the waiting tracks' snapshot call ends the calls, not the scan", async (status) => {
+    await visit([X, Z]);
+    const before = await b().getFriendScanAt();
+    const refused = () => {
+      throw new SpotifyError(status, "no");
+    };
+    const cut = () => {
+      throw new DeadlineError("own");
+    };
+    expect(await scan({ tracks: cut, snapshot: refused })).toBe(false);
+    expect((await b().getFriendScanAt())! > before!).toBe(true);
+    expect(await seen()).toEqual([]);
   });
 
   it("tracks stored again during the confirm are not vouched for by it", async () => {

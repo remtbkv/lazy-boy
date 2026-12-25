@@ -144,9 +144,10 @@ describe.skipIf(!existsSync(SQLD))("on a local sqld", () => {
     console.log(JSON.stringify({ songs: k * PER, rows: r.rows, statements: r.sent, largest: r.largest, ms: Date.now() - t0 }));
     expect(r.out.ok ? r.out.onlyTheirs.count : r.out.error).toBe(k * PER);
     expect(r.largest).toBeLessThan(5_000_000);
-    // Two rows a song (the base's cost too), and each page of 5,000 checks every playlist again: 4 rows.
+    // Two rows a song (the base's cost too), and each page of 5,000 checks every playlist again: 7 rows
+    // (4 before lane 72766, whose pages also answer which playlists are visible and their rows' stamp).
     const pages = Math.floor((k * PER) / 5_000) + 1;
-    expect(r.rows).toBeLessThan(k * PER * 2 + pages * (k * 4 + 10));
+    expect(r.rows).toBeLessThan(k * PER * 2 + pages * (k * 7 + 10));
   }, 60_000);
 
   it("a scan's list store reads no more than a few rows over the 402 it did before lane 72751", async () => {
@@ -194,7 +195,7 @@ describe.skipIf(!existsSync(SQLD))("on a local sqld", () => {
     console.log(JSON.stringify({ library: lib.rows, picker: pick.rows, onePlaylist: pick.rows + one.rows }));
     expect(lib.out.length).toBe(3_400);
     expect(lib.sent).toBe(1);
-    expect(lib.rows).toBeLessThan(7_000);
+    expect(lib.rows).toBeLessThan(7_100);
     expect(pick.rows).toBeLessThan(130);
     expect(pick.rows + one.rows).toBeLessThan(310);
   }, 60_000);
