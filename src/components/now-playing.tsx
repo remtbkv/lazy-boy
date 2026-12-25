@@ -191,8 +191,8 @@ export function NowPlaying() {
         </a>
       ) : (
         // Touch: a tap toggles play/pause (the art ring shows state), so it is a toggle button
-        // and says which state it is in (lane 71787, finding 10). The header's Spotify icon
-        // beside the chip links to the song (chrome.tsx SpotifyAttribution).
+        // and says which state it is in (lane 71787, finding 10). The page's Spotify logo
+        // links to the song (spotify-mark.tsx).
         <button
           type="button"
           aria-label={`Now playing: ${track.title} by ${track.artist}`}

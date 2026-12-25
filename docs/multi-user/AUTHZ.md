@@ -804,7 +804,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### page /usage
 
-- File: `src/app/(app)/usage/page.tsx`. Gate today: `src/app/(app)/usage/page.tsx:252`.
+- File: `src/app/(app)/usage/page.tsx`. Gate today: `src/app/(app)/usage/page.tsx:253`.
 - Does, when allowed: renders the admin's page: capture health, the budget, per-page timings, the Spotify call breakdown, the recently-played quota, the rows-read ledger.
 - Calls (from the source): store `forUser`; via `captureHealthMessage`, `readCapture`, `requirePageUser`, `tzOffsetMinutes`.
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read
@@ -817,7 +817,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### page /admin/requests
 
-- File: `src/app/(app)/admin/requests/page.tsx`. Gate today: `src/app/(app)/admin/requests/page.tsx:20`.
+- File: `src/app/(app)/admin/requests/page.tsx`. Gate today: `src/app/(app)/admin/requests/page.tsx:21`.
 - Does, when allowed: renders the admin's list of open join requests (name, e-mail) with Approve, Added and Decline.
 - Calls (from the source): via `decisionsFor`, `listRequests`, `requirePageUser`, `allowlistMode`.
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read
@@ -856,7 +856,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### page /disconnect
 
-- File: `src/app/(app)/disconnect/page.tsx`. Gate today: `src/app/(app)/disconnect/page.tsx:9`.
+- File: `src/app/(app)/disconnect/page.tsx`. Gate today: `src/app/(app)/disconnect/page.tsx:10`.
 - Does, when allowed: the export button and the typed word for a friend; for the admin, a note that his account is never deleted and Log out only.
 - Calls (from the source): via `requirePageUser`.
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read

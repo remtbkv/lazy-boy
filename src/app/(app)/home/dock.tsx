@@ -19,6 +19,7 @@ import { useNowPlaying } from "@/components/now-playing-context";
 import { playThenShow } from "@/lib/np-change";
 import { settleAction } from "@/lib/home-recovery";
 import { countText, leftOutNote, scanNote } from "@/lib/format";
+import { spotifyTrackUrl } from "@/lib/spotify-brand";
 import { toast } from "@/lib/toast";
 import { switchSide } from "@/lib/switch-side";
 import { cn } from "@/lib/utils";
@@ -589,11 +590,20 @@ function ActionSheet({
             ) : null}
             {preview.kept.map((t) => (
               <div key={t.id} className="flex w-full items-center gap-3 px-5 py-3 text-left sm:py-2.5">
-                {t.albumImage ? (
-                  <img src={t.albumImage} alt="" className="size-12 shrink-0 rounded-[4px] object-contain sm:size-10" />
-                ) : (
-                  <span className="size-12 shrink-0 rounded-[4px] bg-secondary sm:size-10" />
-                )}
+                {/* The cover is the song's link back to Spotify (Developer Policy II.4.2). */}
+                <a
+                  href={spotifyTrackUrl(t.id)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${t.title} by ${t.artist}. Listen on Spotify`}
+                  className="shrink-0"
+                >
+                  {t.albumImage ? (
+                    <img src={t.albumImage} alt="" className="size-12 rounded-[4px] object-contain sm:size-10" />
+                  ) : (
+                    <span className="block size-12 rounded-[4px] bg-secondary sm:size-10" />
+                  )}
+                </a>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[16px] font-medium sm:text-sm">{t.title}</span>
                   <span className="block truncate text-[13px] text-muted-foreground sm:text-xs">{t.artist}</span>
