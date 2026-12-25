@@ -19,6 +19,7 @@ vi.mock("@/app/(app)/friends/actions", () => ({}));
 vi.mock("@/components/queue-for-friend", () => ({ QueueForFriend: () => null }));
 vi.mock("@/components/now-playing-context", () => ({ useNowPlaying: () => ({}) }));
 vi.mock("@/lib/toast", () => ({ toast: {} }));
+vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 
 const { TrackContextMenu, armMenuClosers } = await import("@/components/track-context-menu");
 
