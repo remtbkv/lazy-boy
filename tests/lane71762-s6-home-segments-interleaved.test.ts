@@ -15,6 +15,7 @@
 // client-side SegmentHistory merge against the single history body, and the userCache keys. Last, plays for F1
 // alone: only F1's manifest, payload and totals move. Local files and a scripted Spotify only.
 import "./lane71762-env";
+import { pagePost } from "./page-user";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", async () => (await import("./lane71762-world")).nextHeadersMock());
@@ -110,7 +111,7 @@ async function oneTick(i: number): Promise<void> {
     ...tabs.map(async (p) => {
       const tab = w.browsers[p].tab(`${p}-tab`);
       tab.extra.set("x-sync", "load");
-      const o = await run(tab, async () => (await import("@/app/api/sync/route")).POST());
+      const o = await run(tab, async () => (await import("@/app/api/sync/route")).POST(pagePost("/api/sync", w.uid[p])));
       syncPosts++;
       if (o.kind === "response" && /"ran":true/.test(o.text)) syncRan++;
       if (o.kind !== "response" || o.status !== 200) tickErrors.push(`${p} sync ${outcomeText(o).slice(0, 120)}`);

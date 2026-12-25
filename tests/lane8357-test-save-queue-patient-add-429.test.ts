@@ -117,7 +117,7 @@ describe("8313-4: Save queue's add after the walk under a 429", () => {
     const queue = Array.from({ length: 30 }, (_, i) => uri(`q${i}`));
     const p = scriptedPlayer(uri("cur"), queue, 0);
     const { saveQueueAction } = await import("@/app/(app)/actions");
-    const run = saveQueueAction();
+    const run = saveQueueAction(process.env.OWNER_UID as string);
     run.catch(() => {});
     await vi.runAllTimersAsync();
     const out = await run;
@@ -130,7 +130,7 @@ describe("8313-4: Save queue's add after the walk under a 429", () => {
     const queue = Array.from({ length: 30 }, (_, i) => uri(`q${i}`));
     const p = scriptedPlayer(uri("cur"), queue, 30_000);
     const { saveQueueAction } = await import("@/app/(app)/actions");
-    const run = saveQueueAction();
+    const run = saveQueueAction(process.env.OWNER_UID as string);
     run.catch(() => {});
     await vi.runAllTimersAsync();
     const out = await run;

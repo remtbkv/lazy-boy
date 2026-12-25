@@ -66,14 +66,14 @@ describe("70159-7: the command each player action sends", () => {
   it("Play resumes and Pause pauses (playerSetPlayingAction)", async () => {
     const a = await actions();
     const sent = scriptedPlayer();
-    expect(await a.playerSetPlayingAction(true)).toEqual({ ok: true });
-    expect(await a.playerSetPlayingAction(false)).toEqual({ ok: true });
+    expect(await a.playerSetPlayingAction(process.env.OWNER_UID as string, true)).toEqual({ ok: true });
+    expect(await a.playerSetPlayingAction(process.env.OWNER_UID as string, false)).toEqual({ ok: true });
     expect(sent.map((s) => `${s.method} ${s.path}`)).toEqual(["PUT /me/player/play", "PUT /me/player/pause"]);
   });
 
   it.each([
-    ["playPlaylistTrackAction", (a: Actions) => a.playPlaylistTrackAction("p70246", "spotify:track:t7")],
-    ["playFromPlaylistAction", (a: Actions) => a.playFromPlaylistAction("p70246", "spotify:track:t7")],
+    ["playPlaylistTrackAction", (a: Actions) => a.playPlaylistTrackAction(process.env.OWNER_UID as string, "p70246", "spotify:track:t7")],
+    ["playFromPlaylistAction", (a: Actions) => a.playFromPlaylistAction(process.env.OWNER_UID as string, "p70246", "spotify:track:t7")],
   ])("%s starts the playlist AT the clicked track", async (_name, call) => {
     const sent = scriptedPlayer();
     expect(await call(await actions())).toEqual({ ok: true });
@@ -92,14 +92,14 @@ describe("70159-7: player errors", () => {
 
   it("control: addToQueueAction names a missing device on a 404", async () => {
     scriptedPlayer(() => noDevice());
-    const out = (await (await actions()).addToQueueAction("spotify:track:t1")) as { ok: boolean; error?: string };
+    const out = (await (await actions()).addToQueueAction(process.env.OWNER_UID as string, "spotify:track:t1")) as { ok: boolean; error?: string };
     expect(out.ok).toBe(false);
     expect(out.error).toMatch(/^No active device — /);
   });
 
   it.each([
-    ["playerSetPlayingAction", (a: Actions) => a.playerSetPlayingAction(true)],
-    ["playPlaylistTrackAction", (a: Actions) => a.playPlaylistTrackAction("p1", "spotify:track:t1")],
+    ["playerSetPlayingAction", (a: Actions) => a.playerSetPlayingAction(process.env.OWNER_UID as string, true)],
+    ["playPlaylistTrackAction", (a: Actions) => a.playPlaylistTrackAction(process.env.OWNER_UID as string, "p1", "spotify:track:t1")],
   ])("%s names a missing device on a 404, not Spotify's raw body", async (_name, call) => {
     scriptedPlayer(() => noDevice());
     const out = (await call(await actions())) as { ok: boolean; error?: string };
@@ -109,7 +109,7 @@ describe("70159-7: player errors", () => {
 
   it("a 403 with no reason or message says Premium (the bare-403 branch of playbackError)", async () => {
     scriptedPlayer(() => Response.json({ error: { status: 403 } }, { status: 403 }));
-    const out = await (await actions()).playerSetPlayingAction(true);
+    const out = await (await actions()).playerSetPlayingAction(process.env.OWNER_UID as string, true);
     expect(out).toEqual({
       ok: false,
       error: "Playback control needs Spotify Premium. If this account is Premium, log out and back in to refresh access.",
@@ -119,19 +119,19 @@ describe("70159-7: player errors", () => {
   it("Save to Liked's 403 asks for a re-login; another failure keeps the generic sentence", async () => {
     const a = await actions();
     scriptedPlayer(() => Response.json({ error: { status: 403, message: "Insufficient client scope" } }, { status: 403 }));
-    expect(await a.saveToLikedAction("t1")).toEqual({
+    expect(await a.saveToLikedAction(process.env.OWNER_UID as string, "t1")).toEqual({
       ok: false,
       error: "Couldn't save — log out and back in to allow library changes.",
     });
     vi.unstubAllGlobals();
     scriptedPlayer(() => Response.json({ error: { status: 401, message: "The access token expired" } }, { status: 401 }));
-    expect(await a.saveToLikedAction("t1")).toEqual({ ok: false, error: "Couldn't save to Liked Songs." });
+    expect(await a.saveToLikedAction(process.env.OWNER_UID as string, "t1")).toEqual({ ok: false, error: "Couldn't save to Liked Songs." });
   });
 });
 
 describe("70159-7: the track menu for a song the store does not hold", () => {
   it("answers the not-in-library sentence", async () => {
-    const out = await (await actions()).trackMenuAction("l70246 no such song", "l70246 nobody");
+    const out = await (await actions()).trackMenuAction(process.env.OWNER_UID as string, "l70246 no such song", "l70246 nobody");
     expect(out).toEqual({ ok: false, error: "This song isn't in the library yet." });
   });
 });
@@ -171,7 +171,7 @@ async function resumeWith(pl: string, size: number, positions: number[], day: nu
   await store.storePlaylistTracks(pl, Array.from({ length: size }, (_, i) => track(i)));
   if (positions.length) await store.recordPlays(playsAt(pl, positions, day));
   const sent = scriptedPlayer();
-  const out = await (await actions()).resumePlaylistAction(pl);
+  const out = await (await actions()).resumePlaylistAction(process.env.OWNER_UID as string, pl);
   return { out, sent };
 }
 
@@ -220,7 +220,7 @@ describe("70159-8: Resume's starting song", () => {
     const store = ownerStore();
     await store.storePlaylistTracks("l70246nodev", [track(0), track(1)]);
     scriptedPlayer(() => noDevice());
-    const out = (await (await actions()).resumePlaylistAction("l70246nodev")) as { ok: boolean; error?: string };
+    const out = (await (await actions()).resumePlaylistAction(process.env.OWNER_UID as string, "l70246nodev")) as { ok: boolean; error?: string };
     expect(out.ok).toBe(false);
     expect(out.error).toMatch(/^No active device — /);
   });

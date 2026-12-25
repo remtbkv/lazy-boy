@@ -6,6 +6,7 @@
 // in a stub keyed the way Next 16.2.6 keys, and the browser-storage names. The production line has
 // no history segments (/api/search/h/ is P3, on local main only), so there is none to call here.
 import "./lane71716-env";
+import { pageUserHeader } from "@/lib/user-storage";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", async () => (await import("./lane71716-world")).nextHeadersMock());
@@ -127,7 +128,7 @@ describe("scenario 3: every gated read, as each of six users, carries only that 
         if (t.includes(markerOf(q))) bad.push(`${p} opening ${q}'s playlist: ${t.slice(0, 160)}`);
         // Lane 71728: the route exports POST only, on production 2bc26885 too, so the GET call threw
         // "not a function" and this half checked nothing. POST it, and count anything but a reply.
-        const tr = await run(w.browsers[p], async () => (await import("@/app/api/playlists/[id]/tracks/route")).POST(request(`/api/playlists/${plId(q)}/tracks`, { method: "POST", body: "{}" }), { params: Promise.resolve({ id: plId(q) }) }));
+        const tr = await run(w.browsers[p], async () => (await import("@/app/api/playlists/[id]/tracks/route")).POST(request(`/api/playlists/${plId(q)}/tracks`, { method: "POST", headers: pageUserHeader(process.env.OWNER_UID as string), body: "{}" }), { params: Promise.resolve({ id: plId(q) }) }));
         if (tr.kind !== "response") bad.push(`${p} POST tracks of ${q}'s playlist did not reply: ${outcomeText(tr).slice(0, 160)}`);
         if (outcomeText(tr).includes(markerOf(q))) bad.push(`${p} POST tracks of ${q}'s playlist: ${outcomeText(tr).slice(0, 160)}`);
       }

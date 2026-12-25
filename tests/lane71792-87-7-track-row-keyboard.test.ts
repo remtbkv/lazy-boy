@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const H = vi.hoisted(() => ({ slots: [] as { v: unknown }[], i: 0 }));
+vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 vi.mock("react", async (orig) => {
   const real = await orig<typeof import("react")>();
   return {
@@ -24,7 +25,7 @@ vi.mock("react", async (orig) => {
   };
 });
 const played = vi.hoisted(() => [] as string[]);
-vi.mock("@/app/(app)/actions", () => ({ playPlaylistTrackAction: async (_p: string, uri: string) => (played.push(uri), { ok: true }) }));
+vi.mock("@/app/(app)/actions", () => ({ playPlaylistTrackAction: async (_u: string, _p: string, uri: string) => (played.push(uri), { ok: true }) }));
 vi.mock("@/lib/np-change", () => ({ playThenShow: async (action: () => Promise<{ ok: boolean }>) => action() }));
 vi.mock("@/components/now-playing-context", () => ({ useNowPlaying: () => ({ playing: null, toggle: async () => ({ ok: true }), playOptimistic: () => {} }) }));
 vi.mock("@/lib/toast", () => ({ toast: { error: () => {}, success: () => {} } }));

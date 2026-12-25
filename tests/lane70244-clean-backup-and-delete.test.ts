@@ -114,7 +114,7 @@ describe("70244 (70159-5): Clean's backup playlist", () => {
   it("a clean with backup on records the backup playlist, so it is in the grid at once", async () => {
     const { startCleanAction } = await import("@/app/(app)/actions");
     const s = scriptedSpotify();
-    const out = await settle(startCleanAction("l70244tgt", true));
+    const out = await settle(startCleanAction(process.env.OWNER_UID as string, "l70244tgt", true));
     expect(out).toMatchObject({ ok: true, kept: 1, removed: 1 });
     expect(s.created.length).toBe(2);
     const backup = s.created.find((c) => c.uris.includes("spotify:track:b"));
@@ -126,7 +126,7 @@ describe("70244 (70159-5): Clean's backup playlist", () => {
   it("with no backup choice it uses the saved preference (default on): a backup playlist is made", async () => {
     const { startCleanAction } = await import("@/app/(app)/actions");
     const s = scriptedSpotify();
-    const out = await settle(startCleanAction("l70244tgt2"));
+    const out = await settle(startCleanAction(process.env.OWNER_UID as string, "l70244tgt2"));
     expect(out).toMatchObject({ ok: true, kept: 1, removed: 1 });
     expect(s.created.length).toBe(2);
   });
@@ -134,7 +134,7 @@ describe("70244 (70159-5): Clean's backup playlist", () => {
   it("control: an explicit no-backup makes the cleaned playlist only, and records it", async () => {
     const { startCleanAction } = await import("@/app/(app)/actions");
     const s = scriptedSpotify();
-    const out = await settle(startCleanAction("l70244tgt3", false));
+    const out = await settle(startCleanAction(process.env.OWNER_UID as string, "l70244tgt3", false));
     expect(out).toMatchObject({ ok: true, kept: 1, removed: 1 });
     expect(s.created.length).toBe(1);
     expect(await storedIds()).toContain(s.created[0].id);

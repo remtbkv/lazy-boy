@@ -10,6 +10,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 vi.mock("@/app/(app)/actions", () => ({
   addToQueueAction: async () => ({ ok: true }),
   playFromPlaylistAction: async () => ({ ok: true }),

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { clearIfSignedOut } from "@/lib/user-storage";
+import { clearIfSignedOut, pageUserHeader } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
 import { SyncLoop } from "@/lib/budget/sync-interval";
 import { noteStatusReply } from "@/lib/home-status";
@@ -28,7 +28,7 @@ export function SyncOnLoad() {
       tab?.loop.stop();
       const loop = new SyncLoop(
         async (kind) => {
-          const res = await fetch("/api/sync", { method: "POST", headers: { "x-sync": kind } });
+          const res = await fetch("/api/sync", { method: "POST", headers: { "x-sync": kind, ...pageUserHeader(uid) } });
           clearIfSignedOut(res, uid);
           const body: unknown = res.ok ? await res.json() : null;
           noteStatusReply(body); // Home's status lines follow each reply (lib/home-status.ts)

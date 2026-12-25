@@ -104,9 +104,9 @@ describe("71785-3: a second Remove of one copy keeps the copy that was meant to 
   it("the same row pressed twice: Spotify keeps [A,B]", async () => {
     await db.storePlaylistTracks("l71790p1", [A, B, A], "s0");
     const pl = scriptSpotify([A.uri, B.uri, A.uri], "s0");
-    expect(await actions.removeFromPlaylistAction("l71790p1", A.uri, 2, 2)).toEqual({ ok: true });
+    expect(await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l71790p1", A.uri, 2, 2)).toEqual({ ok: true });
     expect(pl.items).toEqual([A.uri, B.uri]);
-    expect(await actions.removeFromPlaylistAction("l71790p1", A.uri, 2, 2)).toEqual(CHANGED);
+    expect(await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l71790p1", A.uri, 2, 2)).toEqual(CHANGED);
     expect(pl.items).toEqual([A.uri, B.uri]);
     expect(await cachedUris("l71790p1")).toEqual([A.uri, B.uri]);
   });
@@ -115,15 +115,15 @@ describe("71785-3: a second Remove of one copy keeps the copy that was meant to 
     // The first tab's remove already ran: Spotify and the cache hold [A,B].
     await db.storePlaylistTracks("l71790p2", [A, B], "s1");
     const pl = scriptSpotify([A.uri, B.uri], "s1");
-    expect(await actions.removeFromPlaylistAction("l71790p2", A.uri, 0, 2)).toEqual(CHANGED);
+    expect(await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l71790p2", A.uri, 0, 2)).toEqual(CHANGED);
     expect(pl.items).toEqual([A.uri, B.uri]);
   });
 
   it("two single songs removed in turn, the second by its row before the re-render: both go", async () => {
     await db.storePlaylistTracks("l71790p3", [A, B, C, D], "s0");
     const pl = scriptSpotify([A.uri, B.uri, C.uri, D.uri], "s0");
-    expect(await actions.removeFromPlaylistAction("l71790p3", B.uri, 1, 1)).toEqual({ ok: true });
-    expect(await actions.removeFromPlaylistAction("l71790p3", C.uri, 2, 1)).toEqual({ ok: true });
+    expect(await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l71790p3", B.uri, 1, 1)).toEqual({ ok: true });
+    expect(await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l71790p3", C.uri, 2, 1)).toEqual({ ok: true });
     expect(pl.items).toEqual([A.uri, D.uri]);
     expect(await cachedUris("l71790p3")).toEqual([A.uri, D.uri]);
   });

@@ -68,7 +68,7 @@ const playing = { is_playing: true, progress_ms: 1000, item: rawTrack("spotify:t
 
 async function saveQueue() {
   const { saveQueueAction } = await import("@/app/(app)/actions");
-  const run = saveQueueAction();
+  const run = saveQueueAction(process.env.OWNER_UID as string);
   await vi.runAllTimersAsync();
   return run;
 }

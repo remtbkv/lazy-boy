@@ -56,13 +56,13 @@ describe("71294-1 and 71294-2: a player command Spotify accepts answers ok", () 
 
   it("71294-1: playTrackAction answers { ok: true } after the play PUT's 204, and the PUT names only that track", async () => {
     const sent = scriptedPlayer();
-    expect(await (await actions()).playTrackAction("spotify:track:t1")).toEqual({ ok: true });
+    expect(await (await actions()).playTrackAction(process.env.OWNER_UID as string, "spotify:track:t1")).toEqual({ ok: true });
     expect(sent).toEqual([{ method: "PUT", path: "/me/player/play", search: "", body: { uris: ["spotify:track:t1"] } }]);
   });
 
   it("71294-2: addToQueueAction answers { ok: true } after the queue POST's 204, one POST naming that uri", async () => {
     const sent = scriptedPlayer();
-    expect(await (await actions()).addToQueueAction("spotify:track:t1")).toEqual({ ok: true });
+    expect(await (await actions()).addToQueueAction(process.env.OWNER_UID as string, "spotify:track:t1")).toEqual({ ok: true });
     expect(sent).toHaveLength(1);
     expect(sent[0].method).toBe("POST");
     expect(sent[0].path).toBe("/me/player/queue");

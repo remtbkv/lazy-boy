@@ -4,7 +4,7 @@ import { readCapture } from "@/lib/capture-read";
 import { SYNC_INTERVAL_MS, SYNC_ON_LOAD } from "@/lib/budget/modes";
 import { TAB_TIMER_WHILE_CRON_MS } from "@/lib/budget/sync-interval";
 import { forUser } from "@/lib/db";
-import { requireRouteUser } from "@/lib/require-user";
+import { requireRouteTabUser } from "@/lib/tab-user";
 import { runOpenApp } from "@/lib/sync/tick";
 import { liveTickDeps } from "@/lib/sync/tick-deps";
 import { allowUserCall, OPEN_APP_LOAD_LIMIT } from "@/lib/user-bucket";
@@ -22,9 +22,9 @@ import { allowUserCall, OPEN_APP_LOAD_LIMIT } from "@/lib/user-bucket";
 //     change at once; with no ping in 5 minutes a change waits for a 20-minute batch (lane 71805).
 // Before Phase 3 this harvested whenever the last harvest was a minute old, playing or not,
 // which an app-heavy friend's open tab would have turned into ~240 scarce calls a day.
-export async function POST() {
+export async function POST(req: Request) {
   // The gate first, so an unauthenticated POST costs no tokens read.
-  const user = await requireRouteUser();
+  const user = await requireRouteTabUser(req);
   if (user instanceof Response) return user;
   // Every 200 carries the tab's next interval (CAPACITY §6; lib/budget/sync-interval.ts); in
   // freeze the route does nothing and the cron tick alone captures.

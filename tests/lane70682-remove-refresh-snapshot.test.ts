@@ -100,14 +100,14 @@ describe("70682: the changed refusal stores Spotify's snapshot with the refreshe
     // Reordered on Spotify since the cache was read: [A,A,B] against the cache's [A,B,A], snapshot s7.
     // Same count, so the local-files refusal does not take it; the live list differs, so "changed" does.
     const s = scriptSpotify([A.uri, A.uri, B.uri], "s7");
-    const first = await actions.removeFromPlaylistAction(PL, A.uri, 2);
+    const first = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, PL, A.uri, 2);
     expect(first).toEqual({ ok: false, error: "This playlist changed on Spotify. The list is refreshed; try again." });
     expect(await db.getPlaylistSnapshot(PL)).toBe("s7");
     expect((await db.getPlaylistTrackOrder(PL)).map((t) => t.uri)).toEqual([A.uri, A.uri, B.uri]);
 
     // The retry on the refreshed list (row 1 is the second A) reads the header only, then writes.
     s.calls.length = 0;
-    const second = await actions.removeFromPlaylistAction(PL, A.uri, 1);
+    const second = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, PL, A.uri, 1);
     expect(second).toEqual({ ok: true });
     expect(s.calls.filter((c) => c.method === "GET" && c.path.endsWith("/items"))).toEqual([]);
     expect(s.pl.items).toEqual([A.uri, B.uri]);

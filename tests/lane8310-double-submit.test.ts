@@ -151,12 +151,12 @@ describe("7898-2: an action run twice at once", () => {
   it("Merge double-submitted creates one playlist; the second answers already running and calls no Spotify", async () => {
     const { mergeAction } = await import("@/app/(app)/actions");
     const solo = scriptedSpotify({ playlists: LISTS });
-    expect((await settle(mergeAction(["aaa", "bbb"]))).ok).toBe(true);
+    expect((await settle(mergeAction(process.env.OWNER_UID as string, ["aaa", "bbb"]))).ok).toBe(true);
     const soloCalls = solo.calls;
 
     const s = scriptedSpotify({ playlists: LISTS });
     // The second click names the same set in another order: still the same merge.
-    const out = await settle(Promise.all([mergeAction(["aaa", "bbb"]), mergeAction(["bbb", "aaa"])]));
+    const out = await settle(Promise.all([mergeAction(process.env.OWNER_UID as string, ["aaa", "bbb"]), mergeAction(process.env.OWNER_UID as string, ["bbb", "aaa"])]));
     console.log(`[8310 merge] outcomes=${JSON.stringify(out)} playlistsCreated=${s.created.length} calls=${s.calls}/${soloCalls}`);
     expect(s.created.length).toBe(1);
     expect(out[0]).toMatchObject({ ok: true, name: "AAA + BBB", count: 3 });
@@ -167,7 +167,7 @@ describe("7898-2: an action run twice at once", () => {
   it("Merges of different source sets at once both run (the lock is per source set)", async () => {
     const { mergeAction } = await import("@/app/(app)/actions");
     const s = scriptedSpotify({ playlists: LISTS });
-    const out = await settle(Promise.all([mergeAction(["aaa", "bbb"]), mergeAction(["aaa", "ccc"])]));
+    const out = await settle(Promise.all([mergeAction(process.env.OWNER_UID as string, ["aaa", "bbb"]), mergeAction(process.env.OWNER_UID as string, ["aaa", "ccc"])]));
     expect(out.map((o) => o.ok)).toEqual([true, true]);
     expect(s.created.length).toBe(2);
   });
@@ -176,7 +176,7 @@ describe("7898-2: an action run twice at once", () => {
     const queue = Array.from({ length: 20 }, (_, i) => uri(`q${i}`));
     const s = scriptedSpotify({ current: uri("cur"), queue });
     const { saveQueueAction } = await import("@/app/(app)/actions");
-    const out = await settle(Promise.all([saveQueueAction(), saveQueueAction()]));
+    const out = await settle(Promise.all([saveQueueAction(process.env.OWNER_UID as string), saveQueueAction(process.env.OWNER_UID as string)]));
     console.log(
       `[8310 queue] outcomes=${JSON.stringify(out)} playlistsCreated=${s.created.length} ` +
         `sizes=${s.created.map((c) => c.uris.length).join(",")} volume=${s.volume}`,
@@ -191,10 +191,10 @@ describe("7898-2: an action run twice at once", () => {
   it("Save queue run again after the first finished runs (released on success)", async () => {
     const s = scriptedSpotify({ current: uri("cur"), queue: [uri("q0"), uri("q1")] });
     const { saveQueueAction } = await import("@/app/(app)/actions");
-    expect(await settle(saveQueueAction())).toMatchObject({ ok: true, count: 2 });
+    expect(await settle(saveQueueAction(process.env.OWNER_UID as string))).toMatchObject({ ok: true, count: 2 });
     s.playing = uri("cur2");
     s.queue = [uri("r0")];
-    expect(await settle(saveQueueAction())).toMatchObject({ ok: true, count: 1 });
+    expect(await settle(saveQueueAction(process.env.OWNER_UID as string))).toMatchObject({ ok: true, count: 1 });
     expect(s.created.length).toBe(2);
   });
 
@@ -203,7 +203,7 @@ describe("7898-2: an action run twice at once", () => {
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
     const kept = [uri("k1"), uri("k2")];
     const out = await settle(
-      Promise.all([saveCompareDiffAction("AAA minus BBB", kept), saveCompareDiffAction("AAA minus BBB", kept)]),
+      Promise.all([saveCompareDiffAction(process.env.OWNER_UID as string, "AAA minus BBB", kept), saveCompareDiffAction(process.env.OWNER_UID as string, "AAA minus BBB", kept)]),
     );
     expect(s.created.length).toBe(1);
     expect(s.created[0].uris).toEqual(kept);
@@ -217,17 +217,17 @@ describe("7898-2: an action run twice at once", () => {
       playlists: LISTS,
       failOnce: ["GET /playlists/aaa", "POST /me/playlists"],
     });
-    const failedMerge = await settle(mergeAction(["aaa", "bbb"]));
+    const failedMerge = await settle(mergeAction(process.env.OWNER_UID as string, ["aaa", "bbb"]));
     expect(failedMerge.ok).toBe(false);
     expect(failedMerge).not.toEqual({ ok: false, error: MERGE_BUSY });
     // The merge's failed read consumed only its own line; the create's 404 is for the diff below.
-    const failedDiff = await settle(saveCompareDiffAction("AAA minus BBB", [uri("k1")]));
+    const failedDiff = await settle(saveCompareDiffAction(process.env.OWNER_UID as string, "AAA minus BBB", [uri("k1")]));
     expect(failedDiff.ok).toBe(false);
     expect(failedDiff).not.toEqual({ ok: false, error: DIFF_BUSY });
     expect(s.created.length).toBe(0);
 
-    expect(await settle(mergeAction(["bbb", "aaa"]))).toMatchObject({ ok: true, count: 3 });
-    expect(await settle(saveCompareDiffAction("AAA minus BBB", [uri("k1")]))).toEqual({ ok: true, count: 1 });
+    expect(await settle(mergeAction(process.env.OWNER_UID as string, ["bbb", "aaa"]))).toMatchObject({ ok: true, count: 3 });
+    expect(await settle(saveCompareDiffAction(process.env.OWNER_UID as string, "AAA minus BBB", [uri("k1")]))).toEqual({ ok: true, count: 1 });
     expect(s.created.length).toBe(2);
   });
 });

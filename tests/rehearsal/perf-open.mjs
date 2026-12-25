@@ -418,6 +418,7 @@ async function setupServer(name, project, port, secrets, blocked) {
   if (!cookie) throw new Error(`no session cookie after sign-in on ${name}`);
   const jar = new Jar();
   jar.set("authjs.session-token", cookie);
+  jar.uid = secrets.OWNER_UID;
   // The stand-in's recently-played lands now, not inside a measured open.
   const s = await req(srv, "/api/sync", { method: "POST", jar });
   await quiet(srv, 500);

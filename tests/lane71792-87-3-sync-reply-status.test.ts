@@ -6,6 +6,7 @@
 // Set up as tests/open-app-sync.test.ts is: the real route, the real app database, the owner's
 // store (the throwaway file), the real Spotify client against a scripted fetch.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pagePost } from "./page-user";
 
 process.env.TOKEN_KEYS = `v1:${Buffer.alloc(32, 5).toString("base64")}`;
 
@@ -45,7 +46,7 @@ const base = Date.parse("2026-12-19T15:00:00Z");
 type Reply = { ok: boolean; ran: boolean; reason?: string; capture?: { health: { ok: boolean; staleForMs: number | null; reason: string | null } | null; rpCooldownUntil: number } | null };
 const timer = async () => {
   w.headers = new Headers({ "x-sync": "timer" });
-  return (await (await POST()).json()) as Reply;
+  return (await (await POST(pagePost())).json()) as Reply;
 };
 
 beforeEach(async () => {

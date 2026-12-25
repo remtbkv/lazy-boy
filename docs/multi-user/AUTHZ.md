@@ -145,8 +145,8 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 - File: `src/app/api/sync/route.ts`. Gate today: `src/app/api/sync/route.ts:27`.
 - Does, when allowed: the cron's step for the session's user under the cron's lease (PLAN §7.6): /me/player with their grant, a recently-played harvest into their plays when the policy says so; meta user_tz_offset and user_tz from the cookies, only when they change.
-- Calls (from the source): store `forUser`; via `currentMode`, `readCapture`, `requireRouteUser`, `runOpenApp`, `liveTickDeps`, `allowUserCall`.
-- `anon`: D — requireRouteUser: no session → 401 with the signed-out marker before any read
+- Calls (from the source): store `forUser`; via `currentMode`, `readCapture`, `requireRouteTabUser`, `runOpenApp`, `liveTickDeps`, `allowUserCall`.
+- `anon`: D — requireRouteTabUser: no session → 401 with the signed-out marker before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -223,8 +223,8 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 - File: `src/app/api/playlists/[id]/tracks/route.ts`. Gate today: `src/app/api/playlists/[id]/tracks/route.ts:13`.
 - Does, when allowed: reads one playlist's snapshot from Spotify with Rem's grant; re-fetches and rewrites its cached tracks when changed, or when the client sends no snapshot or Spotify reports none.
-- Calls (from the source): store `forUser`; Spotify `playlist`, `playlistTracks`; via `spotifyAccessTokenFor`, `requireRouteUser`, `spotifyClient`, `allowUserCall`.
-- `anon`: D — requireRouteUser: no session → 401 with the signed-out marker before any read
+- Calls (from the source): store `forUser`; Spotify `playlist`, `playlistTracks`; via `spotifyAccessTokenFor`, `requireRouteTabUser`, `spotifyClient`, `allowUserCall`.
+- `anon`: D — requireRouteTabUser: no session → 401 with the signed-out marker before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -236,8 +236,8 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 - File: `src/app/api/playlists/sync/route.ts`. Gate today: `src/app/api/playlists/sync/route.ts:10`.
 - Does, when allowed: starts a full library scan with Rem's grant as a background task, unless a Spotify cooldown is live, the store synced within 2 h, or the budget is in freeze with a store synced before (each answered as skipped); rewrites playlists, playlist_tracks, saved_tracks.
-- Calls (from the source): via `startLibrarySync`, `requireRouteUser`, `taskDone`.
-- `anon`: D — requireRouteUser: no session → 401 with the signed-out marker before any read
+- Calls (from the source): via `startLibrarySync`, `requireRouteTabUser`, `taskDone`.
+- `anon`: D — requireRouteTabUser: no session → 401 with the signed-out marker before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -482,7 +482,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action logout
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:107`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:110`.
 - Does, when allowed: bumps the gated user's session_epoch and deletes their token row (account.ts, awaited), then this browser's cookie; /signed-out.
 - Calls (from the source): via `logOutFrom`, `signOut`, `logOutGate`.
 - `anon`, `revoked`, `vercelCron`, `zenbookPinger`, `zenbookRecorder`, `cronjobOrg`, `staleSecret`, `forged`: D — the session gate refuses → logOutFrom ends nothing; only this browser's cookie is cleared (→ /signed-out)
@@ -492,7 +492,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action disconnectAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:117`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:123`.
 - Does, when allowed: removes the gated user's account through the deletion job (account.ts disconnect): the typed word, never the admin.
 - Calls (from the source): via `disconnect`, `disconnectError`, `signOut`, `deleteAccount`, `expireUserCache`, `gateFromSession`.
 - `anon`: D — the session gate refuses → { ok: false } before anything is read
@@ -505,10 +505,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action mergeAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:193`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:201`.
 - Does, when allowed: creates a playlist from several on Rem's account; records it in playlists.
-- Calls (from the source): store `forUser`; Spotify `mergePlaylists`; via `requireActionUser`, `getSpotify`, `refusalText`, `playlist404`, `allowUserCall`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): store `forUser`; Spotify `mergePlaylists`; via `requireTabUser`, `getSpotify`, `refusalText`, `playlist404`, `allowUserCall`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -518,10 +518,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action saveQueueAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:312`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:321`.
 - Does, when allowed: reads Rem's queue and saves it as a new playlist; records it.
-- Calls (from the source): store `forUser`; Spotify `saveQueue`; via `getValidAccessTokenFor`, `requireActionUser`, `getSpotify`, `spotifyClient`, `spotifyCooldownMs`, `refusalText`, `getAppMeta`, `allowUserCall`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): store `forUser`; Spotify `saveQueue`; via `getValidAccessTokenFor`, `requireTabUser`, `getSpotify`, `spotifyClient`, `spotifyCooldownMs`, `refusalText`, `getAppMeta`, `allowUserCall`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -531,10 +531,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action subtractPreviewAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:397`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:407`.
 - Does, when allowed: reads cached (or live) tracks of the named playlists; returns the set difference.
-- Calls (from the source): store `forUser`; Spotify `playlistTracks`; via `requireActionUser`, `getSpotify`, `intersect`, `keyOf`, `subtract`, `refusalText`, `playlist404`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): store `forUser`; Spotify `playlistTracks`; via `requireTabUser`, `getSpotify`, `intersect`, `keyOf`, `subtract`, `refusalText`, `playlist404`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -544,10 +544,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action saveCompareDiffAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:442`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:453`.
 - Does, when allowed: creates a playlist on Rem's account from the given uris; records it.
-- Calls (from the source): store `forUser`; Spotify `createFromUris`; via `requireActionUser`, `getSpotify`, `refusalText`, `allowUserCall`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): store `forUser`; Spotify `createFromUris`; via `requireTabUser`, `getSpotify`, `refusalText`, `allowUserCall`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -557,10 +557,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action addToQueueAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:468`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:479`.
 - Does, when allowed: adds a track to Rem's playback queue.
-- Calls (from the source): Spotify `addToQueue`; via `requireActionUser`, `getSpotify`, `refusalText`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): Spotify `addToQueue`; via `requireTabUser`, `getSpotify`, `refusalText`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -570,10 +570,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action playTrackAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:486`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:497`.
 - Does, when allowed: starts a track on Rem's active device.
-- Calls (from the source): Spotify `playTracks`; via `requireActionUser`, `getSpotify`, `refusalText`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): Spotify `playTracks`; via `requireTabUser`, `getSpotify`, `refusalText`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -583,10 +583,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action playFromPlaylistAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:508`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:520`.
 - Does, when allowed: starts a playlist at a track on Rem's device.
-- Calls (from the source): Spotify `playContext`; via `requireActionUser`, `getSpotify`, `refusalText`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): Spotify `playContext`; via `requireTabUser`, `getSpotify`, `refusalText`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -596,10 +596,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action saveToLikedAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:560`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:573`.
 - Does, when allowed: saves a track to Rem's Liked Songs.
-- Calls (from the source): Spotify `saveTrack`; via `requireActionUser`, `getSpotify`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): Spotify `saveTrack`; via `requireTabUser`, `getSpotify`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -609,10 +609,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action removeFromPlaylistAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:586`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:600`.
 - Does, when allowed: removes a track from one of Rem's playlists; rewrites the cached copy.
-- Calls (from the source): store `forUser`; Spotify `playlist`, `playlistTracks`, `removeFromPlaylist`; via `requireActionUser`, `getSpotify`, `reinsertPositions`, `refusalText`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): store `forUser`; Spotify `playlist`, `playlistTracks`, `removeFromPlaylist`; via `requireTabUser`, `getSpotify`, `reinsertPositions`, `refusalText`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -622,10 +622,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action playerSetPlayingAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:699`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:714`.
 - Does, when allowed: pauses or resumes Rem's playback.
-- Calls (from the source): Spotify `resumePlayback`, `pausePlayback`; via `requireActionUser`, `getSpotify`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): Spotify `resumePlayback`, `pausePlayback`; via `requireTabUser`, `getSpotify`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -635,10 +635,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action playPlaylistTrackAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:699`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:714`.
 - Does, when allowed: plays a track within a playlist on Rem's device.
-- Calls (from the source): Spotify `playContext`; via `requireActionUser`, `getSpotify`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): Spotify `playContext`; via `requireTabUser`, `getSpotify`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -648,10 +648,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action resumePlaylistAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:754`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:771`.
 - Does, when allowed: reads the playlist's cached order and Rem's plays in it; starts playback after the last one.
-- Calls (from the source): store `forUser`; Spotify `playlistTracks`, `playContext`; via `requireActionUser`, `getSpotify`, `refusalText`, `playlist404`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): store `forUser`; Spotify `playlistTracks`, `playContext`; via `requireTabUser`, `getSpotify`, `refusalText`, `playlist404`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -661,10 +661,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action startCleanAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:231`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:240`.
 - Does, when allowed: dedupes a playlist into a new one on Rem's account (and a backup); takes a clean:<id> lock; a background reconcile task.
-- Calls (from the source): store `forUser`; Spotify `catch`; via `getValidAccessTokenFor`, `readSpotifyAccessToken`, `requireActionUser`, `spotifyClient`, `refusalText`, `runTask`, `taskDone`, `cleanPhase1`, `reconcileClean`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): store `forUser`; Spotify `catch`; via `getValidAccessTokenFor`, `readSpotifyAccessToken`, `requireTabUser`, `spotifyClient`, `refusalText`, `runTask`, `taskDone`, `cleanPhase1`, `reconcileClean`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -674,10 +674,10 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### action trackMenuAction
 
-- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:534`.
+- File: `src/app/(app)/actions.ts`. Gate today: `src/app/(app)/actions.ts:547`.
 - Does, when allowed: looks a track up by name and artist in Rem's library, with the playlists that hold it.
-- Calls (from the source): store `forUser`; via `requireActionUser`, `refusalText`.
-- `anon`: D — requireActionUser: no session → { ok: false } before any read
+- Calls (from the source): store `forUser`; via `requireTabUser`, `refusalText`.
+- `anon`: D — requireTabUser: no session → { ok: false } before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
 - `revoked`: D — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read
@@ -832,7 +832,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 - File: `src/app/(app)/admin/requests/actions.ts`. Gate today: `src/app/(app)/admin/requests/actions.ts:16`.
 - Does, when allowed: Rem's Approve, Added or Decline on one join request (admin-requests.ts); Added provisions the friend's database as the approval does.
-- Calls (from the source): via `decideRequest`, `isAdminDecision`, `requireActionUser`.
+- Calls (from the source): via `decideRequest`, `isAdminDecision`, `requireTabUser`.
 - `anon`: D — the session gate refuses → { ok: false } before anything is read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: D — requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }
@@ -845,7 +845,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 - File: `src/app/(app)/admin/requests/actions.ts`. Gate today: `src/app/(app)/admin/requests/actions.ts:36`.
 - Does, when allowed: a join link for one approved, unclaimed request (admin-requests.ts mintJoinLink): its hash replaces the request's join_hash; answers the link's path.
-- Calls (from the source): via `mintJoinLink`, `requireActionUser`.
+- Calls (from the source): via `mintJoinLink`, `requireTabUser`.
 - `anon`: D — the session gate refuses → { ok: false } before anything is read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: D — requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }

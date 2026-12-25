@@ -17,8 +17,8 @@ import { exitDone, originFrom, pointOf, type Point } from "@/lib/dock-motion";
 import { useUid } from "@/components/user-context";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { playThenShow } from "@/lib/np-change";
-import { settleAction } from "@/lib/home-recovery";
 import { countText, leftOutNote, scanNote } from "@/lib/format";
+import { tabAction } from "@/lib/tab-action";
 import { toast } from "@/lib/toast";
 import { switchSide } from "@/lib/switch-side";
 import { cn } from "@/lib/utils";
@@ -246,6 +246,7 @@ function QueuePopover({
   anchor: { left: number; top: number; from: Point };
   onClose: () => void;
 }) {
+  const uid = useUid();
   const [pending, start] = useTransition();
   const { holdDuring } = useNowPlaying();
   const bubble = useRef<HTMLDivElement>(null);
@@ -266,12 +267,12 @@ function QueuePopover({
   }, []);
   const save = () => {
     start(async () => {
-      // settleAction: a transport failure (deploy skew, dropped connection, a platform timeout
+      // tabAction: a transport failure (deploy skew, dropped connection, a platform timeout
       // on the 1–2 min walk) rejects, and a rejection inside a transition replaced the whole
       // of Home with the error boundary (burn review 2026-10-03, U1). It becomes a toast.
       // The walk skips through the queue and back: no tab polls meanwhile, or Home would see
       // every song it passes "end" and list it (NOW_PLAYING_2S §1.3).
-      const r = await holdDuring(() => settleAction(saveQueueAction()));
+      const r = await holdDuring(() => tabAction(uid, saveQueueAction(uid)));
       await leave();
       if (r.ok) toast.success(queueSavedText(r));
       else toast.error(r.error);
@@ -418,7 +419,7 @@ function ActionSheet({
 
   // The real Spotify flows. Merge names itself, and Clean reports progress through the
   // app-wide CleanProgressWatcher (see the layout) — so neither needs a step of its own.
-  // Every action is awaited through settleAction, so a transport failure is a toast instead
+  // Every action is awaited through tabAction, so a transport failure is a toast instead
   // of an error boundary (see QueuePopover). The result shows once the sheet is back in its
   // pill (`after`), and the button keeps saying "Working…" while it goes.
   const confirm = () => {
@@ -429,7 +430,7 @@ function ActionSheet({
           // The bar shows the song Resume started when the action returns (NOW_PLAYING_2S L1).
           const name = nameOf(picked[0]); // the pick sent, read before the await (70405-1)
           const r = await playThenShow(
-            () => settleAction(resumePlaylistAction(picked[0])),
+            () => tabAction(uid, resumePlaylistAction(uid, picked[0])),
             (startedAt, done) => {
               if (done.ok) {
                 const { durationMs, ...track } = done.started;
@@ -442,7 +443,7 @@ function ActionSheet({
           break;
         }
         case "clean": {
-          const r = await settleAction(startCleanAction(picked[0], backupPref));
+          const r = await tabAction(uid, startCleanAction(uid, picked[0], backupPref));
           if (!r.ok) {
             after = () => toast.error(r.error);
             break;
@@ -462,20 +463,22 @@ function ActionSheet({
           break;
         }
         case "queue": {
-          const r = await holdDuring(() => settleAction(saveQueueAction()));
+          const r = await holdDuring(() => tabAction(uid, saveQueueAction(uid)));
           after = () => (r.ok ? toast.success(queueSavedText(r)) : toast.error(r.error));
           break;
         }
         case "merge": {
-          const r = await settleAction(mergeAction(picked)); // click order is the merge order
+          const r = await tabAction(uid, mergeAction(uid, picked)); // click order is the merge order
           after = () =>
             r.ok ? toast.success(`Merged ${countText(r.count)} songs into “${r.name}”${leftOutNote(r.leftOut)}`) : toast.error(r.error);
           break;
         }
         case "subtract": {
           // Step one: answer the question. Nothing is written until you save below.
-          const r = await settleAction(
+          const r = await tabAction(
+            uid,
             subtractPreviewAction(
+              uid,
               picked[0],
               others.map((id) => ({ id, name: nameOf(id) })),
             ),
@@ -498,7 +501,7 @@ function ActionSheet({
     if (!preview) return;
     const name = `${nameOf(picked[0])} minus ${others.map(nameOf).join(" + ")}`.slice(0, 100);
     start(async () => {
-      const r = await settleAction(saveCompareDiffAction(name, preview.kept.map((t) => t.uri)));
+      const r = await tabAction(uid, saveCompareDiffAction(uid, name, preview.kept.map((t) => t.uri)));
       await requestClose();
       if (r.ok) toast.success(`Saved ${countText(r.count)} songs to “${name}”`);
       else toast.error(r.error);

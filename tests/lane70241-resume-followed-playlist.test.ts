@@ -83,7 +83,7 @@ function scriptedSpotify(items: Record<string, 403>, player: 204 | 403 | 404 = 2
 
 async function resume(id: string) {
   const { resumePlaylistAction } = await import("@/app/(app)/actions");
-  const run = resumePlaylistAction(id);
+  const run = resumePlaylistAction(process.env.OWNER_UID as string, id);
   await vi.runAllTimersAsync();
   return run;
 }

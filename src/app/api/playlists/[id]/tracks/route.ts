@@ -1,5 +1,5 @@
 import { spotifyAccessTokenFor } from "@/lib/auth";
-import { requireRouteUser } from "@/lib/require-user";
+import { requireRouteTabUser } from "@/lib/tab-user";
 import { spotifyClient, SpotifyError } from "@/lib/spotify";
 import { forUser } from "@/lib/db";
 import { allowUserCall, PLAYLIST_TRACKS_LIMIT } from "@/lib/user-bucket";
@@ -10,7 +10,7 @@ import { allowUserCall, PLAYLIST_TRACKS_LIMIT } from "@/lib/user-bucket";
 // cached one the client sent. An unchanged playlist costs a single request, not a full
 // re-scan — which is what keeps detail pages fast and off Spotify's rate limiter.
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const user = await requireRouteUser();
+  const user = await requireRouteTabUser(req);
   if (user instanceof Response) return user;
   // §6.6: ten a minute per user per instance, so a stuck tab cannot spend Spotify's shared window.
   if (!allowUserCall("playlist-tracks", user.uid, Date.now(), PLAYLIST_TRACKS_LIMIT.limit, PLAYLIST_TRACKS_LIMIT.windowMs)) {

@@ -20,6 +20,7 @@
 // real playlist-tracks-sync.tsx and lib/user-storage.ts, stubbed fetch (modeling the route), router
 // and uid. Route: the real route over the throwaway store, real Service/HttpClient, scripted fetch.
 import fs from "node:fs";
+import { pageUserHeader } from "@/lib/user-storage";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ownerStore } from "./owner-store";
@@ -226,7 +227,7 @@ async function check(snapshot: string) {
   const { POST } = await import("@/app/api/playlists/[id]/tracks/route");
   const res = await POST(
     new Request("http://127.0.0.1:3000/api/playlists/pl1/tracks", {
-      method: "POST",
+      method: "POST", headers: pageUserHeader(process.env.OWNER_UID as string),
       body: JSON.stringify({ snapshot }),
     }),
     { params: Promise.resolve({ id: "pl1" }) },

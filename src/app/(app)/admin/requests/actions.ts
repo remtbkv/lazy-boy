@@ -1,17 +1,17 @@
 "use server";
 
 // /admin/requests' one action (lane 71796, A1): Rem's Approve, Added or Decline on one join
-// request. The admin's only: requireActionUser first, then the admin flag, before any read.
+// request. The admin's only: requireTabUser first, then the admin flag, before any read.
 import { revalidatePath } from "next/cache";
 import { decideRequest, isAdminDecision, mintJoinLink } from "@/lib/admin-requests";
-import { requireActionUser } from "@/lib/require-user";
+import { requireTabUser } from "@/lib/tab-user";
 
 const ID_RE = /^[a-z2-7]{12}$/;
 
 export type DecideResult = { ok: true; state: string } | { ok: false; error: string; retry?: true };
 
-export async function decideRequestAction(id: unknown, decision: unknown): Promise<DecideResult> {
-  const gate = await requireActionUser();
+export async function decideRequestAction(pageUid: string, id: unknown, decision: unknown): Promise<DecideResult> {
+  const gate = await requireTabUser(pageUid);
   if ("ok" in gate) return gate;
   if (!gate.admin) return { ok: false, error: "Not found" };
   if (typeof id !== "string" || !ID_RE.test(id) || !isAdminDecision(decision)) return { ok: false, error: "Not a request" };
@@ -30,8 +30,8 @@ export async function decideRequestAction(id: unknown, decision: unknown): Promi
 
 // A6: a join link for an approved request, for the friend's other device. The path only; the page
 // puts its own origin in front.
-export async function joinLinkAction(id: unknown): Promise<{ ok: true; path: string } | { ok: false; error: string; retry?: true }> {
-  const gate = await requireActionUser();
+export async function joinLinkAction(pageUid: string, id: unknown): Promise<{ ok: true; path: string } | { ok: false; error: string; retry?: true }> {
+  const gate = await requireTabUser(pageUid);
   if ("ok" in gate) return gate;
   if (!gate.admin) return { ok: false, error: "Not found" };
   if (typeof id !== "string" || !ID_RE.test(id)) return { ok: false, error: "Not a request" };

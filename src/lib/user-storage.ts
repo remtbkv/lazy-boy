@@ -59,6 +59,19 @@ export const SIGNED_OUT_HEADER = "x-lb-signed-out";
  *  goes to /reconnect, which explains it, rather than /login (lane 71786 F4). */
 export const RECONNECT_HEADER = "x-lb-reconnect";
 
+/** On a request from a page's own fetcher: the uid the page was rendered for (lib/tab-user.ts). */
+export const PAGE_USER_HEADER = "x-lb-page-user";
+
+export function pageUserHeader(uid: string): Record<string, string> {
+  return { [PAGE_USER_HEADER]: uid };
+}
+
+/** On the 409 that refuses it: the browser is signed in as someone else now. */
+export const OTHER_USER_HEADER = "x-lb-other-user";
+
+/** The one line a person sees when that happens, on the page as it reloads for the account now in use. */
+export const OTHER_USER_LINE = "This browser is signed in to another account now, so the page was reloaded.";
+
 /** True only for the app's own 401 that says the session is gone. */
 export function isSignedOutResponse(res: { status: number; headers: { get(name: string): string | null } }): boolean {
   return res.status === 401 && res.headers.get(SIGNED_OUT_HEADER) === "1";
@@ -196,7 +209,8 @@ export function markLeaving(now = Date.now()): void {
   leavingUntil = now + 30_000;
 }
 
-/** For the app's own fetchers: clear this browser's user data if the response says the
+/** For the app's own fetchers: leave for the account now signed in if the response says the
+ *  page's user is not it (requireRouteTabUser). Clear this browser's user data if the response says the
  *  session is gone, then leave for sign-in: /reconnect when the grant is what died, /login
  *  otherwise, so a tab whose session ended elsewhere stops looking alive (lane 71786 F4).
  *  Anything else (a 5xx, a 503, a plain 401) clears nothing. */
@@ -204,6 +218,7 @@ export function clearIfSignedOut(
   res: { status: number; headers: { get(name: string): string | null } },
   pageUid: string,
 ): void {
+  if (res.status === 409 && res.headers.get(OTHER_USER_HEADER) === "1") return leaveForAnotherUser(pageUid);
   if (!isSignedOutResponse(res)) return;
   clearThisBrowser(pageUid);
   if (Date.now() < leavingUntil || typeof location === "undefined") return;
@@ -219,5 +234,26 @@ export function clearIfSignedOut(
 export function leaveForAnotherUser(pageUid: string): void {
   clearThisBrowser(pageUid);
   discardMetrics();
+  try {
+    sessionStorage.setItem(SWITCHED_KEY, String(Date.now()));
+  } catch {
+    /* no storage: the page reloads without the line */
+  }
   location.reload();
+}
+
+// Device-level: when this tab reloaded for another account, so the page after it can say so once.
+const SWITCHED_KEY = "lb-switched-at";
+const SWITCHED_MS = 30_000;
+
+/** True once, on the page leaveForAnotherUser reloaded. An older stamp (the reload landed on /login)
+ *  is dropped unsaid. */
+export function takeSwitched(now = Date.now()): boolean {
+  try {
+    const at = Number(sessionStorage.getItem(SWITCHED_KEY) ?? 0);
+    sessionStorage.removeItem(SWITCHED_KEY);
+    return at > 0 && now - at < SWITCHED_MS;
+  } catch {
+    return false;
+  }
 }

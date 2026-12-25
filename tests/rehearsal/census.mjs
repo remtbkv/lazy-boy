@@ -20,12 +20,18 @@ export function actionIds(projectDir) {
   return out;
 }
 
+/** The actions whose first argument is not their page's uid (src/lib/tab-user.ts): sign-in, the two forms
+ *  that post it, and history-actions.ts's reads. */
+const NO_PAGE_UID = new Set(["login", "logout", "disconnectAction", "dockDataAction", "dayTracksAction", "dailyStatsAction", "allTimePlaysAction", "searchPlaysAction", "refreshHistoryAction"]);
+
 /** Call a server action as the browser does. `args` are the action's arguments; a FormData
  *  argument is given as { $form: {field: value} }. */
 export async function callAction(srv, ids, name, args, jar) {
   const a = ids[name];
   if (!a) throw new Error(`no action ${name} in the manifest`);
   const headers = { "next-action": a.id, accept: "text/x-component" };
+  if (!NO_PAGE_UID.has(name)) args = [jar.uid, ...args];
+  if (args.length === 1 && args[0]?.$form) args = [{ $form: { uid: jar.uid, ...args[0].$form } }];
   let body;
   if (args.length === 1 && args[0]?.$form) {
     const fd = new FormData();

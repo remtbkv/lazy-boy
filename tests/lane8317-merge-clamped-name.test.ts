@@ -108,7 +108,7 @@ describe("lane 8317: a created playlist is recorded under the name Spotify store
   it("7910-1: Merge records and returns the clamped 100-character name, not the joined 123-character one", async () => {
     const calls = scriptMerge("A".repeat(60), "B".repeat(60));
     const { mergeAction } = await import("@/app/(app)/actions");
-    const out = await mergeAction(["PA", "PB"]);
+    const out = await mergeAction(process.env.OWNER_UID as string, ["PA", "PB"]);
     const sent = sentName(calls);
     const row = await storedName("NEW");
     console.log(
@@ -125,7 +125,7 @@ describe("lane 8317: a created playlist is recorded under the name Spotify store
   it("control: a merge whose names join under 100 characters keeps the joined name", async () => {
     const calls = scriptMerge("Road trip", "Gym");
     const { mergeAction } = await import("@/app/(app)/actions");
-    const out = await mergeAction(["PA", "PB"]);
+    const out = await mergeAction(process.env.OWNER_UID as string, ["PA", "PB"]);
     expect(sentName(calls)).toBe("Road trip + Gym");
     expect(out.ok && out.name).toBe("Road trip + Gym");
     expect(await storedName("NEW")).toBe("Road trip + Gym");
@@ -140,7 +140,7 @@ describe("lane 8317: a created playlist is recorded under the name Spotify store
     });
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
     const long = `${"C".repeat(70)} minus ${"D".repeat(50)}`;
-    const out = await saveCompareDiffAction(long, ["spotify:track:t1"]);
+    const out = await saveCompareDiffAction(process.env.OWNER_UID as string, long, ["spotify:track:t1"]);
     expect(out.ok).toBe(true);
     expect(sentName(calls)).toBe(long.slice(0, 100));
     expect(await storedName("DIFF")).toBe(long.slice(0, 100));

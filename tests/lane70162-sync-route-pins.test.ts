@@ -11,6 +11,7 @@
 // (tick-deps.ts) and classifies a 429 as the step's "rate-limited" outcome (step.ts), which the
 // route answers with a 200; the 429 case here pins that answer at the route.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pagePost } from "./page-user";
 
 const state = vi.hoisted(() => ({
   tzCookie: undefined as string | undefined,
@@ -55,7 +56,7 @@ describe("/api/sync (lane 70162)", () => {
   it("M61: a tzoffset cookie outside [-720, 840] is stored clamped", async () => {
     for (const v of ["5000", "-5000", "300"]) {
       state.tzCookie = v;
-      expect((await sync()).status).toBe(200);
+      expect((await sync(pagePost("/api/sync", "aaaaaaaaaaaa"))).status).toBe(200);
     }
     await settle();
     expect(state.tzWrites).toEqual([840, -720, 300]);
@@ -63,7 +64,7 @@ describe("/api/sync (lane 70162)", () => {
 
   it("M63: a step whose harvest met a 429 answers 200 with its outcome, never a 500", async () => {
     state.step = "rate-limited";
-    const res = await sync();
+    const res = await sync(pagePost("/api/sync", "aaaaaaaaaaaa"));
     expect({ status: res.status, body: await res.json() }).toMatchObject({
       status: 200,
       body: { ok: true, ran: true, outcome: "rate-limited" },
@@ -72,6 +73,6 @@ describe("/api/sync (lane 70162)", () => {
 
   it("control: a step that throws is a 500", async () => {
     state.step = "throw";
-    expect((await sync()).status).toBe(500);
+    expect((await sync(pagePost("/api/sync", "aaaaaaaaaaaa"))).status).toBe(500);
   });
 });

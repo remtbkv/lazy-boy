@@ -118,14 +118,19 @@ describe("duplicate positions (pure)", () => {
 describe("track list render", () => {
   it("[A,B,A] wears one duplicate badge", async () => {
     const { TrackList } = await import("@/components/track-list");
+    const { UserProvider } = await import("@/components/user-context");
     const tracks = [A, B, A];
     const html = renderToStaticMarkup(
-      createElement(TrackList, {
-        tracks,
-        duplicatePositions: domain.duplicatePositions(tracks),
-        playlistId: "p1",
-        canRemove: true,
-      }),
+      createElement(
+        UserProvider,
+        { uid: "ownerownerow" } as Parameters<typeof UserProvider>[0],
+        createElement(TrackList, {
+          tracks,
+          duplicatePositions: domain.duplicatePositions(tracks),
+          playlistId: "p1",
+          canRemove: true,
+        }),
+      ),
     );
     expect(html.match(/>duplicate<\/span>/g)?.length).toBe(1);
   });
@@ -139,7 +144,7 @@ describe("removeFromPlaylistAction on a repeated track", () => {
 
   it("removing row 3 of [A,B,A] leaves [A,B] on Spotify and in the cache", async () => {
     const { pl, calls } = scriptSpotify([A.uri, B.uri, A.uri], "s0");
-    const r = await actions.removeFromPlaylistAction("p1", A.uri, 2);
+    const r = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "p1", A.uri, 2);
     expect(r).toEqual({ ok: true });
     expect(pl.items).toEqual([A.uri, B.uri]);
     const writes = calls.filter((c) => c.method !== "GET");
@@ -152,7 +157,7 @@ describe("removeFromPlaylistAction on a repeated track", () => {
 
   it("removing row 1 of [A,B,A] leaves [B,A]", async () => {
     const { pl } = scriptSpotify([A.uri, B.uri, A.uri], "s0");
-    const r = await actions.removeFromPlaylistAction("p1", A.uri, 0);
+    const r = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "p1", A.uri, 0);
     expect(r).toEqual({ ok: true });
     expect(pl.items).toEqual([B.uri, A.uri]);
     expect((await db.getPlaylistTracks("p1")).map((t) => t.id)).toEqual(["bbb", "aaa"]);
@@ -160,7 +165,7 @@ describe("removeFromPlaylistAction on a repeated track", () => {
 
   it("a playlist edited on Spotify since the cache was read is left alone, cache refreshed", async () => {
     const { pl, calls } = scriptSpotify([B.uri, A.uri, A.uri], "s9");
-    const r = await actions.removeFromPlaylistAction("p1", A.uri, 2);
+    const r = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "p1", A.uri, 2);
     expect(r.ok).toBe(false);
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
     expect(pl.items).toEqual([B.uri, A.uri, A.uri]);
@@ -170,17 +175,17 @@ describe("removeFromPlaylistAction on a repeated track", () => {
   it("a stale snapshot over an unchanged list (right after this app's own edit) still works", async () => {
     await db.storePlaylistTracks("p1", [A, B, A, A], "s0");
     const { pl } = scriptSpotify([A.uri, B.uri, A.uri, A.uri], "s0");
-    expect(await actions.removeFromPlaylistAction("p1", A.uri, 3)).toEqual({ ok: true });
+    expect(await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "p1", A.uri, 3)).toEqual({ ok: true });
     expect(pl.items).toEqual([A.uri, B.uri, A.uri]);
     expect(pl.snapshot).not.toBe(await db.getPlaylistSnapshot("p1"));
-    expect(await actions.removeFromPlaylistAction("p1", A.uri, 2)).toEqual({ ok: true });
+    expect(await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "p1", A.uri, 2)).toEqual({ ok: true });
     expect(pl.items).toEqual([A.uri, B.uri]);
     expect((await db.getPlaylistTracks("p1")).map((t) => t.id)).toEqual(["aaa", "bbb"]);
   });
 
   it("a playlist with local files (positions not Spotify's) is left alone", async () => {
     const { pl, calls } = scriptSpotify([A.uri, B.uri, A.uri], "s0", 1);
-    const r = await actions.removeFromPlaylistAction("p1", A.uri, 2);
+    const r = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "p1", A.uri, 2);
     expect(r.ok).toBe(false);
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
     expect(pl.items).toEqual([A.uri, B.uri, A.uri]);
@@ -188,7 +193,7 @@ describe("removeFromPlaylistAction on a repeated track", () => {
 
   it("a single-copy track is one DELETE with no snapshot read", async () => {
     const { pl, calls } = scriptSpotify([A.uri, B.uri, A.uri], "s0");
-    const r = await actions.removeFromPlaylistAction("p1", B.uri, 1);
+    const r = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "p1", B.uri, 1);
     expect(r).toEqual({ ok: true });
     expect(calls.map((c) => c.method)).toEqual(["DELETE"]);
     expect(pl.items).toEqual([A.uri, A.uri]);

@@ -10,6 +10,7 @@
 // Lane 72738: step 10 now waits for the first harvest (open Home, or 22 minutes with no tab;
 // docs/multi-user/DEPLOY_CHECKLIST.md), so the first case states that claim and passes.
 import "./lane71762-env";
+import { pagePost } from "./page-user";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", async () => (await import("./lane71762-world")).nextHeadersMock());
@@ -97,7 +98,7 @@ describe("71763-1: runbook step 10, verify-derived one tick after the deploy", (
     vi.setSystemTime(T0 + 34 * MIN);
     await tick();
     tab.extra.set("x-sync", "load");
-    const o = await run(tab, async () => (await import("@/app/api/sync/route")).POST());
+    const o = await run(tab, async () => (await import("@/app/api/sync/route")).POST(pagePost()));
     tab.extra.delete("x-sync");
     expect(o.kind === "response" && /"trigger":"(change|open-app)"/.test(o.text)).toBe(true);
     const t = await totals();
@@ -114,7 +115,7 @@ describe("71763-1: runbook step 10, verify-derived one tick after the deploy", (
     vi.setSystemTime(T0 + 64 * MIN);
     await tick();
     tab.extra.set("x-sync", "load");
-    await run(tab, async () => (await import("@/app/api/sync/route")).POST());
+    await run(tab, async () => (await import("@/app/api/sync/route")).POST(pagePost()));
     tab.extra.delete("x-sync");
     const early = await totals();
     expect(early.stored).not.toEqual(early.recomputed);

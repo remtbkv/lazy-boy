@@ -32,7 +32,10 @@ export async function POST(req: Request) {
     const body = JSON.parse(raw) as {
       session?: unknown;
       events?: unknown;
+      u?: unknown;
     };
+    // A page opened as someone else, closed after this browser signed in as this user: not their visit.
+    if (typeof body.u === "string" && body.u !== user.uid) return new Response(null, { status: 204 });
     const session = typeof body.session === "string" ? body.session.slice(0, 64) : "";
     const events = Array.isArray(body.events) ? body.events : [];
     if (events.length > MAX_EVENTS) return new Response(null, { status: 413 });

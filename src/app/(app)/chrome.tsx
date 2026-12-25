@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { announceTabReset, isTabResetClick } from "@/lib/tab-reset";
 import { choose, commit, IDLE, press, tabOf, type TabNav } from "@/lib/tab-nav";
 import { clearStored, idbKV } from "@/lib/search-cache";
-import { clearThisBrowser, markLeaving, userStorageName } from "@/lib/user-storage";
+import { clearThisBrowser, leaveForAnotherUser, markLeaving, userStorageName } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
 import { appPath } from "@/lib/app-path";
 
@@ -419,13 +419,17 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
               comes first: its clear opens lb-search@<uid>, and an open queued after
               clearThisBrowser's delete would re-create the database (finding 8319-1). */}
           <form
-            action={logout}
+            action={async (data) => {
+              const r = await logout(data);
+              if (r?.stale) leaveForAnotherUser(uid); // B is signed in here now: nobody is logged out
+            }}
             onSubmit={() => {
               markLeaving();
               void clearStored(idbKV(uid));
               clearThisBrowser(uid);
             }}
           >
+            <input type="hidden" name="uid" value={uid} />
             <DropdownMenuItem
               nativeButton
               render={<button type="submit" />}

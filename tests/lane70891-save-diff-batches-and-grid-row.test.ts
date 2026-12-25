@@ -55,7 +55,7 @@ describe("70891: Save compare diff's batches of 100 and its grid row", () => {
     const calls = scriptFetch("l70891batch");
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
     const list = uris(150);
-    expect(await saveCompareDiffAction("l70891 A minus B", list)).toEqual({ ok: true, count: 150 });
+    expect(await saveCompareDiffAction(process.env.OWNER_UID as string, "l70891 A minus B", list)).toEqual({ ok: true, count: 150 });
     const writes = calls.filter((c) => c.method === "POST");
     expect(writes.map((c) => c.path)).toEqual(["/me/playlists", "/playlists/l70891batch/items", "/playlists/l70891batch/items"]);
     expect((writes[1].body as { uris: string[] }).uris).toEqual(list.slice(0, 100));
@@ -65,7 +65,7 @@ describe("70891: Save compare diff's batches of 100 and its grid row", () => {
   it("the new playlist is in the grid's store right away, under its name and song count", async () => {
     scriptFetch("l70891grid");
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
-    expect(await saveCompareDiffAction("l70891 C minus D", uris(3))).toEqual({ ok: true, count: 3 });
+    expect(await saveCompareDiffAction(process.env.OWNER_UID as string, "l70891 C minus D", uris(3))).toEqual({ ok: true, count: 3 });
     const { ownerStore } = await import("./owner-store");
     const row = (await ownerStore().getStoredPlaylists()).find((p) => p.id === "l70891grid");
     expect(row).toMatchObject({ name: "l70891 C minus D", trackCount: 3 });

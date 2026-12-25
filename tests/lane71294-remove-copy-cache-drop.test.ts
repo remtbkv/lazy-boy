@@ -91,7 +91,7 @@ describe("71294-5: the put-back fails after Spotify removed every copy", () => {
 
   it("answers the put-back sentence and drops every cached copy of the uri, leaving [bbb]", async () => {
     const { pl, calls } = scriptSpotifyFailingPost([A.uri, B.uri, A.uri], "s0");
-    const r = await actions.removeFromPlaylistAction("p1", A.uri, 0);
+    const r = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "p1", A.uri, 0);
     expect(r).toEqual({
       ok: false,
       error: "Spotify removed every copy and putting the other one back failed. Re-add it in Spotify.",

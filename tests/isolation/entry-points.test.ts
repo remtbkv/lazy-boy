@@ -84,7 +84,7 @@ const REGISTRY: Record<string, Status> = {
 
 };
 
-const GATE_CALL = /\brequire(Page|Route|Action)?User\(/;
+const GATE_CALL = /\brequire(Page|Route|Action|Tab|RouteTab)?User\(/;
 
 describe("T3 census: every entry point is accounted for", () => {
   it("each entry point found in src/app has a registry entry, and each entry still exists", () => {

@@ -197,7 +197,7 @@ describe("track-list.tsx: which row a right-click, a Remove and a double-click a
   it("M21: a double-click on a sorted row plays that row's uri in the playlist", async () => {
     (rows(list(BY_ARTIST))[2].props!.onDoubleClick as () => void)();
     await flush();
-    expect(state.calls).toEqual([["playPlaylistTrack", "p1", "spotify:track:x"]]);
+    expect(state.calls).toEqual([["playPlaylistTrack", "u70231", "p1", "spotify:track:x"]]);
     expect(state.errors).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 // Lane 72756: adversarial review of fix/72749-disconnect. The real Auth.js, gate, account.ts, action
 // and page; only the deletion job is a recorder, so a test reads which uid it was handed.
 import { createClient } from "@libsql/client";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -68,9 +69,9 @@ describe("which uid the job is handed", () => {
     expect(spy.deleted).toEqual([B]);
   });
 
-  it.each([["another uid", A], ["no uid", ""]])("a form naming %s deletes nothing and reloads /disconnect", async (_n, uid) => {
+  it.each([["another uid", A], ["no uid", ""]])("a form naming %s deletes nothing and reloads the tab", async (_n, uid) => {
     await cookieOf("friendB", ago(60));
-    expect(await press({ confirm: "disconnect", uid })).toContain("/disconnect");
+    expect(await press({ confirm: "disconnect", uid })).toMatchObject({ ok: false, stale: true }); // lane 0780: a redirect kept the tab A's
     expect(spy.deleted).toEqual([]);
   });
 
@@ -130,7 +131,7 @@ describe("the session's payload", () => {
 describe("F1: a tab rendered for A, in a browser now signed in as B", () => {
   it("A's form, submitted after B signed in an hour ago in another tab, does not delete B", async () => {
     await cookieOf("friendA", ago(60));
-    const html = renderToStaticMarkup(UserProvider({ uid: A, children: await DisconnectPage() }));
+    const html = renderToStaticMarkup(createElement(UserProvider, { uid: A } as Parameters<typeof UserProvider>[0], await DisconnectPage()));
     // Every field A's page itself would post, so a fix that carries the page's uid passes here.
     const fields: Record<string, string> = {};
     for (const [tag] of html.matchAll(/<input [^>]*>/g)) {

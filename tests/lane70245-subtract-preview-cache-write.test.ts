@@ -76,7 +76,7 @@ function scriptedSpotify(live: Record<string, string[]>) {
 
 async function preview(baseId: string, others: { id: string; name: string }[]) {
   const { subtractPreviewAction } = await import("@/app/(app)/actions");
-  const run = subtractPreviewAction(baseId, others);
+  const run = subtractPreviewAction(process.env.OWNER_UID as string, baseId, others);
   await vi.runAllTimersAsync();
   return run;
 }

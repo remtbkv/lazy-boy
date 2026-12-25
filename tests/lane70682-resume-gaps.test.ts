@@ -97,7 +97,7 @@ function scriptedSpotify(live: Record<string, number[]> = {}) {
 }
 
 async function resume(pl: string) {
-  return (await import("@/app/(app)/actions")).resumePlaylistAction(pl);
+  return (await import("@/app/(app)/actions")).resumePlaylistAction(process.env.OWNER_UID as string, pl);
 }
 
 describe("70682: Resume past lanes 70241, 70246 and 70252", () => {

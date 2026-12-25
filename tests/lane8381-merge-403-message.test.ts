@@ -115,7 +115,7 @@ function scriptedSpotify(
 
 async function merge(ids: string[]) {
   const { mergeAction } = await import("@/app/(app)/actions");
-  const run = mergeAction(ids);
+  const run = mergeAction(process.env.OWNER_UID as string, ids);
   await vi.runAllTimersAsync();
   return run;
 }

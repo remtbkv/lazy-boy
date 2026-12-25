@@ -82,7 +82,7 @@ async function resumeAt(pl: string, plays: [number, number][], size = 30) {
   await store.storePlaylistTracks(pl, range(0, size - 1).map(track));
   await store.recordPlays(playsAt(pl, plays));
   const sent = scriptedPlayer();
-  const out = await (await import("@/app/(app)/actions")).resumePlaylistAction(pl);
+  const out = await (await import("@/app/(app)/actions")).resumePlaylistAction(process.env.OWNER_UID as string, pl);
   return { out, sent };
 }
 

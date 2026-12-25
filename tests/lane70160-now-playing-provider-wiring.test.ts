@@ -49,7 +49,7 @@ vi.mock("react", async (orig) => {
 });
 vi.mock("@/components/user-context", () => ({ useUid: () => "u70160" }));
 vi.mock("@/app/(app)/actions", () => ({
-  playerSetPlayingAction: async (p: boolean) => {
+  playerSetPlayingAction: async (_uid: string, p: boolean) => {
     state.actionArgs.push(p);
     return state.actionOk ? { ok: true } : { ok: false, error: "Spotify said no" };
   },

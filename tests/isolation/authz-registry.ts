@@ -26,6 +26,7 @@ import {
   type Outcome,
   type Principal,
   PRINCIPALS,
+  pageUidOf,
   REM_DAY,
   REM_PLAYLIST,
   remSessionState,
@@ -33,6 +34,8 @@ import {
   request,
 } from "./authz-harness";
 import { ctx } from "./authz-context";
+import { logoutForm } from "../page-user";
+import { pageUserHeader } from "@/lib/user-storage";
 import { DAILY_STATS_DAYS } from "@/lib/history-days";
 import { HISTORY_SEGMENT_SHAPE } from "@/lib/search-shape";
 
@@ -206,6 +209,12 @@ const route = <M extends string>(path: string, method: M) => async () => {
   return mod[method];
 };
 
+/** A page's request header (src/lib/tab-user.ts), from the page `p` had open. */
+const fromPageOf = (p: Principal) => pageUserHeader(pageUidOf(p));
+
+/** An action of actions.ts that takes its page's uid first. */
+const pageAction = (p: Principal, name: string, ...args: unknown[]) => action(name, pageUidOf(p), ...args);
+
 async function action(name: string, ...args: unknown[]): Promise<unknown> {
   const mod = (await import("@/app/(app)/actions")) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
   return mod[name](...args);
@@ -354,10 +363,10 @@ export const ENTRIES: Entry[] = [
     id: "POST /api/sync",
     file: "src/app/api/sync/route.ts",
     kind: "route",
-    gate: "const user = await requireRouteUser();",
+    gate: "const user = await requireRouteTabUser(req);",
     does: "the cron's step for the session's user under the cron's lease (PLAN §7.6): /me/player with their grant, a recently-played harvest into their plays when the policy says so; meta user_tz_offset and user_tz from the cookies, only when they change",
-    cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
-    invoke: async () => (await route("@/app/api/sync/route", "POST")())(),
+    cells: userCells("requireRouteTabUser: no session → 401 with the signed-out marker before any read"),
+    invoke: async (p) => (await route("@/app/api/sync/route", "POST")())(request("/api/sync", { method: "POST", headers: fromPageOf(p) })),
   },
   {
     id: "POST /api/metrics",
@@ -429,12 +438,12 @@ export const ENTRIES: Entry[] = [
     id: "POST /api/playlists/[id]/tracks",
     file: "src/app/api/playlists/[id]/tracks/route.ts",
     kind: "route",
-    gate: "const user = await requireRouteUser();",
+    gate: "const user = await requireRouteTabUser(req);",
     does: "reads one playlist's snapshot from Spotify with Rem's grant; re-fetches and rewrites its cached tracks when changed, or when the client sends no snapshot or Spotify reports none",
-    cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
-    invoke: async () =>
+    cells: userCells("requireRouteTabUser: no session → 401 with the signed-out marker before any read"),
+    invoke: async (p) =>
       (await route("@/app/api/playlists/[id]/tracks/route", "POST")())(
-        request(`/api/playlists/${REM_PLAYLIST}/tracks`, { method: "POST", body: { snapshot: "old" } }),
+        request(`/api/playlists/${REM_PLAYLIST}/tracks`, { method: "POST", headers: fromPageOf(p), body: { snapshot: "old" } }),
         params({ id: REM_PLAYLIST }),
       ),
   },
@@ -442,10 +451,10 @@ export const ENTRIES: Entry[] = [
     id: "POST /api/playlists/sync",
     file: "src/app/api/playlists/sync/route.ts",
     kind: "route",
-    gate: "const user = await requireRouteUser();",
+    gate: "const user = await requireRouteTabUser(req);",
     does: "starts a full library scan with Rem's grant as a background task, unless a Spotify cooldown is live, the store synced within 2 h, or the budget is in freeze with a store synced before (each answered as skipped); rewrites playlists, playlist_tracks, saved_tracks",
-    cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
-    invoke: async () => (await route("@/app/api/playlists/sync/route", "POST")())(),
+    cells: userCells("requireRouteTabUser: no session → 401 with the signed-out marker before any read"),
+    invoke: async (p) => (await route("@/app/api/playlists/sync/route", "POST")())(request("/api/playlists/sync", { method: "POST", headers: fromPageOf(p) })),
   },
   {
     id: "GET /api/cron/sync",
@@ -776,7 +785,7 @@ export const ENTRIES: Entry[] = [
     id: "action logout",
     file: "src/app/(app)/actions.ts",
     kind: "action",
-    gate: "await logOutFrom(logOutGate(await auth()));",
+    gate: "const g = logOutGate(await auth());",
     does: "bumps the gated user's session_epoch and deletes their token row (account.ts, awaited), then this browser's cookie; /signed-out",
     cells: (() => {
       const refused: Cell = {
@@ -803,7 +812,7 @@ export const ENTRIES: Entry[] = [
     })(),
     refused: signedOutOnly,
     watch: remSessionState,
-    invoke: async () => action("logout"),
+    invoke: async (p) => action("logout", logoutForm(pageUidOf(p))),
   },
   {
     id: "action disconnectAction",
@@ -849,20 +858,20 @@ export const ENTRIES: Entry[] = [
       id: `action ${name}`,
       file: "src/app/(app)/actions.ts",
       kind: "action",
-      gate: "const user = await requireActionUser();",
+      gate: "const user = await requireTabUser(pageUid);",
       reaches: true,
       does,
-      cells: userCells("requireActionUser: no session → { ok: false } before any read"),
-      invoke: async () => action(name, ...(args as readonly unknown[])),
+      cells: userCells("requireTabUser: no session → { ok: false } before any read"),
+      invoke: async (p) => pageAction(p, name, ...(args as readonly unknown[])),
     }),
   ),
   {
     id: "action startCleanAction",
     file: "src/app/(app)/actions.ts",
     kind: "action",
-    gate: "const user = await requireActionUser();",
+    gate: "const user = await requireTabUser(pageUid);",
     does: "dedupes a playlist into a new one on Rem's account (and a backup); takes a clean:<id> lock; a background reconcile task",
-    cells: userCells("requireActionUser: no session → { ok: false } before any read"),
+    cells: userCells("requireTabUser: no session → { ok: false } before any read"),
     // Clean refuses until the library's first full scan has stamped library_synced_at (lane 71740
     // A7), and the seed leaves the library stale on purpose, so this entry stamps Rem's before the
     // snapshot: an allowed call then reaches Clean's work, as it does for the real Rem.
@@ -871,16 +880,16 @@ export const ENTRIES: Entry[] = [
       const { mintUid } = await import("@/lib/identity");
       await db.forUserAt(mintUid(OWNER_UID as string), "lazyboy").setLibrarySyncedAt();
     },
-    invoke: async () => action("startCleanAction", REM_PLAYLIST),
+    invoke: async (p) => pageAction(p, "startCleanAction", REM_PLAYLIST),
   },
   {
     id: "action trackMenuAction",
     file: "src/app/(app)/actions.ts",
     kind: "action",
-    gate: "const user = await requireActionUser();",
+    gate: "const user = await requireTabUser(pageUid);",
     does: "looks a track up by name and artist in Rem's library, with the playlists that hold it",
-    cells: userCells("requireActionUser: no session → { ok: false } before any read"),
-    invoke: async () => action("trackMenuAction", "REM-only-song-1", "REM-only-artist"),
+    cells: userCells("requireTabUser: no session → { ok: false } before any read"),
+    invoke: async (p) => pageAction(p, "trackMenuAction", "REM-only-song-1", "REM-only-artist"),
   },
 
   // Server actions: history-actions.ts
@@ -979,9 +988,9 @@ export const ENTRIES: Entry[] = [
       friendB: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
     }),
     refused: adminActionRefused,
-    invoke: async () => {
+    invoke: async (p) => {
       const mod = await import("@/app/(app)/admin/requests/actions");
-      return mod.decideRequestAction("aaaaaaaaaaaa", "decline");
+      return mod.decideRequestAction(pageUidOf(p), "aaaaaaaaaaaa", "decline");
     },
   },
   {
@@ -996,9 +1005,9 @@ export const ENTRIES: Entry[] = [
       friendB: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
     }),
     refused: adminActionRefused,
-    invoke: async () => {
+    invoke: async (p) => {
       const mod = await import("@/app/(app)/admin/requests/actions");
-      return mod.joinLinkAction("aaaaaaaaaaaa");
+      return mod.joinLinkAction(pageUidOf(p), "aaaaaaaaaaaa");
     },
   },
   {

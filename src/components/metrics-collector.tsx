@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { useUid } from "@/components/user-context";
 import { setPage, startMetrics } from "@/lib/metrics-client";
 
 // Mounts the client performance collector (src/lib/metrics-client.ts) once for the whole
@@ -10,9 +11,10 @@ import { setPage, startMetrics } from "@/lib/metrics-client";
 // which route is on screen; the measuring happens in the lib. Renders nothing.
 export function MetricsCollector() {
   const pathname = usePathname();
+  const uid = useUid();
   useEffect(() => {
     setPage(pathname);
-    startMetrics();
-  }, [pathname]);
+    startMetrics(uid);
+  }, [pathname, uid]);
   return null;
 }

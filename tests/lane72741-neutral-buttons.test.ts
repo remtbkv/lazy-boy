@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { decisionsFor } from "@/lib/admin-requests";
 
+vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("@/app/(app)/admin/requests/actions", () => ({ decideRequestAction: async () => {}, joinLinkAction: async () => {} }));
 

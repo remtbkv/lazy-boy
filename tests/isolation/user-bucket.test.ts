@@ -1,6 +1,7 @@
 // §6.6's per-user bound on /api/playlists/[id]/tracks (01b S13): ten a minute per user per
 // instance; one user at the limit costs another nothing; the next window opens again.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pageUserHeader } from "@/lib/user-storage";
 
 const state = vi.hoisted(() => ({ uid: "aaaaaaaaaaaa", calls: 0 }));
 vi.mock("@/lib/require-user", () => ({
@@ -22,7 +23,7 @@ vi.mock("@/lib/db", () => ({ storePlaylistTracks: async () => {} }));
 const { POST } = await import("@/app/api/playlists/[id]/tracks/route");
 const { allowUserCall, clearUserBuckets } = await import("@/lib/user-bucket");
 const call = () =>
-  POST(new Request("http://x/api/playlists/p1/tracks", { method: "POST", body: JSON.stringify({ snapshot: "s1" }) }), {
+  POST(new Request("http://x/api/playlists/p1/tracks", { method: "POST", headers: pageUserHeader(state.uid), body: JSON.stringify({ snapshot: "s1" }) }), {
     params: Promise.resolve({ id: "p1" }),
   });
 

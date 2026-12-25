@@ -68,6 +68,7 @@ type MetricEvent = { page: string; event: string; value?: number; meta?: string;
 let started = false;
 let buffer: MetricEvent[] = [];
 let sessionMemo = "";
+let user: string | undefined; // whom the page was rendered for; the route drops a batch when it is no longer them
 let page = ""; // the view being measured now
 let loadPage = ""; // the view the browser loaded, which owns the vitals
 let pv = ""; // id of the view being measured now
@@ -137,10 +138,10 @@ function flush(): void {
       // Halve the batch until its body fits the route's byte cap: 35 js-errors of 180
       // non-ASCII code units each made a 50-event body of 23 KB, refused whole (70661-1).
       let n = Math.min(MAX_BATCH, buffer.length);
-      let body = JSON.stringify({ session: sessionId(), events: buffer.slice(0, n) });
+      let body = JSON.stringify({ session: sessionId(), u: user, events: buffer.slice(0, n) });
       while (n > 1 && new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
         n = Math.ceil(n / 2);
-        body = JSON.stringify({ session: sessionId(), events: buffer.slice(0, n) });
+        body = JSON.stringify({ session: sessionId(), u: user, events: buffer.slice(0, n) });
       }
       buffer = buffer.slice(n);
       // One event alone over the cap (only an uncut page path or event name can get there)
@@ -280,7 +281,8 @@ export function setPage(path: string): void {
 
 /** Wire the observers once per tab. Idempotent — a second call (StrictMode's double mount)
  *  does nothing. */
-export function startMetrics(): void {
+export function startMetrics(uid?: string): void {
+  user = uid;
   if (started || typeof window === "undefined") return;
   started = true;
   try {

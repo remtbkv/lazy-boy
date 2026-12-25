@@ -79,13 +79,13 @@ describe("70252: one followed playlist's 403, three actions", () => {
       { id: "l70252x", uri: "spotify:track:l70252x", title: "x", artist: "Artist", album: "Album", albumImage: null, durationMs: 1 },
     ]);
     scriptedSpotify();
-    const merge = await a.mergeAction(["l70252mine", "l70252theirs"]);
+    const merge = await a.mergeAction(process.env.OWNER_UID as string, ["l70252mine", "l70252theirs"]);
     vi.unstubAllGlobals();
     scriptedSpotify();
-    const subtract = await a.subtractPreviewAction("l70252mine", [{ id: "l70252theirs", name: "Theirs" }]);
+    const subtract = await a.subtractPreviewAction(process.env.OWNER_UID as string, "l70252mine", [{ id: "l70252theirs", name: "Theirs" }]);
     vi.unstubAllGlobals();
     const calls = scriptedSpotify();
-    const resume = await a.resumePlaylistAction("l70252theirs");
+    const resume = await a.resumePlaylistAction(process.env.OWNER_UID as string, "l70252theirs");
     expect(merge.ok).toBe(false);
     expect(subtract).toEqual(merge);
     expect(resume).toEqual(merge);
@@ -103,7 +103,7 @@ describe("70252: one followed playlist's 403, three actions", () => {
       calls.push(`${init?.method ?? "GET"} ${url.pathname.replace("/v1", "")}`);
       return Response.json({ error: { status: 400, message: "Bad request" } }, { status: 400 });
     });
-    const out = (await (await import("@/app/(app)/actions")).resumePlaylistAction("l70252bad")) as {
+    const out = (await (await import("@/app/(app)/actions")).resumePlaylistAction(process.env.OWNER_UID as string, "l70252bad")) as {
       ok: boolean;
       error?: string;
     };

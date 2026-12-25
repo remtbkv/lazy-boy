@@ -97,7 +97,7 @@ async function run(refuse: Refuse) {
   const queue = Array.from({ length: 5 }, (_, i) => uri(`q${i}`));
   const p = scriptedPlayer(uri("cur"), queue, refuse);
   const { saveQueueAction } = await import("@/app/(app)/actions");
-  const pending = saveQueueAction();
+  const pending = saveQueueAction(process.env.OWNER_UID as string);
   pending.catch(() => {});
   await vi.runAllTimersAsync();
   const out = await pending;

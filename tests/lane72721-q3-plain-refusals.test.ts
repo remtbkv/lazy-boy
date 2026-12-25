@@ -104,7 +104,7 @@ describe("call 3: Spotify refusals in plain words", () => {
   it("Subtract: a 500 on a live read is the vague sentence, and the server logs status and body", async () => {
     scriptedSpotify({ [`GET /playlists/${PL_ID}/items`]: [500, spotifyBody(500, "Server error q3marker")] });
     const { subtractPreviewAction } = await import("@/app/(app)/actions");
-    const out = await settle(subtractPreviewAction("q3base", [{ id: PL_ID, name: "X" }]));
+    const out = await settle(subtractPreviewAction(process.env.OWNER_UID as string, "q3base", [{ id: PL_ID, name: "X" }]));
     expect(out).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
     const row = (await serverErrors()).find((r) => r.meta.includes("q3marker"));
     expect(row?.page).toBe("action:subtractPreview");
@@ -117,7 +117,7 @@ describe("call 3: Spotify refusals in plain words", () => {
     await ownerStore().storePlaylistTracks(PL_ID, [], "snap-q3");
     scriptedSpotify({ [`GET /playlists/${PL_ID}/items`]: [404, spotifyBody(404, "Resource not found")] });
     const { subtractPreviewAction } = await import("@/app/(app)/actions");
-    const out = await settle(subtractPreviewAction("q3base", [{ id: PL_ID, name: "X" }]));
+    const out = await settle(subtractPreviewAction(process.env.OWNER_UID as string, "q3base", [{ id: PL_ID, name: "X" }]));
     expect(out).toEqual({ ok: false, error: PLAYLIST_GONE });
   });
 
@@ -126,7 +126,7 @@ describe("call 3: Spotify refusals in plain words", () => {
     await ownerStore().storePlaylistTracks("q3gone", [], "snap-q3gone");
     scriptedSpotify({ "GET /playlists/q3gone": [404, spotifyBody(404, "Resource not found")] });
     const { mergeAction } = await import("@/app/(app)/actions");
-    const out = await settle(mergeAction(["q3gone", "q3base"]));
+    const out = await settle(mergeAction(process.env.OWNER_UID as string, ["q3gone", "q3base"]));
     expect(out).toEqual({ ok: false, error: PLAYLIST_GONE });
   });
 
@@ -135,14 +135,14 @@ describe("call 3: Spotify refusals in plain words", () => {
     await ownerStore().storePlaylistTracks("q3resgone", [], "snap-q3resgone");
     scriptedSpotify({ "GET /playlists/q3resgone/items": [404, spotifyBody(404, "Resource not found")] });
     const { resumePlaylistAction } = await import("@/app/(app)/actions");
-    const out = await settle(resumePlaylistAction("q3resgone"));
+    const out = await settle(resumePlaylistAction(process.env.OWNER_UID as string, "q3resgone"));
     expect(out).toEqual({ ok: false, error: PLAYLIST_GONE });
   });
 
   it("a player refusal's reason picks the sentence and is never shown", async () => {
     scriptedSpotify({ "PUT /me/player/play": [403, spotifyBody(403, "Restriction violated", "UNKNOWN")] });
     const { playTrackAction } = await import("@/app/(app)/actions");
-    const out = await settle(playTrackAction("spotify:track:q3t"));
+    const out = await settle(playTrackAction(process.env.OWNER_UID as string, "spotify:track:q3t"));
     expect(out.ok).toBe(false);
     const error = (out as { error: string }).error;
     expect(error).not.toMatch(/Restriction violated|UNKNOWN/);
@@ -153,7 +153,7 @@ describe("call 3: Spotify refusals in plain words", () => {
   it("Subtract: a 429 says only to try again shortly", async () => {
     scriptedSpotify({ [`GET /playlists/${PL_ID}/items`]: [429, spotifyBody(429, "API rate limit exceeded")] });
     const { subtractPreviewAction } = await import("@/app/(app)/actions");
-    const out = await settle(subtractPreviewAction("q3base", [{ id: PL_ID, name: "X" }]));
+    const out = await settle(subtractPreviewAction(process.env.OWNER_UID as string, "q3base", [{ id: PL_ID, name: "X" }]));
     expect(out).toEqual({ ok: false, error: TRY_AGAIN_SHORTLY });
     expectPlain(TRY_AGAIN_SHORTLY);
     expect(TRY_AGAIN_SHORTLY).not.toMatch(/spotify/i);

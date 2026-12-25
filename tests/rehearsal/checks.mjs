@@ -148,6 +148,7 @@ async function check1(H, ev) {
 function cloneJar(j) {
   const c = new Jar();
   for (const [k, v] of j.c) c.set(k, v);
+  c.uid = j.uid;
   return c;
 }
 

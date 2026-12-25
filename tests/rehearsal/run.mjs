@@ -122,6 +122,7 @@ H.join = async (tag, { connect = true } = {}) => {
 /** A jar holding `profile`'s session cookie, for scripted requests as that person. */
 H.jarOf = async (profile) => {
   const j = new Jar();
+  j.uid = H.uidOf(profile.who);
   j.set("authjs.session-token", await sessionCookie(profile));
   return j;
 };

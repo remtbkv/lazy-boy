@@ -72,11 +72,15 @@ first read; a layout is not a gate, because Next renders it in parallel with its
 (`docs/multi-user/AUTHZ.md`, every entry point against every principal) fail on a new entry
 point nobody accounted for.
 
+A server action or route that changes something calls `requireTabUser(pageUid)` or
+`requireRouteTabUser(req)` instead (`src/lib/tab-user.ts`): the same gate, plus a refusal when
+the page was rendered for someone else (SECURITY.md).
+
 ## Getting an authed Spotify client
 
 ```ts
 // in a Server Component / action / route handler, after the gate
-const { uid } = await requirePageUser()       // or requireActionUser / requireRouteUser
+const { uid } = await requirePageUser()       // or requireTabUser / requireRouteUser
 const sp = await getSpotify(uid)              // src/lib/session — redirects when the token row is gone
 const playlists = await sp.myPlaylists()
 

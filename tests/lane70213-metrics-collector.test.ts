@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   lastDeps: undefined as unknown[] | undefined,
 }));
 
+vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 vi.mock("react", async (orig) => {
   const real = await orig<typeof import("react")>();
   return {

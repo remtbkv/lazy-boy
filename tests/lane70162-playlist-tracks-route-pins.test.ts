@@ -5,6 +5,7 @@
 // mutants M64 (the match without its two presence guards: no snapshot on either side reads as
 // unchanged) and M65 (the 429 answered 500). Spotify and the store are stubbed.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pageUserHeader } from "@/lib/user-storage";
 
 const state = vi.hoisted(() => ({
   spotifySnapshot: undefined as string | undefined,
@@ -48,7 +49,7 @@ vi.mock("@/lib/db", () => ({
 
 const { POST } = await import("@/app/api/playlists/[id]/tracks/route");
 const call = (body: unknown) =>
-  POST(new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", body: JSON.stringify(body) }), {
+  POST(new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", headers: pageUserHeader("aaaaaaaaaaaa"), body: JSON.stringify(body) }), {
     params: Promise.resolve({ id: "p1" }),
   });
 

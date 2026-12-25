@@ -2,11 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { redirect, unstable_rethrow } from "next/navigation";
+import { unstable_rethrow } from "next/navigation";
 import { disconnect, disconnectError, DISCONNECT_WORD, logOutFrom } from "@/lib/account";
 import { auth, signIn, signOut, getValidAccessTokenFor, readSpotifyAccessToken } from "@/lib/auth";
 import type { Uid } from "@/lib/identity";
-import { requireActionUser } from "@/lib/require-user";
+import { requireTabUser, STALE_TAB, type StaleTab } from "@/lib/tab-user";
 import { getSpotify } from "@/lib/session";
 import { LEASE_WINDOW_MS } from "@/lib/deletion";
 import { deleteAccount } from "@/lib/deletion-runtime";
@@ -26,7 +26,7 @@ import { allowUserCall, LIBRARY_WRITE_LIMIT, PLAYER_LIMIT, SAVE_QUEUE_LIMIT } fr
 
 export type ActionResult<T = object> =
   | ({ ok: true } & T)
-  | { ok: false; error: string };
+  | { ok: false; error: string; stale?: true };
 
 function fail(e: unknown, source = "action"): { ok: false; error: string } {
   // getSpotify(uid, "action:…") redirects to /login on a dead token row by THROWING Next's control-flow
@@ -98,13 +98,19 @@ export async function login() {
   await signIn("spotify", { redirectTo: "/home" });
 }
 
+// Every action below that changes something takes `pageUid` first: the uid its page was rendered for
+// (lib/tab-user.ts). Log out's and Disconnect's forms post it.
+
 // Log out (RULINGS Oct 15 1:33 PM): every browser signed out and the listening history no longer
 // recorded (account.ts), awaited, so capture has stopped by the time the page after it says so.
 // A session whose identity check could not run is refused with an error and stays signed in, since
 // nothing could be ended and the page after it says otherwise (account.ts logOutFrom). A session
 // whose Spotify grant is gone logs out like a live one (logOutGate, lane 71786 F2).
-export async function logout() {
-  await logOutFrom(logOutGate(await auth()));
+export async function logout(formData: FormData): Promise<StaleTab | void> {
+  const g = logOutGate(await auth());
+  // A tab opened as A must not end B's sessions and recording.
+  if (g.kind === "allowed" && formData.get("uid") !== g.gate.uid) return STALE_TAB;
+  await logOutFrom(g);
   await signOut({ redirectTo: "/signed-out" });
 }
 
@@ -113,12 +119,13 @@ export async function logout() {
 // 50-s lease window, so it is retried once that has passed, and by the daily chores until it
 // finishes. A job that could not start (its checks could not run) or refused leaves the person
 // signed in with an error (account.ts disconnectError).
-export async function disconnectAction(formData: FormData): Promise<{ ok: false; error: string } | void> {
+export async function disconnectAction(formData: FormData): Promise<{ ok: false; error: string; stale?: true } | void> {
   const g = gateFromSession(await auth());
   if (g.kind !== "allowed") return { ok: false, error: "Sign in again first." };
   // The form posts the uid its page was rendered for: a tab opened as A, in a browser since signed
-  // in as B, deletes nothing and reloads the page for B (lane 72756 F1).
-  if (String(formData.get("uid") ?? "") !== g.gate.uid) redirect("/disconnect");
+  // in as B, deletes nothing and reloads the page for B (lane 72756 F1). Not a redirect: that is a
+  // soft navigation, which keeps the (app) layout and so A's uid, and every later try bounced too.
+  if (formData.get("uid") !== g.gate.uid) return STALE_TAB;
   const r = await disconnect(g.gate, String(formData.get("confirm") ?? ""));
   if (!r.ok) {
     return { ok: false, error: r.reason === "admin" ? "Rem's account is never deleted." : `Type ${DISCONNECT_WORD} to confirm.` };
@@ -185,12 +192,13 @@ const libraryAllowed = (uid: Uid) =>
 const MAX_PICKED = 50;
 
 export async function mergeAction(
+  pageUid: string,
   sourceIds: string[],
 ): Promise<ActionResult<{ name: string; count: number; id: string; leftOut: number }>> {
   try {
     if (sourceIds.length < 2) throw new ShownError("Pick at least two playlists.");
     if (sourceIds.length > MAX_PICKED) throw new ShownError(`Pick at most ${MAX_PICKED} playlists.`);
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:merge");
@@ -213,6 +221,7 @@ export async function mergeAction(
  *  the cleaned playlist — runs in the background; `taskId` lets the UI report any fixups.
  *  `backup` omitted → the user's saved global preference. */
 export async function startCleanAction(
+  pageUid: string,
   playlistId: string,
   backup?: boolean,
 ): Promise<
@@ -228,7 +237,7 @@ export async function startCleanAction(
   }>
 > {
   try {
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     await requireSpotifyToken(user.uid);
     const store = forUser(user.uid);
@@ -301,7 +310,7 @@ async function saveQueueAllowed(uid: Uid): Promise<boolean> {
   return allowUserCall("save-queue", uid, now, SAVE_QUEUE_LIMIT.limit, SAVE_QUEUE_LIMIT.windowMs);
 }
 
-export async function saveQueueAction(): Promise<
+export async function saveQueueAction(pageUid: string): Promise<
   ActionResult<{ name: string; count: number; partial?: true }>
 > {
   // The walk, the restore and the write share one deadline from here (service.ts
@@ -309,7 +318,7 @@ export async function saveQueueAction(): Promise<
   // the gate's included (lane 72736, review 72735).
   const deadline = Date.now() + SAVE_QUEUE_DEADLINE_MS;
   try {
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     if (!(await saveQueueAllowed(user.uid))) return SAVE_QUEUE_BUSY;
     // getSpotify is the gate (a dead session redirects to /login). The walk mutes the device
@@ -388,13 +397,14 @@ async function playlistTracksCached(
  *  (overlap, tagged with which playlist claims it). Reads the synced index, so it's
  *  instant — and as fresh as the last library sync, like Clean's phase 1. */
 export async function subtractPreviewAction(
+  pageUid: string,
   baseId: string,
   others: { id: string; name: string }[],
 ): Promise<ActionResult<{ kept: SubtractTrack[]; overlap: SubtractTrack[] }>> {
   try {
     if (others.length === 0) throw new ShownError("Pick at least one playlist to subtract.");
     if (others.length > MAX_PICKED) throw new ShownError(`Pick at most ${MAX_PICKED} playlists to subtract.`);
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:subtractPreview");
@@ -434,12 +444,13 @@ export async function subtractPreviewAction(
 }
 
 export async function saveCompareDiffAction(
+  pageUid: string,
   name: string,
   uris: string[],
 ): Promise<ActionResult<{ count: number }>> {
   try {
     if (uris.length === 0) throw new ShownError("Nothing to save.");
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:saveCompareDiff");
@@ -463,9 +474,9 @@ export async function saveCompareDiffAction(
 const PLAYER_BUSY = { ok: false, error: "Too many player commands in a minute. Wait a moment and try again." } as const;
 const playerAllowed = (uid: Uid) => allowUserCall("player", uid, Date.now(), PLAYER_LIMIT.limit, PLAYER_LIMIT.windowMs);
 
-export async function addToQueueAction(uri: string): Promise<ActionResult> {
+export async function addToQueueAction(pageUid: string, uri: string): Promise<ActionResult> {
   try {
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     if (!playerAllowed(user.uid)) return PLAYER_BUSY;
     const sp = await getSpotify(user.uid, "action:addToQueue");
@@ -481,9 +492,9 @@ export async function addToQueueAction(uri: string): Promise<ActionResult> {
 }
 
 /** Play one track now, no context (e.g. from a search row). */
-export async function playTrackAction(uri: string): Promise<ActionResult> {
+export async function playTrackAction(pageUid: string, uri: string): Promise<ActionResult> {
   try {
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     if (!playerAllowed(user.uid)) return PLAYER_BUSY;
     const sp = await getSpotify(user.uid, "action:playTrack");
@@ -501,11 +512,12 @@ export async function playTrackAction(uri: string): Promise<ActionResult> {
 /** Start a playlist playing AT a given track — the "play it where it lives" option on
  *  the search-row menu, so what follows is the playlist, not silence. */
 export async function playFromPlaylistAction(
+  pageUid: string,
   playlistId: string,
   trackUri: string,
 ): Promise<ActionResult> {
   try {
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     if (!playerAllowed(user.uid)) return PLAYER_BUSY;
     const sp = await getSpotify(user.uid, "action:playFromPlaylist");
@@ -523,6 +535,7 @@ export async function playFromPlaylistAction(
 /** Resolve a search row (identity only — the payloads carry no uri) into the full track
  *  + the playlists it lives in, for the right-click menu. Indexed lookups, ~10 rows. */
 export async function trackMenuAction(
+  pageUid: string,
   name: string,
   artist: string,
 ): Promise<
@@ -531,7 +544,7 @@ export async function trackMenuAction(
     playlists: { id: string; name: string; uri: string }[];
   }>
 > {
-  const user = await requireActionUser();
+  const user = await requireTabUser(pageUid);
   if ("ok" in user) return user;
   try {
     const { track, playlists } = await forUser(user.uid).findTrackWithPlaylists(name, artist);
@@ -555,9 +568,9 @@ export async function trackMenuAction(
   }
 }
 
-export async function saveToLikedAction(trackId: string): Promise<ActionResult> {
+export async function saveToLikedAction(pageUid: string, trackId: string): Promise<ActionResult> {
   try {
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:saveToLiked");
@@ -576,6 +589,7 @@ export async function saveToLikedAction(trackId: string): Promise<ActionResult> 
 }
 
 export async function removeFromPlaylistAction(
+  pageUid: string,
   playlistId: string,
   uri: string,
   position: number,
@@ -583,7 +597,7 @@ export async function removeFromPlaylistAction(
   seenCopies?: number,
 ): Promise<ActionResult> {
   try {
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
     const sp = await getSpotify(user.uid, "action:removeFromPlaylist");
@@ -692,11 +706,12 @@ function playbackError(e: SpotifyError): string {
 // Transport controls used by the now-playing card. All share the same player-error
 // handling, since that's the one expected failure on a personal player.
 async function playerControl(
+  pageUid: string,
   source: string,
   fn: (sp: Awaited<ReturnType<typeof getSpotify>>) => Promise<void>,
 ): Promise<ActionResult> {
   try {
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     if (!playerAllowed(user.uid)) return PLAYER_BUSY;
     const sp = await getSpotify(user.uid, source);
@@ -711,8 +726,8 @@ async function playerControl(
   }
 }
 
-export async function playerSetPlayingAction(play: boolean): Promise<ActionResult> {
-  return playerControl("action:playerSetPlaying", (sp) =>
+export async function playerSetPlayingAction(pageUid: string, play: boolean): Promise<ActionResult> {
+  return playerControl(pageUid, "action:playerSetPlaying", (sp) =>
     play ? sp.resumePlayback() : sp.pausePlayback(),
   );
 }
@@ -720,10 +735,11 @@ export async function playerSetPlayingAction(play: boolean): Promise<ActionResul
 // Double-click a track in a playlist → play it within that playlist's context (so the
 // queue continues through the rest of the playlist, like Spotify).
 export async function playPlaylistTrackAction(
+  pageUid: string,
   playlistId: string,
   trackUri: string,
 ): Promise<ActionResult> {
-  return playerControl("action:playPlaylistTrack", (sp) =>
+  return playerControl(pageUid, "action:playPlaylistTrack", (sp) =>
     sp.playContext(`spotify:playlist:${playlistId}`, trackUri),
   );
 }
@@ -743,6 +759,7 @@ export async function playPlaylistTrackAction(
 //     skip you past songs you haven't heard, unless every run in the session is a single song (the newest wins).
 // No history for that playlist → start from the top. Needs an active device + Premium.
 export async function resumePlaylistAction(
+  pageUid: string,
   playlistId: string,
 ): Promise<ActionResult<{ track: string; fromTop: boolean; started: { id: string; title: string; artist: string; durationMs: number } }>> {
   try {
@@ -751,7 +768,7 @@ export async function resumePlaylistAction(
     // the gate, or a dead session still pays (and exposes) the reads before the redirect
     // throws (the rule the pages document; audit 2026-08-19 wave 2, C5). The reads are
     // instant either way; only cold (never-cached) playlists fall back to a live fetch.
-    const user = await requireActionUser();
+    const user = await requireTabUser(pageUid);
     if ("ok" in user) return user;
     if (!playerAllowed(user.uid)) return PLAYER_BUSY;
     const sp = await getSpotify(user.uid, "action:resumePlaylist");

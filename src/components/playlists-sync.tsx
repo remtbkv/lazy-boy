@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import type { Task } from "@/lib/tasks/registry";
-import { clearIfSignedOut } from "@/lib/user-storage";
+import { clearIfSignedOut, pageUserHeader } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
 import { holdLibraryKick, libraryKickHolds } from "@/lib/budget/sync-interval";
 
@@ -111,7 +111,7 @@ export function PlaylistsSync({
     if (!coldStart && libraryKickHolds()) return;
     inFlight = true;
     lastAttempt = Date.now();
-    fetch("/api/playlists/sync", { method: "POST" })
+    fetch("/api/playlists/sync", { method: "POST", headers: pageUserHeader(uid) })
       .then(async (res) => {
         clearIfSignedOut(res, uid);
         if (!res.ok) return;

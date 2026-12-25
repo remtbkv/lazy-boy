@@ -47,7 +47,7 @@ describe("a free account's 403", () => {
       });
       const a = await actions();
       for (const [name, args] of PLAYER) {
-        const r = await a[name](...args);
+        const r = await a[name](process.env.OWNER_UID as string, ...args);
         expect(r.ok, name).toBe(false);
         expect(r.error, name).toMatch(/Spotify Premium/);
       }
@@ -60,10 +60,10 @@ describe("the player window", () => {
     const a = await actions();
     for (let i = 0; i < 30; i++) {
       const [name, args] = PLAYER[i % PLAYER.length];
-      expect((await a[name](...args)).ok, `${name} (call ${i + 1})`).toBe(true);
+      expect((await a[name](process.env.OWNER_UID as string, ...args)).ok, `${name} (call ${i + 1})`).toBe(true);
     }
     spotifyCalls.length = 0;
-    const r = await a.addToQueueAction("spotify:track:rem-t1");
+    const r = await a.addToQueueAction(process.env.OWNER_UID as string, "spotify:track:rem-t1");
     expect(r).toEqual({ ok: false, error: expect.stringMatching(/Too many player commands/) });
     expect(spotifyCalls.filter((c) => c.url.startsWith("https://api.spotify.com/"))).toEqual([]);
   });

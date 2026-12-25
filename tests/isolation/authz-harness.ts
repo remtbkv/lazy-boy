@@ -88,6 +88,10 @@ const CLAIMS: Record<"rem" | "friendA" | "friendB" | "revoked", Record<string, u
   revoked: { name: "Revoked R", email: "r@example.test", sub: "sub-r", uid: "rrrrrrrrrrrr" },
 };
 
+/** The uid of the page `p` calls from: a friend's own, Rem's for everyone else (the strongest guess). */
+export const pageUidOf = (p: Principal): string =>
+  p === "friendA" || p === "friendB" || p === "revoked" ? (CLAIMS[p].uid as string) : OWNER_UID;
+
 const COOKIE = "authjs.session-token"; // http in tests; production's is __Secure-authjs.session-token
 
 export async function sessionCookie(

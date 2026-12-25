@@ -8,6 +8,7 @@
 // new one, through the real Auth.js and the routes, then runs the cron; and checks the admin's one-time
 // plaintext copy (token-move.ts) does not bring his token back either.
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { logoutForm, pagePost } from "../page-user";
 
 vi.mock("next/headers", async () => (await import("./authz-context")).nextHeadersMock());
 vi.mock("next/server", async (orig) => (await import("./authz-context")).nextServerMock(await orig()));
@@ -24,7 +25,7 @@ async function logOutRem(): Promise<void> {
   await seedRem();
   await become("rem");
   expect(JSON.parse((await tokenRow())!).app, "Rem's token row before Log out").not.toBeNull();
-  const out = await run(async () => (await import("@/app/(app)/actions")).logout());
+  const out = await run(async () => (await import("@/app/(app)/actions")).logout(logoutForm()));
   expect(out).toMatchObject({ kind: "redirect" });
   await flushAfter();
   expect(await tokenRow(), "a token row left after Log out").toBeNull();
@@ -38,7 +39,7 @@ async function replay(cookie: string): Promise<void> {
   for (const call of [
     () => authGet(new NextRequest(request("/api/auth/session"))),
     () => libraryGet(request("/api/search/library")),
-    () => syncPost(),
+    () => syncPost(pagePost()),
   ]) {
     await become("anon");
     ctx.cookies.set(COOKIE, cookie);

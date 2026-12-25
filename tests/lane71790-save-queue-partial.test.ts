@@ -134,8 +134,8 @@ describe("71785-1: Save queue says when the walk was cut short", () => {
     (await import("./owner-store")).ownerStore(); // names the owner's database for forUser
     fakeSave.result = { id: "l71790sq1", name: "Saved queue — x", count: 2, partial: true };
     const { saveQueueAction } = await import("@/app/(app)/actions");
-    expect(await saveQueueAction()).toEqual({ ok: true, name: "Saved queue — x", count: 2, partial: true });
+    expect(await saveQueueAction(process.env.OWNER_UID as string)).toEqual({ ok: true, name: "Saved queue — x", count: 2, partial: true });
     fakeSave.result = { id: "l71790sq2", name: "Saved queue — y", count: 5 };
-    expect(await saveQueueAction()).toEqual({ ok: true, name: "Saved queue — y", count: 5 });
+    expect(await saveQueueAction(process.env.OWNER_UID as string)).toEqual({ ok: true, name: "Saved queue — y", count: 5 });
   });
 });

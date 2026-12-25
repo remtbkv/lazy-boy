@@ -12,6 +12,7 @@
 // SIGNUPS=invite, A's token stale and its refresh answered invalid_grant, so A's session is the
 // dead-grant one. After the fix Log out runs for A's own row as it does for a live session.
 import { createClient } from "@libsql/client";
+import { logoutForm } from "../page-user";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", async () => (await import("./authz-context")).nextHeadersMock());
@@ -76,7 +77,7 @@ describe("Log out with a dead grant (lane 71786 F2)", () => {
 
   it("ends A's sessions and drops A's token row, as /signed-out then says", async () => {
     const before = await rowOf(A);
-    const out = await run(async () => (await import("@/app/(app)/actions")).logout());
+    const out = await run(async () => (await import("@/app/(app)/actions")).logout(logoutForm(A)));
     const after = await rowOf(A);
     console.log(`[F2] logout with a dead grant: ${JSON.stringify(out)} before ${JSON.stringify(before)} after ${JSON.stringify(after)}`);
     expect(out).toMatchObject({ kind: "redirect" });

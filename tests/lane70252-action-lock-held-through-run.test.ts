@@ -57,10 +57,10 @@ describe("70252: the compare-save lock is held for the whole run", () => {
   it("a second save 200 ms into a running save of the same comparison is refused as busy", async () => {
     const s = scriptedSpotify();
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
-    const first = saveCompareDiffAction("l70252 A minus B", ["spotify:track:k1"]);
+    const first = saveCompareDiffAction(process.env.OWNER_UID as string, "l70252 A minus B", ["spotify:track:k1"]);
     first.catch(() => {});
     await new Promise((r) => setTimeout(r, 200));
-    const second = await saveCompareDiffAction("l70252 A minus B", ["spotify:track:k1"]);
+    const second = await saveCompareDiffAction(process.env.OWNER_UID as string, "l70252 A minus B", ["spotify:track:k1"]);
     s.open();
     expect(await first).toEqual({ ok: true, count: 1 });
     expect(second).toEqual({ ok: false, error: "A save of this comparison is already running." });
@@ -73,10 +73,10 @@ describe("70252: the compare-save lock is held for the whole run", () => {
   it("a save of the same comparison after the first has answered runs", async () => {
     const s = scriptedSpotify();
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
-    const first = saveCompareDiffAction("l70252 C minus D", ["spotify:track:k2"]);
+    const first = saveCompareDiffAction(process.env.OWNER_UID as string, "l70252 C minus D", ["spotify:track:k2"]);
     s.open();
     expect(await first).toEqual({ ok: true, count: 1 });
-    expect(await saveCompareDiffAction("l70252 C minus D", ["spotify:track:k2"])).toEqual({ ok: true, count: 1 });
+    expect(await saveCompareDiffAction(process.env.OWNER_UID as string, "l70252 C minus D", ["spotify:track:k2"])).toEqual({ ok: true, count: 1 });
     expect(s.created).toBe(2);
   });
 });

@@ -63,8 +63,8 @@ beforeEach(() => {
 
 describe("playerControl api_log source", () => {
   it("labels each transport command with its own source", async () => {
-    await actions.playerSetPlayingAction(true);
-    await actions.playPlaylistTrackAction("p1", "spotify:track:t1");
+    await actions.playerSetPlayingAction(process.env.OWNER_UID as string, true);
+    await actions.playPlaylistTrackAction(process.env.OWNER_UID as string, "p1", "spotify:track:t1");
     expect(state.sources).toEqual([
       "action:playerSetPlaying",
       "action:playPlaylistTrack",
@@ -77,7 +77,7 @@ describe("removeFromPlaylistAction", () => {
     state.removeCache = async () => {
       throw new Error("store down");
     };
-    const r = await actions.removeFromPlaylistAction("p1", "spotify:track:t1", 0);
+    const r = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "p1", "spotify:track:t1", 0);
     expect(r).toEqual({ ok: true });
   });
 });

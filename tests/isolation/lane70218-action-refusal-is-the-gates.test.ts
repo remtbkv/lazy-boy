@@ -59,7 +59,7 @@ const ACTIONS: [string, unknown[]][] = [
 async function run(name: string, args: unknown[]): Promise<unknown> {
   const mod = (await import("@/app/(app)/actions")) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
   fetches.length = 0;
-  return mod[name](...args);
+  return mod[name]("ownerownerow", ...args);
 }
 
 describe("a refused caller gets the gate's refusal from every action", () => {

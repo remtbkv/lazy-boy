@@ -102,7 +102,7 @@ describe("70159-9: Remove from playlist with a click the cache does not hold", (
   it("a song held twice, clicked at a row that holds another song, is refused before any write", async () => {
     await db.storePlaylistTracks("l70247p1", [A, B, A], "s0");
     const { pl, calls } = scriptSpotify([A.uri, B.uri, A.uri], "s0");
-    const out = await actions.removeFromPlaylistAction("l70247p1", A.uri, 1);
+    const out = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l70247p1", A.uri, 1);
     expect(out).toEqual({ ok: false, error: CHANGED });
     expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
     expect(pl.items).toEqual([A.uri, B.uri, A.uri]);
@@ -111,7 +111,7 @@ describe("70159-9: Remove from playlist with a click the cache does not hold", (
   it("a single copy clicked at a stale position leaves the cache without the song Spotify removed", async () => {
     await db.storePlaylistTracks("l70247p2", [A, B], "s0");
     const { pl } = scriptSpotify([A.uri, B.uri], "s0");
-    const out = await actions.removeFromPlaylistAction("l70247p2", B.uri, 0);
+    const out = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l70247p2", B.uri, 0);
     expect(out).toEqual({ ok: true });
     expect(pl.items).toEqual([A.uri]);
     expect(await cachedUris("l70247p2")).toEqual([A.uri]);
@@ -124,7 +124,7 @@ describe("70159-9 control: clicks at the row the cache holds", () => {
   it("the later copy of a song held twice is removed and the other stays in place", async () => {
     await db.storePlaylistTracks("l70247p3", [A, B, A], "s0");
     const { pl } = scriptSpotify([A.uri, B.uri, A.uri], "s0");
-    const out = await actions.removeFromPlaylistAction("l70247p3", A.uri, 2);
+    const out = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l70247p3", A.uri, 2);
     expect(out).toEqual({ ok: true });
     expect(pl.items).toEqual([A.uri, B.uri]);
     expect(await cachedUris("l70247p3")).toEqual([A.uri, B.uri]);
@@ -133,7 +133,7 @@ describe("70159-9 control: clicks at the row the cache holds", () => {
   it("a single copy at its own row is removed from Spotify and the cache", async () => {
     await db.storePlaylistTracks("l70247p4", [A, B], "s0");
     const { pl } = scriptSpotify([A.uri, B.uri], "s0");
-    const out = await actions.removeFromPlaylistAction("l70247p4", B.uri, 1);
+    const out = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l70247p4", B.uri, 1);
     expect(out).toEqual({ ok: true });
     expect(pl.items).toEqual([A.uri]);
     expect(await cachedUris("l70247p4")).toEqual([A.uri]);

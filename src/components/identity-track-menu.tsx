@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { toast } from "@/lib/toast";
 import { trackMenuAction } from "@/app/(app)/actions";
 import { armMenuClosers, TrackContextMenu } from "@/components/track-context-menu";
+import { useUid } from "@/components/user-context";
+import { leaveForAnotherUser } from "@/lib/user-storage";
 import type { Track } from "@/lib/spotify";
 
 // The right-click menu for rows that know a song only by IDENTITY (name + artist) — the
@@ -31,6 +33,7 @@ export function IdentityTrackMenu({
   y: number;
   onClose: () => void;
 }) {
+  const uid = useUid();
   const [res, setRes] = useState<{
     track: Track;
     playlists: { id: string; name: string; uri: string }[];
@@ -46,8 +49,9 @@ export function IdentityTrackMenu({
       disarm();
       onClose();
     });
-    trackMenuAction(name, artist)
+    trackMenuAction(uid, name, artist)
       .then((r) => {
+        if (!r.ok && r.stale) return leaveForAnotherUser(uid);
         if (dead) return;
         disarm();
         if (r.ok) setRes({ track: r.track, playlists: r.playlists });

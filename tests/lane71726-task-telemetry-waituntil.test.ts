@@ -9,6 +9,7 @@
 // holds. A row the task writes after the reply is an after(fn) added once the callback queue
 // drained: it runs, but no waitUntil promise waits for it. Its last rows were lost.
 import { beforeEach, expect, it, vi } from "vitest";
+import { pagePost } from "./page-user";
 import { afterResponse } from "@/lib/after-response";
 import { runTask } from "@/lib/tasks/registry";
 import { slowTelemetry, vercelRequest, type VercelRequest } from "./lane71726-vercel-after";
@@ -84,7 +85,7 @@ it("the registry runs a task's work and its row lands when nothing has to outliv
 
 it("/api/playlists/sync: the library scan's last api_log row lands before the function freezes", async () => {
   const { POST } = await import("@/app/api/playlists/sync/route");
-  const res = await box.req.run(() => POST());
+  const res = await box.req.run(() => POST(pagePost("/api/playlists/sync", UID)));
   expect(await res.json()).toMatchObject({ ok: true, taskId: expect.any(String) });
   expect(tel.rows).toEqual([]); // the reply went out first
 
@@ -95,7 +96,7 @@ it("/api/playlists/sync: the library scan's last api_log row lands before the fu
 
 it("startCleanAction: the reconcile's last api_log row lands before the function freezes", async () => {
   const { startCleanAction } = await import("@/app/(app)/actions");
-  const out = await box.req.run(() => startCleanAction("pl-old", false));
+  const out = await box.req.run(() => startCleanAction(UID, "pl-old", false));
   expect(out).toMatchObject({ ok: true, removed: 1, taskId: expect.any(String) });
   expect(tel.rows).toEqual([]); // the reply went out first
 

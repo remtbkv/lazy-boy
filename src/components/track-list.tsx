@@ -9,9 +9,10 @@ import { HoverTip } from "@/components/hover-tip";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { SortMenu } from "@/components/sort-menu";
 import { TrackContextMenu } from "@/components/track-context-menu";
+import { useUid } from "@/components/user-context";
 import { Badge } from "@/components/ui/badge";
 import { formatDuration } from "@/lib/format";
-import { settleAction } from "@/lib/home-recovery";
+import { tabAction } from "@/lib/tab-action";
 import { playThenShow } from "@/lib/np-change";
 import type { Track } from "@/lib/spotify";
 
@@ -48,6 +49,7 @@ export function TrackList({
   canRemove?: boolean;
 }) {
   const { playing, toggle, playOptimistic } = useNowPlaying();
+  const uid = useUid();
   const currentId = playing?.track.id;
   const isPlayingNow = playing?.isPlaying ?? false;
   const dupes = useMemo(() => new Set(duplicatePositions), [duplicatePositions]);
@@ -133,9 +135,9 @@ export function TrackList({
         window.getSelection?.()?.removeAllRanges();
         // On success, show the now-playing highlight on this row right away; the poll confirms.
         // playThenShow stamps when the action went out, for the np-change beacon's click → render.
-        // settleAction turns a transport failure into {ok:false}, so it is a toast, not a rejection.
+        // tabAction turns a transport failure into {ok:false}, so it is a toast, not a rejection.
         void playThenShow(
-          () => settleAction(playPlaylistTrackAction(playlistId, t.uri)),
+          () => tabAction(uid, playPlaylistTrackAction(uid, playlistId, t.uri)),
           (startedAt) =>
             playOptimistic(
               { id: t.id, title: t.title, artist: t.artist, albumImage: t.albumImage ?? null },
@@ -147,7 +149,7 @@ export function TrackList({
         });
       },
     };
-  }, [playlistId, playOptimistic, toggle]);
+  }, [playlistId, playOptimistic, toggle, uid]);
   // Every row at rest, made once per list and order. A now-playing answer, a click or a menu renders
   // this component again, and React skips a row handed the element it already has, so only the
   // playing and the selected rows, made below, are redrawn (lane 72755: all 3,000 rows of a long

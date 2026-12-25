@@ -14,6 +14,7 @@ const H = vi.hoisted(() => ({
   playing: null as unknown,
   stable: { toggle: async () => ({ ok: true }), playOptimistic: () => {} },
 }));
+vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 vi.mock("react", async (orig) => {
   const real = await orig<typeof import("react")>();
   const memo = (fn: () => unknown, deps: unknown[]) => {

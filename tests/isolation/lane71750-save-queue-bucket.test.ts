@@ -16,7 +16,7 @@ const spotify = () => spotifyCalls.filter((c) => c.url.startsWith("https://api.s
 // action reached Spotify at all. True when it did, false when it answered busy with no call.
 async function ran(a: Awaited<ReturnType<typeof actions>>): Promise<boolean> {
   const before = spotify().length;
-  const r = await a.saveQueueAction();
+  const r = await a.saveQueueAction(process.env.OWNER_UID as string);
   const called = spotify().length > before;
   if (!called) expect(r).toEqual({ ok: false, error: expect.stringMatching(/Save Queue is busy/) });
   return called;
@@ -42,7 +42,7 @@ describe("Save Queue's own window (71735 row 4)", () => {
     expect(await ran(a)).toBe(true);
     expect(await ran(a)).toBe(true);
     spotifyCalls.length = 0;
-    const r = await a.saveQueueAction();
+    const r = await a.saveQueueAction(process.env.OWNER_UID as string);
     expect(r).toEqual({ ok: false, error: expect.stringMatching(/Save Queue is busy/) });
     expect(spotify()).toEqual([]);
   });
@@ -51,8 +51,8 @@ describe("Save Queue's own window (71735 row 4)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const t0 = Date.now();
     const a = await actions();
-    await a.saveQueueAction();
-    await a.saveQueueAction();
+    await a.saveQueueAction(process.env.OWNER_UID as string);
+    await a.saveQueueAction(process.env.OWNER_UID as string);
     expect(await ran(a)).toBe(false);
     vi.setSystemTime(t0 + 5 * 60_000);
     expect(await ran(a)).toBe(true);
@@ -65,7 +65,7 @@ describe("Save Queue's own window (71735 row 4)", () => {
     await extendCooldown("player", t0 + 30 * 60_000);
     const a = await actions();
     spotifyCalls.length = 0;
-    const r = await a.saveQueueAction();
+    const r = await a.saveQueueAction(process.env.OWNER_UID as string);
     expect(r).toEqual({ ok: false, error: expect.stringMatching(/Save Queue is busy/) });
     expect(spotify()).toEqual([]);
     vi.setSystemTime(t0 + 30 * 60_000 + 1);

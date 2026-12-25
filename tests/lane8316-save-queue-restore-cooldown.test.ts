@@ -234,7 +234,7 @@ describe("8024-2 control (lane 8055): a token that expires mid-walk", () => {
       },
     });
     const { saveQueueAction } = await import("@/app/(app)/actions");
-    const run = saveQueueAction();
+    const run = saveQueueAction(process.env.OWNER_UID as string);
     run.catch(() => {});
     await vi.runAllTimersAsync();
     const out = await run;

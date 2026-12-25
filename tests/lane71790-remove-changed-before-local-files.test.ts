@@ -95,7 +95,7 @@ describe("71785-7: a changed playlist is reported changed, not as holding local 
   it("a song added on Spotify since the cache: changed, cache refreshed", async () => {
     await db.storePlaylistTracks("l71790q1", [A, B, A], "s0");
     const pl = scriptSpotify([A.uri, B.uri, A.uri, C.uri], "s9");
-    expect(await actions.removeFromPlaylistAction("l71790q1", A.uri, 2)).toEqual(CHANGED);
+    expect(await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l71790q1", A.uri, 2)).toEqual(CHANGED);
     expect(pl.writes).toBe(0);
     expect(await cachedUris("l71790q1")).toEqual([A.uri, B.uri, A.uri, C.uri]);
   });
@@ -103,14 +103,14 @@ describe("71785-7: a changed playlist is reported changed, not as holding local 
   it("a local file and a moved snapshot over the same songs: local files", async () => {
     await db.storePlaylistTracks("l71790q2", [A, B, A], "s0");
     const pl = scriptSpotify([A.uri, B.uri, A.uri], "s9", 1);
-    expect(await actions.removeFromPlaylistAction("l71790q2", A.uri, 2)).toEqual(LOCAL);
+    expect(await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l71790q2", A.uri, 2)).toEqual(LOCAL);
     expect(pl.writes).toBe(0);
   });
 
   it("a local file at an unchanged snapshot: local files", async () => {
     await db.storePlaylistTracks("l71790q3", [A, B, A], "s0");
     const pl = scriptSpotify([A.uri, B.uri, A.uri], "s0", 1);
-    expect(await actions.removeFromPlaylistAction("l71790q3", A.uri, 2)).toEqual(LOCAL);
+    expect(await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "l71790q3", A.uri, 2)).toEqual(LOCAL);
     expect(pl.writes).toBe(0);
   });
 });

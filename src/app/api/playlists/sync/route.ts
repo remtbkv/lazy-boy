@@ -1,13 +1,13 @@
 import { after } from "next/server";
 import { startLibrarySync } from "@/lib/playlists-sync";
-import { requireRouteUser } from "@/lib/require-user";
+import { requireRouteTabUser } from "@/lib/tab-user";
 import { taskDone } from "@/lib/tasks/registry";
 
 // Triggered by the client when the stored library is empty or stale. Kicks the full library scan as a background task
 // and returns its id immediately, or the reason it skipped (rate-limited, fresh, frozen) — the scan runs off the request,
 // paced and committing per playlist; the client watches progress only on a cold start (components/playlists-sync.tsx).
-export async function POST() {
-  const user = await requireRouteUser();
+export async function POST(req: Request) {
+  const user = await requireRouteTabUser(req);
   if (user instanceof Response) return user;
   try {
     const r = await startLibrarySync(user);

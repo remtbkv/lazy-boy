@@ -78,7 +78,7 @@ describe("track-context-menu.tsx: Play from shows the song on the bar (review 70
     (byLabel(el, "Play from Mix")!.props!.onClick as () => void)();
     await Promise.all(state.transitions);
     await new Promise((r) => setTimeout(r, 10));
-    expect(state.calls).toEqual([["playFromPlaylist", "p1", "spotify:track:t1"]]);
+    expect(state.calls).toEqual([["playFromPlaylist", "u70239", "p1", "spotify:track:t1"]]);
     expect(state.np.map((c) => c[0])).toEqual(["playOptimistic", "refresh"]);
     expect((state.np[0][1] as { id: string }).id).toBe("t1");
     expect(state.np[0][2]).toBe(200_000);

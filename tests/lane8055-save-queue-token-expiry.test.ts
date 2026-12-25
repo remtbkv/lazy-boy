@@ -131,7 +131,7 @@ describe("8024-2: saveQueue when the access token expires mid-walk", () => {
     });
     const started = Date.now();
     const { saveQueueAction } = await import("@/app/(app)/actions");
-    const run = saveQueueAction();
+    const run = saveQueueAction(process.env.OWNER_UID as string);
     run.catch(() => {});
     await vi.runAllTimersAsync();
     const out = await run;

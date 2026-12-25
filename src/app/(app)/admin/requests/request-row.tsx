@@ -3,7 +3,9 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { useUid } from "@/components/user-context";
 import type { AdminDecision } from "@/lib/admin-requests";
+import { tabAction } from "@/lib/tab-action";
 import { decideRequestAction, joinLinkAction } from "./actions";
 
 const LABEL: Record<AdminDecision, string> = { approve: "Approve", added: "Added", decline: "Decline" };
@@ -29,6 +31,7 @@ function CopyButton({ text, what }: { text: string; what: string }) {
 
 export function RequestRow(p: { id: string; name: string; email: string; decisions: AdminDecision[]; linkable?: boolean }) {
   const router = useRouter();
+  const uid = useUid();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -53,7 +56,7 @@ export function RequestRow(p: { id: string; name: string; email: string; decisio
             onClick={() =>
               start(async () => {
                 setError(null);
-                const r = await decideRequestAction(p.id, d);
+                const r = await tabAction(uid, decideRequestAction(uid, p.id, d));
                 if (!r.ok) setError(r.error);
                 router.refresh();
               })
@@ -71,7 +74,7 @@ export function RequestRow(p: { id: string; name: string; email: string; decisio
               start(async () => {
                 setError(null);
                 setNote(null);
-                const r = await joinLinkAction(p.id);
+                const r = await tabAction(uid, joinLinkAction(uid, p.id));
                 if (!r.ok) return setError(r.error);
                 await navigator.clipboard.writeText(`${window.location.origin}${r.path}`);
                 setNote("Link copied. It replaces any earlier link and works for 14 days from approval.");

@@ -85,7 +85,7 @@ describe("70243 (finding 70159-4): the action lock with a store whose release ta
   it("a failed merge has released its lock by the time it answers", async () => {
     scriptedSpotify();
     const { mergeAction } = await import("@/app/(app)/actions");
-    const out = await mergeAction(["l70243m1", "l70243m2"]);
+    const out = await mergeAction(process.env.OWNER_UID as string, ["l70243m1", "l70243m2"]);
     const free = await ownerStore().acquireLock("merge:l70243m1,l70243m2", 60_000);
     expect(out.ok).toBe(false);
     expect(free).not.toBeNull();
@@ -94,8 +94,8 @@ describe("70243 (finding 70159-4): the action lock with a store whose release ta
   it("a compare save run again right after the first answers runs (released before answering)", async () => {
     const s = scriptedSpotify();
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
-    const first = await saveCompareDiffAction("l70243 A minus B", ["spotify:track:k1"]);
-    const second = await saveCompareDiffAction("l70243 A minus B", ["spotify:track:k1"]);
+    const first = await saveCompareDiffAction(process.env.OWNER_UID as string, "l70243 A minus B", ["spotify:track:k1"]);
+    const second = await saveCompareDiffAction(process.env.OWNER_UID as string, "l70243 A minus B", ["spotify:track:k1"]);
     expect(first).toEqual({ ok: true, count: 1 });
     expect(second).toEqual({ ok: true, count: 1 });
     expect(s.created).toBe(2);
@@ -105,8 +105,8 @@ describe("70243 (finding 70159-4): the action lock with a store whose release ta
     const s = scriptedSpotify();
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
     const out = await Promise.all([
-      saveCompareDiffAction("l70243 C minus D", ["spotify:track:k1"]),
-      saveCompareDiffAction("l70243 E minus F", ["spotify:track:k2"]),
+      saveCompareDiffAction(process.env.OWNER_UID as string, "l70243 C minus D", ["spotify:track:k1"]),
+      saveCompareDiffAction(process.env.OWNER_UID as string, "l70243 E minus F", ["spotify:track:k2"]),
     ]);
     expect(out).toEqual([
       { ok: true, count: 1 },
@@ -118,14 +118,14 @@ describe("70243 (finding 70159-4): the action lock with a store whose release ta
   it("an empty comparison is refused before any Spotify call", async () => {
     const s = scriptedSpotify();
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
-    expect(await saveCompareDiffAction("l70243 A minus A", [])).toEqual({ ok: false, error: "Nothing to save." });
+    expect(await saveCompareDiffAction(process.env.OWNER_UID as string, "l70243 A minus A", [])).toEqual({ ok: false, error: "Nothing to save." });
     expect(s.calls).toEqual([]);
   });
 
   it("a merge of one playlist is refused before any Spotify call", async () => {
     const s = scriptedSpotify();
     const { mergeAction } = await import("@/app/(app)/actions");
-    expect(await mergeAction(["l70243m1"])).toEqual({ ok: false, error: "Pick at least two playlists." });
+    expect(await mergeAction(process.env.OWNER_UID as string, ["l70243m1"])).toEqual({ ok: false, error: "Pick at least two playlists." });
     expect(s.calls).toEqual([]);
   });
 
@@ -133,8 +133,8 @@ describe("70243 (finding 70159-4): the action lock with a store whose release ta
     const s = scriptedSpotify();
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
     const out = await Promise.all([
-      saveCompareDiffAction("l70243 G minus H", ["spotify:track:k3"]),
-      saveCompareDiffAction("l70243 G minus H", ["spotify:track:k3"]),
+      saveCompareDiffAction(process.env.OWNER_UID as string, "l70243 G minus H", ["spotify:track:k3"]),
+      saveCompareDiffAction(process.env.OWNER_UID as string, "l70243 G minus H", ["spotify:track:k3"]),
     ]);
     expect(out).toContainEqual({ ok: true, count: 1 });
     expect(out).toContainEqual({ ok: false, error: "A save of this comparison is already running." });

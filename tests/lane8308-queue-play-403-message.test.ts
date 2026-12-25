@@ -40,9 +40,9 @@ const noActiveDevice = () =>
 
 type Actions = typeof import("@/app/(app)/actions");
 const calls: [string, (a: Actions) => Promise<unknown>][] = [
-  ["addToQueueAction", (a) => a.addToQueueAction("spotify:track:aaa")],
-  ["playTrackAction", (a) => a.playTrackAction("spotify:track:aaa")],
-  ["playFromPlaylistAction", (a) => a.playFromPlaylistAction("p1", "spotify:track:aaa")],
+  ["addToQueueAction", (a) => a.addToQueueAction(process.env.OWNER_UID as string, "spotify:track:aaa")],
+  ["playTrackAction", (a) => a.playTrackAction(process.env.OWNER_UID as string, "spotify:track:aaa")],
+  ["playFromPlaylistAction", (a) => a.playFromPlaylistAction(process.env.OWNER_UID as string, "p1", "spotify:track:aaa")],
 ];
 
 describe("7898-3: the search-row play and queue actions read Spotify's player error", () => {
@@ -51,7 +51,7 @@ describe("7898-3: the search-row play and queue actions read Spotify's player er
   it("control: playerSetPlayingAction (playerControl) names Premium", async () => {
     premiumRequired();
     const { playerSetPlayingAction } = await import("@/app/(app)/actions");
-    expect(await playerSetPlayingAction(true)).toEqual({ ok: false, error: "Spotify Premium is required for playback." });
+    expect(await playerSetPlayingAction(process.env.OWNER_UID as string, true)).toEqual({ ok: false, error: "Spotify Premium is required for playback." });
   });
 
   it.each(calls)("%s names Premium on a 403 PREMIUM_REQUIRED, not a missing device", async (name, call) => {

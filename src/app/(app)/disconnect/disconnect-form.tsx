@@ -5,11 +5,12 @@ import { disconnectAction } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { useUid } from "@/components/user-context";
 import { clearStored, idbKV } from "@/lib/search-cache";
-import { clearThisBrowser, markLeaving } from "@/lib/user-storage";
+import { clearThisBrowser, leaveForAnotherUser, markLeaving, namesAnotherUser } from "@/lib/user-storage";
 
 // Step 0 of the deletion job (PLAN.md §12.3): the export, built in the browser from the two
 // payloads Home already loads (every play, and the library), offered before anything is deleted.
 export function ExportButton() {
+  const uid = useUid();
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
   async function save() {
     setState("busy");
@@ -21,6 +22,8 @@ export function ExportButton() {
           return r.json();
         }),
       );
+      // This browser is signed in as someone else now: their history is not this page's to save.
+      if (namesAnotherUser(history, uid) || namesAnotherUser(library, uid)) return leaveForAnotherUser(uid);
       const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), history, library })], { type: "application/json" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -45,7 +48,12 @@ export function ExportButton() {
 export function DisconnectForm() {
   const uid = useUid();
   const [state, run, pending] = useActionState(
-    async (_prev: { error?: string } | null, data: FormData) => (await disconnectAction(data)) ?? null,
+    async (_prev: { error?: string } | null, data: FormData) => {
+      const r = await disconnectAction(data);
+      if (!r?.stale) return r ?? null;
+      leaveForAnotherUser(uid); // B is signed in here now: nothing of theirs is deleted
+      return null;
+    },
     null,
   );
   // As the Log out form does (chrome.tsx): this browser's copy of the user's data, the IndexedDB

@@ -18,7 +18,6 @@ import {
   type SkewSource,
   type SkewStreak,
 } from "@/lib/build-skew";
-import { settleAction } from "@/lib/home-recovery";
 import { recordAppEvent } from "@/lib/metrics-client";
 import { npChange, npChangeMeta, npInApp } from "@/lib/np-change";
 import { earlyAsSent, earlyNowPlayingWaiting, takeEarlyNowPlaying } from "@/lib/np-early";
@@ -41,6 +40,7 @@ import {
   type ScreenMemory,
   type SuppressionEvent,
 } from "@/lib/now-playing-poll";
+import { tabAction } from "@/lib/tab-action";
 import { browserCleared, leaveForAnotherUser, namesAnotherUser, userStorageName } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
 
@@ -755,9 +755,9 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       lastAppliedAt.current = at;
       setPlaying(optimistic);
       broadcast({ type: "optimistic", playing: optimistic, until, at });
-      // settleAction: a transport failure answers {ok:false} like the action's own failures, so
+      // tabAction: a transport failure answers {ok:false} like the action's own failures, so
       // the flip is dropped and the callers (the chip, the playing row's button) show a toast.
-      const r = await settleAction(playerSetPlayingAction(nextPlaying));
+      const r = await tabAction(uid, playerSetPlayingAction(uid, nextPlaying));
       if (!r.ok) {
         moveSuppression(suppressUntil, holdUntil, freshRef, { kind: "failed" }); // failed → drop the optimistic flip, show real state (a hold stays)
         actionWantRef.current = null; // the pause never happened: the next answer is the truth
@@ -765,7 +765,7 @@ export function NowPlayingProvider({ children }: { children: React.ReactNode }) 
       }
       return r;
     },
-    [broadcast, refresh],
+    [broadcast, refresh, uid],
   );
 
   return (

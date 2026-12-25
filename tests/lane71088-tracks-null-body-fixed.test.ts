@@ -7,6 +7,7 @@
 // 'snapshot')" without reading the header. Red at HEAD 804ec543, green since 005680c8 (route.ts:20
 // `?? {}`). Mocks as lane 70162's pins.
 import { beforeEach, expect, it, vi } from "vitest";
+import { pageUserHeader } from "@/lib/user-storage";
 
 const state = vi.hoisted(() => ({ playlist: 0, pages: 0, stored: [] as unknown[] }));
 
@@ -44,7 +45,7 @@ beforeEach(() => {
 });
 
 it("71088-1: a JSON null body counts as no client snapshot and re-pages", async () => {
-  const res = await POST(new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", body: "null" }), {
+  const res = await POST(new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", headers: pageUserHeader("aaaaaaaaaaaa"), body: "null" }), {
     params: Promise.resolve({ id: "p1" }),
   });
   expect({ status: res.status, body: await res.json(), playlist: state.playlist, pages: state.pages, stored: state.stored }).toEqual({
@@ -63,7 +64,7 @@ it.each([
   ["an empty body", ""],
   ["a non-JSON body", "not json"],
 ])("71153-1: %s counts as no client snapshot and re-pages", async (_label, body) => {
-  const res = await POST(new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", body }), {
+  const res = await POST(new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", headers: pageUserHeader("aaaaaaaaaaaa"), body }), {
     params: Promise.resolve({ id: "p1" }),
   });
   expect({ status: res.status, body: await res.json(), playlist: state.playlist, pages: state.pages, stored: state.stored }).toEqual({

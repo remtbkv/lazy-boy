@@ -126,7 +126,7 @@ export async function quiet(srv, ms = 400, timeout = 90_000) {
   if (!j.quiet) throw new Error(`server ${srv.name} not quiet after ${timeout} ms (inflight ${j.inflight})`);
 }
 
-/** A cookie jar for one person in one "browser". */
+/** A cookie jar for one person in one "browser"; `uid` is whom its pages were rendered for. */
 export class Jar {
   constructor() {
     this.c = new Map();
@@ -153,6 +153,8 @@ export class Jar {
 export async function req(srv, p, o = {}) {
   const headers = { ...(o.headers ?? {}) };
   if (o.jar) headers.cookie = o.jar.header();
+  // A page's own POST names whom it was rendered for (src/lib/tab-user.ts).
+  if (o.jar?.uid && o.method === "POST") headers["x-lb-page-user"] ??= o.jar.uid;
   const res = await fetch(`${srv.origin}${p}`, { method: o.method ?? "GET", headers, body: o.body, redirect: "manual" });
   o.jar?.take(res);
   const text = await res.text();

@@ -104,59 +104,59 @@ describe("review of 72721, item 4: which 404 says the playlist no longer exists"
   it("Merge: a source the app knows nothing of is the vague sentence", async () => {
     scripted();
     const { mergeAction } = await import("@/app/(app)/actions");
-    expect(await settle(mergeAction(["unknown404", "base"]))).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
+    expect(await settle(mergeAction(process.env.OWNER_UID as string, ["unknown404", "base"]))).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
   });
 
   it("Merge: a followed playlist of another owner is the cannot-read sentence", async () => {
     scripted();
     const { mergeAction } = await import("@/app/(app)/actions");
-    expect(await settle(mergeAction(["theirs404", "base"]))).toEqual({ ok: false, error: FORBIDDEN_PLAYLIST });
+    expect(await settle(mergeAction(process.env.OWNER_UID as string, ["theirs404", "base"]))).toEqual({ ok: false, error: FORBIDDEN_PLAYLIST });
   });
 
   it("(control) Merge: an owned source is gone", async () => {
     scripted();
     const { mergeAction } = await import("@/app/(app)/actions");
-    expect(await settle(mergeAction(["owned404", "base"]))).toEqual({ ok: false, error: PLAYLIST_GONE });
+    expect(await settle(mergeAction(process.env.OWNER_UID as string, ["owned404", "base"]))).toEqual({ ok: false, error: PLAYLIST_GONE });
   });
 
   it("Subtract: a pick the app knows nothing of is the vague sentence", async () => {
     scripted();
     const { subtractPreviewAction } = await import("@/app/(app)/actions");
-    const out = await settle(subtractPreviewAction("base", [{ id: "unknown404", name: "X" }]));
+    const out = await settle(subtractPreviewAction(process.env.OWNER_UID as string, "base", [{ id: "unknown404", name: "X" }]));
     expect(out).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
   });
 
   it("(control) Subtract: an owned pick is gone", async () => {
     scripted();
     const { subtractPreviewAction } = await import("@/app/(app)/actions");
-    const out = await settle(subtractPreviewAction("base", [{ id: "owned404", name: "X" }]));
+    const out = await settle(subtractPreviewAction(process.env.OWNER_UID as string, "base", [{ id: "owned404", name: "X" }]));
     expect(out).toEqual({ ok: false, error: PLAYLIST_GONE });
   });
 
   it("Resume: Spotify's own playlist is the cannot-read sentence", async () => {
     scripted();
     const { resumePlaylistAction } = await import("@/app/(app)/actions");
-    expect(await settle(resumePlaylistAction("theirs404"))).toEqual({ ok: false, error: FORBIDDEN_PLAYLIST });
+    expect(await settle(resumePlaylistAction(process.env.OWNER_UID as string, "theirs404"))).toEqual({ ok: false, error: FORBIDDEN_PLAYLIST });
   });
 
   it("Resume: a playlist the app knows nothing of is the vague sentence", async () => {
     scripted();
     const { resumePlaylistAction } = await import("@/app/(app)/actions");
-    expect(await settle(resumePlaylistAction("unknown404"))).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
+    expect(await settle(resumePlaylistAction(process.env.OWNER_UID as string, "unknown404"))).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
   });
 
   it("Clean: a target the app knows nothing of is the vague sentence", async () => {
     await store.setLibrarySyncedAt();
     scripted();
     const { startCleanAction } = await import("@/app/(app)/actions");
-    expect(await settle(startCleanAction("unknown404", false))).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
+    expect(await settle(startCleanAction(process.env.OWNER_UID as string, "unknown404", false))).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
   });
 
   it("(control) Clean: a target whose tracks were read before is gone", async () => {
     await store.setLibrarySyncedAt();
     scripted();
     const { startCleanAction } = await import("@/app/(app)/actions");
-    expect(await settle(startCleanAction("read404", false))).toEqual({ ok: false, error: PLAYLIST_GONE });
+    expect(await settle(startCleanAction(process.env.OWNER_UID as string, "read404", false))).toEqual({ ok: false, error: PLAYLIST_GONE });
   });
 });
 
@@ -174,7 +174,7 @@ describe("review of 72721, item 6: fail() never shows a non-Spotify error's text
   it("a dropped connection is the vague sentence, and the server logs its text", async () => {
     scripted(/^\/playlists\/fetchfail72728$/);
     const { mergeAction } = await import("@/app/(app)/actions");
-    const out = await settle(mergeAction(["fetchfail72728", "base"]));
+    const out = await settle(mergeAction(process.env.OWNER_UID as string, ["fetchfail72728", "base"]));
     expect(out).toEqual({ ok: false, error: SOMETHING_WENT_WRONG });
     const row = (await serverErrors()).find((r) => r.page === "action:merge" && r.meta.includes("fetch failed"));
     expect(row?.meta).toBe("TypeError: fetch failed");
@@ -182,6 +182,6 @@ describe("review of 72721, item 6: fail() never shows a non-Spotify error's text
 
   it("(control) the app's own sentence is still shown", async () => {
     const { mergeAction } = await import("@/app/(app)/actions");
-    expect(await settle(mergeAction(["base"]))).toEqual({ ok: false, error: "Pick at least two playlists." });
+    expect(await settle(mergeAction(process.env.OWNER_UID as string, ["base"]))).toEqual({ ok: false, error: "Pick at least two playlists." });
   });
 });

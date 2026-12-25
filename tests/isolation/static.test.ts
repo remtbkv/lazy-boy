@@ -441,6 +441,7 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/lib/metrics-client.ts: pv": BROWSER,
     "src/lib/metrics-client.ts: sessionMemo": BROWSER,
     "src/lib/metrics-client.ts: started": BROWSER,
+    "src/lib/metrics-client.ts: user": BROWSER,
     "src/lib/metrics-client.ts: viewStart": BROWSER,
     "src/lib/metrics-client.ts: visibleMs": BROWSER,
     "src/lib/metrics-client.ts: visibleSince": BROWSER,
@@ -593,6 +594,10 @@ describe("S6: browser storage names", () => {
     "src/lib/search-perf.ts: window.localStorage.setItem(FLAG)",
     "src/lib/search-perf.ts: window.localStorage.removeItem(FLAG)",
     "src/lib/search-perf.ts: window.localStorage.getItem(FLAG)",
+    // When this tab last reloaded for another account (lane 0780): a time, no user.
+    "src/lib/user-storage.ts: sessionStorage.getItem(SWITCHED_KEY)",
+    "src/lib/user-storage.ts: sessionStorage.setItem(SWITCHED_KEY)",
+    "src/lib/user-storage.ts: sessionStorage.removeItem(SWITCHED_KEY)",
     "src/app/(app)/error.tsx: sessionStorage.getItem(KEY)",
     "src/app/(app)/error.tsx: sessionStorage.setItem(KEY)",
   ]);

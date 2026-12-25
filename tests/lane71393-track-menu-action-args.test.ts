@@ -74,7 +74,7 @@ describe("identity-track-menu.tsx: trackMenuAction's arguments", () => {
     IdentityTrackMenu({ name: "Song", artist: "Artist", x: 1, y: 1, onClose: () => {} });
     for (const e of state.effects) e();
     await new Promise((r) => setTimeout(r, 10));
-    expect(state.calls).toEqual([["Song", "Artist"]]);
+    expect(state.calls).toEqual([["u71470", "Song", "Artist"]]);
     expect(state.sets).toEqual([RES]);
     expect(state.errors).toEqual([]);
   });

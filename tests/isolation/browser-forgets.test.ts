@@ -71,7 +71,8 @@ function sessionEndingForms(rel: string): { action: string; onSubmitCalls: strin
       tag.attributes.properties.find((p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(sf) === name);
     const action = attr("action")?.initializer;
     const actionText = action && ts.isJsxExpression(action) && action.expression ? action.expression.getText(sf) : "";
-    if (!ENDS_SESSION.includes(actionText) && !wrapped.has(actionText)) return;
+    const inline = action ? callsIn(action, sf).some((c) => ENDS_SESSION.includes(c)) : false;
+    if (!ENDS_SESSION.includes(actionText) && !wrapped.has(actionText) && !inline) return;
     const onSubmit = attr("onSubmit")?.initializer;
     forms.push({
       action: actionText,

@@ -136,7 +136,7 @@ describe("track-context-menu.tsx: the optimistic Play, the close after an action
   it("M13 M5 M6 M7 M8 M10: Play now plays the track's uri, closes, toasts, and shows the song on the bar", async () => {
     const m = menu({ withPlay: true });
     await m.click("Play now");
-    expect(state.calls).toEqual([["playTrack", "spotify:track:t1"]]);
+    expect(state.calls).toEqual([["playTrack", "u70229", "spotify:track:t1"]]);
     expect(m.closed()).toBe(1);
     expect(state.successes).toEqual(["Playing Song"]);
     expect(state.errors).toEqual([]);
@@ -150,7 +150,7 @@ describe("track-context-menu.tsx: the optimistic Play, the close after an action
     state.answers.playTrack = { ok: false, error: "No active device" };
     const m = menu({ withPlay: true });
     await m.click("Play now");
-    expect(state.calls).toEqual([["playTrack", "spotify:track:t1"]]);
+    expect(state.calls).toEqual([["playTrack", "u70229", "spotify:track:t1"]]);
     expect(state.errors).toEqual(["No active device"]);
     expect(state.successes).toEqual([]);
     expect(npCalls).toEqual([]);
@@ -159,7 +159,7 @@ describe("track-context-menu.tsx: the optimistic Play, the close after an action
   it("M17 M11: Remove from playlist names the row's playlist position and hides the row on success", async () => {
     const m = menu({ removeFrom: { playlistId: "p1", position: 4 } });
     await m.click("Remove from playlist");
-    expect(state.calls).toEqual([["removeFromPlaylist", "p1", "spotify:track:t1", 4, undefined]]); // copies: lane 71790, 71785-3
+    expect(state.calls).toEqual([["removeFromPlaylist", "u70229", "p1", "spotify:track:t1", 4, undefined]]); // copies: lane 71790, 71785-3
     expect(m.removed()).toBe(1);
     expect(state.successes).toEqual(["Removed from playlist"]);
   });

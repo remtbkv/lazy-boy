@@ -6,6 +6,7 @@
 // read). With :16 deleted the route builds a Spotify client on an undefined token, and the real client's
 // bearer() throws "Cannot read properties of undefined (reading 'uid')", a 500 instead of the 401.
 import { beforeEach, expect, it, vi } from "vitest";
+import { pageUserHeader } from "@/lib/user-storage";
 
 const state = vi.hoisted(() => ({ clients: [] as unknown[][] }));
 
@@ -33,7 +34,7 @@ beforeEach(() => {
 
 it("71395-1: an empty token read answers 401 unauthorized and builds no Spotify client", async () => {
   const res = await POST(
-    new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", body: JSON.stringify({ snapshot: "s0" }) }),
+    new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", headers: pageUserHeader("aaaaaaaaaaaa"), body: JSON.stringify({ snapshot: "s0" }) }),
     { params: Promise.resolve({ id: "p1" }) },
   );
   expect(res.status).toBe(401);

@@ -112,7 +112,7 @@ describe("lane 71805 (71804 F3): removing one copy of a song held twice, under a
     await db.storePlaylistTracks(id, [A, B, A], "s0");
     const sp = scriptSpotify([A.uri, B.uri, A.uri], "s0");
     const started = Date.now();
-    const r = await actions.removeFromPlaylistAction(id, A.uri, 2);
+    const r = await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, id, A.uri, 2);
     // Setup holds today: the DELETE went out and took both copies before the put-back was tried.
     expect(sp.calls.some((c) => c.method === "DELETE")).toBe(true);
     // [A, B]: the put-back waited the limit out. Before, Spotify held [B] and the action said the

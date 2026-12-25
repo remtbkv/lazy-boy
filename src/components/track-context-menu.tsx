@@ -12,7 +12,8 @@ import {
 } from "@/app/(app)/actions";
 import type { Track } from "@/lib/spotify";
 import { useNowPlaying } from "@/components/now-playing-context";
-import { settleAction } from "@/lib/home-recovery";
+import { useUid } from "@/components/user-context";
+import { tabAction } from "@/lib/tab-action";
 import { playThenShow } from "@/lib/np-change";
 import { spotifyTrackUrl } from "@/lib/spotify-brand";
 import { queueForFriendAction } from "@/app/(app)/friends/actions";
@@ -81,6 +82,7 @@ export function TrackContextMenu({
 }) {
   const [pending, start] = useTransition();
   const { playOptimistic, refresh } = useNowPlaying();
+  const uid = useUid();
   // A Play that succeeded shows the song on the bar when the action returns, then the poll
   // confirms it (NOW_PLAYING_2S.md L1); before, the bar waited for the next poll.
   const playAndShow = (action: () => Promise<{ ok: boolean; error?: string }>) => () =>
@@ -105,10 +107,10 @@ export function TrackContextMenu({
   ) {
     onClose();
     toast.loading(pendingMessage, okMessage);
-    // settleAction: a transport failure (deploy skew, a dropped connection) rejects, and a
+    // tabAction: a transport failure (deploy skew, a dropped connection) rejects, and a
     // rejection inside a transition goes to the error boundary instead of a toast.
     start(async () => {
-      const r = await settleAction(fn());
+      const r = await tabAction(uid, fn());
       if (r.ok) {
         toast.success(okMessage);
         onOk?.();
@@ -184,7 +186,7 @@ export function TrackContextMenu({
           icon={<Play className="size-4" />}
           label="Play now"
           disabled={pending}
-          onClick={() => run(playAndShow(() => playTrackAction(track.uri)), `Playing ${track.title}`, `Starting ${track.title}…`)}
+          onClick={() => run(playAndShow(() => playTrackAction(uid, track.uri)), `Playing ${track.title}`, `Starting ${track.title}…`)}
         />
       ) : null}
       {(playFrom ?? []).slice(0, PLAY_FROM_MAX).map((p) => (
@@ -194,7 +196,7 @@ export function TrackContextMenu({
           label={`Play from ${p.name}`}
           disabled={pending}
           onClick={() =>
-            run(playAndShow(() => playFromPlaylistAction(p.id, p.uri ?? track.uri)), `Playing from ${p.name}`, `Starting ${p.name}…`)
+            run(playAndShow(() => playFromPlaylistAction(uid, p.id, p.uri ?? track.uri)), `Playing from ${p.name}`, `Starting ${p.name}…`)
           }
         />
       ))}
@@ -202,7 +204,7 @@ export function TrackContextMenu({
         icon={<ListPlus className="size-4" />}
         label="Add to queue"
         disabled={pending}
-        onClick={() => run(() => addToQueueAction(track.uri), "Added to queue", "Adding to queue…")}
+        onClick={() => run(() => addToQueueAction(uid, track.uri), "Added to queue", "Adding to queue…")}
       />
       {/* Friends (docs/FRIENDS.md §6): one item per linked friend. */}
       <QueueForFriend>
@@ -222,7 +224,7 @@ export function TrackContextMenu({
           label="Save to Liked Songs"
           disabled={pending}
           // Spotify's own wording for a like (Design guidelines, "Liking a song"; 71779 C2).
-          onClick={() => run(() => saveToLikedAction(track.id), "Added to Liked Songs", "Saving to Liked Songs…")}
+          onClick={() => run(() => saveToLikedAction(uid, track.id), "Added to Liked Songs", "Saving to Liked Songs…")}
         />
       )}
       {removeFrom ? (
@@ -232,7 +234,7 @@ export function TrackContextMenu({
         disabled={pending}
         onClick={() =>
           run(
-            () => removeFromPlaylistAction(removeFrom.playlistId, track.uri, removeFrom.position, removeFrom.copies),
+            () => removeFromPlaylistAction(uid, removeFrom.playlistId, track.uri, removeFrom.position, removeFrom.copies),
             "Removed from playlist",
             "Removing from playlist…",
             () => onRemoved?.(),

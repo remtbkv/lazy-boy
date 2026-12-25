@@ -10,6 +10,7 @@
 //   client, fail-fast and labeled `harvest:<trigger>` (sync/step.ts), so the case is pinned there
 //   by reading the source.
 import { readFileSync } from "node:fs";
+import { pagePost } from "./page-user";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -48,7 +49,7 @@ describe("/api/sync pins (lane 70631)", () => {
   it("70631-8 (SY1): no tzoffset cookie, or one that is not a number, writes no offset", async () => {
     for (const v of [undefined, "abc", "300"]) {
       state.tzCookie = v;
-      expect((await sync()).status).toBe(200);
+      expect((await sync(pagePost("/api/sync", "aaaaaaaaaaaa"))).status).toBe(200);
     }
     await settle();
     expect(state.tzWrites).toEqual([300]);

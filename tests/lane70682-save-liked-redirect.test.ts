@@ -42,7 +42,7 @@ describe("70682: Save to Liked with no token row leaves as the /reconnect redire
     token.value = null;
     vi.stubGlobal("fetch", async () => new Response("no Spotify call expected", { status: 500 }));
     const { saveToLikedAction } = await import("@/app/(app)/actions");
-    expect(await outcome(saveToLikedAction("l70682liked"))).toMatch(/^threw NEXT_REDIRECT;.*\/reconnect/);
+    expect(await outcome(saveToLikedAction(process.env.OWNER_UID as string, "l70682liked"))).toMatch(/^threw NEXT_REDIRECT;.*\/reconnect/);
   });
 
   it("control: a Spotify failure still answers the couldn't-save sentence", async () => {
@@ -50,7 +50,7 @@ describe("70682: Save to Liked with no token row leaves as the /reconnect redire
     token.value = { uid: ownerUid(), accessToken: "t" };
     vi.stubGlobal("fetch", async () => Response.json({ error: { status: 404, message: "gone" } }, { status: 404 }));
     const { saveToLikedAction } = await import("@/app/(app)/actions");
-    expect(await outcome(saveToLikedAction("l70682liked"))).toBe(
+    expect(await outcome(saveToLikedAction(process.env.OWNER_UID as string, "l70682liked"))).toBe(
       'answered {"ok":false,"error":"Couldn\'t save to Liked Songs."}',
     );
   });

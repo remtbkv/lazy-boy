@@ -3,6 +3,7 @@
 // minutes old back through Spotify first. The real gate, account.ts, action and page run here over
 // the simulated app database; only the deletion job and Auth.js are stand-ins.
 import { randomBytes } from "node:crypto";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -87,7 +88,7 @@ describe("Disconnect asks for no fresh sign-in", () => {
 
   it("the page shows the export and the word's form at any age, and Rem's line about Spotify", async () => {
     await signedIn(B, 29 * DAY_S);
-    const html = renderToStaticMarkup(UserProvider({ uid: B, children: await DisconnectPage() }));
+    const html = renderToStaticMarkup(createElement(UserProvider, { uid: B } as Parameters<typeof UserProvider>[0], await DisconnectPage()));
     expect(html).toContain("Download my history");
     expect(html).toContain('name="confirm"');
     expect(html).toContain("Disconnect and delete my data");

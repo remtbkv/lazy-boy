@@ -59,7 +59,7 @@ describe("72736-3: Save queue's deadline starts at the action's entry", () => {
     });
     const { saveQueueAction } = await import("@/app/(app)/actions");
     const entry = Date.now();
-    const run = saveQueueAction();
+    const run = saveQueueAction(process.env.OWNER_UID as string);
     run.catch(() => {});
     await vi.runAllTimersAsync();
     expect(await run).toMatchObject({ ok: true, count: 1 });

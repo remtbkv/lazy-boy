@@ -135,6 +135,7 @@ async function setupServer(secrets, browser, blocked) {
   if (!cookie) throw new Error("no session cookie after sign-in");
   const jar = new Jar();
   jar.set("authjs.session-token", cookie);
+  jar.uid = secrets.OWNER_UID;
   const s = await req(srv, "/api/sync", { method: "POST", jar });
   await quiet(srv, 500);
   seed(path.join(stores, "lazyboy.db"), Date.now());

@@ -89,12 +89,12 @@ async function twoCleans(firstId: string, secondId: string) {
   }
   const { startCleanAction } = await import("@/app/(app)/actions");
   const s = scriptedSpotify();
-  const first = startCleanAction(firstId, false);
+  const first = startCleanAction(process.env.OWNER_UID as string, firstId, false);
   first.catch(() => {});
   for (let i = 0; i < 1000 && s.calls === 0; i++) await vi.advanceTimersByTimeAsync(1);
   expect(s.calls).toBeGreaterThan(0);
   await vi.advanceTimersByTimeAsync(50);
-  const second = startCleanAction(secondId, false);
+  const second = startCleanAction(process.env.OWNER_UID as string, secondId, false);
   const both = Promise.all([first, second]);
   await vi.runAllTimersAsync();
   const out = await both;

@@ -81,11 +81,11 @@ vi.mock("@/lib/clean-progress", () => ({ writeCleanActive: () => {} }));
 vi.mock("@/lib/np-change", () => ({ playThenShow: async (fn: () => Promise<unknown>) => fn() }));
 vi.mock("@/lib/toast", () => ({ toast: { error: () => {}, success: () => {} } }));
 vi.mock("@/app/(app)/actions", () => ({
-  mergeAction: async (ids: string[]) => {
+  mergeAction: async (_uid: string, ids: string[]) => {
     H.merges.push(ids);
     return { ok: true, count: 3, name: "Merged" };
   },
-  subtractPreviewAction: async (...a: unknown[]) => {
+  subtractPreviewAction: async (_uid: string, ...a: unknown[]) => {
     H.previews.push(a);
     return H.preview;
   },

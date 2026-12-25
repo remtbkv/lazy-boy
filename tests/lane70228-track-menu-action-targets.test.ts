@@ -132,29 +132,29 @@ afterEach(() => {
 describe("track-context-menu.tsx: which track and context each item sends to its action (finding 70208-1)", () => {
   it("M13: Play now plays the track's uri", async () => {
     await menu({ withPlay: true }).click("Play now");
-    expect(state.calls).toEqual([["playTrack", "spotify:track:t1"]]);
+    expect(state.calls).toEqual([["playTrack", "u70228", "spotify:track:t1"]]);
   });
 
   it("M14: Play from <playlist> sends (playlist id, track uri) in that order", async () => {
     await menu({ playFrom: [{ id: "p1", name: "Mix" }] }).click("Play from Mix");
-    expect(state.calls).toEqual([["playFromPlaylist", "p1", "spotify:track:t1"]]);
+    expect(state.calls).toEqual([["playFromPlaylist", "u70228", "p1", "spotify:track:t1"]]);
   });
 
   it("M15: Add to queue sends the track's uri", async () => {
     await menu().click("Add to queue");
-    expect(state.calls).toEqual([["addToQueue", "spotify:track:t1"]]);
+    expect(state.calls).toEqual([["addToQueue", "u70228", "spotify:track:t1"]]);
   });
 
   it("M16: Save to Liked Songs sends the track's id", async () => {
     await menu().click("Save to Liked Songs");
-    expect(state.calls).toEqual([["saveToLiked", "t1"]]);
+    expect(state.calls).toEqual([["saveToLiked", "u70228", "t1"]]);
   });
 
   it("M17: Remove from playlist removes the copy at the row's own playlist position", async () => {
     // A song repeated at positions 4 and 5: the row at 4 must name 4, not its neighbor.
     const m = menu({ removeFrom: { playlistId: "p1", position: 4 } });
     await m.click("Remove from playlist");
-    expect(state.calls).toEqual([["removeFromPlaylist", "p1", "spotify:track:t1", 4, undefined]]); // copies: lane 71790, 71785-3
+    expect(state.calls).toEqual([["removeFromPlaylist", "u70228", "p1", "spotify:track:t1", 4, undefined]]); // copies: lane 71790, 71785-3
     expect(m.removed()).toBe(1);
   });
 

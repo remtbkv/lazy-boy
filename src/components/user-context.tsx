@@ -4,12 +4,21 @@
 // renders it from its gate; every storage, channel and lock name that holds the user's data is
 // built from it (userStorageName), and every payload is checked against it (bodyIsFor). The
 // uid is not a credential: it names the user to their own pages and nothing else.
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
+import { leaveForAnotherUser } from "@/lib/user-storage";
 
 const UserContext = createContext<string | null>(null);
 
+/** The tab keeps the user it was opened for. A router.refresh(), or the reply to any action whose
+ *  request renewed the session cookie, can render the layout again for whoever is signed in by then:
+ *  the tab would become B's with no reload, and act as B with A's state still in it (lane 0780). It
+ *  reloads instead, and until then its calls name A and are refused (lib/tab-user.ts). */
 export function UserProvider({ uid, children }: { uid: string; children: React.ReactNode }) {
-  return <UserContext.Provider value={uid}>{children}</UserContext.Provider>;
+  const [mine] = useState(uid);
+  useEffect(() => {
+    if (uid !== mine) leaveForAnotherUser(mine);
+  }, [uid, mine]);
+  return <UserContext.Provider value={mine}>{children}</UserContext.Provider>;
 }
 
 /** The page's user. Throws outside the (app) layout, where no user is signed in. */

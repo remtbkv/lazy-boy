@@ -11,5 +11,6 @@ import { toast as sonner } from "sonner";
 export const toast = {
   success: (message: string, id: string = message) => sonner.success(message, { id }),
   error: (message: string, id: string = message) => sonner.error(message, { id }),
+  message: (message: string, id: string = message) => sonner.message(message, { id }),
   loading: (message: string, id: string) => sonner.loading(message, { id }),
 };

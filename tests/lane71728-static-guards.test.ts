@@ -105,7 +105,7 @@ const BEFORE_GATE_OK = new Set<string>([
   "Date.now",
 ]);
 
-const GATE = /^require(Page|Route|Action)?User$/;
+const GATE = /^require(Page|Route|Action|Tab|RouteTab)?User$/;
 
 type Fn = { name: string; body: ts.Node };
 

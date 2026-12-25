@@ -1,0 +1,108 @@
+// Lane 0780: what a tab does when the server says its page's user is not the one signed in here now
+// (lib/tab-user.ts). It reloads, says so once on the page after, and hands the caller nothing to show.
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UserProvider, useUid } from "@/components/user-context";
+import { tabAction } from "@/lib/tab-action";
+import { clearIfSignedOut, leaveForAnotherUser, OTHER_USER_HEADER, OTHER_USER_LINE, takeSwitched } from "@/lib/user-storage";
+
+const A = "userAuserAus";
+const reload = vi.fn();
+const assign = vi.fn();
+
+function storage() {
+  const m = new Map<string, string>();
+  return {
+    get length() {
+      return m.size;
+    },
+    key: (i: number) => [...m.keys()][i] ?? null,
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+  };
+}
+
+beforeEach(() => {
+  reload.mockClear();
+  assign.mockClear();
+  vi.stubGlobal("sessionStorage", storage());
+  vi.stubGlobal("localStorage", storage());
+  vi.stubGlobal("location", { reload, assign });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const settled = (p: Promise<unknown>) =>
+  Promise.race([p.then(() => true), new Promise((r) => setTimeout(() => r(false), 20))]);
+
+describe("tabAction", () => {
+  it("a refusal for another account reloads the tab and never answers, so no caller shows an error", async () => {
+    const p = tabAction(A, Promise.resolve({ ok: false as const, error: OTHER_USER_LINE, stale: true as const }));
+    expect(await settled(p)).toBe(false);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("any other answer, and a dropped connection, reach the caller as before", async () => {
+    expect(await tabAction(A, Promise.resolve({ ok: true, count: 3 }))).toEqual({ ok: true, count: 3 });
+    expect(await tabAction(A, Promise.resolve({ ok: false, error: "No active device" }))).toEqual({ ok: false, error: "No active device" });
+    expect(await tabAction(A, Promise.reject(new Error("network")))).toMatchObject({ ok: false });
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe("the layout rendered again in place for B (router.refresh, or an action's reply)", () => {
+  it("the tab still names A, so its calls are refused, and it reloads", async () => {
+    const doc = Object.defineProperties(new EventTarget(), { activeElement: { value: null }, body: { value: null } });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    vi.stubGlobal("document", doc);
+    vi.stubGlobal("window", { document: doc, HTMLIFrameElement: class {}, addEventListener: () => {}, removeEventListener: () => {} });
+    const root = createRoot({ nodeType: 1, tagName: "DIV", namespaceURI: "http://www.w3.org/1999/xhtml", ownerDocument: doc, textContent: "", addEventListener: () => {}, removeEventListener: () => {} } as unknown as Element);
+    let named = "";
+    const Probe = () => {
+      named = useUid();
+      return null;
+    };
+    // A new Probe element each time, as a server render gives, so it runs again.
+    const render = (uid: string) =>
+      act(async () => root.render(createElement(UserProvider, { uid } as Parameters<typeof UserProvider>[0], createElement(Probe))));
+    await render(A);
+    await render(A);
+    expect(reload).not.toHaveBeenCalled();
+    await render("userBuserBus");
+    expect(named).toBe(A);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(takeSwitched()).toBe(true);
+    await act(async () => root.unmount());
+  });
+});
+
+describe("clearIfSignedOut", () => {
+  const res = (status: number, header?: string) => ({ status, headers: { get: (n: string) => (n === header ? "1" : null) } });
+
+  it("the 409 that names another user reloads the tab; it does not go to sign-in", () => {
+    clearIfSignedOut(res(409, OTHER_USER_HEADER), A);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("a 409 without the app's header does nothing", () => {
+    clearIfSignedOut(res(409), A);
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe("the one line", () => {
+  it("is due once on the page after the reload", () => {
+    expect(takeSwitched()).toBe(false);
+    leaveForAnotherUser(A);
+    expect(takeSwitched()).toBe(true);
+    expect(takeSwitched()).toBe(false);
+  });
+
+  it("is dropped when that page came more than 30 s later", () => {
+    leaveForAnotherUser(A);
+    expect(takeSwitched(Date.now() + 31_000)).toBe(false);
+    expect(takeSwitched()).toBe(false);
+  });
+});

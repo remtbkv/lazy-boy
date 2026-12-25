@@ -43,10 +43,10 @@ describe("70159-2: fail() rethrows Next's redirect (real next/navigation)", () =
   afterEach(() => vi.unstubAllGlobals());
 
   it.each([
-    ["mergeAction", (a: Actions) => a.mergeAction(["l70242a", "l70242b"])],
-    ["subtractPreviewAction", (a: Actions) => a.subtractPreviewAction("l70242a", [{ id: "l70242b", name: "B" }])],
-    ["saveCompareDiffAction", (a: Actions) => a.saveCompareDiffAction("A minus B", ["spotify:track:x"])],
-    ["removeFromPlaylistAction", (a: Actions) => a.removeFromPlaylistAction("l70242a", "spotify:track:x", 0)],
+    ["mergeAction", (a: Actions) => a.mergeAction(process.env.OWNER_UID as string, ["l70242a", "l70242b"])],
+    ["subtractPreviewAction", (a: Actions) => a.subtractPreviewAction(process.env.OWNER_UID as string, "l70242a", [{ id: "l70242b", name: "B" }])],
+    ["saveCompareDiffAction", (a: Actions) => a.saveCompareDiffAction(process.env.OWNER_UID as string, "A minus B", ["spotify:track:x"])],
+    ["removeFromPlaylistAction", (a: Actions) => a.removeFromPlaylistAction(process.env.OWNER_UID as string, "l70242a", "spotify:track:x", 0)],
   ])("%s with no token row leaves as the /reconnect redirect (production's decision 20; /login on main), not a NEXT_REDIRECT toast", async (_name, call) => {
     token.value = null;
     vi.stubGlobal("fetch", async () => new Response("no Spotify call expected", { status: 500 }));
@@ -59,7 +59,7 @@ describe("70159-2: fail() rethrows Next's redirect (real next/navigation)", () =
     token.value = { uid: ownerUid(), accessToken: "t" };
     vi.stubGlobal("fetch", async () => Response.json({ error: { status: 404, message: "gone" } }, { status: 404 }));
     const { mergeAction } = await import("@/app/(app)/actions");
-    const out = await outcome(mergeAction(["l70242c", "l70242d"]));
+    const out = await outcome(mergeAction(process.env.OWNER_UID as string, ["l70242c", "l70242d"]));
     expect(out).toMatch(/^answered \{"ok":false,"error":/);
   });
 });

@@ -55,7 +55,7 @@ vi.mock("react", async (orig) => {
 vi.mock("@/components/user-context", () => ({ useUid: () => "u71501" }));
 // The action stays out until the test answers it, so a test can look at the bar mid-flight.
 vi.mock("@/app/(app)/actions", () => ({
-  playerSetPlayingAction: (p: boolean) => {
+  playerSetPlayingAction: (_uid: string, p: boolean) => {
     state.actionArgs.push(p);
     return new Promise<{ ok: boolean }>((res) => state.actionAnswer.push(() => res({ ok: true })));
   },

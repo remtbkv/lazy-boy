@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const H = vi.hoisted(() => ({ slots: [] as { v: unknown }[], i: 0, pending: [] as Promise<unknown>[] }));
+vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 vi.mock("react", async (orig) => {
   const real = await orig<typeof import("react")>();
   return {

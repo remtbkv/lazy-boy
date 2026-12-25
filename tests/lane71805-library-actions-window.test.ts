@@ -40,27 +40,27 @@ const BUSY = { ok: false, error: "Too many library changes in a minute. Wait a m
 
 describe("lane 71805 (71804 F6): the library actions share one per-user window", () => {
   it("the eleventh Save to Liked in a minute answers busy and makes no Spotify call", async () => {
-    for (let i = 0; i < 10; i++) expect(await actions.saveToLikedAction(`t${i}`)).toEqual({ ok: true });
+    for (let i = 0; i < 10; i++) expect(await actions.saveToLikedAction(process.env.OWNER_UID as string, `t${i}`)).toEqual({ ok: true });
     expect(calls).toBe(10);
-    expect(await actions.saveToLikedAction("t10")).toEqual(BUSY);
+    expect(await actions.saveToLikedAction(process.env.OWNER_UID as string, "t10")).toEqual(BUSY);
     expect(calls).toBe(10);
   });
 
   it("the window is shared: ten likes leave no room for a merge, a save diff, a subtract or a remove", async () => {
-    for (let i = 0; i < 10; i++) await actions.saveToLikedAction(`t${i}`);
+    for (let i = 0; i < 10; i++) await actions.saveToLikedAction(process.env.OWNER_UID as string, `t${i}`);
     const before = calls;
-    expect(await actions.mergeAction(["a", "b"])).toEqual(BUSY);
-    expect(await actions.saveCompareDiffAction("n", ["spotify:track:x"])).toEqual(BUSY);
-    expect(await actions.subtractPreviewAction("a", [{ id: "b", name: "B" }])).toEqual(BUSY);
-    expect(await actions.removeFromPlaylistAction("p", "spotify:track:x", 0)).toEqual(BUSY);
+    expect(await actions.mergeAction(process.env.OWNER_UID as string, ["a", "b"])).toEqual(BUSY);
+    expect(await actions.saveCompareDiffAction(process.env.OWNER_UID as string, "n", ["spotify:track:x"])).toEqual(BUSY);
+    expect(await actions.subtractPreviewAction(process.env.OWNER_UID as string, "a", [{ id: "b", name: "B" }])).toEqual(BUSY);
+    expect(await actions.removeFromPlaylistAction(process.env.OWNER_UID as string, "p", "spotify:track:x", 0)).toEqual(BUSY);
     expect(calls).toBe(before);
   });
 
   it("Merge and Subtract refuse more than 50 playlists before any Spotify call", async () => {
     const ids = Array.from({ length: 51 }, (_, i) => `p${i}`);
-    const m = await actions.mergeAction(ids);
+    const m = await actions.mergeAction(process.env.OWNER_UID as string, ids);
     expect(m.ok).toBe(false);
-    const s = await actions.subtractPreviewAction("base", ids.map((id) => ({ id, name: id })));
+    const s = await actions.subtractPreviewAction(process.env.OWNER_UID as string, "base", ids.map((id) => ({ id, name: id })));
     expect(s.ok).toBe(false);
     expect(calls).toBe(0);
   });

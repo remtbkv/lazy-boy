@@ -6,6 +6,7 @@
 // (`user_tz`, design C §3.3). The real route, the real app database, the owner's store (the
 // throwaway file), the real Spotify client against a scripted fetch.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pagePost } from "./page-user";
 
 process.env.TOKEN_KEYS = `v1:${Buffer.alloc(32, 5).toString("base64")}`;
 
@@ -71,7 +72,7 @@ let userRaw: import("@libsql/client").Client;
 
 const sync = async (load: boolean) => {
   w.headers = new Headers({ "x-sync": load ? "load" : "timer" });
-  const res = await POST();
+  const res = await POST(pagePost());
   return (await res.json()) as { ok: boolean; ran: boolean; trigger?: string | null; reason?: string };
 };
 const harvests = () => w.paths.filter((p) => p === "/v1/me/player/recently-played").length;

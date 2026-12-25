@@ -13,6 +13,7 @@
 // the cookie jar and syncRecentPlays stubbed (as tests/budget-routes.test.ts does). Writes to
 // `user_tz_offset` are counted by a trigger on the store file, so a no-op upsert counts 0.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pagePost } from "./page-user";
 import { rawClient, resetStore } from "./adversarial/helpers";
 
 const state = vi.hoisted(() => ({
@@ -193,7 +194,7 @@ describe("70155-8: /api/sync writes user_tz_offset only when it changes", () => 
     const { POST } = await import("@/app/api/sync/route");
     const answers: string[] = [];
     for (let i = 0; i < 6; i++) {
-      const r = await POST();
+      const r = await POST(pagePost());
       const b = (await r.json()) as { skipped?: unknown };
       answers.push(b.skipped === true ? "debounced" : "synced");
       await new Promise((res) => setTimeout(res, 20)); // the route writes the offset without awaiting it
@@ -244,7 +245,7 @@ describe("70155-8: /api/sync writes user_tz_offset only when it changes", () => 
     const before = await writes();
     state.tz = "-240";
     const { POST } = await import("@/app/api/sync/route");
-    expect((await POST()).status).toBe(200);
+    expect((await POST(pagePost())).status).toBe(200);
     await new Promise((res) => setTimeout(res, 20));
     const n = (await writes()) - before;
     console.log(`70155-8 control: writes for one POST after the offset changed to -240 = ${n} (want 1)`);

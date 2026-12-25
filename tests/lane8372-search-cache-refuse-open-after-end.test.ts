@@ -106,7 +106,7 @@ function drivenIDB(initial: Record<string, Map<string, unknown>>) {
 // The sign-out form's two calls, in chrome.tsx's order.
 function signOutFormCalls(): string[] {
   const src = fs.readFileSync(path.resolve(__dirname, "..", "src/app/(app)/chrome.tsx"), "utf8");
-  const body = src.match(/action=\{logout\}\s*onSubmit=\{\(\) => \{([\s\S]*?)\}\}/)?.[1] ?? "";
+  const body = src.match(/await logout\(data\)[\s\S]*?\}\}\s*onSubmit=\{\(\) => \{([\s\S]*?)\}\}/)?.[1] ?? "";
   return [...body.matchAll(/clearThisBrowser\(uid\)|clearStored\(idbKV\(uid\)\)/g)].map((m) => m[0]);
 }
 

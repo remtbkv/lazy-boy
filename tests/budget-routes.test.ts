@@ -3,6 +3,7 @@
 // interval, with freeze stopping the on-load sync. The client halves are in
 // budget-modes.test.ts.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pagePost } from "./page-user";
 
 const state = vi.hoisted(() => ({
   mode: null as string | null,
@@ -127,14 +128,14 @@ describe("/api/sync carries SyncOnLoad's interval", () => {
     ["economy", 300_000],
   ])("mode %s: intervalMs %d, and the open app's step runs", async (mode, interval) => {
     state.mode = mode;
-    const body = await (await sync()).json();
+    const body = await (await sync(pagePost("/api/sync", "aaaaaaaaaaaa"))).json();
     expect(body).toMatchObject({ ok: true, ran: true, outcome: "ok", intervalMs: interval });
     expect(state.steps).toEqual([{ load: true }]);
   });
 
   it("freeze stops the open app's step before any store write and asks again in 5 minutes", async () => {
     state.mode = "freeze";
-    const body = await (await sync()).json();
+    const body = await (await sync(pagePost("/api/sync", "aaaaaaaaaaaa"))).json();
     expect(body).toEqual({ ok: true, skipped: "freeze", intervalMs: 300_000 });
     expect(state.steps).toEqual([]);
     expect(state.tzWrites).toBe(0);

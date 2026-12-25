@@ -55,7 +55,9 @@ async function seed(status: string): Promise<string> {
 }
 const row = async (id: string) =>
   (await app.execute({ sql: "SELECT status, uid FROM requests WHERE id = :id", args: { id } })).rows[0] as unknown as { status: string; uid: string | null };
-const decide = async (id: string, d: string) => (await import("@/app/(app)/admin/requests/actions")).decideRequestAction(id, d);
+/** The page is the gated user's own (src/lib/tab-user.ts). */
+const pageUid = () => String((gate.value as { uid?: unknown }).uid);
+const decide = async (id: string, d: string) => (await import("@/app/(app)/admin/requests/actions")).decideRequestAction(pageUid(), id, d);
 
 describe("decisionsFor: the buttons per state and mode", () => {
   it("robot mode offers Approve on a pending request; manual does not; nothing past allowlisted", async () => {
@@ -139,19 +141,19 @@ describe("the join link for another device (A6)", () => {
     const id = await seed("pending");
     expect((await decide(id, "added")).ok).toBe(true);
     const mod = await import("@/app/(app)/admin/requests/actions");
-    const first = await mod.joinLinkAction(id);
+    const first = await mod.joinLinkAction(pageUid(), id);
     expect(first).toMatchObject({ ok: true, path: expect.stringMatching(/^\/api\/join\/link\?t=[A-Za-z0-9_-]{43}$/) });
     const { GET } = await import("@/app/api/join/link/route");
     const follow = async (p: string) => (await GET(new Request(`https://lazy.example${p}`))).headers.get("location");
     expect(await follow((first as { path: string }).path)).toBe("/join");
-    const second = await mod.joinLinkAction(id);
+    const second = await mod.joinLinkAction(pageUid(), id);
     expect(await follow((second as { path: string }).path)).toBe("/join");
     expect(await follow((first as { path: string }).path)).toBe("/join?error=link");
 
     const waiting = await seed("pending");
-    expect((await mod.joinLinkAction(waiting)).ok).toBe(false);
+    expect((await mod.joinLinkAction(pageUid(), waiting)).ok).toBe(false);
     gate.value = { uid: "friendfriend", admin: false };
-    expect(await mod.joinLinkAction(id)).toEqual({ ok: false, error: "Not found" });
+    expect(await mod.joinLinkAction(pageUid(), id)).toEqual({ ok: false, error: "Not found" });
   });
 });
 

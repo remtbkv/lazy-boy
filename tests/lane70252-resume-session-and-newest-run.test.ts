@@ -78,7 +78,7 @@ describe("70252: Resume's session scope and newest run", () => {
     await store.storePlaylistTracks(pl, range(0, 29).map(track));
     await store.recordPlays([...plays(pl, range(0, 19), 0), ...plays(pl, [0, 1, 2], 2 * 86_400_000)]);
     const sent = scriptedPlayer();
-    const out = await (await import("@/app/(app)/actions")).resumePlaylistAction(pl);
+    const out = await (await import("@/app/(app)/actions")).resumePlaylistAction(process.env.OWNER_UID as string, pl);
     expect(out).toMatchObject({ ok: true, fromTop: false, track: "Song 3" });
     expect(sent).toEqual([{ context_uri: `spotify:playlist:${pl}`, offset: { uri: track(3).uri } }]);
   });
@@ -90,7 +90,7 @@ describe("70252: Resume's session scope and newest run", () => {
     // 0..9 then 20..22: 20 - 9 = 11 > GAP, so two runs; the newest play (22) is in the second.
     await store.recordPlays(plays(pl, [...range(0, 9), 20, 21, 22], 5 * 86_400_000));
     const sent = scriptedPlayer();
-    const out = await (await import("@/app/(app)/actions")).resumePlaylistAction(pl);
+    const out = await (await import("@/app/(app)/actions")).resumePlaylistAction(process.env.OWNER_UID as string, pl);
     expect(out).toMatchObject({ ok: true, fromTop: false, track: "Song 23" });
     expect(sent).toEqual([{ context_uri: `spotify:playlist:${pl}`, offset: { uri: track(23).uri } }]);
   });
@@ -102,7 +102,7 @@ describe("70252: Resume's session scope and newest run", () => {
     // 0..9 then 25 alone: 25 - 9 = 16 > GAP, so two runs; the newest play's run has length 1.
     await store.recordPlays(plays(pl, [...range(0, 9), 25], 8 * 86_400_000));
     const sent = scriptedPlayer();
-    const out = await (await import("@/app/(app)/actions")).resumePlaylistAction(pl);
+    const out = await (await import("@/app/(app)/actions")).resumePlaylistAction(process.env.OWNER_UID as string, pl);
     expect(out).toMatchObject({ ok: true, fromTop: false, track: "Song 10" });
     expect(sent).toEqual([{ context_uri: `spotify:playlist:${pl}`, offset: { uri: track(10).uri } }]);
   });

@@ -90,7 +90,7 @@ describe("72734-2: saveQueueAction keeps the stray pairs", () => {
     await store.setQueueStrays([old]);
     const p = scriptedPlayer(uri("cur"), [uri("q0"), SENTINEL, old, uri("q1")]);
     const { saveQueueAction } = await import("@/app/(app)/actions");
-    const run = saveQueueAction();
+    const run = saveQueueAction(process.env.OWNER_UID as string);
     run.catch(() => {});
     await vi.runAllTimersAsync();
     const out = await run;

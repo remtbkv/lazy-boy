@@ -5,6 +5,7 @@
 // (audit 2026-08-19, T2.10)" (:17-19); and a scan refused as "unauthorized" answers 401, not 500 (:23).
 // Red on mutants M68 (the after() dropped) and M67 (every failure 500). startLibrarySync is stubbed.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pagePost } from "./page-user";
 
 const state = vi.hoisted(() => ({
   after: [] as unknown[],
@@ -39,7 +40,7 @@ describe("/api/playlists/sync (lane 70162)", () => {
   });
 
   it("M68: a started scan answers its id and keeps the invocation alive on that task", async () => {
-    const res = await POST();
+    const res = await POST(pagePost("/api/playlists/sync", "aaaaaaaaaaaa"));
     expect(await res.json()).toEqual({ ok: true, taskId: "task-1" });
     expect(state.after).toHaveLength(1);
     // 70309-2: after() gets the task's own promise, so `after(undefined as never)` goes red.
@@ -53,7 +54,7 @@ describe("/api/playlists/sync (lane 70162)", () => {
 
   it("control: a skipped scan keeps nothing alive", async () => {
     state.start = async () => ({ skipped: "fresh" });
-    expect(await (await POST()).json()).toEqual({ ok: true, skipped: "fresh" });
+    expect(await (await POST(pagePost("/api/playlists/sync", "aaaaaaaaaaaa"))).json()).toEqual({ ok: true, skipped: "fresh" });
     expect(state.after).toEqual([]);
   });
 
@@ -61,10 +62,10 @@ describe("/api/playlists/sync (lane 70162)", () => {
     state.start = async () => {
       throw new Error("unauthorized");
     };
-    expect((await POST()).status).toBe(401);
+    expect((await POST(pagePost("/api/playlists/sync", "aaaaaaaaaaaa"))).status).toBe(401);
     state.start = async () => {
       throw new Error("store down");
     };
-    expect((await POST()).status).toBe(500);
+    expect((await POST(pagePost("/api/playlists/sync", "aaaaaaaaaaaa"))).status).toBe(500);
   });
 });

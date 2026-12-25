@@ -10,6 +10,7 @@
 // Lane 71710 (converge): production's Log out reads the session and awaits account.ts logOutFrom, which ends every
 // browser and the capture, so its page says "every browser" and this file now expects it.
 import { existsSync } from "node:fs";
+import { logoutForm } from "./page-user";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -44,7 +45,7 @@ describe("70461-1: Log out lands on a page that says recording stopped", () => {
     const { logout } = await import("@/app/(app)/actions");
     const { ownerUid } = await import("./owner-store");
     h.auth.mockImplementationOnce(async () => ({ user: {}, uid: ownerUid(), admin: true, expires: "2099-01-01" }) as never);
-    await logout();
+    await logout(logoutForm());
     expect(h.signOut).toHaveBeenCalledTimes(1);
     expect(h.signOut.mock.calls[0][0]).toEqual({ redirectTo: "/signed-out" });
     // What stops capture ran first, awaited (production's account.ts logOutFrom; main queued a row delete in after()).

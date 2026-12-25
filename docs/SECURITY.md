@@ -51,6 +51,21 @@ cross-user exposure are at the end.
   census (`tests/isolation/entry-points.test.ts`) and the authorization map
   (`docs/multi-user/AUTHZ.md`, every entry point against twelve principals through the real
   Auth.js) fail on an entry point nobody accounted for.
+- **A tab never acts for another account** (lane 0780). The cookie names whoever signed in last
+  in the browser, so a tab opened as A would act as B once B signs in there. Everything that
+  changes something therefore also takes the uid its page was rendered for and compares the two
+  before any read or write (`src/lib/tab-user.ts`): an action takes it first and calls
+  `requireTabUser(pageUid)`, a route reads it from the `x-lb-page-user` header with
+  `requireRouteTabUser(req)`, and the Log out and Disconnect forms post it. On a mismatch, or
+  when a call names nobody, nothing happens for B and the tab reloads as B with one line
+  (`lib/tab-action.ts`, `leaveForAnotherUser`). `/api/metrics` drops the batch instead.
+  The page's uid is the one the tab was opened with, for as long as it is open: a
+  `router.refresh()`, or an action whose request renewed the session cookie, renders the layout
+  again for whoever is signed in by then, so `UserProvider` keeps the first uid and reloads when
+  another arrives. The walk in a real browser is `tests/rehearsal/tab-user.mjs`.
+  `tests/isolation/tab-user.test.ts` fails on a new action or changing route that does neither.
+  Two exceptions as of Dec 24, 2026: the `friends/` actions, whose same check is on branch
+  `ui/72740-friends`, and Home's reads (`history-actions.ts`), which change nothing.
 - **The session names its user, checked on every request** (multi-user Phase 1): the cookie
   carries a uid, a session epoch and `auth_time`; the identity check refuses a cookie with no
   uid or no sign-in time (`auth_time`), an unknown uid, a user whose status is not signed-in, a stale epoch, a sign-in over

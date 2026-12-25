@@ -122,7 +122,7 @@ describe("70405: Merge (dock.tsx ActionSheet)", () => {
     console.log(`N04 N16 N41 N45: badges ${badges}, pressed ${pressed}, merge calls ${JSON.stringify(named("merge"))}`);
     expect(badges).toEqual(["1", "2", "off"]);
     expect(pressed).toEqual([true, true, false]);
-    expect(named("merge")).toEqual([["merge", ["p1", "p2"]]]);
+    expect(named("merge")).toEqual([["merge", "ownerownerow", ["p1", "p2"]]]);
   });
 
   it("N44 N30 N34 N06 N14: Merge is one request with the button held, its toast, then the sheet closes and the page scrolls again", async () => {
@@ -195,7 +195,7 @@ describe("70405: Save queue's bubble (dock.tsx QueuePopover)", () => {
     await h.finish();
     console.log(`N08 N09 N12 N10 N11 N05: open after "a" ${afterKey}; calls ${JSON.stringify(S.calls)}; while running ${JSON.stringify(held)}; toasts ${JSON.stringify(S.toasts)}; open after ${h.popOpen()}`);
     expect(afterKey).toBe(true);
-    expect(S.calls).toEqual([["holdDuring"], ["queue"]]);
+    expect(S.calls).toEqual([["holdDuring"], ["queue", "ownerownerow"]]);
     expect(held).toEqual({ disabled: true, label: "Saving…" });
     expect(S.toasts).toEqual(['ok: Saved to “Saved queue — Dec 11”']);
     expect(h.popOpen()).toBe(false);
@@ -255,7 +255,7 @@ describe("70405: Resume and Clean (one pick)", () => {
     console.log(`N20 N15 N22 N23 N24: disabled empty ${empty}, after unpick ${unpicked}; dots ${dots}; calls ${JSON.stringify(S.calls.map((c) => c[0]))}; toasts ${JSON.stringify(S.toasts)}`);
     expect([empty, unpicked]).toEqual([true, true]);
     expect(dots).toEqual(["on", "off"]);
-    expect(named("resume")).toEqual([["resume", "p1"]]);
+    expect(named("resume")).toEqual([["resume", "ownerownerow", "p1"]]);
     expect(opt).toEqual([[{ id: "t9", title: "Song 9", artist: "Artist", albumImage: null }, 200_000]]);
     expect(named("refresh").length).toBe(1);
     expect(S.toasts).toEqual(['ok: Resuming “One”']);
@@ -292,7 +292,7 @@ describe("70405: Resume and Clean (one pick)", () => {
     h3.press(h3.go());
     await h3.finish();
     console.log(`N25 N27 N28 N29: calls ${JSON.stringify(S.calls)}; toasts ${JSON.stringify(S.toasts)}`);
-    expect(named("clean")).toEqual([["clean", "p1", true], ["clean", "p2", false], ["clean", "p3", false]]);
+    expect(named("clean")).toEqual([["clean", "ownerownerow", "p1", true], ["clean", "ownerownerow", "p2", false], ["clean", "ownerownerow", "p3", false]]);
     expect(named("writeCleanActive").map((c) => c.slice(0, 3))).toEqual([
       ["writeCleanActive", "ownerownerow", { taskId: "task-1", playlistId: "p1" }],
       ["writeCleanActive", "ownerownerow", { taskId: "task-2", playlistId: "p2" }],
@@ -370,14 +370,14 @@ describe("70405: Subtract (two groups, a preview, then the save)", () => {
     await h.settle();
     await h.finish();
     console.log(`N31 N32 N33 N38 N39 N36 N37: preview call ${JSON.stringify(named("preview"))}; shown ${JSON.stringify(shown)}; save ${JSON.stringify(named("saveDiff"))}; toasts ${JSON.stringify(S.toasts)}; open after ${h.sheetOpen()}`);
-    expect(named("preview")).toEqual([["preview", "p2", [{ id: "p3", name: "Three" }, { id: "p1", name: "One" }]]]);
+    expect(named("preview")).toEqual([["preview", "ownerownerow", "p2", [{ id: "p3", name: "Three" }, { id: "p1", name: "One" }]]]);
     expect(shown.open).toBe(true);
     expect(shown.text).toContain('2 only in “Two” · 1 shared');
     expect(shown.text).toContain("Song a");
     expect(shown.text).not.toContain("Song c");
     expect(shown.text).not.toContain("Every song is already in the playlists you subtracted.");
     expect([shown.save, shown.disabled]).toEqual(["Save 2 songs", false]);
-    expect(named("saveDiff")).toEqual([["saveDiff", "Two minus Three + One", ["spotify:track:a", "spotify:track:b"]]]);
+    expect(named("saveDiff")).toEqual([["saveDiff", "ownerownerow", "Two minus Three + One", ["spotify:track:a", "spotify:track:b"]]]);
     expect(S.toasts).toEqual(['ok: Saved 2 songs to “Two minus Three + One”']);
     expect(h.sheetOpen()).toBe(false);
   });

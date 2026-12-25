@@ -152,7 +152,7 @@ describe("the provider's fresh flag", () => {
   it("a pause: the poll after it asks fresh", async () => {
     fallback = { ...song("A"), isPlaying: false };
     await act(async () => void (await ctx.toggle()));
-    expect(actions.setPlaying).toHaveBeenCalledWith(false);
+    expect(actions.setPlaying).toHaveBeenCalledWith(UID, false);
     await pass(STEADY); // no kick on success: the next scheduled poll
     expect(asked()).toEqual(["/api/now-playing?fresh=1"]);
   });

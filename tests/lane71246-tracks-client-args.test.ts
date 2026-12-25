@@ -12,6 +12,7 @@
 // Mocks as in tests/lane70162-playlist-tracks-route-pins.test.ts, with the client's arguments kept.
 // Landed by lane 71288 for finding 71246-2.
 import { beforeEach, expect, it, vi } from "vitest";
+import { pageUserHeader } from "@/lib/user-storage";
 
 const state = vi.hoisted(() => ({ clients: [] as unknown[][] }));
 
@@ -39,7 +40,7 @@ beforeEach(() => {
 
 it("71246-2: the freshness check's Spotify client is the user's, fails fast and is tagged playlist-resync", async () => {
   const res = await POST(
-    new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", body: JSON.stringify({ snapshot: "s0" }) }),
+    new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", headers: pageUserHeader("aaaaaaaaaaaa"), body: JSON.stringify({ snapshot: "s0" }) }),
     { params: Promise.resolve({ id: "p1" }) },
   );
   expect(res.status).toBe(200);

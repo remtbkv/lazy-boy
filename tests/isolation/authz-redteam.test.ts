@@ -7,6 +7,7 @@
 // A test marked `pinned <phase>` asserts what today's code does and fails the day that phase
 // lands; that lane rewrites it to the target its message states.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { logoutForm, pagePost } from "../page-user";
 
 const keyLog = vi.hoisted(() => ({ calls: [] as { keys: string[]; args: unknown[] }[] }));
 const stmtLog = vi.hoisted(() => ({ count: 0 }));
@@ -171,7 +172,7 @@ describe("cookie and token reuse", () => {
     await become("rem");
     const copy = ctx.cookies.get(COOKIE) as string;
     // The real Log out (actions.ts → account.ts): session_epoch + 1 and his token row gone.
-    await run(async () => (await import("@/app/(app)/actions")).logout());
+    await run(async () => (await import("@/app/(app)/actions")).logout(logoutForm()));
     // Rem signs in again on another device: a live token row again (his new cookie carries the new epoch).
     const { appTokenStore } = await import("@/lib/token-store-app");
     const { mintUid } = await import("@/lib/identity");
@@ -181,7 +182,7 @@ describe("cookie and token reuse", () => {
     await become("anon");
     ctx.cookies.set(COOKIE, copy);
     spotifyCalls.length = 0;
-    const res = await (await import("@/app/api/sync/route")).POST();
+    const res = await (await import("@/app/api/sync/route")).POST(pagePost());
     expect(res.status, "a cookie copied before Log out, after Rem signs in elsewhere").toBe(401);
     expect(remBearerUsed()).toBe(false);
   });
@@ -265,7 +266,7 @@ describe("cookie and token reuse", () => {
     const copy = ctx.cookies.get(COOKIE)!;
     expect(JSON.parse((await tokenRow())!).app).not.toBeNull();
     const { run } = await import("./authz-harness");
-    const out = await run(async () => (await import("@/app/(app)/actions")).logout());
+    const out = await run(async () => (await import("@/app/(app)/actions")).logout(logoutForm()));
     expect(out).toMatchObject({ kind: "redirect" });
     expect(await tokenRow(), "a token row left after Log out").toBeNull();
     await become("anon");
@@ -301,7 +302,7 @@ describe("cookie and token reuse", () => {
       const res = await library();
       expect([res.status, res.headers.get("x-lb-signed-out")]).toEqual([503, null]);
       const { addToQueueAction } = await import("@/app/(app)/actions");
-      expect(await addToQueueAction("spotify:track:rem-t1")).toMatchObject({ ok: false, retry: true });
+      expect(await addToQueueAction(process.env.OWNER_UID as string, "spotify:track:rem-t1")).toMatchObject({ ok: false, retry: true });
       const { default: Playlists } = await import("@/app/(app)/playlists/page");
       await expect(Playlists()).rejects.toMatchObject({ name: "RetryableAuthError" });
     } finally {
@@ -488,7 +489,7 @@ describe("reads before the gate", () => {
       library,
       history,
       async () => (await import("@/app/api/now-playing/route")).GET(),
-      async () => (await import("@/app/api/sync/route")).POST(),
+      async () => (await import("@/app/api/sync/route")).POST(pagePost()),
     ];
     for (const call of calls) {
       stmtLog.count = 0;

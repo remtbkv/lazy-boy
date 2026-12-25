@@ -16,6 +16,7 @@
 // harness); the Home cases swap in lane70173's fixed-answer store through forUser while state.home is
 // set; the route cases mock requireRouteUser and spotifyAccessTokenFor.
 import type { ReactElement } from "react";
+import { pageUserHeader } from "@/lib/user-storage";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ownerStore } from "./owner-store";
 import { resetStore } from "./adversarial/helpers";
@@ -210,7 +211,7 @@ describe("71395-2: /api/playlists/[id]/tracks answers with the gate's own refusa
   const call = async () => {
     const { POST } = await import("@/app/api/playlists/[id]/tracks/route");
     const { SIGNED_OUT_HEADER } = await import("@/lib/user-storage");
-    const req = new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", body: JSON.stringify({ snapshot: "s1" }) });
+    const req = new Request("http://127.0.0.1:3000/api/playlists/p1/tracks", { method: "POST", headers: pageUserHeader(process.env.OWNER_UID as string), body: JSON.stringify({ snapshot: "s1" }) });
     const res = await POST(req, { params: Promise.resolve({ id: "p1" }) });
     return { req, res, SIGNED_OUT_HEADER };
   };

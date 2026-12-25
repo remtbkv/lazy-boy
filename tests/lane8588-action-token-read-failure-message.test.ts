@@ -68,16 +68,16 @@ beforeEach(() => {
 
 describe("a failed token read inside Clean and Delete (70119-1)", () => {
   it("control: mergeAction (via getSpotify) names the failed read", async () => {
-    const r = await mergeAction(["p1", "p2"]);
+    const r = await mergeAction(process.env.OWNER_UID as string, ["p1", "p2"]);
     console.log(`[8588] mergeAction on a failed token read -> ${JSON.stringify(r)}`);
     expect(r.ok).toBe(false);
     expect(errorOf(r)).toBe("Couldn't read your Spotify session. Try again in a moment.");
     expect(fetches).toEqual([]);
   });
 
-  for (const [name, run] of [["startCleanAction", () => startCleanAction("p1")]] as const) {
+  for (const [name, run] of [["startCleanAction", () => startCleanAction(process.env.OWNER_UID as string, "p1")]] as const) {
     it(`${name} gives getSpotify's sentence on a failed token read, not "Not authenticated"`, async () => {
-      const merge = await mergeAction(["p1", "p2"]);
+      const merge = await mergeAction(process.env.OWNER_UID as string, ["p1", "p2"]);
       const r = await run();
       console.log(`[8588] ${name} on a failed token read -> ${JSON.stringify(r)}`);
       expect(r.ok).toBe(false);

@@ -6,6 +6,7 @@
 // on the laptop stores nothing of F2's, F1's logged-out account is not moved toward deletion by the ticks, and
 // F1's own sign-in later resumes capture. Local files and a scripted Spotify only.
 import "./lane71762-env";
+import { logoutForm } from "./page-user";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", async () => (await import("./lane71762-world")).nextHeadersMock());
@@ -151,7 +152,7 @@ describe("scenario 7: a user switch in one browser", () => {
   });
 
   it("Log out on the laptop: the laptop and F1's own browser are signed out, F1's token row is gone, the next read is the signed-out 401", async () => {
-    const o = await run(LAPTOP, async () => (await import("@/app/(app)/actions")).logout());
+    const o = await run(LAPTOP, async () => (await import("@/app/(app)/actions")).logout(logoutForm(w.uid.F1)));
     expect(o).toEqual({ kind: "redirect", to: expect.stringContaining("/signed-out") });
     // The sign-out form clears this browser's stores before it submits (user-storage.ts clearThisBrowser).
     await clearUserDatabases(laptopFactory, w.uid.F1);

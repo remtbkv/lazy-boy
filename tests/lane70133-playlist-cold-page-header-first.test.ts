@@ -17,6 +17,7 @@
 // answers 20 ms late (the items page answers at once); in the edit case the followed playlist's
 // owner adds song B the instant the first items page is served.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pageUserHeader } from "@/lib/user-storage";
 import { ownerStore } from "./owner-store";
 import { resetStore, sleep } from "./adversarial/helpers";
 
@@ -113,7 +114,7 @@ async function coldVisitThenCheck(sp: ReturnType<typeof spotify>) {
   const { POST } = await import("@/app/api/playlists/[id]/tracks/route");
   const res = await POST(
     new Request("http://127.0.0.1:3000/api/playlists/fol/tracks", {
-      method: "POST",
+      method: "POST", headers: pageUserHeader(process.env.OWNER_UID as string),
       body: JSON.stringify({ snapshot: storedSnap }),
     }),
     { params: Promise.resolve({ id: "fol" }) },

@@ -8,6 +8,7 @@
 // its reason. Mocks as in tests/lane70162-playlists-sync-route-pins.test.ts.
 // Landed by lane 71288 for finding 71246-3.
 import { describe, expect, it, vi } from "vitest";
+import { pagePost } from "./page-user";
 
 const state = vi.hoisted(() => ({
   after: [] as unknown[],
@@ -31,7 +32,7 @@ describe("/api/playlists/sync skip answers (lane 71246)", () => {
   it.each(["rate-limited", "fresh", "frozen"])("71246-3: a %s skip is an ordinary 200 answer naming its reason", async (reason) => {
     state.after = [];
     state.start = async () => ({ skipped: reason });
-    const res = await POST();
+    const res = await POST(pagePost("/api/playlists/sync", "aaaaaaaaaaaa"));
     expect({ status: res.status, ok: res.ok, body: await res.json(), after: state.after.length }).toEqual({
       status: 200,
       ok: true,

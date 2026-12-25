@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { clearIfSignedOut } from "@/lib/user-storage";
+import { clearIfSignedOut, pageUserHeader } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
 
 // Re-fetches a playlist's tracks into the cache when they changed, then refreshes the view.
@@ -38,7 +38,7 @@ export function PlaylistTracksSync({
       lastAttempt.set(key, Date.now());
       request = fetch(`/api/playlists/${playlistId}/tracks`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...pageUserHeader(uid) },
         body: JSON.stringify({ snapshot }),
       })
         .then((r) => {
