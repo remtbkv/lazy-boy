@@ -25,9 +25,9 @@ vi.mock("@/lib/db", async (orig) => {
         };
       return {
         ...store,
-        getLibraryTracks: after(store.getLibraryTracks),
-        getStoredPlaylists: after(store.getStoredPlaylists),
-        getPlaylistTracks: after(store.getPlaylistTracks),
+        getFriendVisiblePlaylists: after(store.getFriendVisiblePlaylists),
+        getFriendVisibleTracks: after(store.getFriendVisibleTracks),
+        getFriendVisiblePlaylistTracks: after(store.getFriendVisiblePlaylistTracks),
       };
     },
   };

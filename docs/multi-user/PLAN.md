@@ -456,7 +456,7 @@ usage read follow `is_admin` and `db_name` on the row.
 | `meta.played_at_convention` | `app_meta` | global by meaning; computed from the admin's plays by the daily route |
 | new: `owner_uid`, `schema_version`, `min_reader`, `store_epoch` | the user's database | written at provisioning, by the migrate script and by a restore, never by request code except production's additive steps (§4.5, §12.5) |
 | new: `probe`, `seg_seq:<YYYY-MM>` | the user's database | the probe's last track and progress (§7.3); each month's segment version (§9.1) |
-| `meta.last_sync_added`, `meta.pltracks_at:*` | dropped by the Phase 2 migration | dead: no reader (01a §3) |
+| `meta.last_sync_added`, `meta.pltracks_at:*` | dropped by the Phase 2 migration [lane 72764: `pltracks_at:*` must stay, it has readers now, §11.1] | dead: no reader (01a §3) |
 | `api_log`, `client_metrics` | telemetry, `+ user_id`; `api_log` `+ reason` | the column; deletion deletes by it (§12.3) |
 | `usage_ledger` | telemetry, unchanged | global; per-user store usage comes from Turso's per-database numbers |
 
@@ -1813,7 +1813,7 @@ database as it stands: the seven tables are not copied, rebuilt or re-keyed (A �
 | `meta.owner_uid`, `schema_version`, `min_reader`, `store_epoch` | Phase 1 | written once | four new keys; no reader before Phase 1 |
 | `meta.user_tz`, `probe`, `seg_seq:*` | Phase 3 and P3 | written by the app's ordinary code | new keys |
 | the token rows | Phase 2 | encrypted into `user_tokens` by the runtime; the plaintext rows stay a week as the way back (§11.4) | both copies hold the same grant (Spotify does not rotate this app's refresh token, 01e F2); the later `expiresAt` wins any compare |
-| dead and moved `meta` keys | a week into Phase 2 | `spotify_tokens`, `spotify_tokens_dev`, `lock:spotify_refresh`, `spotify_cooldown_until`, `last_sync_added`, `pltracks_at:*` deleted | moved or never read (01a §3); `scripts/` reads no token row (C §16.3) |
+| dead and moved `meta` keys | a week into Phase 2 | `spotify_tokens`, `spotify_tokens_dev`, `lock:spotify_refresh`, `spotify_cooldown_until`, `last_sync_added`, ~~`pltracks_at:*`~~ deleted [lane 72764: keep `pltracks_at:*`; storePlaylistTracks reads it since lane 72748 and storePlaylists since lane 72751 (FRIENDS.md §3)] | moved or never read (01a §3); `scripts/` reads no token row (C §16.3) |
 
 ### 11.2 No foreign plays: measured
 
