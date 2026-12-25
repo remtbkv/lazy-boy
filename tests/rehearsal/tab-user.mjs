@@ -3,8 +3,8 @@
 // A production build under the rehearsal's preload (two synthetic friends, stand-in Spotify, throwaway
 // stores; docs/multi-user/REHEARSAL.md), one headless Chromium profile. Each case opens a page as FRIENDA,
 // signs the same browser in as FRIENDB, then uses A's page. It passes when nothing is
-// sent to Spotify with B's grant but reads, B stays signed in, and A's tab reloads as B with one line and
-// no error toast. A's now-playing poll and sync are held back in the clicked cases, since either would
+// sent to Spotify with B's grant but reads, and none of those is of A's playlist, B stays signed in, and
+// A's tab reloads as B with one line and no error toast: in place, or on Home from a page that is A's own. A's now-playing poll and sync are held back in the clicked cases, since either would
 // reload the tab first, and so are Home's own reads (their reply can render the layout again as B, which
 // reloads it too); the last three cases let one through or redraw the page in place.
 //
@@ -172,6 +172,7 @@ try {
       await hydratedApp(page);
       await page.waitForLoadState("networkidle");
       await page.evaluate(() => (window.__sameDocument = true));
+      const opened = new URL(page.url()).pathname;
       held = true;
       // B's sign-in replaces the browser's session cookie. In one step, from a sign-in made in a profile of
       // its own: a request of A's tab between the two would find nobody signed in and go to /login.
@@ -188,6 +189,10 @@ try {
       await quiet(srv, 300);
       const wrote = readCalls(dir, "P").slice(from).filter((x) => x.host === "api.spotify.com" && x.method !== "GET");
       if (wrote.length) why.push(`sent to Spotify: ${JSON.stringify(wrote.slice(0, 3))}`);
+      const readA = readCalls(dir, "P").slice(from).filter((x) => x.path.startsWith("/playlists/FRIENDAx"));
+      if (readA.length) why.push(`A's playlist read with B's access: ${JSON.stringify(readA.slice(0, 3))}`);
+      const to = c.open === openPlaylist ? "/home" : opened;
+      if (new URL(page.url()).pathname !== to) why.push(`landed on ${page.url()}, not ${to}`);
       if (JSON.stringify(appRow("FRIENDB")) !== JSON.stringify(before)) why.push(`B's account row moved: ${JSON.stringify(before)} -> ${JSON.stringify(appRow("FRIENDB"))}`);
       const text = await page.content();
       if (!text.includes(uid.FRIENDB) || text.includes(uid.FRIENDA)) why.push("the reloaded page is not B's");

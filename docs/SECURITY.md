@@ -59,6 +59,8 @@ cross-user exposure are at the end.
   `requireRouteTabUser(req)`, and the Log out and Disconnect forms post it. On a mismatch, or
   when a call names nobody, nothing happens for B and the tab reloads as B with one line
   (`lib/tab-action.ts`, `leaveForAnotherUser`). `/api/metrics` drops the batch instead.
+  From a page that is A's own (a playlist, a friend's page, `/admin/*`, `/usage`) the tab goes to
+  Home instead of reloading in place, which would read A's playlist with B's Spotify access.
   The page's uid is the one the tab was opened with, for as long as it is open: a
   `router.refresh()`, or an action whose request renewed the session cookie, renders the layout
   again for whoever is signed in by then, so `UserProvider` keeps the first uid and reloads when

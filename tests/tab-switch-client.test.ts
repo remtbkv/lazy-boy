@@ -92,6 +92,28 @@ describe("clearIfSignedOut", () => {
   });
 });
 
+describe("where the tab goes", () => {
+  const replace = vi.fn();
+  const leaveFrom = (pathname: string) => {
+    replace.mockClear();
+    vi.stubGlobal("location", { reload, assign, replace, pathname });
+    leaveForAnotherUser(A);
+    return replace.mock.calls.length ? replace.mock.calls : reload.mock.calls.length ? "reload" : "nowhere";
+  };
+
+  it.each(["/", "/home", "/playlists", "/friends", "/disconnect"])("%s, which everyone has, is reloaded", (at) => {
+    expect(leaveFrom(at)).toBe("reload");
+  });
+
+  // Reloaded as B, A's playlist was read with B's Spotify access and answered with an error note, and Rem's
+  // two pages answered the bare 404, which has no line on it (review of lane 0780).
+  it.each(["/playlists/37i9dQZF1DX", "/friends/userCuserCus/compare", "/admin/requests", "/usage"])("%s is A's own: the tab goes Home, and the line is due there", (at) => {
+    expect(leaveFrom(at)).toEqual([["/home"]]);
+    expect(reload).not.toHaveBeenCalled();
+    expect(takeSwitched()).toBe(true);
+  });
+});
+
 describe("the one line", () => {
   it("is due once on the page after the reload", () => {
     expect(takeSwitched()).toBe(false);

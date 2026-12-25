@@ -226,8 +226,8 @@ export function clearIfSignedOut(
 }
 
 /** For a tab whose server answers name another user (namesAnotherUser): the previous user is
- *  signed out on this browser, so their data goes as at a sign-out, and the page reloads so the
- *  (app) layout renders for whoever the cookie names now. Until then the tab would show, cache
+ *  signed out on this browser, so their data goes as at a sign-out, and the page reloads (or goes
+ *  Home, OWN_PAGES) so the (app) layout renders for whoever the cookie names now. Until then the tab would show, cache
  *  and relay the new user's answers under the old user's names (multi-user PLAN §6.2 layer 6).
  *  The metrics buffer goes too: the reload's pagehide would send the previous user's breadcrumbs
  *  with the new user's cookie, filed under the new uid (finding 70155-11). */
@@ -239,8 +239,14 @@ export function leaveForAnotherUser(pageUid: string): void {
   } catch {
     /* no storage: the page reloads without the line */
   }
-  location.reload();
+  if (OWN_PAGES.test(location.pathname)) location.replace("/home");
+  else location.reload();
 }
+
+/** Pages that are one account's own: a playlist, a friend's page, the admin's two. Reloaded for the
+ *  account now signed in, a playlist is read with that account's Spotify access and answers with an
+ *  error note, and the admin's pages answer the bare 404, which shows no line. The tab goes Home. */
+const OWN_PAGES = /^\/(playlists\/|friends\/|admin(\/|$)|usage(\/|$))/;
 
 // Device-level: when this tab reloaded for another account, so the page after it can say so once.
 const SWITCHED_KEY = "lb-switched-at";
