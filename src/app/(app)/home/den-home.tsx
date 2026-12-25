@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, ChevronDown } from "lucide-react";
 import type { DayStats, TrackStats } from "@/lib/db";
 import { clockTime, exactTimeShort, formatDuration, timeAgo } from "@/lib/format";
 import { switchSide } from "@/lib/switch-side";
+import { holdOpensMenu } from "@/lib/touch-hold";
 import { cn } from "@/lib/utils";
 import { searchPerfEnabled, startSearchProbe, type IndexStatus } from "@/lib/search-perf";
 import { DELTA_ROWS, patchHistoryPayload } from "@/lib/history-patch";
@@ -1515,6 +1516,8 @@ export function DenHome({
      *  in; that broader list belongs to search rows, which leave this undefined). */
     from?: string | null;
   } | null>(null);
+  const showMenu = (name: string, artist: string, from?: string | null) => (x: number, y: number) =>
+    setCtxMenu({ name, artist, x, y, from });
   const openMenu =
     (name: string, artist: string, from?: string | null) => (e: React.MouseEvent) => {
       e.preventDefault();
@@ -1522,7 +1525,7 @@ export function DenHome({
       // menu's window-level contextmenu closer fire on the SAME event — the menu closed
       // instead of moving (wave-2 audit, A12).
       e.stopPropagation();
-      setCtxMenu({ name, artist, x: e.clientX, y: e.clientY, from });
+      showMenu(name, artist, from)(e.clientX, e.clientY);
     };
 
   // ---- Row selection (Spotify-ported): click or right-click holds a wash on the row so
@@ -1682,6 +1685,7 @@ export function DenHome({
                             setExpanded((e) => (e === g.entry.key ? null : g.entry.key))
                           }
                           onMenu={openMenu(g.entry.name, g.entry.artist)}
+                          onHold={showMenu(g.entry.name, g.entry.artist)}
                           playsKnown={playsKnown}
                         />
                       ) : (
@@ -1818,9 +1822,15 @@ export function DenHome({
                             selectRow(rowKey);
                             openMenu(t.name, t.artist, from)(e);
                           }}
+                          onPointerDown={(e) =>
+                            holdOpensMenu(e, (x, y) => {
+                              selectRow(rowKey);
+                              showMenu(t.name, t.artist, from)(x, y);
+                            })
+                          }
                           style={{ "--i": i } as React.CSSProperties}
                           className={cn(
-                            "den-row den-rowstate",
+                            "den-row den-rowstate max-sm:select-none",
                             selRow === rowKey && "den-rowsel",
                             freshKey === `${t.artist.toLowerCase()}\n${t.name.toLowerCase()}` &&
                               "row-fresh",
@@ -2241,6 +2251,7 @@ function SongResult({
   expanded,
   onToggle,
   onMenu,
+  onHold,
   playsKnown = true,
 }: {
   entry: Entry;
@@ -2249,6 +2260,8 @@ function SongResult({
   expanded: boolean;
   onToggle: () => void;
   onMenu?: (e: React.MouseEvent) => void;
+  /** The same menu from a touch hold at (x, y): iOS sends no contextmenu (lib/touch-hold.ts). */
+  onHold: (x: number, y: number) => void;
   /** False when the history payload failed — the row then shows no play verdict at all. */
   playsKnown?: boolean;
 }) {
@@ -2266,8 +2279,9 @@ function SongResult({
         type="button"
         onClick={onToggle}
         onContextMenu={onMenu}
+        onPointerDown={(e) => holdOpensMenu(e, onHold)}
         aria-expanded={expanded}
-        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left [-webkit-touch-callout:none] sm:gap-4 md:grid-cols-[auto_minmax(0,5fr)_minmax(0,4fr)_auto_auto]"
+        className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-3 py-2 text-left [-webkit-touch-callout:none] max-sm:select-none sm:gap-4 md:grid-cols-[auto_minmax(0,5fr)_minmax(0,4fr)_auto_auto]"
       >
         <Art image={image} />
         <div className="min-w-0">

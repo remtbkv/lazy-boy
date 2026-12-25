@@ -14,6 +14,7 @@ import { formatDuration } from "@/lib/format";
 import { settleAction } from "@/lib/home-recovery";
 import { playThenShow } from "@/lib/np-change";
 import type { Track } from "@/lib/spotify";
+import { holdOpensMenu } from "@/lib/touch-hold";
 
 type Sort = "original" | "title" | "artist" | "album" | "recent";
 
@@ -250,7 +251,7 @@ function trackRow(
     <li key={key} id={`t-${t.id}`} className="scroll-mt-24">
       <div
         className={
-          "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:bg-white/[0.06] md:grid-cols-[1.5rem_2fr_1.4fr_auto] xl:grid-cols-[1.5rem_2fr_1.4fr_6.05rem_auto]" +
+          "den-rowstate relative grid cursor-default [-webkit-touch-callout:none] max-sm:select-none grid-cols-[1.5rem_1fr_auto] items-center gap-3 rounded-md px-3 py-2 outline-none transition-colors focus-visible:bg-white/[0.06] md:grid-cols-[1.5rem_2fr_1.4fr_auto] xl:grid-cols-[1.5rem_2fr_1.4fr_6.05rem_auto]" +
           (selected ? " den-rowsel" : "") +
           (current ? " bg-white/5" : "")
         }
@@ -273,6 +274,13 @@ function trackRow(
           const r = e.clientX === 0 && e.clientY === 0 ? e.currentTarget.getBoundingClientRect() : null;
           on.menu({ x: r ? r.left + 16 : e.clientX, y: r ? r.bottom : e.clientY, track: t, pos });
         }}
+        // iOS sends no contextmenu: a touch hold opens the same menu.
+        onPointerDown={(e) =>
+          holdOpensMenu(e, (x, y) => {
+            on.select(key);
+            on.menu({ x, y, track: t, pos });
+          })
+        }
       >
         <span className="flex items-center justify-end text-right text-xs tabular-nums text-muted-foreground">
           {current ? (
