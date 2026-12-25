@@ -1,5 +1,5 @@
 // Review 72787: ways an A tab can act as B, or show A's data under B's uid, that tab-user.mjs does not walk.
-// Same harness, two synthetic friends, stand-in Spotify, throwaway stores. Cases run side by side, one profile each.
+// Same harness, two synthetic friends, stand-in Spotify, throwaway stores. Cases run three at a time, one profile each.
 // Lane 72789 added the Back cases and the verdicts (`bad`, at the end): a case fails when it threw, when B's
 // player or library was written to, or when A's playlist was read with B's access from A's tab.
 //   node tests/rehearsal/review-72787.mjs --port N --dir D --project <built tree>
@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import http from "node:http";
 import path from "node:path";
 import { newProfile, signIn } from "./browser.mjs";
+import { copy } from "./copy.mjs";
 import { cleanupSecrets, look, makeSecrets, newUid, readCalls, REPO, runScript, sleep, startServer, stopServer, write } from "./lib.mjs";
 import { PEOPLE } from "./personas.mjs";
 const argv = process.argv.slice(2);
@@ -60,7 +61,7 @@ async function hydrated(p) {
 }
 /** Whose uid the page's own Log out form would post (null before the fix: there is no field). */
 async function pageUid(p) {
-  await p.getByRole("button", { name: "Account" }).click();
+  await p.getByRole("button", { name: copy("SH3") }).click();
   const v = await p.locator('form input[name="uid"]').first().getAttribute("value", { timeout: 3000 }).catch(() => null);
   await p.keyboard.press("Escape");
   return nameOf(v);
@@ -154,7 +155,7 @@ try {
       await page.waitForURL("**/privacy");
       await profile.ctx.addCookies([bCookie]); // B signs in in another tab
       const from = calls().length;
-      await page.getByRole("link", { name: "Sign in" }).click();
+      await page.getByRole("link", { name: copy("LG57") }).click();
       await page.waitForURL("**/home");
       const r = { privacyLinkOnFriends: real, sameDocument: await page.evaluate(() => window.__doc === 1) };
       await tab(page, "/playlists");
@@ -180,11 +181,11 @@ try {
       await page.goto("/home");
       await hydrated(page);
       await page.evaluate(() => (window.__doc = 1));
-      await page.getByRole("button", { name: "Account" }).click();
-      await page.getByText("Log out", { exact: true }).click();
+      await page.getByRole("button", { name: copy("SH3") }).click();
+      await page.getByText(copy("SH4"), { exact: true }).click();
       await page.waitForURL("**/signed-out");
       await profile.ctx.addCookies([bCookie]);
-      await page.getByRole("link", { name: /sign in/i }).click();
+      await page.getByRole("link", { name: copy("AC4") }).click();
       await page.waitForURL("**/home");
       const r = { sameDocument: await page.evaluate(() => window.__doc === 1) };
       await tab(page, "/playlists");
@@ -236,7 +237,7 @@ try {
       await soft(page, "/privacy");
       await page.waitForURL("**/privacy");
       await profile.ctx.addCookies([bCookie]); // B signs in in another tab
-      await page.getByRole("link", { name: "Sign in" }).click();
+      await page.getByRole("link", { name: copy("LG57") }).click();
       await page.waitForURL("**/home");
       const r = { sameDocumentOnBsHome: await page.evaluate(() => window.__doc === 1).catch(() => "reloading") };
       return { ...r, ...(await backAndPlay(page, "**/playlists/*", 2)) };
@@ -262,7 +263,8 @@ try {
       return { restored: await page.evaluate(() => window.__persisted === true), sameDocument: await page.evaluate(() => window.__doc === 1), pageUid: await pageUid(page) };
     },
   };
-  await Promise.all(Object.entries(CASES).filter(([id]) => !only || only.includes(id)).map(async ([id, run]) => {
+  const queue = Object.entries(CASES).filter(([id]) => !only || only.includes(id));
+  const one = async ([id, run]) => {
     const profile = await newProfile(b, srv, [], id.endsWith("-kept") ? KEPT : {});
     try {
       const page = await signIn(profile, "FRIENDA");
@@ -273,6 +275,10 @@ try {
     }
     console.log(id, JSON.stringify(out[id]));
     await profile.ctx.close();
+  };
+  // Three at a time: eight at once ran past the page's load timeout on a loaded Mac.
+  await Promise.all([1, 2, 3].map(async () => {
+    while (queue.length) await one(queue.shift());
   }));
 } finally {
   await browser.close().catch(() => {});

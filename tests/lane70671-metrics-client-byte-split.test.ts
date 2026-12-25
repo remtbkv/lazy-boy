@@ -157,10 +157,10 @@ describe("metrics-client's byte cap sits at the route's 16,384 (lane 70678, 7067
     return { pad: 1 + Math.floor(d / 50), extra: d % 50 };
   }
 
-  /** The batch's body before any split: the client's JSON.stringify of the session and all events. */
+  /** The batch's body before any split: the client's JSON.stringify of the session, the page's user and all events. */
   const whole = (bodies: string[]) => {
-    const parsed = bodies.map((b) => JSON.parse(b) as { session: string; events: unknown[] });
-    return JSON.stringify({ session: parsed[0].session, events: parsed.flatMap((p) => p.events) });
+    const parsed = bodies.map((b) => JSON.parse(b) as { session: string; u: string; events: unknown[] });
+    return JSON.stringify({ session: parsed[0].session, u: parsed[0].u, events: parsed.flatMap((p) => p.events) });
   };
 
   it("70674-1: a 50-event batch of 16,385 bytes goes out in more than one body, each at most 16,384, and the route records all 50", async () => {
