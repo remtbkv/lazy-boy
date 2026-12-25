@@ -101,8 +101,9 @@ export default async function HomePage() {
   const cooldownUntil = capture?.rpCooldownUntil ?? 0;
   const captureHealth = capture?.health ?? null;
   // The person's zone for the times and day labels rendered here (7806-5, lane 72783): the cookies,
-  // else the offset the payload was built with, so no store read is added.
-  const tz = cookieTz ?? payload?.tzOffsetMinutes ?? 0;
+  // else the zone the payload's days were filed in, which holds across a clock change where its offset
+  // does not (review 72786, B2), so no store read is added.
+  const tz = cookieTz ?? payload?.dayZone ?? 0;
   const name = session?.user?.name ?? shell("SH6");
   const { daily, allTime, initialDay, initialTracks } = payload ?? (await readHomeInline(store));
   const first = name.split(" ")[0] || name;

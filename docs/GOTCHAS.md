@@ -80,7 +80,7 @@ page flickered". Four sources, all of them live in this repo:
   runtime's zone. The server is UTC and the browser is not, so these differ on **every** load
   outside UTC — not just at a boundary. `clockTime`/`shortDate` take the person's zone, the same
   on both sides (Home's `tz`: `cookieDayZone()` in `lib/tz.ts`, from the `tzname` and `tzoffset`
-  cookies `components/timezone-cookie.tsx` publishes). Suppressing the warning there instead kept
+  cookies `components/timezone-cookie.tsx` publishes, else the payload's `dayZone`). Suppressing the warning there instead kept
   the server's UTC text: from 7 PM Eastern Home called today "Yesterday" (lane 72783). Where the
   value is rendered by a server component, see `openTime()` in `app/(app)/usage/page.tsx`: shift
   by the `tzoffset` cookie and format with `timeZone: "UTC"` and a pinned locale, so nothing

@@ -223,7 +223,7 @@ export function TrackContextMenu({
   }, [x, y]);
   // One guard per opening: a new onClose, which each render of Home makes, must not restart its clock.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(() => guardSecondTap({ x, y }, onClose), [x, y]);
+  useLayoutEffect(() => guardSecondTap({ x, y }, onClose, ref.current), [x, y]);
 
   // Menu semantics for the keyboard and screen readers: the first item takes focus when the menu
   // opens, and the arrows, Home and End move it (Escape closes, as before). It had no role, focus

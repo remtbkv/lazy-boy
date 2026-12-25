@@ -2605,7 +2605,7 @@ const HOME_TZ = "America/New_York";
 export type HomePayload = {
   shape: string;
   builtAt: string; // ISO, for debugging a payload that looks wrong
-  tzOffsetMinutes: number; // the zone's offset at the build, for the times the page renders without a cookie
+  tzOffsetMinutes: number; // the zone's offset at the build; homePayloadCurrent() compares it
   dayZone: DayZone; // the zone the day buckets below were filed in (payloadDayZone)
   // The newest stored play (MAX(plays.id), AUTOINCREMENT so never reused) when the build began,
   // read before the day reads; homePayloadCurrent() compares it with the store's (finding

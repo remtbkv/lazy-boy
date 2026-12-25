@@ -157,7 +157,8 @@ export function DayCards({
         type="button"
         onClick={() => onSelect("all")}
         aria-pressed={selected === "all"}
-        className={cn(card(selected === "all"), "sm:min-w-[9.375rem]")}
+        // As wide as its count on a phone: five digits ran past the 104 px card's padding (review 72786, C1).
+        className={cn(card(selected === "all"), "w-auto sm:min-w-[9.375rem]")}
       >
         <div className="text-sm font-semibold">{home("HM45")}</div>
         <div className="mt-1.5 flex items-baseline gap-1 font-semibold tabular-nums sm:mt-2 sm:gap-1.5">
