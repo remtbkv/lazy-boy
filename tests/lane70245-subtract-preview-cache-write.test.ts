@@ -12,6 +12,7 @@
 // the store is the throwaway SQLite file from tests/setup.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ownerStore } from "./owner-store";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -148,7 +149,7 @@ describe("70245: Subtract caches a live read, tags overlap first-wins, refuses a
   it("no subtracted playlist is refused before any read", async () => {
     const calls = scriptedSpotify({});
     const out = await preview("l70245base", []);
-    expect(out).toEqual({ ok: false, error: "Pick at least one playlist to subtract." });
+    expect(out).toEqual({ ok: false, error: copy("CP11") });
     expect(calls).toEqual([]);
   });
 });

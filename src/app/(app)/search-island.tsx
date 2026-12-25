@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { SearchIcon, Undo2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { shell } from "@/lib/copy/shell";
 
 // A centered search "island" pinned to the bottom of the screen — brought back from the
 // live app, restyled. It sits below the content (the page reserves room
@@ -235,7 +236,7 @@ export function SearchIsland({
         {query ? (
           <button
             type="button"
-            aria-label="Clear search"
+            aria-label={shell("SH9")}
             // Clear the TEXT, stay in the search: without the refocus, emptying the query
             // with the keyboard already dismissed ended the whole search mode — a mistype
             // eraser was acting as an exit (Rem, 2026-08-13). The exit is the return
@@ -260,7 +261,7 @@ export function SearchIsland({
           // other pill furniture.
           <button
             type="button"
-            aria-label="Leave search"
+            aria-label={shell("SH10")}
             onClick={cancel}
             className="flex size-8 min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors max-sm:-mr-2 active:text-foreground sm:min-h-0 sm:min-w-0"
           >

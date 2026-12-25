@@ -24,12 +24,13 @@ import { ctx, resetContext } from "./authz-context";
 import { useUserFiles } from "./user-dbs";
 import { REQUEST_COOKIE } from "@/lib/request-cookie";
 import { SPOTIFY_NOT_REGISTERED } from "@/lib/spotify/userinfo";
+import { copy, ESCAPED, unescape } from "../copy-text";
 
 vi.setConfig({ testTimeout: 120_000 });
 
 const SECRET = "approver-test-secret-0123456789abcdef";
 // Rem, Dec 23: one short line in place of the paragraph that named both causes.
-const MISMATCH = "Sorry, we ran into an issue.";
+const MISMATCH = copy("T25");
 
 beforeEach(async () => {
   resetContext();
@@ -83,7 +84,7 @@ async function joinPage(search: Record<string, string> = {}): Promise<string> {
     return renderToStaticMarkup(await Root({ searchParams: Promise.resolve(search) }))
       .replace(/<script[\s\S]*?<\/script>/g, "")
       .replace(/<[^>]+>/g, " ")
-      .replace(/&#x27;/g, "'")
+      .replace(ESCAPED, unescape)
       .replace(/\s+/g, " ");
   } catch (e) {
     const digest = String((e as { digest?: unknown })?.digest);
@@ -104,25 +105,25 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     expect(await signInDecision({ id: SPOTIFY_NOT_REGISTERED })).toBe("/?from=spotify");
     const t = await joinPage({ from: "spotify" });
     expect(t).toContain(MISMATCH);
-    expect(t.indexOf(MISMATCH)).toBeLessThan(t.indexOf("Connect Spotify"));
-    expect(t).toContain("Send request");
+    expect(t.indexOf(MISMATCH)).toBeLessThan(t.indexOf(copy("T26")));
+    expect(t).toContain(copy("T9"));
     const { requestState } = await import("@/lib/app-db");
     expect(await requestState(req.id)).toEqual({ state: "approved", email: "typo@example.test" });
 
     // Without the 403, the approved screen has no form: it starts the sign-in.
-    expect(await joinPage()).not.toContain("Send request");
+    expect(await joinPage()).not.toContain(copy("T9"));
 
     // Review of 4937c2da: resending the SAME address from that form keeps this browser's approved
     // request. A decoy cookie there stranded it on "Request sent" with its claim refused.
     const before = ctx.cookies.get(REQUEST_COOKIE);
     expect(await ask("typo@example.test")).toBe("/join");
     expect(ctx.cookies.get(REQUEST_COOKIE)).toBe(before);
-    expect(await joinPage()).not.toContain("Sent!");
+    expect(await joinPage()).not.toContain(copy("T10"));
 
     // The second request, with the right address, is the browser's request now.
     expect(await ask("right@example.test")).toBe("/join");
     const after = await joinPage();
-    expect(after).toContain("Sent!");
+    expect(after).toContain(copy("T10"));
     // The waiting screen names no address: a decoy (71724 F3) has none.
     expect(after).not.toContain("right@example.test");
     expect(after).not.toContain("typo@example.test");
@@ -156,8 +157,8 @@ describe("lane 71775: the 403 after the approver's approval", () => {
     expect(await approverMove(req.id, "rem_ok")).toBe(200);
     expect(await joinPage({ from: "spotify" })).toBe("→ /");
     const t = await joinPage();
-    expect(t).toContain("Sent!");
+    expect(t).toContain(copy("T10"));
     expect(t).not.toContain(MISMATCH);
-    expect(t).not.toContain("Send request");
+    expect(t).not.toContain(copy("T9"));
   });
 });

@@ -9,6 +9,7 @@ import path from "node:path";
 import { createClient, type Client } from "@libsql/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useUserFiles } from "./user-dbs";
+import { copy } from "../copy-text";
 
 const gate = vi.hoisted(() => ({ value: { uid: "remremremrem", admin: true } as unknown }));
 vi.mock("@/lib/require-user", () => ({
@@ -126,9 +127,9 @@ describe("the action", () => {
   it("answers only the admin: a friend's session, no session, a bad id or decision move nothing", async () => {
     const id = await seed("pending");
     gate.value = { uid: "friendfriend", admin: false };
-    expect(await decide(id, "added")).toEqual({ ok: false, error: "Not found" });
-    gate.value = { ok: false, error: "Not authenticated" };
-    expect(await decide(id, "added")).toEqual({ ok: false, error: "Not authenticated" });
+    expect(await decide(id, "added")).toEqual({ ok: false, error: copy("AD12") });
+    gate.value = { ok: false, error: copy("ER16") };
+    expect(await decide(id, "added")).toEqual({ ok: false, error: copy("ER16") });
     gate.value = { uid: "remremremrem", admin: true };
     expect((await decide("not-an-id", "added")).ok).toBe(false);
     expect((await decide(id, "rem_ok")).ok).toBe(false);
@@ -153,7 +154,7 @@ describe("the join link for another device (A6)", () => {
     const waiting = await seed("pending");
     expect((await mod.joinLinkAction(pageUid(), waiting)).ok).toBe(false);
     gate.value = { uid: "friendfriend", admin: false };
-    expect(await mod.joinLinkAction(pageUid(), id)).toEqual({ ok: false, error: "Not found" });
+    expect(await mod.joinLinkAction(pageUid(), id)).toEqual({ ok: false, error: copy("AD12") });
   });
 });
 
@@ -171,6 +172,6 @@ describe("the page", () => {
     // Rem, Dec 24, 2026: no gray text, neither the intro paragraph nor a line of state per row.
     expect(text).not.toContain("text-muted-foreground");
     expect(text).not.toMatch(/by hand|Waiting for you|not signed in yet|tap Added/);
-    expect(text).toContain("Open User Management");
+    expect(text).toContain(JSON.stringify(copy("AD2")));
   });
 });

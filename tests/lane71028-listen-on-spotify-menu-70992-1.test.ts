@@ -9,6 +9,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { copy, html as escaped, re } from "./copy-text";
 
 vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 vi.mock("@/app/(app)/actions", () => ({
@@ -37,7 +38,7 @@ async function render(props: Record<string, unknown>): Promise<string> {
 function spotifyLinks(html: string): Record<string, string>[] {
   const out: Record<string, string>[] = [];
   for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)) {
-    if (!m[2].includes("Listen on Spotify")) continue;
+    if (!m[2].includes(escaped(copy("SH20")))) continue;
     const attrs: Record<string, string> = {};
     for (const a of m[1].matchAll(/([\w-]+)="([^"]*)"/g)) attrs[a[1]] = a[2];
     out.push(attrs);
@@ -57,7 +58,7 @@ function expectOneLink(html: string) {
   const cls = links[0].class?.split(/\s+/) ?? [];
   expect(cls.some((c) => c === "flex" || c === "block" || c === "grid")).toBe(true);
   // Every menu ends with Listen on Spotify, ARCHITECTURE.md (71257-3).
-  expect(html.endsWith("Listen on Spotify</a></div>")).toBe(true);
+  expect(html.endsWith(`${escaped(copy("SH20"))}</a></div>`)).toBe(true);
 }
 
 describe("70992-1: Listen on Spotify on every song menu", () => {
@@ -71,10 +72,10 @@ describe("70992-1: Listen on Spotify on every song menu", () => {
 
   it("Home's playOnly menu (day and search rows) links the song on Spotify", async () => {
     const html = await render({ withPlay: true, playOnly: true, playFrom: [{ id: "p1", name: "Mix" }] });
-    expect(html).not.toContain("Save to Liked Songs");
+    expect(html).not.toContain(escaped(copy("SH33")));
     // No Share on the playOnly menu, track-context-menu.tsx:72 (71257-2); control: a full menu offers it.
-    expect(html).not.toMatch(/>Share<\/span><\/button>/);
-    expect(await render({})).toMatch(/>Share<\/span><\/button>/);
+    expect(html).not.toMatch(new RegExp(String.raw`>${re(escaped(copy("SH39")))}</span></button>`));
+    expect(await render({})).toMatch(new RegExp(String.raw`>${re(escaped(copy("SH39")))}</span></button>`));
     expectOneLink(html);
   });
 });

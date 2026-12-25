@@ -13,6 +13,7 @@
 // Harness and stubs as in lane70753-dock-subtract-hold-gaps.test.ts (server actions stubbed, no Spotify).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLAYLISTS, S, home, reset } from "./lane70405-harness";
+import { copy } from "./copy-text";
 
 vi.mock("react", async (orig) => (await import("./lane70405-harness")).hooks(await orig<typeof import("react")>()) as never);
 vi.mock("@/lib/dock-motion", async (orig) => ({ ...(await orig<typeof import("@/lib/dock-motion")>()), exitDone: (await import("./lane70405-harness")).exitDone }));
@@ -74,14 +75,14 @@ async function heldDuring(pill: string, picks: string[]) {
 
 describe("71362 D2 D3: the picker rows and Clear are held while any request runs", () => {
   it("Merge: held while its request runs", async () => {
-    const r = await heldDuring("Merge", ["One", "Three"]);
+    const r = await heldDuring(copy("HM7"), ["One", "Three"]);
     console.log(`71362 D2 D3 Merge: before ${JSON.stringify(r.before)}; during ${JSON.stringify(r.during)}`);
     expect(r.before).toEqual({ row: true, clear: true });
     expect(r.during).toEqual({ row: false, clear: false, go: false });
   });
 
   it("Resume: held while its request runs", async () => {
-    const r = await heldDuring("Resume", ["One"]);
+    const r = await heldDuring(copy("HM1"), ["One"]);
     console.log(`71362 D2 D3 Resume: before ${JSON.stringify(r.before)}; during ${JSON.stringify(r.during)}`);
     expect(r.before).toEqual({ row: true, clear: true });
     expect(r.during).toEqual({ row: false, clear: false, go: false });

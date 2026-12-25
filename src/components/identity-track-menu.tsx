@@ -7,6 +7,7 @@ import { armMenuClosers, TrackContextMenu } from "@/components/track-context-men
 import { useUid } from "@/components/user-context";
 import { leaveForAnotherUser } from "@/lib/user-storage";
 import type { Track } from "@/lib/spotify";
+import { shell } from "@/lib/copy/shell";
 
 // The right-click menu for rows that know a song only by IDENTITY (name + artist) — the
 // search results and the day table. The payloads deliberately carry no uri (bytes), so
@@ -63,7 +64,7 @@ export function IdentityTrackMenu({
       .catch(() => {
         if (!dead) {
           disarm();
-          toast.error("Couldn't load the menu");
+          toast.error(shell("SH42"));
           onClose();
         }
       });

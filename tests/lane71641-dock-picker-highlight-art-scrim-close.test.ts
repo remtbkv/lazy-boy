@@ -10,6 +10,7 @@
 // writeCleanActive, PlaylistsSync, window's key listeners and document.body's style. Real: dock.tsx, cn.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EXIT_MS, PLAYLISTS, S, all, home, reset } from "./lane70405-harness";
+import { copy } from "./copy-text";
 
 vi.mock("react", async (orig) => (await import("./lane70405-harness")).hooks(await orig<typeof import("react")>()) as never);
 vi.mock("@/lib/dock-motion", async (orig) => ({ ...(await orig<typeof import("@/lib/dock-motion")>()), exitDone: (await import("./lane70405-harness")).exitDone }));
@@ -75,7 +76,7 @@ const cls = (e: { props: Record<string, unknown> } | undefined) => String(e?.pro
 describe("71641: Home's dock sheet (dock.tsx ActionSheet)", () => {
   it("71358-1: the picked row is filled with bg-white/[0.06] and an unpicked row is not", () => {
     const h = home(ActionDock, dockProps());
-    h.pill("Merge");
+    h.pill(copy("HM7"));
     h.press(h.row("One"));
     const one = cls(h.row("One"));
     const two = cls(h.row("Two"));
@@ -90,7 +91,7 @@ describe("71641: Home's dock sheet (dock.tsx ActionSheet)", () => {
   // still fails if Escape unmounts the sheet at once or never.
   it("71358-2: after Escape the sheet stays mounted until its exit has played, and unmounts when it has", () => {
     const h = home(ActionDock, dockProps());
-    h.pill("Merge");
+    h.pill(copy("HM7"));
     h.key("Escape");
     vi.advanceTimersByTime(EXIT_MS - 1);
     h.sync();
@@ -105,7 +106,7 @@ describe("71641: Home's dock sheet (dock.tsx ActionSheet)", () => {
   it("71358-3: a row with a cover shows an img of that URL; a row without one shows no img", () => {
     const url = "https://covers.invalid/one.jpg";
     const h = home(ActionDock, dockProps({ playlists: [{ ...PLAYLISTS[0], image: url }, PLAYLISTS[1]] }));
-    h.pill("Clean");
+    h.pill(copy("HM3"));
     const imgs = (name: string) => all(h.row(name)!.props.children).filter((e) => e.type === "img");
     const withCover = imgs("One").map((e) => e.props.src);
     const without = imgs("Two").length;
@@ -117,7 +118,7 @@ describe("71641: Home's dock sheet (dock.tsx ActionSheet)", () => {
   // Lane 71710: production renamed the classes (den-scrim to dock-scrim, den-closing to dock-leaving).
   it("71358-4: the dock-scrim button lacks dock-leaving while the sheet is open and has it after Escape", () => {
     const h = home(ActionDock, dockProps());
-    h.pill("Merge");
+    h.pill(copy("HM7"));
     const scrim = () => h.sheetEls().find((e) => e.type === "button" && cls(e).split(" ").includes("dock-scrim"));
     const open = cls(scrim());
     h.key("Escape");

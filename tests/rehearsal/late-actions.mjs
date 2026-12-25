@@ -29,6 +29,7 @@ import os from "node:os";
 import path from "node:path";
 import { closeBrowser, launchBrowser, newProfile, signIn } from "./browser.mjs";
 import { cleanupSecrets, makeSecrets, quiet, REPO, req, runScript, sleep, startServer, stopServer, write } from "./lib.mjs";
+import { copy } from "./copy.mjs";
 
 const argv = process.argv.slice(2);
 const opt = (k, d) => {
@@ -174,15 +175,15 @@ async function tabRun(ctx, s) {
 async function saveQueueRun(ctx) {
   let slowActions = false;
   const page = await openHome(ctx, (r) => (slowActions && r.method() === "POST" && r.headers()["next-action"] ? 3000 : 0));
-  const pill = page.locator("button:visible", { hasText: "Save queue" }).first();
+  const pill = page.locator("button:visible", { hasText: copy("HM5") }).first();
   const bubble = page.locator(".dock-pop");
   await pill.click();
   await bubble.waitFor();
   slowActions = true;
-  await bubble.locator("button", { hasText: "Save queue" }).click();
+  await bubble.locator("button", { hasText: copy("HM5") }).click();
   const savedAt = Date.now();
   await sleep(200);
-  await page.locator("button.fixed[aria-label='Close']").click(); // the outside tap: close while saving
+  await page.locator(`button.fixed[aria-label="${copy("HM11")}"]`).click(); // the outside tap: close while saving
   await bubble.waitFor({ state: "detached" });
   slowActions = false;
   await pill.click(); // open it again

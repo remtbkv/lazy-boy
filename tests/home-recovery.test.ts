@@ -8,6 +8,7 @@ import {
   settlePayloads,
   settleWithStored,
 } from "@/lib/home-recovery";
+import { copy } from "./copy-text";
 
 const lib = { tracks: [["a"]] };
 const hist = { tracks: [["b"]] };
@@ -99,7 +100,7 @@ describe("settleAction (U1: dock actions)", () => {
   it("maps a transport rejection to {ok:false} instead of throwing", async () => {
     const r = await settleAction(Promise.reject(new Error("Server Action not found")));
     expect(r.ok).toBe(false);
-    expect((r as { error: string }).error).toMatch(/try again/);
+    expect((r as { error: string }).error).toBe(copy("ER17"));
   });
 });
 

@@ -10,6 +10,7 @@ vi.mock("next/headers", async () => (await import("./authz-context")).nextHeader
 vi.mock("next/server", async (orig) => (await import("./authz-context")).nextServerMock(await orig()));
 
 import { REM_PLAYLIST, become, installSpotify, seedRem, spotifyCalls } from "./authz-harness";
+import { copy } from "../copy-text";
 
 type Result = { ok: boolean; error?: string };
 const actions = async () => (await import("@/app/(app)/actions")) as unknown as Record<string, (...a: unknown[]) => Promise<Result>>;
@@ -49,7 +50,7 @@ describe("a free account's 403", () => {
       for (const [name, args] of PLAYER) {
         const r = await a[name](process.env.OWNER_UID as string, ...args);
         expect(r.ok, name).toBe(false);
-        expect(r.error, name).toMatch(/Spotify Premium/);
+        expect(r.error, name).toBe(premiumBody.includes("PREMIUM") ? copy("ER20") : copy("ER22"));
       }
     });
   }
@@ -64,7 +65,7 @@ describe("the player window", () => {
     }
     spotifyCalls.length = 0;
     const r = await a.addToQueueAction(process.env.OWNER_UID as string, "spotify:track:rem-t1");
-    expect(r).toEqual({ ok: false, error: expect.stringMatching(/Too many player commands/) });
+    expect(r).toEqual({ ok: false, error: copy("ER24") });
     expect(spotifyCalls.filter((c) => c.url.startsWith("https://api.spotify.com/"))).toEqual([]);
   });
 });

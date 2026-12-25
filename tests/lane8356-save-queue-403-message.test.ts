@@ -9,6 +9,7 @@
 // scripted player behind a stubbed fetch (the lane8309 harness): GET /me/player answers, every other
 // player command answers the scripted error (the client retries a 403 once after 500 ms).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -86,7 +87,7 @@ describe("8313-2: Save queue reads Spotify's player error like the play and queu
     const calls = scriptedPlayer(null, { status: 403, body: PREMIUM });
     const out = await saveQueue();
     console.log(`[8356 idle] outcome=${JSON.stringify(out)} calls=${calls.join(", ")}`);
-    expect(out).toEqual({ ok: false, error: "No active device — open Spotify and play a song first." });
+    expect(out).toEqual({ ok: false, error: copy("ER37") });
   });
 
   it("a free account's 403 PREMIUM_REQUIRED names Premium, not Spotify's raw JSON", async () => {
@@ -94,7 +95,7 @@ describe("8313-2: Save queue reads Spotify's player error like the play and queu
     const out = await saveQueue();
     console.log(`[8356 403] outcome=${JSON.stringify(out)} calls=${calls.join(", ")}`);
     expect(calls).toContain("POST /me/player/queue");
-    expect(out).toEqual({ ok: false, error: "Spotify Premium is required for playback." });
+    expect(out).toEqual({ ok: false, error: copy("ER20") });
   });
 
   it("a 404 NO_ACTIVE_DEVICE on the walk names the device, not Spotify's raw JSON", async () => {
@@ -103,7 +104,7 @@ describe("8313-2: Save queue reads Spotify's player error like the play and queu
     console.log(`[8356 404] outcome=${JSON.stringify(out)} calls=${calls.join(", ")}`);
     expect(out).toEqual({
       ok: false,
-      error: "No active device — open Spotify and start playing on the device you want to control.",
+      error: copy("ER21"),
     });
   });
 });

@@ -11,6 +11,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { shell } from "@/lib/copy/shell";
 
 // Reusable sort control, used by the track list, playlist grid, and history.
 //
@@ -28,7 +29,7 @@ export function SortMenu<K extends string>({
   options,
   onSelect,
   onToggleDirection,
-  fallbackLabel = "Sort",
+  fallbackLabel = shell("SH11"),
 }: {
   value: K;
   direction?: "asc" | "desc";
@@ -188,7 +189,7 @@ export function SortMenu<K extends string>({
           )}
         >
           {/* "Sort by" is redundant — the trigger already names the control. */}
-          {!split ? <DropdownMenuLabel>Sort by</DropdownMenuLabel> : null}
+          {!split ? <DropdownMenuLabel>{shell("SH12")}</DropdownMenuLabel> : null}
           {options.map((o) => {
             const active = value === o.key;
             return (
@@ -234,9 +235,9 @@ export function SortMenu<K extends string>({
           type="button"
           onClick={onToggleDirection}
           aria-label={
-            direction === "asc" ? "Ascending — switch to descending" : "Descending — switch to ascending"
+            direction === "asc" ? shell("SH13") : shell("SH14")
           }
-          title={direction === "asc" ? "Ascending" : "Descending"}
+          title={direction === "asc" ? shell("SH15") : shell("SH16")}
           className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground"
         >
           <DirArrow className="size-4" />

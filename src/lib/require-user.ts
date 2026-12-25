@@ -13,6 +13,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { meterRelease, meterRequest, meterStart } from "@/lib/budget/request-meter";
+import { errors } from "@/lib/copy/errors";
 import { signedOutHome } from "@/lib/pending-request";
 import { gateFromSession, type Gate, type GateResult } from "@/lib/session-gate";
 import { RECONNECT_HEADER, SIGNED_OUT_HEADER } from "@/lib/user-storage";
@@ -35,7 +36,7 @@ export async function requireUser(): Promise<GateResult> {
 
 export class RetryableAuthError extends Error {
   constructor() {
-    super("Couldn't confirm your session just now. Try again in a moment.");
+    super(errors("ER13"));
     this.name = "RetryableAuthError";
   }
 }
@@ -68,5 +69,5 @@ export async function requireActionUser(): Promise<Gate | ActionRefusal> {
   const r = await requireUser();
   if (r.kind === "allowed") return r.gate;
   if (r.kind === "unavailable") return { ok: false, error: new RetryableAuthError().message, retry: true };
-  return { ok: false, error: "Not authenticated" };
+  return { ok: false, error: errors("ER16") };
 }

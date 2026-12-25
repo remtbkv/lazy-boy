@@ -11,6 +11,7 @@ import { readIdentity, resolveSignIn, signedInUser, signInRedirect, signInRefusa
 import { gateFromSession, gateJwt, sessionFields, signInClaims } from "@/lib/session-gate";
 import { appTokenStore } from "@/lib/token-store-app";
 import { expectSignupsOwnerRefusesFriend, freshAppDb, seedUser } from "./harness";
+import { copy } from "../copy-text";
 
 const A = "aaaaaaaaaaaa"; // the admin
 const B = "bbbbbbbbbbbb"; // a friend
@@ -110,7 +111,7 @@ describe("T9: sign-in by account_id", () => {
     expect(o).toEqual({ kind: "refused", code: "AccountDeleted", deletedOn: "2026-10-20" });
     expect(signInRedirect(o as never)).toBe("/login?error=AccountDeleted&on=2026-10-20");
     expect(signInRefusalMessage("AccountDeleted", "2026-10-20")).toBe(
-      "This account was deleted on 2026-10-20. Ask Rem for a new invite.",
+      copy("AU13", { date: "2026-10-20" }),
     );
     await q("UPDATE users SET status = 'deleting' WHERE uid = :u", { u: B });
     expect((await resolveSignIn({ id: "friend-old", account_id: "acct-b" })).kind).toBe("refused");

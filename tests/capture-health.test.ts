@@ -8,6 +8,7 @@ import { appDatabaseUrl, getAppMeta } from "@/lib/app-db";
 import { captureHealth, captureHealthMessage, CAPTURE_STALE_MS } from "@/lib/capture-health";
 import { readCapture } from "@/lib/capture-read";
 import { ownerUid } from "./owner-store";
+import { copy } from "./copy-text";
 
 const NOW = Date.parse("2026-10-14T18:00:00Z");
 const MIN = 60_000;
@@ -46,12 +47,12 @@ describe("captureHealthMessage", () => {
     expect(captureHealthMessage({ ok: true, staleForMs: H, reason: null }, true)).toBe("");
   });
   it("names the age in minutes, then hours, then days", () => {
-    expect(captureHealthMessage({ ok: false, staleForMs: 42 * MIN, reason: "stale" }, true)).toMatch(/stopped 42 min ago/);
-    expect(captureHealthMessage({ ok: false, staleForMs: 5 * H + 1, reason: "stale" }, true)).toMatch(/stopped 5 h ago/);
-    expect(captureHealthMessage({ ok: false, staleForMs: 50 * H, reason: "stale" }, true)).toMatch(/stopped 2 days ago/);
+    expect(captureHealthMessage({ ok: false, staleForMs: 42 * MIN, reason: "stale" }, true)).toBe(copy("HM43", { age: copy("HM33", { n: 42 }) }));
+    expect(captureHealthMessage({ ok: false, staleForMs: 5 * H + 1, reason: "stale" }, true)).toBe(copy("HM43", { age: copy("HM34", { n: 5 }) }));
+    expect(captureHealthMessage({ ok: false, staleForMs: 50 * H, reason: "stale" }, true)).toBe(copy("HM43", { age: copy("HM36", { n: 2 }) }));
   });
   it("tells a signed-out user to sign in again", () => {
-    expect(captureHealthMessage({ ok: false, staleForMs: 3 * H, reason: "signed out" }, true)).toMatch(/sign in again/i);
+    expect(captureHealthMessage({ ok: false, staleForMs: 3 * H, reason: "signed out" }, true)).toBe(copy("HM41", { age: copy("HM34", { n: 3 }) }));
   });
 });
 

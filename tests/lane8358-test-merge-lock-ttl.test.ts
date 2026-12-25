@@ -12,6 +12,7 @@
 // stubbed fetch (the lane8310 harness, cut to the calls a merge makes); the store is the throwaway
 // SQLite file from tests/setup.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -36,7 +37,7 @@ vi.mock("@/lib/auth", async () => {
   };
 });
 
-const MERGE_BUSY = "A merge of these playlists is already running.";
+const MERGE_BUSY = copy("ER32");
 
 const uri = (id: string) => `spotify:track:${id}`;
 const rawTrack = (u: string) => ({

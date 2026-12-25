@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ClearUserStorage } from "@/components/clear-user-storage";
 import { readIdentityRow } from "@/lib/app-db";
 import { auth } from "@/lib/auth";
+import { account } from "@/lib/copy/account";
 import { forUser } from "@/lib/db";
 import { reconnectLine } from "@/lib/reconnect-line";
 import { logOutGate, type GateResult } from "@/lib/session-gate";
@@ -72,11 +73,11 @@ export default async function ReconnectPage() {
           (lane 72736, review 72735). */}
       {g?.kind !== "unavailable" && g?.deadGrant && <ClearUserStorage />}
       <div className="w-full max-w-sm space-y-4 text-center text-sm">
-        <h1 className="text-2xl font-semibold tracking-tight">Spotify needs you to sign in again</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{account("AC6")}</h1>
         <p>{reconnectLine(at, tz)}</p>
         <form action={login}>
           <Button type="submit" size="lg" className="h-[44px] sm:h-11 w-full bg-[#fafafa] font-medium text-[#0a0a0c] hover:bg-[#fafafa]/85">
-            Connect Spotify
+            {account("AC9")}
           </Button>
         </form>
       </div>

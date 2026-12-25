@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearUserStorage } from "@/lib/user-storage";
+import { copy } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   beacons: [] as { url: string; body: Promise<string> }[],
@@ -144,7 +145,7 @@ describe("70409-3: the self-heal reload shows 'Reloading…'", () => {
     state.initial = true;
     state.store.set(KEY, String(NOW));
     const shown = text(AppError({ error: serverError(NEXT_PROD_MESSAGE) }));
-    expect(shown).toBe("Reloading…One moment.");
+    expect(shown).toBe(copy("ER6") + copy("ER7"));
   });
 
   it("control: a spent window flips nothing", () => {
@@ -158,15 +159,15 @@ describe("70409-4: the two ways out", () => {
     state.store.set(KEY, String(NOW));
     const tree = AppError({ error: serverError(NEXT_PROD_MESSAGE) });
     const [button] = find(tree, (e) => e.type === "button");
-    expect(text(button)).toBe("Try again");
+    expect(text(button)).toBe(copy("ER4"));
     (button.props!.onClick as () => void)();
     expect(state.reloads).toBe(1);
   });
 
   it("'Back to sign in' links to /login", () => {
-    const tree = AppError({ error: serverError("Not authenticated") });
+    const tree = AppError({ error: serverError(copy("ER16")) });
     const links = find(tree, (e) => typeof e.props?.href === "string");
-    expect(links.map((l) => [text(l), l.props!.href])).toEqual([["Back to sign in", "/login"]]);
+    expect(links.map((l) => [text(l), l.props!.href])).toEqual([[copy("ER5"), "/login"]]);
   });
 });
 

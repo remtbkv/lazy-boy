@@ -12,6 +12,7 @@
 // (allowed), next/navigation, next/server, next/cache, and fetch (any call fails the test; none should
 // run on these paths). Pattern of lane8054-get-spotify-store-blip.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const state = vi.hoisted(() => ({ tokenRead: "ok" as "ok" | "fail" | "none" }));
 
@@ -71,7 +72,7 @@ describe("a failed token read inside Clean and Delete (70119-1)", () => {
     const r = await mergeAction(process.env.OWNER_UID as string, ["p1", "p2"]);
     console.log(`[8588] mergeAction on a failed token read -> ${JSON.stringify(r)}`);
     expect(r.ok).toBe(false);
-    expect(errorOf(r)).toBe("Couldn't read your Spotify session. Try again in a moment.");
+    expect(errorOf(r)).toBe(copy("ER14"));
     expect(fetches).toEqual([]);
   });
 
@@ -89,7 +90,7 @@ describe("a failed token read inside Clean and Delete (70119-1)", () => {
       state.tokenRead = "none";
       const r = await run();
       console.log(`[8588] ${name} with no token row -> ${JSON.stringify(r)}`);
-      expect(r).toEqual({ ok: false, error: "Not authenticated" });
+      expect(r).toEqual({ ok: false, error: copy("ER16") });
       expect(fetches).toEqual([]);
     });
   }

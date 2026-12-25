@@ -410,6 +410,14 @@ describe("S4: module-scope state is on a reviewed list", () => {
   const REVIEWED: Record<string, string> = {
     "src/lib/user-cache.ts: names": "wrapper names, process-wide on purpose: no user data",
     "src/lib/app-db.ts: g": "the one app-database client, keyed by its URL: global by meaning, holds no user data",
+    "src/lib/copy/marker.ts: wrap": "the wording editor's label hook (lane 72762): set only by /dev/wording's own frames in the browser, null everywhere else; holds a function, no user data",
+    // The wording editor (lane 72762): dev server only, no session, no store, invented sample data.
+    "src/app/dev/wording/editor.tsx: waiting": "the frames waiting to load, in the editor's own tab",
+    "src/app/dev/wording/editor.tsx: loading": "how many frames are loading, in the editor's own tab",
+    "src/app/dev/wording/frame/data.ts: PLAYS": "sample plays, filled at module load",
+    "src/app/dev/wording/frame/pages.tsx: greeting": "the sample Home's greeting line, set by the editor in its own frame",
+    "src/app/dev/wording/save/peer.ts: g": "the request's own socket address, one per request (AsyncLocalStorage); dev server only",
+    "src/app/dev/wording/save/files.ts: last": "the save before this one, so two saves to a file run in turn; dev server only",
     "src/lib/token-keys.ts: verdict": "the key check's verdict for the configured keys and database: per deployment, no user data",
     "src/lib/auth.ts: identityOfToken":
       "WeakMap keyed by the one JWT object an auth() call decoded: its own jwt callback's identity read, for its own session callback; dropped with the object (lane 71786 F3)",
@@ -600,6 +608,8 @@ describe("S6: browser storage names", () => {
     "src/lib/user-storage.ts: sessionStorage.removeItem(SWITCHED_KEY)",
     "src/app/(app)/error.tsx: sessionStorage.getItem(KEY)",
     "src/app/(app)/error.tsx: sessionStorage.setItem(KEY)",
+    // The wording editor's error view (dev server only) sets error.tsx's stamp, so it shows and does not reload.
+    'src/app/dev/wording/frame/scenes.tsx: sessionStorage.setItem("app-error-reload-at")',
   ]);
   // PENDING: user data under a bare name. None left: the (app) layout renders the uid and every
   // user-data name is built from it, lane 1905's IndexedDB database included (lane 33's stitch).

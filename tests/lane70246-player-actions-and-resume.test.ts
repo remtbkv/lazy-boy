@@ -12,6 +12,7 @@
 // each player command; the store is the throwaway SQLite file from tests/setup.ts.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ownerStore } from "./owner-store";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -94,7 +95,7 @@ describe("70159-7: player errors", () => {
     scriptedPlayer(() => noDevice());
     const out = (await (await actions()).addToQueueAction(process.env.OWNER_UID as string, "spotify:track:t1")) as { ok: boolean; error?: string };
     expect(out.ok).toBe(false);
-    expect(out.error).toMatch(/^No active device — /);
+    expect(out.error).toBe(copy("ER21"));
   });
 
   it.each([
@@ -104,7 +105,7 @@ describe("70159-7: player errors", () => {
     scriptedPlayer(() => noDevice());
     const out = (await call(await actions())) as { ok: boolean; error?: string };
     expect(out.ok).toBe(false);
-    expect(out.error).toMatch(/^No active device — /);
+    expect(out.error).toBe(copy("ER21"));
   });
 
   it("a 403 with no reason or message says Premium (the bare-403 branch of playbackError)", async () => {
@@ -112,7 +113,7 @@ describe("70159-7: player errors", () => {
     const out = await (await actions()).playerSetPlayingAction(process.env.OWNER_UID as string, true);
     expect(out).toEqual({
       ok: false,
-      error: "Playback control needs Spotify Premium. If this account is Premium, log out and back in to refresh access.",
+      error: copy("ER22"),
     });
   });
 
@@ -121,18 +122,18 @@ describe("70159-7: player errors", () => {
     scriptedPlayer(() => Response.json({ error: { status: 403, message: "Insufficient client scope" } }, { status: 403 }));
     expect(await a.saveToLikedAction(process.env.OWNER_UID as string, "t1")).toEqual({
       ok: false,
-      error: "Couldn't save — log out and back in to allow library changes.",
+      error: copy("ER27"),
     });
     vi.unstubAllGlobals();
     scriptedPlayer(() => Response.json({ error: { status: 401, message: "The access token expired" } }, { status: 401 }));
-    expect(await a.saveToLikedAction(process.env.OWNER_UID as string, "t1")).toEqual({ ok: false, error: "Couldn't save to Liked Songs." });
+    expect(await a.saveToLikedAction(process.env.OWNER_UID as string, "t1")).toEqual({ ok: false, error: copy("ER28") });
   });
 });
 
 describe("70159-7: the track menu for a song the store does not hold", () => {
   it("answers the not-in-library sentence", async () => {
     const out = await (await actions()).trackMenuAction(process.env.OWNER_UID as string, "l70246 no such song", "l70246 nobody");
-    expect(out).toEqual({ ok: false, error: "This song isn't in the library yet." });
+    expect(out).toEqual({ ok: false, error: copy("ER26") });
   });
 });
 
@@ -222,6 +223,6 @@ describe("70159-8: Resume's starting song", () => {
     scriptedPlayer(() => noDevice());
     const out = (await (await actions()).resumePlaylistAction(process.env.OWNER_UID as string, "l70246nodev")) as { ok: boolean; error?: string };
     expect(out.ok).toBe(false);
-    expect(out.error).toMatch(/^No active device — /);
+    expect(out.error).toBe(copy("ER21"));
   });
 });

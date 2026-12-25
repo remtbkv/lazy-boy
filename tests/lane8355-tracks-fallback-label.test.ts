@@ -14,6 +14,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ReactElement } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { spotifyCooldownMs } from "@/lib/spotify/client";
+import { copy, ESCAPED, unescape } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -35,10 +36,10 @@ vi.mock("@/lib/auth", async () => {
 });
 
 const FORBIDDEN =
-  "This playlist belongs to another account, so Spotify won't let this app read it.";
+  copy("ER9");
 const RATE_LIMITED =
   "Couldn't load this playlist's tracks — Spotify rate-limited the request. Refresh to try again.";
-const NEUTRAL = "Couldn't load this playlist's tracks right now. Refresh to try again.";
+const NEUTRAL = copy("PD5");
 
 type El = ReactElement<{ load?: unknown; children?: unknown }>;
 function findTracks(node: unknown): El | null {
@@ -81,7 +82,7 @@ async function render(id: string, itemsStatus: number) {
   if (!tracks) throw new Error("no <Tracks> element in the page");
   const out = await (tracks.type as (p: unknown) => Promise<ReactElement>)(tracks.props);
   // Decode the entities renderToStaticMarkup writes for ' so the sentences compare as typed.
-  const text = renderToStaticMarkup(out).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+  const text = renderToStaticMarkup(out).replace(/<[^>]+>/g, " ").replace(ESCAPED, unescape).replace(/\s+/g, " ").trim();
   console.log(`[8355] items status=${itemsStatus} tracksText="${text}"`);
   return text;
 }

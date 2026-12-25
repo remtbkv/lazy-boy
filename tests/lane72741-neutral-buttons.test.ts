@@ -7,6 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { decisionsFor } from "@/lib/admin-requests";
+import { copy, ESCAPED, unescape } from "./copy-text";
 
 vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
@@ -25,14 +26,14 @@ describe("no amber button", () => {
   });
 
   it.each([
-    ["pending", "robot", ["Approve"], ["Added", "Decline"]],
-    ["pending", "manual", ["Added"], ["Decline"]],
-    ["rem_ok", "robot", ["Added"], ["Decline"]],
+    ["pending", "robot", [copy("AD4")], [copy("AD5"), copy("AD6")]],
+    ["pending", "manual", [copy("AD5")], [copy("AD6")]],
+    ["rem_ok", "robot", [copy("AD5")], [copy("AD6")]],
   ] as const)("a %s request under %s fills one button", async (state, mode, filled, rest) => {
     const { RequestRow } = await import("@/app/(app)/admin/requests/request-row");
     const html = renderToStaticMarkup(createElement(RequestRow, { id: "r", name: "N", email: "n@example.invalid", decisions: decisionsFor(state, mode) }));
     expect(html).not.toContain("<p"); // no state line, and no error or note before a press (Rem, Dec 24)
-    const buttons = [...html.matchAll(/<button[^>]*class="([^"]*)"[^>]*>([^<]*)</g)].map((m) => ({ white: m[1].split(/\s+/).includes("bg-[#fafafa]"), text: m[2] }));
+    const buttons = [...html.matchAll(/<button[^>]*class="([^"]*)"[^>]*>([^<]*)</g)].map((m) => ({ white: m[1].split(/\s+/).includes("bg-[#fafafa]"), text: m[2].replace(ESCAPED, unescape) }));
     expect(buttons.filter((b) => b.white).map((b) => b.text)).toEqual(filled);
     expect(buttons.filter((b) => !b.white && !b.text.startsWith("Copy")).map((b) => b.text)).toEqual(rest);
   });

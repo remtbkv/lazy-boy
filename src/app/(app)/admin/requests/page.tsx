@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { ADMIN_SHOWN, decisionsFor } from "@/lib/admin-requests";
 import { listRequests } from "@/lib/app-db";
+import { admin } from "@/lib/copy/admin";
 import { requirePageUser } from "@/lib/require-user";
 import { allowlistMode } from "@/lib/signup-mode";
 import { RequestRow } from "./request-row";
@@ -23,14 +24,14 @@ export default async function AdminRequestsPage() {
   const dashboard = process.env.SPOTIFY_DASHBOARD_URL || DASHBOARD;
   return (
     <main className="mx-auto w-full max-w-lg space-y-6 p-6 text-sm">
-      <h1 className="text-2xl font-semibold tracking-tight">Requests to join</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">{admin("AD1")}</h1>
       <p>
         <a href={dashboard} target="_blank" rel="noreferrer" className="underline">
-          Open User Management
+          {admin("AD2")}
         </a>
       </p>
       {rows.length === 0 ? (
-        <p>No one is waiting.</p>
+        <p>{admin("AD3")}</p>
       ) : (
         <ul className="space-y-4">
           {rows.map((r) => (

@@ -11,6 +11,7 @@
 // action (its answer set per test), the toast, TrackContextMenu's render, and `window` (a plain EventTarget,
 // requestAnimationFrame as a 0 ms timer).
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   seed: undefined as unknown,
@@ -139,7 +140,7 @@ describe("identity-track-menu.tsx: the answer and its failure paths", () => {
 
   it("a transport failure says the menu could not load and closes", async () => {
     const r = await open(new TypeError("Failed to fetch"));
-    expect(state.errors).toEqual(["Couldn't load the menu"]);
+    expect(state.errors).toEqual([copy("SH42")]);
     expect(r.closed()).toBe(1);
     expect(state.sets).toEqual([]);
   });

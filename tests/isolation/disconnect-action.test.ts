@@ -10,6 +10,7 @@ vi.mock("next/headers", async () => (await import("./authz-context")).nextHeader
 vi.mock("next/server", async (orig) => (await import("./authz-context")).nextServerMock(await orig()));
 
 import { become, installSpotify, seedRem } from "./authz-harness";
+import { copy } from "../copy-text";
 
 // Loaded after the harness has set the environment, and here rather than in the test, so their
 // transform is not timed with it.
@@ -47,7 +48,7 @@ describe("Disconnect when the deletion job's checks cannot run", () => {
     const formUid = (await (await import("@/lib/auth")).auth().catch(() => null))?.uid;
     if (formUid) fd.set("uid", formUid);
     const out = await disconnectAction(fd).catch((e: unknown) => e);
-    expect(out).toEqual({ ok: false, error: "Couldn't disconnect just now, and nothing was changed. Try again in a few minutes." });
+    expect(out).toEqual({ ok: false, error: copy("AC25") });
 
     // Still signed in: the same cookie names B, whose row, session epoch and grant are as they were.
     expect((await auth())?.uid).toBe(B);

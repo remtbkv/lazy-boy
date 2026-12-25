@@ -23,6 +23,7 @@ import { clearStored, idbKV } from "@/lib/search-cache";
 import { clearThisBrowser, leaveForAnotherUser, markLeaving, userStorageName } from "@/lib/user-storage";
 import { useUid } from "@/components/user-context";
 import { appPath } from "@/lib/app-path";
+import { shell } from "@/lib/copy/shell";
 
 // App chrome: ONE top bar, both sizes (the mobile bottom tab bar is gone — two bars ate
 // too much of a phone screen; Rem, 2026-08-12). Mark, quiet nav (Home / Playlists /
@@ -210,7 +211,7 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
         <Link
           href="/home"
           className="-m-[7px] flex items-center p-[7px] sm:m-0 sm:p-0"
-          aria-label="Lazy Boy"
+          aria-label={shell("SH1")}
           // The mark is a Home link too, so it clears Home's search for the same reason the
           // Home tab does — leaving one of the two inert would just be the same complaint
           // again.
@@ -377,7 +378,7 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
         }}
       >
         <DropdownMenuTrigger
-          aria-label="Account"
+          aria-label={shell("SH3")}
           render={
             <Button
               variant="ghost"
@@ -436,7 +437,7 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
               className="w-full cursor-pointer gap-2 px-1.5 py-1.5 text-foreground"
             >
               <LogOut className="size-4" />
-              Log out
+              {shell("SH4")}
             </DropdownMenuItem>
           </form>
           {/* Disconnect (RULINGS Oct 15 1:17 PM): its page offers the export first, then asks for
@@ -446,7 +447,7 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
             className="w-full cursor-pointer gap-2 px-1.5 py-1.5 text-muted-foreground"
           >
             <Unplug className="size-4" />
-            Disconnect…
+            {shell("SH5")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

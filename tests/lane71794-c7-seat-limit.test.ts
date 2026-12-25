@@ -9,10 +9,11 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { copy, ESCAPED, unescape } from "./copy-text";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 
-const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
+const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(ESCAPED, unescape).replace(/\s+/g, " ");
 const OLD = [/five people/i, /four friends/i];
 
 describe("71779 C7: the limit as Spotify states it", () => {
@@ -29,7 +30,7 @@ describe("71779 C7: the limit as Spotify states it", () => {
     const { SignupScreen } = await import("@/app/signup-screens");
     const open = text(renderToStaticMarkup(createElement(SignupScreen, { screen: { kind: "form", error: null } })));
     const full = text(renderToStaticMarkup(createElement(SignupScreen, { screen: { kind: "form", error: "full" } })));
-    expect(full).toContain("Lazy Boy is full: Spotify lets it have up to five new members.");
+    expect(full).toContain(copy("T19"));
     for (const t of [open, full]) for (const re of OLD) expect(t).not.toMatch(re);
   });
 
@@ -38,8 +39,8 @@ describe("71779 C7: the limit as Spotify states it", () => {
     const { default: Privacy } = await import("@/app/(legal)/privacy/page");
     const terms = text(renderToStaticMarkup(createElement(Terms)));
     const privacy = text(renderToStaticMarkup(createElement(Privacy)));
-    expect(terms).toContain("Lazy Boy has room for six people, Rem included, and Rem decides who joins.");
-    expect(privacy).toContain("runs for himself and up to five friends.");
+    expect(terms).toContain(copy("LG55", { privacy: copy("LG2"), email: "remtbkv@gmail.com" }));
+    expect(privacy).toContain(copy("LG7", { terms: copy("LG1") }));
     for (const t of [terms, privacy]) for (const re of OLD) expect(t).not.toMatch(re);
   });
 });

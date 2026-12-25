@@ -7,6 +7,7 @@
 // 72732 harness); ClearUserStorage renders a marker so the markup shows whether it is there.
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { copy, html as escaped } from "./copy-text";
 
 const s = vi.hoisted(() => ({ session: null as null | Record<string, unknown>, authThrows: false }));
 vi.mock("@/lib/auth", () => ({
@@ -40,14 +41,14 @@ describe("72734-4: /reconnect clears the browser's stores only on a confirmed de
   it("a session that cannot be read: the page renders and clears nothing", async () => {
     s.authThrows = true;
     const html = await render();
-    expect(html).toContain("Spotify needs you to sign in again");
+    expect(html).toContain(escaped(copy("AC6")));
     expect(html).not.toContain("CLEARS-STORES");
   });
 
   it("an identity read that is unavailable: the page renders and clears nothing", async () => {
     s.session = { user: {}, expires: "", uid: UID, idUnavailable: true };
     const html = await render();
-    expect(html).toContain("Spotify needs you to sign in again");
+    expect(html).toContain(escaped(copy("AC6")));
     expect(html).not.toContain("CLEARS-STORES");
   });
 

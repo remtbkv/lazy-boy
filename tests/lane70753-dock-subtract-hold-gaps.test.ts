@@ -17,6 +17,7 @@
 // Harness and stubs as in lane70405-dock-deep-gaps.test.ts (server actions stubbed, no Spotify).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLAYLISTS, S, home, reset, text } from "./lane70405-harness";
+import { copy } from "./copy-text";
 
 vi.mock("react", async (orig) => (await import("./lane70405-harness")).hooks(await orig<typeof import("react")>()) as never);
 vi.mock("@/lib/dock-motion", async (orig) => ({ ...(await orig<typeof import("@/lib/dock-motion")>()), exitDone: (await import("./lane70405-harness")).exitDone }));
@@ -68,9 +69,9 @@ afterEach(() => {
 /** Open Subtract with base Two and Three to subtract (nothing pressed yet). */
 function picked() {
   const h = home(ActionDock, { playlists: PLAYLISTS, backupPref: false, syncedAt: null });
-  h.pill("Subtract");
+  h.pill(copy("HM9"));
   h.press(h.row("Two"));
-  h.press(h.groupBtn("Subtract"));
+  h.press(h.groupBtn(copy("CP2")));
   h.press(h.row("Three"));
   return h;
 }
@@ -88,9 +89,9 @@ describe("70753: Subtract's save and refusals (dock.tsx saveDiff, the confirm's 
     release();
     await h.finish();
     console.log(`70753 A10 A11: while saving ${JSON.stringify(held)}; saves ${JSON.stringify(named("saveDiff"))}; toasts ${JSON.stringify(S.toasts)}`);
-    expect(held).toEqual({ disabled: true, label: "Working…" });
-    expect(named("saveDiff")).toEqual([["saveDiff", "ownerownerow", "Two minus Three", ["spotify:track:a", "spotify:track:b"]]]);
-    expect(S.toasts).toEqual(['ok: Saved 2 songs to “Two minus Three”']);
+    expect(held).toEqual({ disabled: true, label: copy("HM13") });
+    expect(named("saveDiff")).toEqual([["saveDiff", "ownerownerow", copy("CP9", { base: "Two", others: "Three" }), ["spotify:track:a", "spotify:track:b"]]]);
+    expect(S.toasts).toEqual([`ok: ${copy("CP10", { count: 2, name: copy("CP9", { base: "Two", others: "Three" }) })}`]);
   });
 
   it("A16: a refused preview shows the refusal, and the hold lifts when it lands", async () => {
@@ -110,7 +111,7 @@ describe("70753: Subtract's save and refusals (dock.tsx saveDiff, the confirm's 
   });
 
   it("A21: a refused save shows the refusal, and Save is not left held", async () => {
-    S.answers.saveDiff = { ok: false, error: "A save of this comparison is already running." };
+    S.answers.saveDiff = { ok: false, error: copy("CP14") };
     const h = picked();
     h.press(h.go());
     await h.settle();
@@ -119,7 +120,7 @@ describe("70753: Subtract's save and refusals (dock.tsx saveDiff, the confirm's 
     const lifted = !h.sheetOpen() || live(h.go());
     console.log(`70753 A21: saves ${named("saveDiff").length}; toasts ${JSON.stringify(S.toasts)}; open ${h.sheetOpen()}; lifted ${lifted}`);
     expect(named("saveDiff").length).toBe(1);
-    expect(S.toasts).toEqual(["err: A save of this comparison is already running."]);
+    expect(S.toasts).toEqual([`err: ${copy("CP14")}`]);
     expect(lifted).toBe(true);
   });
 
@@ -143,6 +144,6 @@ describe("70753: Subtract's save and refusals (dock.tsx saveDiff, the confirm's 
     console.log(`70753 A22 A23: preview ${JSON.stringify(previewEnd)}; save ${JSON.stringify(saveEnd)}; toasts ${JSON.stringify(S.toasts)}`);
     expect(previewEnd).toEqual({ threw: null, lifted: true });
     expect(saveEnd).toEqual({ threw: null, lifted: true });
-    expect(S.toasts).toEqual(["err: Couldn't reach the server — try again", "err: Couldn't reach the server — try again"]);
+    expect(S.toasts).toEqual([`err: ${copy("ER17")}`, `err: ${copy("ER17")}`]);
   });
 });

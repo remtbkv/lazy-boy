@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FORBIDDEN_PLAYLIST, PLAYLIST_GONE, SOMETHING_WENT_WRONG } from "@/lib/spotify/messages";
 import { ownerStore } from "./owner-store";
 import { resetStore, track } from "./adversarial/helpers";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({
   after: (cb: () => unknown) => {
@@ -80,7 +81,7 @@ async function serverErrors(): Promise<{ page: string; meta: string }[]> {
 async function seed() {
   await store.storePlaylists(
     [
-      { id: "base", name: "Base", ownerId: ME, image: null, trackCount: 2 },
+      { id: "base", name: copy("CP1"), ownerId: ME, image: null, trackCount: 2 },
       { id: "owned404", name: "Owned", ownerId: ME, image: null, trackCount: 3 },
       { id: "theirs404", name: "Discover Weekly", ownerId: "spotify", image: null, trackCount: 30 },
     ],
@@ -182,6 +183,6 @@ describe("review of 72721, item 6: fail() never shows a non-Spotify error's text
 
   it("(control) the app's own sentence is still shown", async () => {
     const { mergeAction } = await import("@/app/(app)/actions");
-    expect(await settle(mergeAction(process.env.OWNER_UID as string, ["base"]))).toEqual({ ok: false, error: "Pick at least two playlists." });
+    expect(await settle(mergeAction(process.env.OWNER_UID as string, ["base"]))).toEqual({ ok: false, error: copy("ER30") });
   });
 });

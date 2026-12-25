@@ -14,6 +14,7 @@ import { randomBytes } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { closeBrowser, launchBrowser, newProfile, signIn } from "./browser.mjs";
+import { copy } from "./copy.mjs";
 import { cleanupSecrets, look, makeSecrets, newUid, quiet, readCalls, REPO, runScript, sleep, startServer, stopServer, write } from "./lib.mjs";
 import { PEOPLE } from "./personas.mjs";
 
@@ -78,27 +79,27 @@ const back = (p) => p.evaluate(() => document.dispatchEvent(new Event("visibilit
 /** open: A's page. act: what the person does in it, once the browser is B's. */
 const CASES = [
   { id: "log-out", open: (p) => p.goto("/home"), act: async (p) => {
-    await p.getByRole("button", { name: "Account" }).click();
-    await p.getByText("Log out", { exact: true }).click();
+    await p.getByRole("button", { name: copy("SH3") }).click();
+    await p.getByText(copy("SH4"), { exact: true }).click();
   } },
   { id: "save-queue", open: (p) => p.goto("/home"), act: async (p) => {
-    await dock(p, "Save queue").click();
-    await p.locator(".dock-pop").getByRole("button", { name: "Save queue" }).click();
+    await dock(p, copy("HM5")).click();
+    await p.locator(".dock-pop").getByRole("button", { name: copy("HM5") }).click();
   } },
-  { id: "clean", open: (p) => p.goto("/home"), act: (p) => pick(p, "Clean", [1]) },
-  { id: "merge", open: (p) => p.goto("/home"), act: (p) => pick(p, "Merge", [1, 2]) },
+  { id: "clean", open: (p) => p.goto("/home"), act: (p) => pick(p, copy("HM3"), [1]) },
+  { id: "merge", open: (p) => p.goto("/home"), act: (p) => pick(p, copy("HM7"), [1, 2]) },
   { id: "play-row", open: openPlaylist, act: (p) => firstRow(p).dblclick() },
   { id: "add-to-queue", open: openPlaylist, act: async (p) => {
     await firstRow(p).click({ button: "right" });
-    await p.getByText(/^Add to queue$/i).click();
+    await p.getByText(copy("SH27"), { exact: true }).click();
   } },
   { id: "save-to-liked", open: openPlaylist, act: async (p) => {
     await firstRow(p).click({ button: "right" });
-    await p.getByText(/Liked Songs/i).last().click();
+    await p.getByText(copy("SH33"), { exact: true }).click();
   } },
   { id: "disconnect", open: (p) => p.goto("/disconnect"), act: async (p) => {
     await p.fill('input[name="confirm"]', "disconnect");
-    await p.getByRole("button", { name: /Disconnect and delete/ }).click();
+    await p.getByRole("button", { name: copy("AC19") }).click();
   } },
   { id: "sync-on-return", open: (p) => p.goto("/home"), let: "/api/sync", act: back },
   { id: "now-playing-poll", open: (p) => p.goto("/home"), let: "/api/now-playing", act: back },
@@ -110,8 +111,8 @@ const CASES = [
     const reloaded = await p.waitForFunction(() => window.__sameDocument === undefined, null, { timeout: 4_000 }).then(() => true, () => false);
     console.log(`redrawn-in-place: ${reloaded ? "the redraw reloaded the tab" : "no redraw landed; going for Log out"}`);
     if (reloaded) return;
-    await p.getByRole("button", { name: "Account" }).click();
-    await p.getByText("Log out", { exact: true }).click({ timeout: 3_000 }).catch(() => {});
+    await p.getByRole("button", { name: copy("SH3") }).click();
+    await p.getByText(copy("SH4"), { exact: true }).click({ timeout: 3_000 }).catch(() => {});
   } },
 ];
 

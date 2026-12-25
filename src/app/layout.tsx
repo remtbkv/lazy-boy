@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Figtree, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
+import { shell } from "@/lib/copy/shell";
 
 // Figtree — the app's sans (not a Spotify typeface: Developer Policy,
 // Visual Differentiation).
@@ -16,8 +17,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Lazy Boy",
-  description: "The app that does stuff for you in Spotify.",
+  title: shell("SH1"),
+  description: shell("SH2"),
   // `apple` is named here because Next adds file-based icons (src/app/apple-icon.png) only when no
   // layout sets `icons`; iOS's Add to Home Screen reads this link, not the manifest's SVG.
   icons: { icon: "/icon.svg", apple: { url: "/apple-icon.png", sizes: "180x180", type: "image/png" } },

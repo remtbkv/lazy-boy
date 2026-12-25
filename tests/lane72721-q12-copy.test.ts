@@ -5,8 +5,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { countText, leftOutNote } from "@/lib/format";
+import { countText } from "@/lib/format";
+import { leftOutNote } from "@/lib/toast-notes";
 import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
+import { copy } from "./copy-text";
 
 vi.mock("@/app/(app)/actions", () => ({}));
 
@@ -15,10 +17,10 @@ const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
 describe("call 12: the dock's wording", () => {
   it("counts carry thousands separators", async () => {
     expect(countText(1234)).toBe("1,234");
-    expect(leftOutNote(1500)).toBe(", 1,500 local files or episodes left out");
+    expect(leftOutNote(1500)).toBe(copy("HM30", { n: "1,500" }));
     const { queueSavedText } = await import("@/app/(app)/home/dock");
     expect(queueSavedText({ name: "Road", count: 1234, partial: true })).toBe(
-      "Saved the first 1,234 songs to “Road”. The rest are still in your queue.",
+      copy("HM23", { count: "1,234", name: "Road" }),
     );
   });
 

@@ -6,6 +6,7 @@
 // walks the returned element tree for the pill, its input and its buttons. No store, fetch or
 // Spotify.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const h = vi.hoisted(() => ({
   phone: false,
@@ -162,7 +163,7 @@ describe("70213: search-island docking", () => {
     h.phone = true;
     const { tree, els } = island({ stayDocked: true, query: "abc" });
     expect(rootClass(tree)).toContain("top-2");
-    expect(button(els, "Leave search")).toBeDefined();
+    expect(button(els, copy("SH10"))).toBeDefined();
   });
 
   it("desktop, focused: the pill never moves to the top", () => {
@@ -170,7 +171,7 @@ describe("70213: search-island docking", () => {
     h.states = [undefined, undefined, true];
     const { tree, els } = island({ stayDocked: true });
     expect(rootClass(tree)).not.toContain("top-2");
-    expect(button(els, "Leave search")).toBeUndefined();
+    expect(button(els, copy("SH10"))).toBeUndefined();
   });
 
   // Lane 71650, finding 71359-3: `phone` follows the 639.98px query as it changes (rotation,
@@ -197,11 +198,11 @@ describe("70213: search-island docking", () => {
 describe("70213: search-island buttons", () => {
   it("Clear shows only with a query; it empties the text and puts the caret back", () => {
     stubWindow(0);
-    expect(button(island({ query: "" }).els, "Clear search")).toBeUndefined();
+    expect(button(island({ query: "" }).els, copy("SH9"))).toBeUndefined();
     let focused = 0;
     h.refs = [undefined, { focus: () => void focused++, blur: () => {} }];
     const { els, calls } = island({ query: "abc" });
-    (button(els, "Clear search")!.props.onClick as () => void)();
+    (button(els, copy("SH9"))!.props.onClick as () => void)();
     expect(calls.query).toEqual([""]);
     expect(focused).toBe(1);
   });
@@ -213,7 +214,7 @@ describe("70213: search-island buttons", () => {
     h.refs = [undefined, { focus: () => {}, blur: () => void blurred++ }];
     h.states = [undefined, undefined, true];
     const { els, calls } = island({ query: "abc" });
-    (button(els, "Leave search")!.props.onClick as () => void)();
+    (button(els, copy("SH10"))!.props.onClick as () => void)();
     expect(calls).toEqual({ query: [""], focus: [false], keyboard: [false] });
     expect(blurred).toBe(1);
   });

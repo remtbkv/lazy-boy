@@ -13,6 +13,7 @@
 // PREMIUM_REQUIRED still reads the Premium sentence (a1ac478's case).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SOMETHING_WENT_WRONG } from "@/lib/spotify/messages";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -120,7 +121,7 @@ describe("8362-1: a refused playlist write after Save queue's walk is not a play
       status: 403,
       body: { error: { status: 403, message: "Player command failed: Premium required", reason: "PREMIUM_REQUIRED" } },
     });
-    expect(out).toEqual({ ok: false, error: "Spotify Premium is required for playback." });
+    expect(out).toEqual({ ok: false, error: copy("ER20") });
   });
 
   it("a 404 on the playlist create after the walk answers the vague sentence, not No active device", async () => {

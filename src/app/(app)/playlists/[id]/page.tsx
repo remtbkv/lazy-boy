@@ -15,6 +15,8 @@ import { PlaylistTracksSync } from "@/components/playlist-tracks-sync";
 import { TrackList } from "@/components/track-list";
 import { TracksSkeleton } from "@/components/tracks-skeleton";
 import { spotifyPlaylistUrl } from "@/lib/spotify-brand";
+import { playlist } from "@/lib/copy/playlist";
+import { shell } from "@/lib/copy/shell";
 
 export default async function PlaylistDetailPage({
   params,
@@ -86,7 +88,7 @@ export default async function PlaylistDetailPage({
         // edge to edge under the header (lane 71787, finding 8).
         const status = e instanceof SpotifyError ? e.status : 0;
         const message =
-          status === 403 ? FORBIDDEN_PLAYLIST : "Couldn't load this playlist right now. Refresh to try again.";
+          status === 403 ? FORBIDDEN_PLAYLIST : playlist("PD4");
         return (
           <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-6 sm:pt-6">
             <div className="space-y-6">
@@ -95,7 +97,7 @@ export default async function PlaylistDetailPage({
                 className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
               >
                 <ArrowLeft className="size-4" />
-                All playlists
+                {playlist("PD1")}
               </Link>
               <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
                 {message}
@@ -107,7 +109,7 @@ export default async function PlaylistDetailPage({
     }
   }
 
-  const name = cached?.name ?? "Playlist";
+  const name = cached?.name ?? playlist("PD2");
   const image = cached?.image ?? null;
   const ownerId = cached?.ownerId ?? null;
   const trackCount = cached?.trackCount ?? cachedTracks.length;
@@ -130,7 +132,7 @@ export default async function PlaylistDetailPage({
           className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
         >
           <ArrowLeft className="size-4" />
-          All playlists
+          {playlist("PD1")}
         </Link>
 
         <div className="flex flex-col gap-6 sm:flex-row sm:items-end">
@@ -141,7 +143,7 @@ export default async function PlaylistDetailPage({
             href={spotifyPlaylistUrl(id)}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="Listen on Spotify"
+            aria-label={shell("SH20")}
             className="block w-40 shrink-0"
           >
             <PlaylistThumb src={image} name={name} priority />
@@ -153,7 +155,7 @@ export default async function PlaylistDetailPage({
             {/* The track count, and the total length on its own line under it: no owner id (a
                 Spotify user id read as noise) and no separator dot (Rem, Dec 22). The Listen on
                 Spotify button went too; the cover above carries the link back. */}
-            <p className="mt-1.5 text-sm text-muted-foreground">{trackCount} tracks</p>
+            <p className="mt-1.5 text-sm text-muted-foreground">{playlist("PD3", { n: trackCount })}</p>
             {totalMs > 0 ? (
               <p className="text-sm text-muted-foreground">{formatListenTime(totalMs)}</p>
             ) : null}
@@ -246,7 +248,7 @@ async function Tracks({
     // else (a rate limit, a 5xx, a network error: status 0).
     return (
       <div className="rounded-lg border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-        {status === 403 ? FORBIDDEN_PLAYLIST : "Couldn't load this playlist's tracks right now. Refresh to try again."}
+        {status === 403 ? FORBIDDEN_PLAYLIST : playlist("PD5")}
       </div>
     );
   }

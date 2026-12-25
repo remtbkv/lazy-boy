@@ -8,6 +8,7 @@ vi.mock("next/headers", async () => (await import("./authz-context")).nextHeader
 vi.mock("next/server", async (orig) => (await import("./authz-context")).nextServerMock(await orig()));
 
 import { become, installSpotify, seedRem, spotifyCalls } from "./authz-harness";
+import { copy } from "../copy-text";
 
 type Result = { ok: boolean; error?: string };
 const actions = async () => (await import("@/app/(app)/actions")) as unknown as Record<string, (...a: unknown[]) => Promise<Result>>;
@@ -18,7 +19,7 @@ async function ran(a: Awaited<ReturnType<typeof actions>>): Promise<boolean> {
   const before = spotify().length;
   const r = await a.saveQueueAction(process.env.OWNER_UID as string);
   const called = spotify().length > before;
-  if (!called) expect(r).toEqual({ ok: false, error: expect.stringMatching(/Save Queue is busy/) });
+  if (!called) expect(r).toEqual({ ok: false, error: copy("ER35") });
   return called;
 }
 
@@ -43,7 +44,7 @@ describe("Save Queue's own window (71735 row 4)", () => {
     expect(await ran(a)).toBe(true);
     spotifyCalls.length = 0;
     const r = await a.saveQueueAction(process.env.OWNER_UID as string);
-    expect(r).toEqual({ ok: false, error: expect.stringMatching(/Save Queue is busy/) });
+    expect(r).toEqual({ ok: false, error: copy("ER35") });
     expect(spotify()).toEqual([]);
   });
 
@@ -66,7 +67,7 @@ describe("Save Queue's own window (71735 row 4)", () => {
     const a = await actions();
     spotifyCalls.length = 0;
     const r = await a.saveQueueAction(process.env.OWNER_UID as string);
-    expect(r).toEqual({ ok: false, error: expect.stringMatching(/Save Queue is busy/) });
+    expect(r).toEqual({ ok: false, error: copy("ER35") });
     expect(spotify()).toEqual([]);
     vi.setSystemTime(t0 + 30 * 60_000 + 1);
     expect(await ran(a)).toBe(true);

@@ -5,6 +5,7 @@
 // called as a function; its gate, store and Spotify client are stubbed.
 import { describe, expect, it, vi } from "vitest";
 import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
+import { copy } from "./copy-text";
 
 const S = vi.hoisted(() => ({ status: 429 }));
 vi.mock("@/lib/require-user", () => ({ requirePageUser: async () => ({ uid: "aaaaaaaaaaaa" }) }));
@@ -50,6 +51,6 @@ describe("71787-8: the cold path's note sits in the page container", () => {
     expect(el.type).toBe("main");
     expect(el.props.className).toBe("mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-6 sm:pt-6");
     // Land 71758: converge names the cause, and a 403 is another account's playlist (FORBIDDEN_PLAYLIST).
-    expect(text(el)).toContain(status === 403 ? FORBIDDEN_PLAYLIST : "Couldn't load this playlist right now");
+    expect(text(el)).toContain(status === 403 ? FORBIDDEN_PLAYLIST : copy("PD4"));
   });
 });

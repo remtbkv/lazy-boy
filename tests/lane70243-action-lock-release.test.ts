@@ -17,6 +17,7 @@
 // the throwaway SQLite file from tests/setup.ts with releaseLock wrapped.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ownerStore } from "./owner-store";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -118,14 +119,14 @@ describe("70243 (finding 70159-4): the action lock with a store whose release ta
   it("an empty comparison is refused before any Spotify call", async () => {
     const s = scriptedSpotify();
     const { saveCompareDiffAction } = await import("@/app/(app)/actions");
-    expect(await saveCompareDiffAction(process.env.OWNER_UID as string, "l70243 A minus A", [])).toEqual({ ok: false, error: "Nothing to save." });
+    expect(await saveCompareDiffAction(process.env.OWNER_UID as string, "l70243 A minus A", [])).toEqual({ ok: false, error: copy("CP13") });
     expect(s.calls).toEqual([]);
   });
 
   it("a merge of one playlist is refused before any Spotify call", async () => {
     const s = scriptedSpotify();
     const { mergeAction } = await import("@/app/(app)/actions");
-    expect(await mergeAction(process.env.OWNER_UID as string, ["l70243m1"])).toEqual({ ok: false, error: "Pick at least two playlists." });
+    expect(await mergeAction(process.env.OWNER_UID as string, ["l70243m1"])).toEqual({ ok: false, error: copy("ER30") });
     expect(s.calls).toEqual([]);
   });
 
@@ -137,7 +138,7 @@ describe("70243 (finding 70159-4): the action lock with a store whose release ta
       saveCompareDiffAction(process.env.OWNER_UID as string, "l70243 G minus H", ["spotify:track:k3"]),
     ]);
     expect(out).toContainEqual({ ok: true, count: 1 });
-    expect(out).toContainEqual({ ok: false, error: "A save of this comparison is already running." });
+    expect(out).toContainEqual({ ok: false, error: copy("CP14") });
     expect(s.created).toBe(1);
   });
 });

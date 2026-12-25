@@ -3,6 +3,8 @@ import path from "node:path";
 import { afterResponse } from "@/lib/after-response";
 import { auth } from "@/lib/auth";
 import { readCapture } from "@/lib/capture-read";
+import { home } from "@/lib/copy/home";
+import { shell } from "@/lib/copy/shell";
 import { forUser, type HomePayload, type UserStore } from "@/lib/db";
 import { requirePageUser } from "@/lib/require-user";
 import { cookieTzOffsetMinutes, tzDayZone } from "@/lib/tz";
@@ -34,9 +36,9 @@ function loadGreetings(): string[] {
       .filter((l) => /^[-*]\s+/.test(l))
       .map((l) => l.replace(/^[-*]\s+/, "").trim())
       .filter(Boolean);
-    return lines.length ? lines : ["Back for more?"];
+    return lines.length ? lines : [home("HM85")];
   } catch {
-    return ["Back for more?"];
+    return [home("HM85")];
   }
 }
 
@@ -101,7 +103,7 @@ export default async function HomePage() {
   // The browser's offset for the times rendered here (7806-5): the cookie, else the offset the
   // payload was built with, so no store read is added.
   const tz = cookieTz ?? payload?.tzOffsetMinutes ?? 0;
-  const name = session?.user?.name ?? "You";
+  const name = session?.user?.name ?? shell("SH6");
   const { daily, allTime, initialDay, initialTracks } = payload ?? (await readHomeInline(store));
   const first = name.split(" ")[0] || name;
 

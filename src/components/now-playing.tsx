@@ -5,6 +5,8 @@ import { toast } from "@/lib/toast";
 import { HoverScroll } from "@/components/hover-scroll";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { spotifyTrackUrl } from "@/lib/spotify-brand";
+import { errors } from "@/lib/copy/errors";
+import { shell } from "@/lib/copy/shell";
 
 // Compact now-playing chip in the header (left of the avatar). A display of what's
 // playing — album art, title/artist, and a thin in-track progress bar. With a pointer it
@@ -116,7 +118,7 @@ export function NowPlaying() {
     setPending(true);
     ctxToggle(pos)
       .then((r) => {
-        if (!r.ok) toast.error(r.error ?? "Playback control failed");
+        if (!r.ok) toast.error(r.error ?? errors("ER19"));
       })
       .finally(() => setPending(false));
   }
@@ -184,7 +186,7 @@ export function NowPlaying() {
           href={spotifyTrackUrl(track.id)}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={`Now playing: ${track.title} by ${track.artist}. Listen on Spotify`}
+          aria-label={shell("SH7", { title: track.title, artist: track.artist })}
           className={chipCls}
         >
           {body}
@@ -195,7 +197,7 @@ export function NowPlaying() {
         // beside the chip links to the song (chrome.tsx SpotifyAttribution).
         <button
           type="button"
-          aria-label={`Now playing: ${track.title} by ${track.artist}`}
+          aria-label={shell("SH8", { title: track.title, artist: track.artist })}
           aria-pressed={isPlaying}
           disabled={pending}
           onClick={toggle}

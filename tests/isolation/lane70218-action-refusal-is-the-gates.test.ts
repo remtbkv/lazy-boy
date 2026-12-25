@@ -13,8 +13,9 @@
 // Stubbed: the gate, next/server, next/navigation, next/cache, fetch (any call fails the test).
 // Real: actions.ts, db.ts on the throwaway store.
 import { describe, expect, it, vi } from "vitest";
+import { copy } from "../copy-text";
 
-const REFUSED = { ok: false as const, error: "Not authenticated" };
+const REFUSED = { ok: false as const, error: copy("ER16") };
 const UNAVAILABLE = { ok: false as const, error: "Session check unavailable, try again", retry: true as const };
 
 const gate = vi.hoisted(() => ({ answer: null as unknown }));

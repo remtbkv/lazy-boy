@@ -9,6 +9,7 @@
 // Green at main; red on the mutant that drops the error branch's clear. Control: a done task still
 // clears (the done branch's own clear).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const UID = "ownerownerow";
 const KEY = `clean:active@${UID}`;
@@ -82,7 +83,7 @@ describe("the clean watcher on a failed reconcile", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(state.error).toHaveLength(1);
     // The task's error is not shown (Rem's call 3, Dec 23, 2026).
-    expect(state.error[0]).toContain("Couldn't finish tidying the cleaned playlist after refresh — check it");
+    expect(state.error[0]).toContain(copy("SH19"));
     expect(state.error[0]).not.toContain("Spotify said no");
     expect(local.getItem(KEY)).toBeNull();
     CleanProgressWatcher(); // the page reloads while the registry still holds the error task

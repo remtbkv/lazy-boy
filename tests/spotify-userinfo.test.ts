@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SPOTIFY_NOT_REGISTERED, SPOTIFY_UNAVAILABLE, spotifyUserinfo } from "@/lib/spotify/userinfo";
 import { loginErrorMessage } from "@/lib/login-error";
+import { copy } from "./copy-text";
 
 // The body Spotify sent, as far as the production log shows it ("The user i...").
 const NOT_REGISTERED_BODY =
@@ -50,20 +51,20 @@ describe("spotifyUserinfo", () => {
 describe("loginErrorMessage", () => {
   it("names the invite-only rule, the missing invite, and falls back without the code (lane 71732)", () => {
     expect(loginErrorMessage(undefined)).toBeNull();
-    expect(loginErrorMessage("SpotifyNotRegistered")).toMatch(/invite-only/);
+    expect(loginErrorMessage("SpotifyNotRegistered")).toBe(copy("AU7"));
     // Phase 4a: no single-user rule any more; an account with no invite in this browser is sent
     // back to Rem's link (the form refuses an address that already asked).
-    expect(loginErrorMessage("AccessDenied")).toMatch(/link Rem sent you/);
+    expect(loginErrorMessage("AccessDenied")).toBe(copy("AU9"));
     expect(loginErrorMessage("AccessDenied")).not.toMatch(/single-user/);
-    expect(loginErrorMessage("Configuration")).toBe("Sign-in didn't finish. Try again.");
+    expect(loginErrorMessage("Configuration")).toBe(copy("AU6"));
   });
 
   it("says Spotify didn't answer for SpotifyUnavailable, and names each refusal the sign-in makes", () => {
-    expect(loginErrorMessage("SpotifyUnavailable")).toMatch(/Spotify didn't answer.*try again/i);
-    expect(loginErrorMessage("NoAccountId")).toMatch(/which account/);
-    expect(loginErrorMessage("AccountDisabled")).toMatch(/paused\. Ask Rem/);
-    expect(loginErrorMessage("AccountDeleted", "2026-10-20")).toMatch(/deleted on 2026-10-20/);
-    expect(loginErrorMessage("AccountDeleted", "<script>")).not.toMatch(/script/);
+    expect(loginErrorMessage("SpotifyUnavailable")).toBe(copy("AU8"));
+    expect(loginErrorMessage("NoAccountId")).toBe(copy("AU10"));
+    expect(loginErrorMessage("AccountDisabled")).toBe(copy("AU11"));
+    expect(loginErrorMessage("AccountDeleted", "2026-10-20")).toBe(copy("AU13", { date: "2026-10-20" }));
+    expect(loginErrorMessage("AccountDeleted", "<script>")).toBe(copy("AU12"));
   });
 });
 

@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
+import { auth as copy } from "@/lib/copy/auth";
+import { shell } from "@/lib/copy/shell";
 import { login } from "@/app/(app)/actions";
 import { Button } from "@/components/ui/button";
 import { ClearUserStorage } from "@/components/clear-user-storage";
@@ -30,15 +32,15 @@ export default async function LoginPage({
         <div className="space-y-3">
           <img
             src="/lazyboy-recliner.svg"
-            alt="Lazy Boy"
+            alt={shell("SH1")}
             // The height too (the drawing is 220x200): without it the block moved up 80 px as the logo loaded.
             className="mx-auto h-40 w-44"
           />
           <h1 className="text-2xl font-semibold tracking-tight">
-            Lazy Boy
+            {shell("SH1")}
           </h1>
           <p className="text-sm text-muted-foreground">
-            Do more things with Spotify
+            {copy("AU1")}
           </p>
         </div>
         {failed && (
@@ -49,7 +51,7 @@ export default async function LoginPage({
         )}
         <form action={login}>
           <Button type="submit" size="lg" className="h-[44px] sm:h-11 w-full bg-[#fafafa] font-medium text-[#0a0a0c] hover:bg-[#fafafa]/85">
-            Connect Spotify
+            {copy("AU2")}
           </Button>
           <ConsentLine />
         </form>

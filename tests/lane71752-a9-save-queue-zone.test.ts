@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Service } from "@/lib/spotify/service";
+import { copy } from "./copy-text";
 
 const uri = (id: string) => `spotify:track:${id}`;
 const track = (u: string) => ({ id: u.split(":")[2], uri: u, name: u });
@@ -64,8 +65,8 @@ describe("Save queue's playlist name (71740 A9)", () => {
   afterEach(() => vi.useRealTimers());
 
   it("is in the user's stored zone", async () => {
-    expect(await save("Asia/Tokyo")).toBe("Saved queue — Dec 19, 2026, 12:25 PM");
-    expect(await save("America/New_York")).toBe("Saved queue — Dec 18, 2026, 10:25 PM");
+    expect(await save("Asia/Tokyo")).toBe(copy("ER39", { time: "Dec 19, 2026, 12:25 PM" }));
+    expect(await save("America/New_York")).toBe(copy("ER39", { time: "Dec 18, 2026, 10:25 PM" }));
   });
 
   it("without a stored zone, the runtime's, as before", async () => {
@@ -76,8 +77,8 @@ describe("Save queue's playlist name (71740 A9)", () => {
       hour: "numeric",
       minute: "2-digit",
     });
-    expect(await save(null)).toBe(`Saved queue — ${runtime}`);
-    expect(await save()).toBe(`Saved queue — ${runtime}`);
+    expect(await save(null)).toBe(copy("ER39", { time: runtime }));
+    expect(await save()).toBe(copy("ER39", { time: runtime }));
   });
 
   it("saveQueueAction passes the store's user_tz", () => {

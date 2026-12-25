@@ -7,6 +7,7 @@
 // mocked.
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { copy, html as escaped } from "./copy-text";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
@@ -15,7 +16,7 @@ describe("70992-9: /login makes no promise the app breaks", () => {
   it("drops the library-only, nothing-shared line and keeps the consent line", async () => {
     const { default: LoginPage } = await import("@/app/(auth)/login/page");
     const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain("Connect Spotify");
+    expect(html).toContain(escaped(copy("AU2")));
     expect(html).toContain('href="/privacy"');
     expect(html).not.toContain("Nothing is shared");
     expect(html).not.toContain("We only access your library");

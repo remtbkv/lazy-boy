@@ -11,6 +11,7 @@
 // database's token store (its read rejects, answers null, or answers a row), next/navigation's
 // redirect (throws a marker), the Spotify layer.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 // A friend's uid, not OWNER_UID: the admin's first read would run the token move's copy first.
 const UID = "cccccccccccc";
@@ -72,6 +73,6 @@ describe("getSpotify on a token read failure (lane 71786 F6, 8024-5 on the port 
     );
     console.log(`[F6] token read failed -> getSpotify: ${out}`);
     expect(out).not.toMatch(/^REDIRECT/);
-    expect(out).toBe("Couldn't read your Spotify session. Try again in a moment.");
+    expect(out).toBe(copy("ER14"));
   });
 });

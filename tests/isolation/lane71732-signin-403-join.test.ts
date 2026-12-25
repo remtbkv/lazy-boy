@@ -20,15 +20,16 @@ import { freshAppDb, seedApprovedInvite, seedUser } from "./harness";
 import { joinTokenHash, REQUEST_COOKIE, signRequestCookie } from "@/lib/request-cookie";
 import { SPOTIFY_NOT_REGISTERED, SPOTIFY_UNAVAILABLE } from "@/lib/spotify/userinfo";
 import { appTokenStore } from "@/lib/token-store-app";
+import { copy, ESCAPED, unescape } from "../copy-text";
 
 const NOW = Date.now();
 let db: ReturnType<typeof freshAppDb>;
 const q = async (sql: string, args: Record<string, string | number> = {}) => (await db.raw().execute({ sql, args })).rows;
 
 // The 403 after an approval: one short line (Rem, Dec 23; it named both causes since the lane 72094 review).
-const APPROVED_403 = "Sorry, we ran into an issue.";
+const APPROVED_403 = copy("T25");
 // Lane 72094: Rem's waiting heading (Dec 21, 12:32 AM).
-const WAITING = "Sent!";
+const WAITING = copy("T10");
 
 beforeEach(async () => {
   resetContext();
@@ -133,7 +134,7 @@ describe("/?from=spotify, by where the cookie's request stands", () => {
       return renderToStaticMarkup(await Root({ searchParams: Promise.resolve(search) }))
         .replace(/<script[\s\S]*?<\/script>/g, "")
         .replace(/<[^>]+>/g, " ")
-        .replace(/&#x27;/g, "'");
+        .replace(ESCAPED, unescape);
     } catch (e) {
       const digest = String((e as { digest?: unknown })?.digest);
       if (!digest.startsWith("NEXT_REDIRECT")) throw e;
@@ -146,7 +147,7 @@ describe("/?from=spotify, by where the cookie's request stands", () => {
     await seedApprovedInvite(db.raw(), { rid, uid: "xxxxxxxxxxxx", invitedAt: NOW - 1000 });
     const t = await text({ from: "spotify" });
     expect(t).toContain(APPROVED_403);
-    expect(t.indexOf(APPROVED_403)).toBeLessThan(t.indexOf("Connect Spotify"));
+    expect(t.indexOf(APPROVED_403)).toBeLessThan(t.indexOf(copy("T26")));
   });
   it("waiting: the waiting lines, on plain /", async () => {
     await requestFromForm();
@@ -159,7 +160,7 @@ describe("/?from=spotify, by where the cookie's request stands", () => {
     await requestFromForm();
     await q("DELETE FROM requests");
     const t = await text({ from: "spotify" });
-    expect(t).toContain("Send request");
+    expect(t).toContain(copy("T9"));
     expect(t).not.toContain(WAITING);
   });
   // An address that already asked gets no line of its own on land: POST /api/join answers it as a
@@ -167,7 +168,7 @@ describe("/?from=spotify, by where the cookie's request stands", () => {
   // Rem, Dec 23: an old or used link lands on the form with no message.
   it("a link old or used: the form, no message", async () => {
     const t = await text({ error: "link" });
-    expect(t).toContain("Send request");
+    expect(t).toContain(copy("T9"));
     expect(t).not.toContain("That link has expired");
     const { SIGNUP_COPY } = await import("@/lib/signup-copy");
     for (const line of Object.values(SIGNUP_COPY.errors)) expect(t).not.toContain(line);

@@ -9,6 +9,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoredPlaylist } from "@/lib/db";
+import { copy, html, html as escaped } from "./copy-text";
 
 const h = vi.hoisted(() => ({
   states: [] as unknown[], // query, sort, dir
@@ -128,13 +129,13 @@ describe("70213: playlists grid sort control", () => {
 
 describe("70213: playlists grid header and empty states", () => {
   it("the songs number is the unique count once computed, the raw sum before", () => {
-    expect(render(LIB, [], 50)).toMatch(/>50<\/span> unique songs/);
-    expect(render(LIB, [], 0)).toMatch(/>57<\/span> unique songs/);
+    expect(render(LIB, [], 50)).toContain(`>50</span> ${html(copy("PL6"))}`);
+    expect(render(LIB, [], 0)).toContain(`>57</span> ${html(copy("PL6"))}`);
   });
 
   it("a search with no match says so; an empty library says it has none", () => {
-    expect(render(LIB, ["zzz"])).toContain("Nothing matches “zzz”.");
-    expect(render([], [""])).toContain("No playlists yet.");
+    expect(render(LIB, ["zzz"])).toContain(escaped(copy("PL8", { query: "zzz" })));
+    expect(render([], [""])).toContain(escaped(copy("PL7")));
   });
 
   it("the search island appears from 20 playlists", () => {

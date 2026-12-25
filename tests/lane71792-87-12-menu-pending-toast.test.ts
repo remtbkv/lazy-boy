@@ -8,6 +8,7 @@
 // main's tests/lane70405-harness.ts). Stubbed: the server actions (held until released), the
 // toast (recorded), the now-playing provider, playThenShow.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const H = vi.hoisted(() => ({ slots: [] as { v: unknown }[], i: 0, pending: [] as Promise<unknown>[] }));
 vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
@@ -80,25 +81,25 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("71787-12: a menu action says it is out until it answers", () => {
   it("Add to queue: the loading toast shows before the action answers, and the answer replaces it", async () => {
-    (item("Add to queue").props.onClick as () => void)();
-    expect(T.log).toEqual(["close", "loading Adding to queue… #Added to queue", "action queue"]);
+    (item(copy("SH27")).props.onClick as () => void)();
+    expect(T.log).toEqual(["close", `loading ${copy("SH29")} #${copy("SH28")}`, "action queue"]);
     T.release!({ ok: true });
     await settle();
-    expect(T.log.at(-1)).toBe("success Added to queue #Added to queue");
+    expect(T.log.at(-1)).toBe(`success ${copy("SH28")} #${copy("SH28")}`);
   });
 
   it("a refused action replaces the loading toast with its error", async () => {
-    (item("Save to Liked Songs").props.onClick as () => void)();
-    expect(T.log[1]).toBe("loading Saving to Liked Songs… #Added to Liked Songs");
+    (item(copy("SH33")).props.onClick as () => void)();
+    expect(T.log[1]).toBe(`loading ${copy("SH35")} #${copy("SH34")}`);
     T.release!({ ok: false, error: "Spotify refused" });
     await settle();
-    expect(T.log.at(-1)).toBe("error Spotify refused #Added to Liked Songs");
+    expect(T.log.at(-1)).toBe(`error Spotify refused #${copy("SH34")}`);
   });
 
   it.each([
-    ["Play now", { withPlay: true }, "loading Starting Song… #Playing Song"],
-    ["Play from Mix", { playFrom: [{ id: "p1", name: "Mix" }] }, "loading Starting Mix… #Playing from Mix"],
-    ["Remove from playlist", { removeFrom: { playlistId: "p1", position: 0 } }, "loading Removing from playlist… #Removed from playlist"],
+    [copy("SH21"), { withPlay: true }, `loading ${copy("SH23", { title: "Song" })} #${copy("SH22", { title: "Song" })}`],
+    [copy("SH24", { name: "Mix" }), { playFrom: [{ id: "p1", name: "Mix" }] }, `loading ${copy("SH26", { name: "Mix" })} #${copy("SH25", { name: "Mix" })}`],
+    [copy("SH36"), { removeFrom: { playlistId: "p1", position: 0 } }, `loading ${copy("SH38")} #${copy("SH37")}`],
   ])("%s shows its loading toast at once", (label, extra, want) => {
     (item(label, extra).props.onClick as () => void)();
     expect(T.log[1]).toBe(want);

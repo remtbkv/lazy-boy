@@ -9,6 +9,7 @@
 // Real actions -> getSpotify -> Service -> Resources -> HttpClient; the player endpoints answer with
 // Spotify's error bodies (the client retries a 403 once after 500 ms).
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: () => {} }));
@@ -51,14 +52,14 @@ describe("7898-3: the search-row play and queue actions read Spotify's player er
   it("control: playerSetPlayingAction (playerControl) names Premium", async () => {
     premiumRequired();
     const { playerSetPlayingAction } = await import("@/app/(app)/actions");
-    expect(await playerSetPlayingAction(process.env.OWNER_UID as string, true)).toEqual({ ok: false, error: "Spotify Premium is required for playback." });
+    expect(await playerSetPlayingAction(process.env.OWNER_UID as string, true)).toEqual({ ok: false, error: copy("ER20") });
   });
 
   it.each(calls)("%s names Premium on a 403 PREMIUM_REQUIRED, not a missing device", async (name, call) => {
     premiumRequired();
     const out = await call(await import("@/app/(app)/actions"));
     console.log(`[8308 403] ${name} -> ${JSON.stringify(out)}`);
-    expect(out).toEqual({ ok: false, error: "Spotify Premium is required for playback." });
+    expect(out).toEqual({ ok: false, error: copy("ER20") });
   });
 
   it.each(calls)("%s still names a missing device on a 404", async (name, call) => {
@@ -66,6 +67,6 @@ describe("7898-3: the search-row play and queue actions read Spotify's player er
     const out = (await call(await import("@/app/(app)/actions"))) as { ok: boolean; error?: string };
     console.log(`[8308 404] ${name} -> ${JSON.stringify(out)}`);
     expect(out.ok).toBe(false);
-    expect(out.error).toMatch(/^No active device — /);
+    expect(out.error).toBe(copy("ER21"));
   });
 });

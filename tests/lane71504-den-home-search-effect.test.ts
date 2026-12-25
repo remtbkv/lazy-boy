@@ -17,6 +17,7 @@
 // now-playing provider, the toast, the metrics beacon and the child components that touch the
 // browser.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 type Slot = {
   kind: string;
@@ -226,7 +227,7 @@ async function type(q: string) {
   await flush();
 }
 const songs = () => named(tree, "SongResult").map((e) => (e.props.entry as { name: string }).name);
-const searching = () => all(tree).some((e) => e.props.children === "Searching…");
+const searching = () => all(tree).some((e) => e.props.children === copy("HM68"));
 
 beforeEach(() => {
   vi.useFakeTimers();

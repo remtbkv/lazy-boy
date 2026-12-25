@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { shell } from "@/lib/copy/shell";
 
 // The web manifest (lane 71782's For Rem item 2). Safari deletes a site's browser storage,
 // IndexedDB included, after seven days of use without a visit, and a web app added to the
@@ -8,9 +9,9 @@ import type { MetadataRoute } from "next";
 // /manifest.webmanifest and links it from every page's <head>. It carries no user data.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Lazy Boy",
-    short_name: "Lazy Boy",
-    description: "The app that does stuff for you in Spotify.",
+    name: shell("SH1"),
+    short_name: shell("SH1"),
+    description: shell("SH2"),
     start_url: "/home",
     scope: "/",
     display: "standalone",

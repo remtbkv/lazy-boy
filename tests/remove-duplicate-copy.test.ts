@@ -10,6 +10,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Track } from "@/lib/spotify";
+import { copy, html as escaped } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: () => {} }));
@@ -132,7 +133,7 @@ describe("track list render", () => {
         }),
       ),
     );
-    expect(html.match(/>duplicate<\/span>/g)?.length).toBe(1);
+    expect(html.split(`>${escaped(copy("PD13"))}</span>`).length - 1).toBe(1);
   });
 });
 

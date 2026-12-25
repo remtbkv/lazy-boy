@@ -6,6 +6,7 @@ import type { DayStats } from "@/lib/db";
 import { dayLabel, formatListenTime, shortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { TouchScrubber } from "@/components/touch-scrubber";
+import { home } from "@/lib/copy/home";
 
 // Day-strip spans: two weeks → four weeks → everything on desktop; the phone opens one
 // rung lower (one week → …) so the chevron appears after ~a week of cards instead of a
@@ -118,7 +119,7 @@ export function DayCards({
                   between numbers (a trailing 7 opens up more whitespace than a 2). */}
               <div className="mt-1.5 flex items-baseline gap-1 font-semibold tabular-nums sm:mt-2 sm:gap-1.5">
                 <span className="text-xl">{d.plays}</span>
-                <span className="text-xs font-normal text-muted-foreground">plays</span>
+                <span className="text-xs font-normal text-muted-foreground">{home("HM44")}</span>
               </div>
               <div className="mt-0.5 text-xs tabular-nums text-muted-foreground sm:mt-1">
                 {formatListenTime(d.durationMs)}
@@ -130,11 +131,11 @@ export function DayCards({
               type="button"
               onClick={extend}
               disabled={extending}
-              aria-label={spans[level + 1] >= 100000 ? "Show all days" : "Show more days"}
-              title={spans[level + 1] >= 100000 ? "Show all days" : "Show more days"}
+              aria-label={spans[level + 1] >= 100000 ? home("HM47") : home("HM48")}
+              title={spans[level + 1] >= 100000 ? home("HM47") : home("HM48")}
               className="flex shrink-0 items-center gap-1 self-stretch px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
             >
-              {spans[level + 1] >= 100000 ? <span>See all</span> : null}
+              {spans[level + 1] >= 100000 ? <span>{home("HM49")}</span> : null}
               <ChevronRight className={cn("size-5", extending && "animate-pulse")} />
             </button>
           ) : null}
@@ -149,10 +150,10 @@ export function DayCards({
         aria-pressed={selected === "all"}
         className={cn(card(selected === "all"), "sm:min-w-[9.375rem]")}
       >
-        <div className="text-sm font-semibold">All time</div>
+        <div className="text-sm font-semibold">{home("HM45")}</div>
         <div className="mt-1.5 flex items-baseline gap-1 font-semibold tabular-nums sm:mt-2 sm:gap-1.5">
           <span className="text-xl">{allTime.plays}</span>
-          <span className="text-xs font-normal text-muted-foreground">plays</span>
+          <span className="text-xs font-normal text-muted-foreground">{home("HM44")}</span>
         </div>
         <div className="mt-0.5 text-xs tabular-nums text-muted-foreground sm:mt-1">
           {formatListenTime(allTime.durationMs)}
@@ -167,7 +168,7 @@ export function DayCards({
             suppressHydrationWarning
             className="hidden text-xs tabular-nums text-muted-foreground/70 sm:block"
           >
-            since {shortDate(allTime.since)}
+            {home("HM46", { date: shortDate(allTime.since) })}
           </div>
         ) : null}
       </button>

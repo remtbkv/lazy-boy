@@ -18,6 +18,7 @@
 // its returned element tree is walked for the text a user sees. Stubbed: sessionStorage, location,
 // navigator.sendBeacon.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const state = vi.hoisted(() => ({ beacons: [] as string[], reloads: 0, store: new Map<string, string>() }));
 
@@ -34,7 +35,7 @@ vi.mock("react", async (orig) => {
 
 const NEXT_PROD_MESSAGE =
   "An error occurred in the Server Components render. The specific message is omitted in production builds to avoid leaking sensitive details. A digest property is included on this error instance which may provide additional details about the nature of the error.";
-const FIXED = "Couldn't load this page right now. Try again in a moment.";
+const FIXED = copy("ER2");
 
 let pathname = "/playlists/37i9dQZF1DXcBWIGoYBM5M";
 
@@ -104,8 +105,8 @@ describe("70155-9: a production server error shows the app's own sentence and it
   });
 
   it("control: 'Not authenticated' (dev keeps the message, digest set) shows the session-expired copy and does not reload", () => {
-    const shown = text(AppError({ error: serverError("Not authenticated") }));
-    expect(shown).toContain("Your Spotify session expired. Please sign in again.");
+    const shown = text(AppError({ error: serverError(copy("ER16")) }));
+    expect(shown).toContain(copy("ER3"));
     expect(shown).not.toContain(FIXED);
     expect(state.reloads).toBe(0);
   });

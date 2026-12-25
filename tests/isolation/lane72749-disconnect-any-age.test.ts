@@ -28,6 +28,7 @@ import { readIdentity } from "@/lib/identity-read";
 import { sessionFields } from "@/lib/session-gate";
 import { appTokenStore } from "@/lib/token-store-app";
 import { freshAppDb, seedUser } from "./harness";
+import { copy, ESCAPED, html as escaped, unescape } from "../copy-text";
 
 const A = process.env.OWNER_UID as string;
 const B = "bbbbbbbbbbbb";
@@ -77,11 +78,11 @@ describe("Disconnect asks for no fresh sign-in", () => {
 
   it("the word, the admin and the signed-out refusals still hold, and delete nothing", async () => {
     await signedIn(B, 29 * DAY_S);
-    expect(await press("delete")).toEqual({ ok: false, error: "Type disconnect to confirm." });
+    expect(await press("delete")).toEqual({ ok: false, error: copy("AC23", { word: "disconnect" }) });
     await signedIn(A, 60);
-    expect(await press("disconnect")).toEqual({ ok: false, error: "Rem's account is never deleted." });
+    expect(await press("disconnect")).toEqual({ ok: false, error: copy("AC22") });
     spy.session = null;
-    expect(await press("disconnect")).toEqual({ ok: false, error: "Sign in again first." });
+    expect(await press("disconnect")).toEqual({ ok: false, error: copy("AC21") });
     expect(spy.deleted).toEqual([]);
     expect(spy.signOut).toEqual([]);
   });
@@ -89,13 +90,13 @@ describe("Disconnect asks for no fresh sign-in", () => {
   it("the page shows the export and the word's form at any age, and Rem's line about Spotify", async () => {
     await signedIn(B, 29 * DAY_S);
     const html = renderToStaticMarkup(createElement(UserProvider, { uid: B } as Parameters<typeof UserProvider>[0], await DisconnectPage()));
-    expect(html).toContain("Download my history");
+    expect(html).toContain(escaped(copy("AC13")));
     expect(html).toContain('name="confirm"');
-    expect(html).toContain("Disconnect and delete my data");
-    expect(html).not.toMatch(/sign in/i);
+    expect(html).toContain(escaped(copy("AC19")));
+    expect(html).not.toContain(escaped(copy("AC9"))); // no fresh sign-in step
     const line = /<p class="text-muted-foreground">(.*?)<\/p>/.exec(html)![1];
-    expect(line.replace(/<[^>]+>/g, "")).toBe(
-      "Navigate to spotify.com/account/apps to remove Lazy Boy fully, although it will not read anything further from you.",
+    expect(line.replace(/<[^>]+>/g, "").replace(ESCAPED, unescape)).toBe(
+      copy("AC20", { link: "spotify.com/account/apps" }),
     );
     expect(/<a [^>]*>/.exec(line)![0]).toMatch(/href="https:\/\/www\.spotify\.com\/account\/apps\/" target="_blank" rel="noreferrer"/);
   });

@@ -14,6 +14,7 @@ import { logoutForm } from "./page-user";
 import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { copy, ESCAPED, html as escaped, re, unescape } from "./copy-text";
 
 const h = vi.hoisted(() => ({
   signOut: vi.fn(async (_opts?: { redirectTo?: string }) => {}),
@@ -62,11 +63,11 @@ describe("70461-1: Log out lands on a page that says recording stopped", () => {
   it("renders with no session, says recording stopped, and links to /login", async () => {
     const { default: SignedOutPage } = await import("@/app/(auth)/signed-out/page");
     const html = renderToStaticMarkup(await SignedOutPage());
-    const text = html.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
+    const text = html.replace(/<[^>]+>/g, "").replace(ESCAPED, unescape).replace(/\s+/g, " ");
 
-    expect(text).toContain("Your listening history is no longer being recorded.");
-    expect(html).toMatch(/<a[^>]*href="\/login"[^>]*>sign in<\/a>/);
-    expect(text).toContain("Your history so far is still stored.");
+    expect(text).toContain(copy("AC2"));
+    expect(html).toMatch(new RegExp(String.raw`<a[^>]*href="/login"[^>]*>${re(escaped(copy("AC4")))}</a>`));
+    expect(text).toContain(copy("AC5"));
     // Log out still ends every browser (see the header); Rem dropped the words "on every browser" from
     // the page (lane 72724, Dec 23).
     expect(text).not.toContain("every browser");

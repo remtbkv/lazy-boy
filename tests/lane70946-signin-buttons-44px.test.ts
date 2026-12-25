@@ -5,6 +5,7 @@
 // Rendered with renderToStaticMarkup, as lane70411 and lane70684 do (the repo has no test DOM).
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { copy, html as escaped } from "./copy-text";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
@@ -21,7 +22,7 @@ describe("70827-2: the sign-in buttons are 44px tall, in px", () => {
   it("/reconnect's Connect Spotify (its label since lane 72724)", async () => {
     const { default: Reconnect } = await import("@/app/(auth)/reconnect/page");
     const html = renderToStaticMarkup(await Reconnect());
-    expect(html).toContain("Connect Spotify");
+    expect(html).toContain(escaped(copy("AC9")));
     const c = submitClasses(html);
     console.log(`70946 /reconnect height classes: ${c.filter((x) => /^h-/.test(x)).join(" ")}`);
     expect(c).toContain("h-[44px]");
@@ -31,7 +32,7 @@ describe("70827-2: the sign-in buttons are 44px tall, in px", () => {
   it("/login's Connect Spotify", async () => {
     const { default: LoginPage } = await import("@/app/(auth)/login/page");
     const html = renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve({}) }));
-    expect(html).toContain("Connect Spotify");
+    expect(html).toContain(escaped(copy("AU2")));
     const c = submitClasses(html);
     console.log(`70946 /login height classes: ${c.filter((x) => /^h-/.test(x)).join(" ")}`);
     expect(c).toContain("h-[44px]");

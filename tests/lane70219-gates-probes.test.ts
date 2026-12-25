@@ -13,6 +13,7 @@
 import { describe, expect, it } from "vitest";
 import { healthVerdict } from "@/lib/health";
 import { captureHealth, captureHealthMessage } from "@/lib/capture-health";
+import { copy } from "./copy-text";
 
 const H = 3_600_000;
 const MIN = 60_000;
@@ -35,14 +36,14 @@ describe("health: the daily chores' stamp", () => {
 describe("capture health: the banner's age", () => {
   const stale = (ms: number) => captureHealthMessage({ ok: false, staleForMs: ms, reason: "stale" }, true); // Rem: the pinger line (71740 A1 gives a friend another)
   it("counts whole hours down: 2 h 40 min is 2 h", () => {
-    expect(stale(2 * H + 40 * MIN)).toBe("History capture stopped 2 h ago — check the Zenbook pinger.");
+    expect(stale(2 * H + 40 * MIN)).toBe(copy("HM43", { age: copy("HM34", { n: 2 }) }));
   });
   it("switches to days at 48 hours: 47 h stays hours, 48 h is 2 days", () => {
-    expect(stale(47 * H)).toBe("History capture stopped 47 h ago — check the Zenbook pinger.");
-    expect(stale(48 * H)).toBe("History capture stopped 2 days ago — check the Zenbook pinger.");
+    expect(stale(47 * H)).toBe(copy("HM43", { age: copy("HM34", { n: 47 }) }));
+    expect(stale(48 * H)).toBe(copy("HM43", { age: copy("HM36", { n: 2 }) }));
   });
   it("counts whole days down: 71 hours is 2 days", () => {
-    expect(stale(71 * H)).toBe("History capture stopped 2 days ago — check the Zenbook pinger.");
+    expect(stale(71 * H)).toBe(copy("HM43", { age: copy("HM36", { n: 2 }) }));
   });
   it("a last_sync a few ms ahead of this instance's clock reads as 0 h, never negative", () => {
     const NOW = Date.parse("2026-12-10T10:00:00Z");
@@ -51,7 +52,7 @@ describe("capture health: the banner's age", () => {
     const h = captureHealth(NOW, { lastOkAt: NOW + 5, hasToken: false, status: "active" });
     expect(h.staleForMs).toBe(0);
     expect(captureHealthMessage(h, true)).toBe(
-      "History capture stopped 0 min ago — Spotify is signed out. Sign in again.",
+      copy("HM41", { age: copy("HM33", { n: 0 }) }),
     );
   });
 });

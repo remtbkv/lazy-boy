@@ -1,6 +1,7 @@
 import type { Viewport } from "next";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
+import { shell } from "@/lib/copy/shell";
 import { requirePageUser } from "@/lib/require-user";
 import { UserProvider } from "@/components/user-context";
 import { ClearOtherUsers } from "@/components/clear-other-users";
@@ -55,7 +56,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // A second auth() reads no store: the gate's call filled this request's boxes. Name and
   // picture only.
   const session = await auth();
-  const name = session?.user?.name ?? "You";
+  const name = session?.user?.name ?? shell("SH6");
   const image = session?.user?.image ?? null;
 
   return (

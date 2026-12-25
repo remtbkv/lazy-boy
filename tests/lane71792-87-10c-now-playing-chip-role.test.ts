@@ -6,6 +6,7 @@
 // No DOM: NowPlaying is called as a function with React's hooks stubbed (the approach of main's
 // tests/lane70405-harness.ts); the provider is stubbed with a playing song.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const H = vi.hoisted(() => ({ canHover: true, toggled: 0 }));
 vi.mock("react", async (orig) => {
@@ -54,7 +55,7 @@ describe("71787-10: the now-playing chip", () => {
     expect([el.type, el.props.href, el.props["aria-label"], el.props.onClick, el.props["aria-pressed"]]).toEqual([
       "a",
       expect.stringMatching(/^https:\/\/open\.spotify\.com\/track\//),
-      "Now playing: Song by Artist. Listen on Spotify",
+      copy("SH7", { title: "Song", artist: "Artist" }),
       undefined,
       undefined,
     ]);

@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CaptureHealthNotice } from "@/app/(app)/home/capture-health-notice";
 import { captureHealth, captureHealthMessage, isNewStoreNote, NEW_STORE_LINE, FRIEND_PAUSED_LINE } from "@/lib/capture-health";
+import { copy } from "./copy-text";
 
 const NOW = Date.parse("2026-12-19T06:00:00Z");
 const MIN = 60_000;
@@ -44,6 +45,6 @@ describe("71756 F4: the new-store note lasts 30 minutes after claimed_at", () =>
   it("no claimed_at (Rem, who never claims an invite): unchanged", () => {
     const h = captureHealth(NOW, { ...live, claimedAt: null });
     expect(h).toEqual({ ok: false, staleForMs: null, reason: "stale" });
-    expect(captureHealthMessage(h, true)).toBe("History capture stopped — check the Zenbook pinger.");
+    expect(captureHealthMessage(h, true)).toBe(copy("HM42"));
   });
 });

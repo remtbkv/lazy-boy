@@ -62,7 +62,7 @@ elsewhere** in the user's library (Liked Songs + every other playlist you own; f
   Phase 2 does not run; the action answers that the playlist is unique (`unique: true`, run.ts).
 - Clean matches songs, not order: a reorder of the target after the last library scan is not
   carried into the cleaned copy, and a song liked since that scan can be missed. Its toast ends
-  with the scan's age (", checked against your library as of 12 min ago", `scannedAt`, format.ts
+  with the scan's age (", checked against your library as of 12 min ago", `scannedAt`, toast-notes.ts
   `scanNote`) so the user can judge that (Rem's call 8 A, Dec 23, 2026; 7994-1, 71013-1).
 Reference: `PlaylistManager.clean_out_playlist`.
 
@@ -147,7 +147,7 @@ playlist and one or more playlists to subtract; the base's tracks split into:
 - **Unique** — `(artist, title)` in no subtracted playlist (`subtract`).
 - **Shared** — also present in a subtracted playlist (`intersect`), each tagged with the
   first subtracted playlist that contains it.
-From the preview: save the unique set as a new playlist named `"A minus B + C"`, cut to its first 100 characters (the create's clamp)
+From the preview: save the unique set as a new playlist named by line CP9 of `src/lib/copy/compare.ts` (`"A minus B + C"` when this was written, the subtracted names joined with ` + `), cut to its first 100 characters (the create's clamp)
 (`createFromUris`). Reads the synced index — instant, and as fresh as the last library
 sync, like Clean's phase 1 — and reads a pick the sync never cached (a followed playlist) live
 from Spotify, where another account's playlist shows `FORBIDDEN_PLAYLIST` in development mode.

@@ -32,7 +32,7 @@ describe("72746: what loads late does not move the page", () => {
   it("a dock sheet opened before the playlists land already has its full height (it grew 374 px on a phone)", () => {
     const dock = read("app/(app)/home/dock.tsx");
     const max = dock.match(/dock-surface relative flex outline-none max-h-\[(\d+dvh)\]/)![1];
-    expect(dock).toContain(`<p className="min-h-[${max}] px-5 py-6 text-sm text-muted-foreground">Loading your playlists…</p>`);
+    expect(dock).toContain(`<p className="min-h-[${max}] px-5 py-6 text-sm text-muted-foreground">{home("HM18")}</p>`);
   });
 
   it("Home is locked to the window from its first paint, not once the JavaScript runs (2,454 to 2,656 px too tall)", () => {
@@ -80,11 +80,12 @@ describe("72746: text is not cut or wrapped where it should not be", () => {
 
   it("the phone's search field gets the gaps around its 44px buttons (54 px wide at 360)", () => {
     const src = read("app/(app)/search-island.tsx");
-    const cls = (label: string) => src.slice(src.indexOf(`aria-label="${label}"`)).match(/className="([^"]*min-w-\[44px\][^"]*)"/)![1].split(" ");
-    expect(cls("Clear search")).toContain("max-sm:-mx-2");
+    // Each button by its label in lib/copy/shell.ts: SH9 is Clear search, SH10 Leave search.
+    const cls = (label: string) => src.slice(src.indexOf(`aria-label={shell("${label}")}`)).match(/className="([^"]*min-w-\[44px\][^"]*)"/)![1].split(" ");
+    expect(cls("SH9")).toContain("max-sm:-mx-2");
     // Its right only: on Playlists it sits beside Clear, whose margin already takes the gap between them.
-    expect(cls("Leave search")).toContain("max-sm:-mr-2");
-    expect(cls("Leave search")).not.toContain("max-sm:-mx-2");
+    expect(cls("SH10")).toContain("max-sm:-mr-2");
+    expect(cls("SH10")).not.toContain("max-sm:-mx-2");
   });
 
   it("a song menu label wider than the menu ends in an ellipsis (52 to 122 px were cut off)", () => {

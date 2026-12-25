@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Service } from "@/lib/spotify/service";
 import { SpotifyError } from "@/lib/spotify/client";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: () => {} }));
@@ -132,10 +133,10 @@ describe("71785-1: Save queue says when the walk was cut short", () => {
 
   it("saveQueueAction passes the flag to the dock", async () => {
     (await import("./owner-store")).ownerStore(); // names the owner's database for forUser
-    fakeSave.result = { id: "l71790sq1", name: "Saved queue — x", count: 2, partial: true };
+    fakeSave.result = { id: "l71790sq1", name: copy("ER39", { time: "x" }), count: 2, partial: true };
     const { saveQueueAction } = await import("@/app/(app)/actions");
-    expect(await saveQueueAction(process.env.OWNER_UID as string)).toEqual({ ok: true, name: "Saved queue — x", count: 2, partial: true });
-    fakeSave.result = { id: "l71790sq2", name: "Saved queue — y", count: 5 };
-    expect(await saveQueueAction(process.env.OWNER_UID as string)).toEqual({ ok: true, name: "Saved queue — y", count: 5 });
+    expect(await saveQueueAction(process.env.OWNER_UID as string)).toEqual({ ok: true, name: copy("ER39", { time: "x" }), count: 2, partial: true });
+    fakeSave.result = { id: "l71790sq2", name: copy("ER39", { time: "y" }), count: 5 };
+    expect(await saveQueueAction(process.env.OWNER_UID as string)).toEqual({ ok: true, name: copy("ER39", { time: "y" }), count: 5 });
   });
 });
