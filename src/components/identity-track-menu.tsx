@@ -45,7 +45,7 @@ export function IdentityTrackMenu({
       dead = true;
       disarm();
       onClose();
-    });
+    }, false);
     trackMenuAction(name, artist)
       .then((r) => {
         if (dead) return;

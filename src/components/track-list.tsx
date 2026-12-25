@@ -38,6 +38,7 @@ export function TrackList({
   tracks,
   duplicatePositions,
   playlistId,
+  playlistName,
   canRemove = false,
 }: {
   tracks: Track[];
@@ -46,6 +47,8 @@ export function TrackList({
   // The playlist these tracks belong to; only passed to the menu (for "Remove
   // from this playlist") when it's one the user owns.
   playlistId?: string;
+  // With the id: the menu's "Play from <name>", the double-click's action by name (lane 72776).
+  playlistName?: string;
   canRemove?: boolean;
 }) {
   const { playing, toggle, playOptimistic } = useNowPlaying();
@@ -214,6 +217,7 @@ export function TrackList({
           x={menu.x}
           y={menu.y}
           onClose={() => setMenu(null)}
+          playFrom={playlistId && playlistName ? [{ id: playlistId, name: playlistName }] : undefined}
           removeFrom={
             canRemove && playlistId
               ? {
@@ -255,7 +259,12 @@ function trackRow(
           (selected ? " den-rowsel" : "") +
           (current ? " bg-white/5" : "")
         }
-        onClick={() => on.select(key)}
+        // Without a mouse a tap opens the menu, 10 px under the finger so that a second tap in the
+        // same place lands outside it (lane 72776).
+        onClick={(e) => {
+          if (window.matchMedia("(hover: hover)").matches) on.select(key);
+          else on.menu({ x: e.clientX, y: e.clientY + 10, track: t, pos });
+        }}
         onDoubleClick={() => on.play(t)}
         // The keyboard path (lane 71787, finding 7): a row takes focus, Enter plays it as a
         // double-click does, and the menu key or Shift+F10 (the browser's keyboard
@@ -297,7 +306,7 @@ function trackRow(
                   });
                 }}
                 onDoubleClick={(e) => e.stopPropagation()}
-                className="flex size-5 items-center justify-center text-primary"
+                className="relative tap44 flex size-5 items-center justify-center text-primary"
               >
                 {playing ? (
                   <Pause className="size-3.5" fill="currentColor" />

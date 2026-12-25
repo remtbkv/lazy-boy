@@ -21,6 +21,18 @@
   .thin-scroll::-webkit-scrollbar {
     display: none;
   }
+
+  /* A control drawn smaller than a fingertip takes taps over 44 px around its center; its look
+     stays (lane 72776). The control must be positioned. */
+  .tap44::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
 }
 
 /* ---- Big screens ---------------------------------------------------------------------

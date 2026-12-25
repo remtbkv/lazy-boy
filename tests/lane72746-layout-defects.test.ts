@@ -75,7 +75,7 @@ describe("72746: text is not cut or wrapped where it should not be", () => {
   });
 
   it("a long playlist name is clipped before the dot, so its ellipsis never touches the time (0 px apart)", () => {
-    expect(read("app/(app)/home/den-home.tsx")).toMatch(/<span className="truncate">\{from\}<\/span>\s*<span className="shrink-0">&nbsp;·&nbsp;<\/span>/);
+    expect(read("app/(app)/home/den-home.tsx")).toMatch(/<span className="truncate">\{phoneFact\}<\/span>\s*<span className="shrink-0">&nbsp;·&nbsp;<\/span>/);
   });
 
   it("the phone's search field gets the gaps around its 44px buttons (54 px wide at 360)", () => {

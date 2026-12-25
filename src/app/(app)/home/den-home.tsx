@@ -1813,11 +1813,19 @@ export function DenHome({
                   <tbody className="divide-y divide-border/50">
                     {displayRows.map((t, i) => {
                       const from = t.source;
+                      // The phone's line 2: All time counts a song's plays, a day names the playlist
+                      // (each play is its own row there; lane 72776).
+                      const phoneFact = selected === "all" ? plural(t.plays, "play") : from;
                       const rowKey = `${t.id}-${t.lastPlayed}-${i}`;
                       return (
                         <tr
                           key={rowKey}
-                          onClick={() => selectRow(rowKey)}
+                          // Without a mouse a tap opens the menu, 10 px under the finger so that a
+                          // second tap in the same place lands outside it (lane 72776).
+                          onClick={(e) => {
+                            if (window.matchMedia("(hover: hover)").matches) selectRow(rowKey);
+                            else showMenu(t.name, t.artist, from)(e.clientX, e.clientY + 10);
+                          }}
                           onContextMenu={(e) => {
                             selectRow(rowKey);
                             openMenu(t.name, t.artist, from)(e);
@@ -1850,8 +1858,8 @@ export function DenHome({
                               <div className="min-w-0 flex-1">
                                 <HoldTitle text={t.name} />
                                 {/* Phone line 2: artist left; playlist · time right-flush
-                                    where the plays count used to sit (the count is gone —
-                                    a repeat play is its own row). suppressHydrationWarning
+                                    where the plays count used to sit (a day has no count:
+                                    a repeat play is its own row; All time shows it). suppressHydrationWarning
                                     on the time: same clock/zone mechanisms as the cells
                                     below. It sits on the <p>, so it does not cover the
                                     time's <span>: a time that still differs (a stale
@@ -1867,9 +1875,9 @@ export function DenHome({
                                   >
                                     {/* The dot outside the clipped name: inside, a long name's cut took it
                                         too and the ellipsis ran into the time (lane 72746). */}
-                                    {from ? (
+                                    {phoneFact ? (
                                       <>
-                                        <span className="truncate">{from}</span>
+                                        <span className="truncate">{phoneFact}</span>
                                         <span className="shrink-0">&nbsp;·&nbsp;</span>
                                       </>
                                     ) : null}
@@ -1954,7 +1962,7 @@ export function DenHome({
               }}
               aria-pressed={mode === m}
               className={cn(
-                "h-8 rounded-full px-3.5 text-[13px] font-medium capitalize transition-colors sm:h-[calc(1.75*var(--pill-u))] sm:px-[calc(0.75*var(--pill-u))] sm:text-[length:calc(0.75*var(--pill-u))]",
+                "relative tap44 h-8 rounded-full px-3.5 text-[13px] font-medium capitalize transition-colors sm:h-[calc(1.75*var(--pill-u))] sm:px-[calc(0.75*var(--pill-u))] sm:text-[length:calc(0.75*var(--pill-u))]",
                 switchSide(mode === m),
               )}
             >
@@ -2136,9 +2144,7 @@ function HoldTitle({ text }: { text: string }) {
 function PlayedAt({ last, known = true }: { last: number | null; known?: boolean }) {
   if (!known) {
     return (
-      <p className="text-xs text-muted-foreground/40" title="Play history didn’t load">
-        —
-      </p>
+      <p className="text-xs text-muted-foreground/40">History didn’t load</p>
     );
   }
   return last == null ? (

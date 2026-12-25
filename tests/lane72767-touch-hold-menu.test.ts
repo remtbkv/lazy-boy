@@ -31,6 +31,7 @@ const H = vi.hoisted(() => {
     effects: [] as (() => void)[],
     dirty: false,
     phone: false,
+    hover: false,
     playing: null as unknown,
     playingAt: 0,
     refresh: [] as { args: unknown[]; resolve: (v: unknown) => void }[],
@@ -244,7 +245,7 @@ beforeEach(() => {
   vi.setSystemTime(T0);
   vi.resetModules();
   Object.assign(H, {
-    slots: [], i: 0, effects: [], dirty: false, phone: false, playing: null, playingAt: T0,
+    slots: [], i: 0, effects: [], dirty: false, phone: false, hover: false, playing: null, playingAt: T0,
     refresh: [], dayCalls: [], days: new Map(), allTimeRows: "fail", dailyCalls: 0,
     allDaily: STRIP, held: null, refetches: 0, pair: null, toasts: [], events: [], listeners: new Map(),
     searchRows: [], searchCalls: [],
@@ -255,7 +256,7 @@ beforeEach(() => {
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
   });
-  win = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }), getSelection: () => null });
+  win = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: H.hover }), getSelection: () => null });
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", {
     visibilityState: "visible",
@@ -286,6 +287,8 @@ type Case = {
   row: () => Record<string, unknown>;
   /** Where the open menu sits, or null. */
   menu: () => { x: number; y: number } | null;
+  /** The open menu's onClose. */
+  close: () => void;
 };
 const ROWS: [string, () => Promise<Case>][] = [
   [
@@ -294,7 +297,7 @@ const ROWS: [string, () => Promise<Case>][] = [
       H.phone = true;
       await mount();
       await answerRefresh(0, NOT_OK);
-      return { row: () => elements(tree).find((e) => e.type === "tr" && e.props.onContextMenu)!.props, menu: homeMenu };
+      return { row: () => elements(tree).find((e) => e.type === "tr" && e.props.onContextMenu)!.props, menu: homeMenu, close: homeClose };
     },
   ],
   [
@@ -315,7 +318,7 @@ const ROWS: [string, () => Promise<Case>][] = [
         H.i = before;
         return elements(out).find((x) => x.type === "button" && x.props.onContextMenu)!.props;
       };
-      return { row: result, menu: homeMenu };
+      return { row: result, menu: homeMenu, close: homeClose };
     },
   ],
   [
@@ -330,16 +333,21 @@ const ROWS: [string, () => Promise<Case>][] = [
       return {
         row: () => draw().find((e) => e.type === "div" && e.props.onContextMenu)!.props,
         menu: () => at(draw().find((e) => e.type === TrackContextMenu)),
+        close: () => (draw().find((e) => e.type === TrackContextMenu)!.props.onClose as () => void)(),
       };
     },
   ],
 ];
 const LIST = [TRACK];
 const at = (e: El | undefined) => (e ? { x: e.props.x as number, y: e.props.y as number } : null);
-function homeMenu() {
+const homeMenuEl = () => {
   render();
-  return at(elements(tree).find((e) => e.props.name === NAME && "playedFrom" in e.props && "onClose" in e.props));
+  return elements(tree).find((e) => e.props.name === NAME && "playedFrom" in e.props && "onClose" in e.props);
+};
+function homeMenu() {
+  return at(homeMenuEl());
 }
+const homeClose = () => (homeMenuEl()!.props.onClose as () => void)();
 
 // The row element: contains() answers for `inside`, the element a press or an event lands on.
 const inside = (title: null | { scrollWidth: number; clientWidth: number } = null) => ({
@@ -443,7 +451,8 @@ describe("72767 B2, after the hold", { timeout: 120_000 }, () => {
     expect(send("click", { target: {} })).toBe(true);
     expect(closed).toBe(0);
     send("pointerdown");
-    expect(send("click")).toBe(false);
+    // This one reaches the closers, which take it: a tap outside the menu only closes it (lane 72776).
+    expect(send("click")).toBe(true);
     expect(closed).toBe(1);
   });
 
@@ -451,7 +460,8 @@ describe("72767 B2, after the hold", { timeout: 120_000 }, () => {
     send("pointerup");
     await wait(2000);
     send("pointerdown");
-    expect(send("click")).toBe(false);
+    // This one reaches the closers, which take it: a tap outside the menu only closes it (lane 72776).
+    expect(send("click")).toBe(true);
     expect(closed).toBe(1);
   });
 
@@ -463,5 +473,63 @@ describe("72767 B2, after the hold", { timeout: 120_000 }, () => {
     await wait(700);
     expect(send("contextmenu")).toBe(false);
     expect(closed).toBe(2);
+  });
+});
+
+// Lane 72776, the phone study's F1: without a mouse a tap opens the menu the hold opens (it did
+// nothing), 10 px under the finger; with one a click selects, as before. Home's search rows keep
+// tap = expand. Red with the rows' onClick put back to select alone.
+describe.each(ROWS.filter(([name]) => name !== "Home search row"))("72776 F1, %s", { timeout: 120_000 }, (_name, open) => {
+  let c: Case;
+  beforeEach(async () => {
+    target = inside();
+    c = await open();
+  });
+  const tap = (over: Record<string, unknown> = {}) =>
+    (c.row().onClick as (e: unknown) => void)({ clientX: 120, clientY: 340, target, currentTarget: rowEl, ...over });
+  const selected = () => String(c.row().className).split(/\s+/).includes("den-rowsel");
+
+  it("a tap opens the menu 10 px under the finger and selects nothing", () => {
+    tap();
+    expect(c.menu()).toEqual({ x: 120, y: 350 });
+    expect(selected()).toBe(false);
+  });
+
+  it("a mouse click selects the row and opens no menu", () => {
+    H.hover = true;
+    tap();
+    expect(c.menu()).toBeNull();
+    expect(selected()).toBe(true);
+  });
+
+  it("a tap on a row while a menu is open only closes it", async () => {
+    const { armMenuClosers } = await import("@/components/track-context-menu");
+    tap();
+    const disarm = armMenuClosers(c.close);
+    await wait(20);
+    // The closers sit on the window's capture phase, so a click they stop never reaches the row.
+    if (!send("click", { target: {} })) tap({ clientY: 500 });
+    disarm();
+    expect(c.menu()).toBeNull();
+  });
+});
+
+describe("72776 F8, the phone's All time list", { timeout: 120_000 }, () => {
+  const line2 = () => {
+    const p = elements(tree).find((e) => e.type === "p" && String(e.props.className).includes("sm:hidden"))!;
+    const text = (n: unknown): string =>
+      Array.isArray(n) ? n.map(text).join("") : n && typeof n === "object" && "props" in n ? text((n as El).props.children) : typeof n === "string" || typeof n === "number" ? String(n) : "";
+    return text(p).replace(/\u00a0/g, " ");
+  };
+
+  it.each([[12, "12 plays · 2h ago"], [1, "1 play · 2h ago"]])("%i play(s): line 2 gives the count, a day's still names the playlist", async (plays, want) => {
+    H.phone = true;
+    H.allTimeRows = [row("t1", NAME, plays)];
+    await mount();
+    await answerRefresh(0, NOT_OK);
+    expect(line2()).toMatch(/^Mix · /);
+    (named(tree, "DayCards")[0].props as { onSelect: (d: string) => void }).onSelect("all");
+    await flush();
+    expect(line2()).toBe(want);
   });
 });

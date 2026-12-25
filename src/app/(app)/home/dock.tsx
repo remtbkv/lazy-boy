@@ -565,7 +565,7 @@ function ActionSheet({
                 onClick={() => setGroup(key)}
                 aria-pressed={group === key}
                 className={cn(
-                  "h-10 rounded-lg px-4 text-[15px] font-medium tabular-nums sm:h-8 sm:px-3 sm:text-[0.8125rem]",
+                  "h-[44px] rounded-lg px-4 text-[15px] font-medium tabular-nums sm:h-8 sm:px-3 sm:text-[0.8125rem]",
                   switchSide(group === key),
                 )}
               >
@@ -675,7 +675,7 @@ function ActionSheet({
                 setGroup("base");
               }}
               disabled={pending}
-              className="text-[15px] font-medium text-muted-foreground hover:text-foreground sm:text-sm"
+              className="relative tap44 text-[15px] font-medium text-muted-foreground hover:text-foreground sm:text-sm"
             >
               Clear
             </button>

@@ -24,26 +24,62 @@ const PLAY_FROM_MAX = 3;
 // The menu's dismiss listeners: a click or right-click elsewhere, a scroll, a resize or Escape
 // calls onClose. Returns the disarm. IdentityTrackMenu arms the same ones while its menu is
 // still resolving, so a dismissal in that window counts too (finding 7919-2).
-export function armMenuClosers(onClose: () => void): () => void {
+//
+// Without a mouse (lane 72776):
+// - The keyboard dropping as the menu takes focus changes the page's height, so only a width change
+//   (the phone turned) closes the menu (review 72775, 1).
+// - A scroll closes it only after a new press. The finger that opened it may still be down and
+//   drifting (72775, 6), and the page can scroll by itself as the keyboard goes.
+// - A tap outside an open menu only closes it, as a phone's own menus do. While nothing is on screen
+//   yet (`shown` false: IdentityTrackMenu resolving) the tap goes through.
+export function armMenuClosers(onClose: () => void, shown = true): () => void {
+  const touch = window.matchMedia?.("(hover: hover)").matches === false;
+  const width = window.innerWidth;
+  let pressed = false;
+  const inMenu = (e: Event) => !!(e.target as Element | null)?.closest?.("[data-den-menu]");
   const close = () => onClose();
+  // In the capture phase, before the page's own click handlers: one that renders the page again
+  // re-arms these closers, and the click then found none on the window (72775, 3).
+  const onClick = (e: Event) => {
+    if (inMenu(e)) return;
+    if (touch && shown) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    onClose();
+  };
+  const onPress = () => {
+    pressed = true;
+  };
+  const onScroll = (e: Event) => {
+    // A menu taller than the screen scrolls inside itself.
+    if (inMenu(e) || (touch && !pressed)) return;
+    onClose();
+  };
+  const onResize = () => {
+    if (touch && window.innerWidth === width) return;
+    onClose();
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") onClose();
   };
   // Arm the dismiss listeners on the next frame so the trailing events of the
   // right-click that opened the menu (mouseup/contextmenu) don't instantly close it.
   const raf = requestAnimationFrame(() => {
-    window.addEventListener("click", close);
+    window.addEventListener("click", onClick, true);
     window.addEventListener("contextmenu", close);
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
+    window.addEventListener("pointerdown", onPress, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
     window.addEventListener("keydown", onKey);
   });
   return () => {
     cancelAnimationFrame(raf);
-    window.removeEventListener("click", close);
+    window.removeEventListener("click", onClick, true);
     window.removeEventListener("contextmenu", close);
-    window.removeEventListener("scroll", close, true);
-    window.removeEventListener("resize", close);
+    window.removeEventListener("pointerdown", onPress, true);
+    window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("resize", onResize);
     window.removeEventListener("keydown", onKey);
   };
 }
@@ -129,18 +165,26 @@ export function TrackContextMenu({
 
   // Keep the menu fully on-screen by measuring its real size (it sizes to its content,
   // so this stays correct no matter what the labels are) and nudging it inward from the
-  // cursor if it would overflow. useLayoutEffect runs before paint, so there's no flash.
+  // cursor if it would overflow. useLayoutEffect runs before paint, so there's no flash. The
+  // "Queue for <friend>" rows arrive after that, so it is placed again when its size changes
+  // (review 72775, 2; lane 72776).
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const r = el.getBoundingClientRect();
     const pad = 8;
-    setPos({
-      left: Math.max(pad, Math.min(x, window.innerWidth - r.width - pad)),
-      top: Math.max(pad, Math.min(y, window.innerHeight - r.height - pad)),
-    });
+    const place = () => {
+      const r = el.getBoundingClientRect();
+      const left = Math.max(pad, Math.min(x, window.innerWidth - r.width - pad));
+      const top = Math.max(pad, Math.min(y, window.innerHeight - r.height - pad));
+      setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+    };
+    place();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [x, y]);
 
   // Menu semantics for the keyboard and screen readers: the first item takes focus when the menu
@@ -171,7 +215,7 @@ export function TrackContextMenu({
       aria-label={track.title}
       onKeyDown={onMenuKey}
       data-den-menu
-      className="fixed z-50 w-max max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-border bg-popover p-1 text-sm shadow-2xl shadow-black/50 ring-1 ring-white/5"
+      className="fixed z-50 w-max max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-sm shadow-2xl shadow-black/50 ring-1 ring-white/5"
       style={{ left: pos.left, top: pos.top }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => {

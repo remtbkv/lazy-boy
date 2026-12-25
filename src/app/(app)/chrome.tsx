@@ -381,7 +381,7 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
           render={
             <Button
               variant="ghost"
-              className="relative flex size-8 items-center justify-center rounded-full p-0 hover:bg-transparent focus-visible:border-transparent focus-visible:ring-0"
+              className="relative tap44 flex size-8 items-center justify-center rounded-full p-0 hover:bg-transparent focus-visible:border-transparent focus-visible:ring-0"
             />
           }
         >
@@ -429,7 +429,7 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
             <DropdownMenuItem
               nativeButton
               render={<button type="submit" />}
-              className="w-full cursor-pointer gap-2 px-1.5 py-1.5 text-foreground"
+              className="min-h-[44px] w-full cursor-pointer gap-2 px-1.5 py-1.5 text-foreground sm:min-h-0"
             >
               <LogOut className="size-4" />
               Log out
@@ -439,7 +439,7 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
               the typed word; for Rem it says his account is never deleted. */}
           <DropdownMenuItem
             render={<Link href="/disconnect" />}
-            className="w-full cursor-pointer gap-2 px-1.5 py-1.5 text-muted-foreground"
+            className="min-h-[44px] w-full cursor-pointer gap-2 px-1.5 py-1.5 text-muted-foreground sm:min-h-0"
           >
             <Unplug className="size-4" />
             Disconnect…

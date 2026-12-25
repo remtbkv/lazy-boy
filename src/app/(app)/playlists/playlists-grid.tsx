@@ -150,7 +150,7 @@ export function PlaylistsGrid({
                 aria-label="Listen on Spotify"
                 title="Listen on Spotify"
                 data-listen-on-spotify
-                className="absolute right-2 bottom-2 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                className="tap44 absolute right-2 bottom-2 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
                 <ExternalLink className="size-4" />
               </a>
