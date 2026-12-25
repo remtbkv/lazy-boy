@@ -25,9 +25,15 @@ const TELEMETRY = ["api_log", "client_metrics", "usage_ledger", "cpu_meter", "bu
 function dbTsStatements() {
   const src = fs.readFileSync(DB_TS, "utf8");
   const out = [];
+  // SQL fragments db.ts keeps in constants (`const F = \`...\`` or `const f = (a) => \`...\``, and
+  // `const G = f(...)`), so a statement built from one (lane 72751's FRIEND_VISIBLE) is judged by
+  // the tables its fragment names, not lost to the interpolation.
+  const frag = new Map();
+  for (const m of src.matchAll(/const (\w+) = (?:\([^)]*\) => )?`([^`]*)`/g)) frag.set(m[1], m[2]);
+  for (const m of src.matchAll(/const (\w+) = (\w+)\(/g)) if (frag.has(m[2]) && !frag.has(m[1])) frag.set(m[1], frag.get(m[2]));
   const lit = /`((?:[^`\\]|\\.)*)`|"((?:[^"\\\n]|\\.)*)"/g;
   for (const m of src.matchAll(lit)) {
-    const body = (m[1] ?? m[2]).replace(/\$\{[^}]*\}/g, "x");
+    const body = (m[1] ?? m[2]).replace(/\$\{\s*(\w+)\s*\}/g, (all, name) => frag.get(name) ?? all).replace(/\$\{[^}]*\}/g, "x");
     for (const part of body.split(";")) {
       const s = part.replace(/--[^\n]*/g, "").replace(/\s+/g, " ").trim();
       if (/^(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|PRAGMA|WITH|REPLACE)\b/i.test(s)) out.push(s);

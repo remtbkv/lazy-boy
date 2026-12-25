@@ -156,6 +156,56 @@ that already names them. (3) `public_snaps` holds only the playlists the user ow
 `plsnap`, deleted by a visit, never came back, since scans read only owned playlists. The scan's
 snapshot re-read also ends by the tracks read's own stop, 30 s past the scan's deadline, and is not
 begun with under 2 s left; the tracks are then stored unconfirmed.]
+[Lane 72751, two changes. (1) cross.ts checked `public_snaps` against `plsnap` in statements of their own
+and read the tracks after, so a private-era store landing in between was served once. Every read of a
+friend's playlists or songs now starts from one clause in db.ts (`FRIEND_VISIBLE`) that makes the whole
+check (owned, public, not collaborative, not a Clean backup, the two snapshots equal), so the check and the
+songs are one statement. The playlist compare matches the handle first and its tracks read checks again: a
+playlist that stopped being visible in between is refused. (2) The window lane 72737 left open above is
+closed. Such a visit's `plsnap`, stored before the list is, was accepted when the list's snapshot matched
+it. storePlaylists now gets the time just before its list was read, and for each `public_snaps` entry it
+adds or changes deletes, in the same batch, a `plsnap` that already equals it, unless the tracks
+(`pltracks_at`, stamped after they were read) are over a minute older than that time (the minute allows
+for two machines' clocks). Tracks read before the list was, under the snapshot the list still reports, are
+that version. The scan then reads a dropped playlist again: one more read of it and a confirm, only when a
+visit's store fell in that minute or during the list read.]
+[Lane 72764 (review 72761 of 72751), two changes. (1) That deletion did more than cost a read: it hid the
+playlist from friends, one public all along included, until a scan's re-read finished, so a re-read that
+failed or was cut left it hidden, and one too long for a tick left it hidden for good. The `plsnap` is now
+marked instead of deleted (`?` before its value, db.ts `UNVOUCHED`): it still equals no snapshot, so the
+playlist is hidden and the scan still reads it again, but the scan can also vouch for the songs already
+stored. They were read after the playlist was seen at that snapshot, so any later sight of it at the same
+snapshot shows they are that version. When the re-read fails or is cut, the scan asks for the snapshot once
+(`/playlists/{id}?fields=snapshot_id`; the track reads stop 5 s sooner while a playlist waits, to leave
+time for it). Failing that, the next list that still reports the snapshot vouches for them if they were
+read over a minute before it, with no Spotify call. The mark is cleared only if the tracks were not stored
+again meanwhile (`pltracks_at`). A snapshot that moved vouches for nothing, so a private period's song is
+still never served. What remains: when the confirm fails too, has no time left, or a 429 or a 401 stops the
+scan first, the playlist is hidden until the next scan stores a list [lane 72766: a 429 or a 401 on the
+confirm itself no longer stops the scan; more that remains, below]. (2) The library compare's one
+statement returned every song in one answer, and sqld refuses one over 10 MB: 20,000 songs worked and
+22,000 failed. `getFriendVisibleTracks` now reads 5,000 songs a statement and each statement makes the
+whole check, so a playlist hidden between two pages gives no more songs [lane 72766: and none of those
+already read].]
+[Lane 72766 (review 72765 of 72764), four changes. (1) A playlist made private between two pages gave no
+more songs, but the ones earlier pages had read were still served. Each page now also answers which
+playlists are visible at that moment, and a playlist a later page refuses loses the songs already read: the
+answer holds only playlists visible at the last page. (2) An unconfirmed store at the snapshot the list
+already reports (the owner's visit after a scan listed the new version, or a scan's own store whose
+snapshot re-read failed or had no time) deleted `plsnap`, so a playlist too long for one tick, public all
+along, was hidden for good. It is now marked as above. The guarantee is the same: the tracks were read
+after the playlist was seen at that snapshot, and only a later sight of the same snapshot clears the mark.
+A re-read that answered another snapshot still deletes it. What remains hidden, and until when: a marked
+playlist, until the next scan whose list still reports the snapshot (at least a minute after the store) or
+whose confirm does; and one whose `plsnap` is deleted (that differing re-read, a tracks write with no
+snapshot, or two writers' rows mixed, lane 72748), or whose stored songs are an older version than the
+list's, until its songs are read whole, by a scan or, when it is too long for one, by the owner opening it,
+and then vouched for as a marked one is. (3) A song removed between two pages moved the later positions
+down one, and the song at the page boundary was skipped. The page also answers the rows' stamp
+(`pltracks_at`); when it moved, the playlist the page ended in is read again from its start. One that keeps
+changing is started over 5 times, then the compare answers that the playlists couldn't be read. (4) A 429
+or a 401 on the confirm of lane 72764 ends those calls, not the scan, so a cut scan writes
+`library_listed_at` as it did before them.]
 Past the bound it answers "<name>'s playlists
 aren't available right now.", which says nothing about when the friend was last active.
 The bound comes from the rescan intervals: every 30 minutes for an active user, every 150 for an
@@ -223,9 +273,9 @@ cross.ts:
 
 | function | reads of the friend | returns about the friend |
 |---|---|---|
-| `compareLibraries` | `getStoredPlaylists()`, `getMeId()`, then `getPlaylistTracks(id)` for each owned public playlist; never Liked Songs | per song in "only them" and "both": title, artist, album, cover link, uri, id; three counts |
-| `friendPlaylists` | `getStoredPlaylists()` filtered to their owned public ones, `getMeId()` | each owned public playlist's handle (below), name, song count |
-| `comparePlaylists` | `getPlaylistTracks(id)` for the owned public playlist whose handle the client sent; a handle of one made private since is refused | the same per-song fields for "only theirs" and "both" |
+| `compareLibraries` | `getFriendVisibleTracks()`: every visible playlist's songs, checked in the same statement [lane 72751; it was `getStoredPlaylists()`, `getMeId()`, then `getPlaylistTracks(id)` for each owned public playlist]; never Liked Songs | per song in "only them" and "both": title, artist, album, cover link, uri, id; three counts |
+| `friendPlaylists` | `getFriendVisiblePlaylists()` [lane 72751; it was `getStoredPlaylists()` filtered to their owned public ones, `getMeId()`] | each owned public playlist's handle (below), name, song count |
+| `comparePlaylists` | `getFriendVisiblePlaylists()`, then `getFriendVisiblePlaylistTracks(id)`, which checks again [lane 72751; it was `getPlaylistTracks(id)`], for the owned public playlist whose handle the client sent; a handle of one made private since is refused | the same per-song fields for "only theirs" and "both" |
 
 **What the friend's side is.** Only playlists the friend owns that Spotify marks public. Liked Songs are
 private on Spotify, so they are out; a private playlist is out; a playlist they follow or only
@@ -273,6 +323,16 @@ next 5 minutes (FRIEND_STALE_RECHECK_MS) every friend's read of them answers the
 without opening their store: about one meta row per friend every 5 minutes, from all their friends
 together, at most 288 a day plus the reads already under way. The cost: a friend whose scan lands
 inside those 5 minutes is refused until they pass. No refusal counts toward the 40.]
+[Lane 72751: rows read on a local sqld, 180 playlists, 110 owned, 40 of them public with 85 songs each:
+a library compare 6,962 (it was 7,246, or 7,606 when the playlist list was not cached), the picker 122 (406
+or 766), a playlist compare 298, its handle's match included (577 or 937). The old check read all
+of `meta` for its `plsnap` rows.]
+[Lane 72764: the same three figures hold. Past 5,000 songs, each further page checks every listed playlist
+again: 60,000 songs in 300 playlists read 129,005 rows for the whole compare, its songs in 13 statements. Turso's docs state no limit on an
+answer's size (docs.turso.tech, its full-text copy searched Dec 24, 2026); 10 MB is sqld's default.]
+[Lane 72766: the 180-playlist store's library compare reads 7,082 rows (3 more for each visible playlist,
+on each page); the picker and a playlist compare are unchanged. The 60,000-song compare above reads
+142,079.]
 
 No match score, percentage or other metric is computed or shown (Developer Policy III.13, §8). The
 comparison's tabs show one count, on the selected tab only: the length of the list on screen, which the

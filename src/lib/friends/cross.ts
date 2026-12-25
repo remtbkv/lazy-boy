@@ -19,7 +19,6 @@ import { freshStoredAccessToken } from "@/lib/auth";
 import { forUser, forUserAt, type UserStore } from "@/lib/db";
 import { sendClaimed } from "@/lib/friends/deliver";
 import type { Uid } from "@/lib/identity";
-import { BACKUP_PREFIX } from "@/lib/clean/names";
 import { spotifyClient, type Track } from "@/lib/spotify";
 import { diffTracks } from "@/lib/spotify/domain";
 
@@ -91,45 +90,21 @@ const song = (t: Track): FriendSong => ({
 });
 const list = (ts: Track[]): FriendList => ({ songs: ts.slice(0, LIST_CAP).map(song), count: ts.length });
 
-/** A store's owned playlists (their id is the playlist owner), never the ones they follow. With
- *  `publicOnly`, only those Spotify marks public (`isPublic === true`; unknown counts as not
- *  public) and not collaborative (only an explicit false): everything a friend sees of another
- *  person comes from these (FRIENDS.md §4). The app's own Clean backups are left out, as the
- *  library union (db.ts getLibraryTracks) leaves them out.
- *  Lane 72730: with `publicOnly`, also only a playlist whose stored tracks were read at the
- *  snapshot_id the last stored list reported it public at (db.ts getPublicSnapshots against
- *  `plsnap:<id>`). The list carries the flag and the tracks read can be older: a playlist edited
- *  while private, then made public, holds its private-era songs until a scan re-reads them (a cut
- *  scan, or one not yet run). Such a playlist is left out of every answer, with no error, until then. */
-async function ownedPlaylists(store: UserStore, publicOnly: boolean): Promise<{ id: string; name: string; trackCount: number }[]> {
-  const [meId, all, listed, read] = await Promise.all([
-    store.getMeId(),
-    store.getStoredPlaylists(),
-    publicOnly ? store.getPublicSnapshots() : null,
-    publicOnly ? store.getPlaylistSnapshots() : null,
-  ]);
+/** My own playlists for the picker (their id is the playlist owner), never the ones I follow. What a
+ *  friend sees of another person comes only from db.ts's FRIEND_VISIBLE reads (FRIENDS.md §4). */
+async function ownedPlaylists(store: UserStore): Promise<PickPlaylist[]> {
+  const [meId, all] = await Promise.all([store.getMeId(), store.getStoredPlaylists()]);
   if (!meId) return [];
-  const current = (id: string) => {
-    const at = listed?.get(id);
-    return !!at && read?.get(id) === at;
-  };
-  return all
-    .filter(
-      (p) =>
-        p.ownerId === meId &&
-        (!publicOnly || (p.isPublic === true && p.collaborative === false && !p.name.startsWith(BACKUP_PREFIX) && current(p.id))),
-    )
-    .map((p) => ({ id: p.id, name: p.name, trackCount: Number(p.trackCount ?? 0) }));
+  return all.filter((p) => p.ownerId === meId).map((p) => ({ id: p.id, name: p.name, trackCount: Number(p.trackCount ?? 0) }));
 }
 
 /** The friend's side of a library compare: the songs of their public owned playlists, each once.
  *  Never their Liked Songs (private on Spotify) or a private or followed playlist, nor a public one
- *  whose stored songs predate the list's snapshot (ownedPlaylists, lane 72730). */
+ *  whose stored songs predate the list's snapshot (lane 72730). Every statement that reads their songs
+ *  checks the playlists too (lane 72751; in pages since lane 72764). */
 async function publicLibrary(store: UserStore): Promise<Track[]> {
   const seen = new Map<string, Track>();
-  for (const p of await ownedPlaylists(store, true)) {
-    for (const t of await store.getPlaylistTracks(p.id)) if (!seen.has(t.id)) seen.set(t.id, t);
-  }
+  for (const t of await store.getFriendVisibleTracks()) if (!seen.has(t.id)) seen.set(t.id, t);
   return [...seen.values()];
 }
 
@@ -162,7 +137,7 @@ async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer
     if (spec.kind === "library") {
       mine = await mineStore.getLibraryTracks();
     } else {
-      if (!(await ownedPlaylists(mineStore, false)).some((p) => p.id === spec.mine)) return { ok: false, error: "Pick one of your own playlists." };
+      if (!(await ownedPlaylists(mineStore)).some((p) => p.id === spec.mine)) return { ok: false, error: "Pick one of your own playlists." };
       mine = await mineStore.getPlaylistTracks(spec.mine);
     }
   } catch {
@@ -173,9 +148,11 @@ async function readBoth(me: Uid, other: unknown, spec: DiffSpec): Promise<Answer
     if (spec.kind === "library") {
       theirs = await publicLibrary(store);
     } else {
-      const pick = (await ownedPlaylists(store, true)).find((p) => playlistHandle(me, f.uid, p.id) === spec.theirs);
-      if (!pick) return { ok: false, error: "That playlist isn't available." };
-      theirs = await store.getPlaylistTracks(pick.id);
+      const pick = (await store.getFriendVisiblePlaylists()).find((p) => playlistHandle(me, f.uid, p.id) === spec.theirs);
+      // The tracks read checks the playlist again: null when it stopped being visible since the pick.
+      const tracks = pick ? await store.getFriendVisiblePlaylistTracks(pick.id) : null;
+      if (!tracks) return { ok: false, error: "That playlist isn't available." };
+      theirs = tracks;
     }
   } catch {
     return { ok: false, error: READ_FAILED };
@@ -223,13 +200,13 @@ export async function friendPlaylists(
   if (!(await takeFriendRead(f.uid, Date.now()))) return { ok: false, error: READS_SPENT };
   let mine;
   try {
-    mine = await ownedPlaylists(forUser(me), false);
+    mine = await ownedPlaylists(forUser(me));
   } catch {
     return { ok: false, error: "Couldn't read your playlists. Try again in a moment." };
   }
   const theirs: PickPlaylist[] = [];
   try {
-    for (const p of await ownedPlaylists(store, true)) {
+    for (const p of await store.getFriendVisiblePlaylists()) {
       const id = playlistHandle(me, f.uid, p.id);
       if (!id) return { ok: false, error: READ_FAILED };
       theirs.push({ id, name: p.name, trackCount: p.trackCount });
