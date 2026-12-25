@@ -54,7 +54,9 @@ src/app/dev/wording/     /dev/wording, where Rem changes the app's text where it
                          every view and state on sample data (views.ts lists them, frame/scenes.tsx
                          draws them), and a save rewrites one string in src/lib/copy. Dev server
                          only: its page.dev.tsx and route.dev.ts files are routes under `next dev`
-                         alone (next.config.ts pageExtensions), and each answers 404 in production
+                         alone (next.config.ts pageExtensions), and each answers 404 in production.
+                         `npm run dev` listens on 127.0.0.1 alone, and the save answers only a request
+                         whose socket is this computer's (save/peer.ts, started by instrumentation.ts)
 src/app/api/auth/        Auth.js route handler (NextAuth catch-all)
 src/app/api/tasks/       background-task progress polling endpoint
 src/app/api/metrics/     the browser's timings (lib/metrics-client.ts beacon) → client_metrics under the session's uid; 204 whether or not the insert lands, 413 over 16 KiB or 50 events, 401/503 from the gate

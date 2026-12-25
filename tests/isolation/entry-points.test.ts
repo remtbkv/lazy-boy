@@ -73,7 +73,7 @@ const REGISTRY: Record<string, Status> = {
   "src/app/kbtest/page.tsx": { exempt: "dev-only keyboard test page; notFound() in production" },
   "src/app/dev/wording/page.dev.tsx": { exempt: "the wording editor, `next dev` only: no session, no store; notFound() in production (copy-editor.test.ts)" },
   "src/app/dev/wording/frame/page.dev.tsx": { exempt: "one view of the wording editor over sample data: imports the actions for their ids, calls none (copy-editor.test.ts)" },
-  "src/app/dev/wording/save/route.dev.ts": { exempt: "the wording editor's writes to lib/copy: `next dev` only, this computer's own page only, 404 in production (copy-editor.test.ts)" },
+  "src/app/dev/wording/save/route.dev.ts": { exempt: "the wording editor's writes to lib/copy: `next dev` only, this computer's own socket and page only, 404 in production (copy-editor.test.ts)" },
   "src/app/api/build/route.ts": { exempt: "build id, no auth and no store by design (GOTCHAS)" },
   "src/app/api/auth/[...nextauth]/route.ts": { exempt: "Auth.js: each action it dispatches needs its own AUTHZ registry row (authz-map.test.ts's census)" },
   "src/app/api/cron/health/route.ts": { exempt: "cron secret (T13 in health.test.ts)" },

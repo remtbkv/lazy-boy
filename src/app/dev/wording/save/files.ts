@@ -53,8 +53,9 @@ export function saveLine(root: string, label: string, typed: string): Promise<Sa
     for (const s of SOURCES) {
       const file = path.join(root, s.path);
       const disk = await readFile(file, "utf8");
-      const old = s.parse(disk)[label];
-      if (old === undefined) continue;
+      const lines = s.parse(disk);
+      if (!Object.hasOwn(lines, label)) continue;
+      const old = lines[label];
       const text = tidy(old, typed);
       const reason = refusal(old, text);
       if (reason) return { ok: false, reason };

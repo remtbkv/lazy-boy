@@ -47,8 +47,9 @@ export function rewriteEntry(source: string, label: string, text: string): strin
   return out;
 }
 
-// src/content/greetings.md: each `- ` line is a greeting, labeled GR1, GR2, ... from the top.
-const GREETING = /^([-*]\s+)(\S.*?)(\s*)$/gm;
+// src/content/greetings.md: each `- ` line is a greeting, labeled GR1, GR2, ... from the top. Only \n
+// ends a line, as in Home's own reading of the file: to `.`, `^` and `$` a pasted U+2028 ends one too.
+const GREETING = /(?<![^\n])([-*][^\S\n]+)(\S[^\n]*?)([^\S\n]*)(?![^\n])/g;
 
 export function parseGreetings(md: string): Record<string, string> {
   return Object.fromEntries([...md.matchAll(GREETING)].map((m, i) => [`GR${i + 1}`, m[2]]));

@@ -414,6 +414,7 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/app/dev/wording/editor.tsx: loading": "how many frames are loading, in the editor's own tab",
     "src/app/dev/wording/frame/data.ts: PLAYS": "sample plays, filled at module load",
     "src/app/dev/wording/frame/pages.tsx: greeting": "the sample Home's greeting line, set by the editor in its own frame",
+    "src/app/dev/wording/save/peer.ts: g": "the request's own socket address, one per request (AsyncLocalStorage); dev server only",
     "src/app/dev/wording/save/files.ts: last": "the save before this one, so two saves to a file run in turn; dev server only",
     "src/lib/token-keys.ts: verdict": "the key check's verdict for the configured keys and database: per deployment, no user data",
     "src/lib/auth.ts: identityOfToken":

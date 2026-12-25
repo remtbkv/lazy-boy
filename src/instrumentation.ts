@@ -7,6 +7,14 @@
 // write fails too, and the error still surfaces normally.
 import type { Instrumentation } from "next";
 
+// `next dev` only: the wording editor's save route writes files, and answers only a request whose
+// socket is this computer's (src/app/dev/wording/save/peer.ts). A build drops this branch.
+export async function register(): Promise<void> {
+  if (process.env.NODE_ENV === "development" && process.env.NEXT_RUNTIME === "nodejs") {
+    (await import("@/app/dev/wording/save/peer")).watchPeers();
+  }
+}
+
 // The row names no user, so /usage lists it for the admin and the backups keep it: it files the
 // route's template (`/(app)/playlists/[id]/page`), never the raw path, which held the playlist id
 // of whoever made the request (multi-user PLAN §12.2). For the same reason the message is filed

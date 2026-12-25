@@ -107,4 +107,12 @@ describe("the file rewrite", () => {
     }
     expect(() => rewriteGreeting(GREETINGS, "GR999", "x")).toThrow("GR999");
   });
+
+  it("a pasted U+2028 or U+2029 stays in the line, in greetings.md and in a module", () => {
+    const typed = "Back\u2028again\u2029- and again";
+    const md = rewriteGreeting(GREETINGS, "GR1", typed);
+    expect(parseGreetings(md)).toEqual({ ...parseGreetings(GREETINGS), GR1: typed });
+    expect(rewriteGreeting(md, "GR1", parseGreetings(GREETINGS).GR1)).toBe(GREETINGS);
+    expect(parseEntries(rewriteEntry(source("home"), "HM1", typed)).HM1).toBe(typed);
+  });
 });
