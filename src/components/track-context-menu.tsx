@@ -285,7 +285,7 @@ function ShareIcon() {
 }
 
 const ITEM_CLASS =
-  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-2 text-left text-foreground outline-none transition-colors hover:bg-accent focus-visible:bg-accent disabled:cursor-default disabled:opacity-50";
+  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap min-h-[44px] rounded-md px-2.5 py-2 text-left text-foreground outline-none sm:min-h-0 transition-colors hover:bg-accent focus-visible:bg-accent disabled:cursor-default disabled:opacity-50";
 
 function Item({
   icon,
