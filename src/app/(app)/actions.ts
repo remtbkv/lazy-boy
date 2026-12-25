@@ -14,13 +14,12 @@ import { expireUserCache } from "@/lib/user-cache";
 import { gateFromSession, logOutGate } from "@/lib/session-gate";
 import { SAVE_QUEUE_DEADLINE_MS, spotifyClient, spotifyCooldownMs, SpotifyError, type OwnedToken, type Track } from "@/lib/spotify";
 import { intersect, keyOf, reinsertPositions, subtract } from "@/lib/spotify/domain";
-import { FORBIDDEN_PLAYLIST, refusalText, ShownError, SOMETHING_WENT_WRONG } from "@/lib/spotify/messages";
+import { FORBIDDEN_PLAYLIST, refusalText, ShownError, SOMETHING_WENT_WRONG, withPlaylistLeft } from "@/lib/spotify/messages";
 import { playlist404 } from "@/lib/missing-playlist";
-import { scrubErrorMessage } from "@/lib/error-scrub";
-import { afterResponse } from "@/lib/after-response";
+import { logFailure } from "@/lib/server-error-log";
 import { runTask, taskDone } from "@/lib/tasks/registry";
 import { cleanPhase1, reconcileClean } from "@/lib/clean/run";
-import { forUser, recordClientMetrics, type UserStore } from "@/lib/db";
+import { forUser, type UserStore } from "@/lib/db";
 import { getAppMeta } from "@/lib/app-db";
 import { account } from "@/lib/copy/account";
 import { compare } from "@/lib/copy/compare";
@@ -42,31 +41,20 @@ function fail(e: unknown, source = "action"): { ok: false; error: string } {
   // server's log (Rem's call 3, Dec 23, 2026; 8472-3).
   const refusal = spotifyRefusal(e);
   if (refusal) {
-    logRefusal(source, refusal);
-    return { ok: false, error: refusalText(refusal.status, refusal.message) };
+    logFailure(source, refusal);
+    return { ok: false, error: withPlaylistLeft(e, refusalText(refusal.status, refusal.message)) };
   }
   // The app's own sentences are shown; any other error's text ("fetch failed", an abort, Save
   // queue's stall) goes to the same log, and the user gets SOMETHING_WENT_WRONG (review of lane
   // 72721, item 6).
   if (e instanceof ShownError) return { ok: false, error: e.message };
-  logServerError(source, e instanceof Error ? `${e.name}: ${e.message}` : `thrown: ${String(e)}`);
-  return { ok: false, error: SOMETHING_WENT_WRONG };
+  logFailure(source, e);
+  return { ok: false, error: withPlaylistLeft(e, SOMETHING_WENT_WRONG) };
 }
 
 function spotifyRefusal(e: unknown): SpotifyError | null {
   if (e instanceof SpotifyError) return e;
   return e instanceof Error && e.cause instanceof SpotifyError ? e.cause : null;
-}
-
-// One server-error row per refusal (client_metrics, which /usage lists): the action, Spotify's status
-// and body, ids scrubbed as instrumentation.ts's rows are, with no user on the row. Written after the
-// response, never awaited (the telemetry store is the Zenbook, static check S7). Never throws.
-function logRefusal(source: string, e: SpotifyError): void {
-  logServerError(source, `spotify ${e.status} ${e.message}`);
-}
-function logServerError(source: string, text: string): void {
-  const meta = scrubErrorMessage(text).slice(0, 500);
-  afterResponse(() => recordClientMetrics([{ session: "server", page: source, event: "server-error", value: null, meta }]));
 }
 
 // A token getter for background tasks (clean reconcile, library sync) and the Save-queue walk that can outlive
@@ -282,7 +270,7 @@ export async function startCleanAction(
             // the refusal itself logged here, while taskDone holds the invocation open.
             const refusal = spotifyRefusal(e);
             if (!refusal) throw e;
-            logRefusal("action:clean-reconcile", refusal);
+            logFailure("action:clean-reconcile", refusal);
             throw new Error(refusalText(refusal.status, refusal.message));
           }),
         user.uid,
@@ -584,7 +572,10 @@ export async function saveToLikedAction(pageUid: string, trackId: string): Promi
     unstable_rethrow(e);
     // A 403 here means the session lacks the `user-library-modify` grant (e.g. it was
     // authorized before that scope was added) — surface a clean, actionable message
-    // instead of Spotify's raw error JSON.
+    // instead of Spotify's raw error JSON. fail() logs every refusal's status and body and
+    // has the 429's sentence (review 72779, R1a and R1c).
+    const failed = fail(e, "action:saveToLiked");
+    if (e instanceof SpotifyError && e.status === 429) return failed;
     if (e instanceof SpotifyError && e.status === 403) {
       return { ok: false, error: errors("ER27") };
     }

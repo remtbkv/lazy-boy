@@ -8,6 +8,9 @@
 // "only request the data you need"): Spotify's scopes page lists no endpoint that requires it, and
 // the one field it adds, `resume_point` on episode objects, is read nowhere (the app reads no
 // episodes). A grant made before this keeps it until the person's next consent.
+// `user-read-currently-playing` is not asked for either (lane 72777): the one endpoint that needs it
+// is GET /me/player/currently-playing, which nothing calls; GET /me/player needs
+// `user-read-playback-state` alone.
 export const DROP_PROFILE_SCOPES = false;
 
 const PROFILE_SCOPES = ["user-read-private", "user-read-email"];
@@ -20,7 +23,6 @@ const APP_SCOPES = [
   "playlist-modify-private",
   "playlist-modify-public",
   "user-read-playback-state",
-  "user-read-currently-playing",
   "user-modify-playback-state",
   "user-read-recently-played",
 ];

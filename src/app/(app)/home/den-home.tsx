@@ -39,6 +39,7 @@ import { addPlay, bumpToday, mergeSongsMax, mintBase, openDays, PROVISIONAL_TTL_
 import { recordAppEvent } from "@/lib/metrics-client";
 import { historyOk, idbKV, libraryOk, PayloadCopy, readStoredCopy, slotFor, writeStored } from "@/lib/search-cache";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
+import { SpotifyMark } from "@/components/spotify-mark";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { useUid } from "@/components/user-context";
 import { userStorageName } from "@/lib/user-storage";
@@ -1632,6 +1633,13 @@ export function DenHome({
             onSelect={select}
             onExtend={extendDays}
           />
+        </div>
+
+        {/* Phone search folds the header away (den.css), and its logo with it, so the songs carry one here for as
+            long as that lasts (Developer Policy II.4.1). In the page before then, undisplayed, so the file is
+            loaded when search opens: the phone's header shows the icon, another file. */}
+        <div className={searchMode ? "flex shrink-0 justify-end" : "hidden"}>
+          <SpotifyMark />
         </div>
 
         {searching ? (

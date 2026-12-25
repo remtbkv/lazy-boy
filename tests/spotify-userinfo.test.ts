@@ -70,11 +70,11 @@ describe("loginErrorMessage", () => {
 
 describe("the scopes (PLAN.md §12.1)", () => {
   // Twelve since lane 71794 dropped user-read-playback-position (71779 C9).
-  it("ask for today's twelve until the probe says account_id survives without the two profile scopes", async () => {
+  it("ask for today's eleven until the probe says account_id survives without the two profile scopes", async () => {
     const { DROP_PROFILE_SCOPES, spotifyScopes } = await import("@/lib/scopes");
     expect(DROP_PROFILE_SCOPES).toBe(false);
     const today = spotifyScopes().split(" ");
-    expect(today).toHaveLength(12);
+    expect(today).toHaveLength(11);
     expect(today.slice(0, 2)).toEqual(["user-read-private", "user-read-email"]);
     const dropped = spotifyScopes(true).split(" ");
     expect(dropped).toEqual(today.filter((s) => s !== "user-read-private" && s !== "user-read-email"));

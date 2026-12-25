@@ -1,6 +1,6 @@
 // Lane 71794, Spotify-terms change 71779 C9 (Developer Terms V.3: "You will only request the data you
-// need to operate your SDA"). Known answer: the consent asks for exactly these twelve scopes, and
-// `user-read-playback-position` is not among them. Spotify's scopes page: "Endpoints that require the
+// need to operate your SDA"). Known answer: the consent asks for exactly these eleven scopes, and
+// `user-read-playback-position` is not among them, nor (lane 72777) `user-read-currently-playing`. Spotify's scopes page: "Endpoints that require the
 // `user-read-playback-position` scope: None." and the field it adds is `resume_point` on episode
 // objects, which src/ never reads. The two profile scopes stay until the reduced-scope probe
 // (me_keys_reduced.json, PLAN §12.1) shows account_id arrives without them.
@@ -21,7 +21,7 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe("71779 C9: the scopes the app asks for", () => {
-  it("are exactly the twelve the app uses, in order, without user-read-playback-position", async () => {
+  it("are exactly the eleven the app uses, in order, without user-read-playback-position", async () => {
     const { spotifyScopes } = await import("@/lib/scopes");
     expect(spotifyScopes().split(" ")).toEqual([
       "user-read-private",
@@ -33,7 +33,6 @@ describe("71779 C9: the scopes the app asks for", () => {
       "playlist-modify-private",
       "playlist-modify-public",
       "user-read-playback-state",
-      "user-read-currently-playing",
       "user-modify-playback-state",
       "user-read-recently-played",
     ]);

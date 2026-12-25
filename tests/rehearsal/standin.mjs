@@ -160,11 +160,11 @@ export function createStandin({ callsFile, stores, plants = new Set(), log = () 
         }
         return json({ snapshot_id: `snap-${pl.id}-${pl.tracks.length}` });
       }
-      if (/^\/playlists\/[^/]+\/followers$/.test(p) && method === "DELETE") {
-        extra[tag].removed.add(p.split("/")[2]);
+      if (p === "/me/library" && method === "DELETE") {
+        extra[tag].removed.add(String(url.searchParams.get("uris")).replace("spotify:playlist:", ""));
         return new Response(null, { status: 200 });
       }
-      if (p === "/me/tracks" && method === "PUT") return new Response(null, { status: 200 });
+      if (p === "/me/library" && method === "PUT") return new Response(null, { status: 200 });
       if (p.startsWith("/me/player")) return new Response(null, { status: 204 });
       return json({}, 200);
     }

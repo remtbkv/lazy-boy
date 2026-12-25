@@ -152,11 +152,12 @@ describe("now-playing.tsx: the chip's toggle and display (finding 70208-6)", () 
     expect((bar!.props!.style as { width: string }).width).toBe("25%");
   });
 
-  it("M46: the art wears the live ring while playing, not while paused", () => {
-    const live = (el: unknown) => findAll(el, (e) => String(e.props?.className ?? "").includes("np-live")).length;
-    expect(live(chip())).toBe(1);
+  // The live ring went on Rem's word (Dec 24, lane 72781); the phone's paused art is dimmed instead.
+  it("M46: the art is dimmed on the phone while paused, not while playing", () => {
+    const dim = (el: unknown) => findAll(el, (e) => String(e.props?.className ?? "").includes("opacity-60")).length;
+    expect(dim(chip())).toBe(0);
     state.np = npStub({ ...PLAY, isPlaying: false });
-    expect(live(chip())).toBe(0);
+    expect(dim(chip())).toBe(1);
   });
 
   it("M43: a poll of the same song swaps at once; a new song with art waits for the art", () => {

@@ -3,7 +3,7 @@
 // the shared cooldown has over 5 s left, and Clean's patient one kept retrying the add past Vercel's 300 s,
 // where the function is killed before any cleanup. Known answers, the real Service, Resources and HttpClient
 // over a scripted fetch, on fake timers:
-// - Merge, the add answers 429 (Retry-After 30) once: one DELETE /playlists/new1/followers, sent once the
+// - Merge, the add answers 429 (Retry-After 30) once: one DELETE /me/library for new1, sent once the
 //   cooldown is over (30 s) and not before; nothing is left; the error is the 429 ("Try again shortly.");
 // - Merge, part-filled (the second batch is refused): the same;
 // - Merge, the DELETE itself is rate-limited once: sent again, nothing left;
@@ -57,10 +57,10 @@ function spotify(o: { add?: (n: number) => number | null; del?: (n: number) => n
       s.lists.get(items[1])!.push(...(JSON.parse(String(init?.body)) as { uris: string[] }).uris);
       return Response.json({ snapshot_id: "s" }, { status: 201 });
     }
-    if (method === "DELETE" && path.endsWith("/followers")) {
+    if (method === "DELETE" && path === "/me/library") {
       const wait = o.del?.(++dels) ?? null;
       if (wait !== null) return limited(wait);
-      s.gone.add(path.split("/")[2]);
+      s.gone.add(url.searchParams.get("uris")!.replace("spotify:playlist:", ""));
       return new Response(null, { status: 200 });
     }
     return new Response("unscripted", { status: 500 });
@@ -113,7 +113,7 @@ describe("72755: a rate-limited Merge removes its unfinished playlist", () => {
   it("the add's 429 (Retry-After 30): unfollowed once the cooldown is over, and the answer is the 429", async () => {
     const s = spotify({ add: () => 30 });
     const r = await settle(merge());
-    expect(unfollows(s).map((c) => c.path)).toEqual(["/playlists/new1/followers"]);
+    expect(unfollows(s).map((c) => c.path)).toEqual(["/me/library"]);
     expect(unfollows(s)[0].at).toBeGreaterThanOrEqual(30_000);
     expect(unfollows(s)[0].at).toBeLessThan(35_000);
     expect(left(s)).toEqual([]);
