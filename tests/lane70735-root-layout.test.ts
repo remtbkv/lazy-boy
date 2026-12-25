@@ -66,8 +66,11 @@ describe("70735 the phone toast sits just above the pill, not higher than the de
     const island = readFileSync(path.join(ROOT, "src/app/(app)/search-island.tsx"), "utf8");
     expect(island).toContain("sm:bottom-5");
     expect(island).toMatch(/\bh-\[48px\][^"]*\bsm:h-\[calc\(2\.75\*var\(--pill-u\)\)\]/);
-    const props = of(Toaster)?.props as { offset: string; mobileOffset: { bottom: string } };
-    const desktopGap = parseFloat(props.offset) * 16 - (20 + 2.75 * 16);
+    const props = of(Toaster)?.props as { offset: { bottom: string }; mobileOffset: { bottom: string } };
+    // The desktop bottom is max(6rem, the phone form) since lane 70810: 6rem with no inset.
+    const rem = props.offset.bottom.match(/^max\(([\d.]+)rem, /);
+    expect(rem, props.offset.bottom).not.toBeNull();
+    const desktopGap = Number(rem![1]) * 16 - (20 + 2.75 * 16);
     const m = props.mobileOffset.bottom.match(/^calc\(env\(safe-area-inset-bottom\) \+ ([\d.]+)px\)$/);
     expect(m, props.mobileOffset.bottom).not.toBeNull();
     const phoneGap = Number(m![1]) - (0.75 * 16 * 0.85 + 48);

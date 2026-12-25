@@ -56,10 +56,14 @@ export default function RootLayout({
             instead of offset at 600px and below. It is px plus the safe area because the
             pill's 48px height does not scale with rem and sonner adds no inset, and it
             names the bottom only: a string would set left and right too and narrow every
-            phone toast. */}
+            phone toast. Between 601 and 639px sonner takes the desktop offset while den.css's
+            85% root and the phone pill still hold, so 6rem is 81.6px against the pill top at
+            58.2px plus the safe area: the desktop offset is the larger of 6rem and the phone
+            form, which stays 96px from 640px up with an inset up to 24px. It names the bottom
+            only; sonner reads no other side for a bottom-center toast above 600px. */}
         <Toaster
           position="bottom-center"
-          offset="6rem"
+          offset={{ bottom: "max(6rem, calc(env(safe-area-inset-bottom) + 72px))" }}
           mobileOffset={{ bottom: "calc(env(safe-area-inset-bottom) + 72px)" }}
         />
       </body>

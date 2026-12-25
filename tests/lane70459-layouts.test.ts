@@ -53,7 +53,10 @@ describe("70459 the root layout", async () => {
   });
 
   it("keeps the toasts low and centered above the search pill (mutant L6)", () => {
-    expect(of(Toaster)?.props).toMatchObject({ position: "bottom-center", offset: "6rem" });
+    expect(of(Toaster)?.props).toMatchObject({
+      position: "bottom-center",
+      offset: { bottom: "max(6rem, calc(env(safe-area-inset-bottom) + 72px))" },
+    });
   });
 
   describe("the host canonicalizer", () => {
