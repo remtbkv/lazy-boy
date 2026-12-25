@@ -78,7 +78,10 @@ const onOpenChange = (el: unknown) =>
   find(el, (e) => typeof e.props?.onOpenChange === "function")!.props!.onOpenChange as (o: boolean) => void;
 const openCalls = () => state.sets.filter(([i]) => i === 0).map(([, v]) => v);
 
+let hover: boolean;
 beforeEach(() => {
+  hover = true;
+  vi.stubGlobal("window", { matchMedia: () => ({ matches: hover }) });
   vi.useFakeTimers();
   vi.setSystemTime(1_000_000);
 });
@@ -110,6 +113,16 @@ describe("sort-menu.tsx hover timers (finding 71379-2)", () => {
     expect(openCalls()).toEqual([true]);
     expect(state.refs[BY_HOVER].current).toBe(true);
     expect(state.refs[OPENED_AT].current).toBe(1_000_220);
+  });
+
+  it("lane 72784 (review 72782, 3): without a mouse the mouseenter a tap sends opens nothing; the press does", () => {
+    hover = false;
+    const el = sortMenu();
+    enter(el);
+    vi.advanceTimersByTime(1000);
+    expect(openCalls()).toEqual([]);
+    onOpenChange(el)(true);
+    expect(openCalls()).toEqual([true]);
   });
 
   it("onOpenChange(true)'s openTimer clear (:127): a click-open 100 ms into a hover cancels the hover timer, so a quick close closes", () => {

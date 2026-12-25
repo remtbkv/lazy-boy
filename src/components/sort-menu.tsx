@@ -62,6 +62,9 @@ export function SortMenu<K extends string>({
   const openMenu = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
     if (openTimer.current) clearTimeout(openTimer.current);
+    // A tap sends mouseenter too: without a mouse only the press opens it, so the tap that closes a
+    // song menu here (armMenuClosers stops its press) opens nothing (review 72782, 3).
+    if (window.matchMedia?.("(hover: hover)").matches === false) return;
     openTimer.current = setTimeout(() => {
       openedByHover.current = true;
       openedAt.current = Date.now();

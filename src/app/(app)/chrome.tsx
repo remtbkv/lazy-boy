@@ -356,6 +356,8 @@ function AccountMenu({ name, image }: { name: string; image: string | null }) {
   const openMenu = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
     if (openTimer.current) clearTimeout(openTimer.current);
+    // A tap sends mouseenter too: without a mouse only the press opens it (as sort-menu.tsx).
+    if (window.matchMedia?.("(hover: hover)").matches === false) return;
     openTimer.current = setTimeout(() => setMenuOpen(true), 180);
   };
   const scheduleClose = () => {
