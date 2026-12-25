@@ -5,7 +5,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { countText, leftOutNote } from "@/lib/format";
+import { countText } from "@/lib/format";
+import { leftOutNote } from "@/lib/toast-notes";
 import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 
 vi.mock("@/app/(app)/actions", () => ({}));

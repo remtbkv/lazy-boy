@@ -5,7 +5,7 @@
 // the stored copy is of another snapshot. Merge runs the real Spotify client against a scripted
 // fetch; Clean runs on the owner's store with a fake Spotify.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { leftOutNote } from "@/lib/format";
+import { leftOutNote } from "@/lib/toast-notes";
 import { cleanPhase1 } from "@/lib/clean/run";
 import type { Track } from "@/lib/spotify/types";
 import { ownerStore, ownerUid } from "./owner-store";
@@ -17,7 +17,7 @@ const rawEpisode = (id: string) => ({ id, name: `episode ${id}`, uri: `spotify:e
 
 const track = (id: string): Track => ({ id, title: `song ${id}`, artist: "a", uri: `spotify:track:${id}`, album: undefined, albumImage: null, durationMs: 200_000 });
 
-describe("the toast's tail (lib/format.ts leftOutNote)", () => {
+describe("the toast's tail (lib/toast-notes.ts leftOutNote)", () => {
   it("is empty for none, singular for one, plural past one", () => {
     expect(leftOutNote(undefined)).toBe("");
     expect(leftOutNote(0)).toBe("");

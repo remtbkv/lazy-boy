@@ -62,7 +62,7 @@ elsewhere** in the user's library (Liked Songs + every other playlist you own; f
   Phase 2 does not run; the action answers that the playlist is unique (`unique: true`, run.ts).
 - Clean matches songs, not order: a reorder of the target after the last library scan is not
   carried into the cleaned copy, and a song liked since that scan can be missed. Its toast ends
-  with the scan's age (", checked against your library as of 12 min ago", `scannedAt`, format.ts
+  with the scan's age (", checked against your library as of 12 min ago", `scannedAt`, toast-notes.ts
   `scanNote`) so the user can judge that (Rem's call 8 A, Dec 23, 2026; 7994-1, 71013-1).
 Reference: `PlaylistManager.clean_out_playlist`.
 

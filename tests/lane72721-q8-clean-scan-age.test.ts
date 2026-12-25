@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { cleanPhase1 } from "@/lib/clean/run";
-import { scanNote } from "@/lib/format";
+import { scanNote } from "@/lib/toast-notes";
 import type { Track } from "@/lib/spotify/types";
 import { ownerStore } from "./owner-store";
 import { resetStore } from "./adversarial/helpers";
