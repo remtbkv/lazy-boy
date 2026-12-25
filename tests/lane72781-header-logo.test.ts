@@ -48,7 +48,7 @@ describe("72781: where the logo is", () => {
       .flatMap((f) => (src(`src/${f}`).match(/<SpotifyMark\b/g) ?? []).map(() => f))
       .sort();
     expect(at).toEqual(["app/(app)/chrome.tsx", "app/(app)/home/den-home.tsx"]);
-    expect(src("src/app/(app)/home/den-home.tsx")).toMatch(/\{searchMode \? \(\s*<div className="flex shrink-0 justify-end">\s*<SpotifyMark \/>\s*<\/div>\s*\) : null\}/);
+    expect(src("src/app/(app)/home/den-home.tsx")).toMatch(/<div className=\{searchMode \? "flex shrink-0 justify-end" : "hidden"\}>\s*<SpotifyMark \/>\s*<\/div>/);
   });
   it("sits between the tabs and the playing song, centered from sm up", () => {
     const c = src("src/app/(app)/chrome.tsx");

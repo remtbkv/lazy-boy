@@ -1626,12 +1626,11 @@ export function DenHome({
         </div>
 
         {/* Phone search folds the header away (den.css), and its logo with it, so the songs carry one here for as
-            long as that lasts (Developer Policy II.4.1). */}
-        {searchMode ? (
-          <div className="flex shrink-0 justify-end">
-            <SpotifyMark />
-          </div>
-        ) : null}
+            long as that lasts (Developer Policy II.4.1). In the page before then, undisplayed, so the file is
+            loaded when search opens: the phone's header shows the icon, another file. */}
+        <div className={searchMode ? "flex shrink-0 justify-end" : "hidden"}>
+          <SpotifyMark />
+        </div>
 
         {searching ? (
           // Same boxed shell as the day list below: clipping wrapper + inner scroller +
