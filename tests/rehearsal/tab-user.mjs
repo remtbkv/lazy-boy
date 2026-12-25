@@ -189,7 +189,7 @@ try {
       await quiet(srv, 300);
       const wrote = readCalls(dir, "P").slice(from).filter((x) => x.host === "api.spotify.com" && x.method !== "GET");
       if (wrote.length) why.push(`sent to Spotify: ${JSON.stringify(wrote.slice(0, 3))}`);
-      const readA = readCalls(dir, "P").slice(from).filter((x) => x.path.startsWith("/playlists/FRIENDAx"));
+      const readA = readCalls(dir, "P").slice(from).filter((x) => x.owner === "FRIENDB" && x.path.startsWith("/playlists/FRIENDAx"));
       if (readA.length) why.push(`A's playlist read with B's access: ${JSON.stringify(readA.slice(0, 3))}`);
       const to = c.open === openPlaylist ? "/home" : opened;
       if (new URL(page.url()).pathname !== to) why.push(`landed on ${page.url()}, not ${to}`);
