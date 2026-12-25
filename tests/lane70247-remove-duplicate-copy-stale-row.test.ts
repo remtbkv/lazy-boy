@@ -12,6 +12,7 @@
 // getSpotify mocked to a client over it); the store is the throwaway SQLite file from tests/setup.ts.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Track } from "@/lib/spotify";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: () => {} }));
@@ -94,7 +95,7 @@ function scriptSpotify(items: string[], snapshot: string) {
 const db = (await import("./owner-store")).ownerStore();
 const actions = await import("@/app/(app)/actions");
 const cachedUris = async (id: string) => (await db.getPlaylistTrackOrder(id)).map((t) => t.uri);
-const CHANGED = "This playlist changed on Spotify. The list is refreshed; try again.";
+const CHANGED = copy("PD16");
 
 describe("70159-9: Remove from playlist with a click the cache does not hold", () => {
   afterEach(() => vi.unstubAllGlobals());

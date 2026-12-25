@@ -17,6 +17,7 @@
 // Stubbed: the server actions (some reject as a dropped connection would), the toast, the uid,
 // and fetch (the provider's refresh after a failed toggle polls /api/now-playing; it answers 503).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy, like } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   transitions: [] as Promise<unknown>[],
@@ -159,12 +160,12 @@ afterEach(() => {
 
 describe("the track menu on a transport failure (7806-2)", () => {
   it("control: an action's own {ok:false} becomes a toast and the transition settles", async () => {
-    await expect(click("Save to Liked Songs")).resolves.toBeUndefined();
+    await expect(click(copy("SH33"))).resolves.toBeUndefined();
     expect(state.errors).toEqual(["Spotify said no"]);
   });
 
   it("a dropped connection on Add to queue becomes a toast, and the transition does not reject into the error boundary", async () => {
-    const settled = await click("Add to queue").then(
+    const settled = await click(copy("SH27")).then(
       () => "settled",
       (e: Error) => `rejected: ${e.message}`,
     );
@@ -181,18 +182,18 @@ describe("the menu's siblings on a transport failure (7806-2)", () => {
     (row.props!.onDoubleClick as () => void)();
     await settle();
     expect(unhandled.map(String)).toEqual([]);
-    expect(state.errors).toEqual(["Couldn't reach the server — try again"]);
+    expect(state.errors).toEqual([copy("ER17")]);
   });
 
   it("the now-playing chip's tap toggle: a dropped connection is a toast, the provider drops the flip and polls", async () => {
     state.np = realProvider();
     const el = NowPlaying();
-    const chip = find(el, (p) => String(p["aria-label"] ?? "").startsWith("Now playing"));
+    const chip = find(el, (p) => like("SH8").test(String(p["aria-label"] ?? "")));
     if (!chip) throw new Error("no chip");
     (chip.props!.onClick as () => void)();
     await settle();
     expect(unhandled.map(String)).toEqual([]);
-    expect(state.errors).toEqual(["Couldn't reach the server — try again"]);
+    expect(state.errors).toEqual([copy("ER17")]);
     // The "failed" release ran: refresh() polled for the real state.
     // production marks the poll after a failed action fresh (?fresh=1, past its 5 s answer memo)
     expect(fetched).toContain("/api/now-playing?fresh=1");
@@ -201,11 +202,11 @@ describe("the menu's siblings on a transport failure (7806-2)", () => {
   it("the playing row's Play/Pause button (same provider toggle): a toast, not an unhandled rejection", async () => {
     state.np = realProvider();
     const el = TrackList({ tracks: [track], duplicatePositions: [], playlistId: "p7942" });
-    const btn = find(el, (p) => p["aria-label"] === "Pause" && typeof p.onClick === "function");
+    const btn = find(el, (p) => p["aria-label"] === copy("PD15") && typeof p.onClick === "function");
     if (!btn) throw new Error("no row toggle");
     (btn.props!.onClick as (e: { stopPropagation: () => void }) => void)({ stopPropagation: () => {} });
     await settle();
     expect(unhandled.map(String)).toEqual([]);
-    expect(state.errors).toEqual(["Couldn't reach the server — try again"]);
+    expect(state.errors).toEqual([copy("ER17")]);
   });
 });

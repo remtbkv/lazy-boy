@@ -9,6 +9,7 @@
 // test reads the props it hands to UserProvider and DenChrome.
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   host: "127.0.0.1:3000",
@@ -86,7 +87,7 @@ describe("70173: the (app) layout's chrome", () => {
   it("a session with no name is called You (L2)", async () => {
     state.name = null;
     const root = await layout();
-    expect(named(root, "DenChrome")?.props.name).toBe("You");
+    expect(named(root, "DenChrome")?.props.name).toBe(copy("SH6"));
   });
 
   // Lane 70468 (finding 70421-4): the avatar picture DenChrome shows. Red on H8 (layout.tsx's

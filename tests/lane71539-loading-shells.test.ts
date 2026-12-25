@@ -14,6 +14,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { copy, html as escaped } from "./copy-text";
 
 async function html(mod: Promise<{ default: () => unknown }>): Promise<string> {
   const { default: Shell } = await mod;
@@ -49,7 +50,7 @@ describe("route loading shells (lane 70253 hand mutants)", () => {
     console.log(`70253 playlist shell: left=${h.includes("lucide-arrow-left")} right=${h.includes("lucide-arrow-right")}`);
     expect(h.startsWith("<main")).toBe(true);
     expect(count(h, /<header/g)).toBe(0);
-    expect(h).toContain("All playlists");
+    expect(h).toContain(escaped(copy("PD1")));
     expect(h).toContain("lucide-arrow-left");
     expect(h).not.toContain("lucide-arrow-right");
     expect(count(h, /size-40 shrink-0/g)).toBe(1);

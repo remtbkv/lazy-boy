@@ -15,6 +15,7 @@ import { UserProvider } from "@/components/user-context";
 import { DenHome } from "@/app/(app)/home/den-home";
 import { RateLimitNotice } from "@/app/(app)/home/rate-limit-notice";
 import type { TrackStats } from "@/lib/db";
+import { copy, html as escaped } from "./copy-text";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -92,13 +93,13 @@ describe("Home's play time (7806-5)", () => {
 describe("RateLimitNotice retry time (7806-5)", () => {
   it("the server renders the retry time on the browser's clock", () => {
     const out = html(createElement(RateLimitNotice, { until: UNTIL, tz: NY } as Parameters<typeof RateLimitNotice>[0]));
-    expect(out).toContain(`next retry ~${browserText(UNTIL)}.`);
+    expect(out).toContain(escaped(copy("HM37", { time: browserText(UNTIL) })));
   });
 
   it("the browser keeps its own zone whatever offset the server was given", () => {
     vi.stubGlobal("window", {});
     process.env.TZ = "America/New_York";
     const out = html(createElement(RateLimitNotice, { until: UNTIL, tz: 0 } as Parameters<typeof RateLimitNotice>[0]));
-    expect(out).toContain(`next retry ~${browserText(UNTIL)}.`);
+    expect(out).toContain(escaped(copy("HM37", { time: browserText(UNTIL) })));
   });
 });

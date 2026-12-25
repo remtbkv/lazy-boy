@@ -12,6 +12,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loginErrorMessage } from "@/lib/login-error";
 import { SPOTIFY_NOT_REGISTERED, SPOTIFY_UNAVAILABLE, spotifyUserinfo } from "@/lib/spotify/userinfo";
+import { copy } from "./copy-text";
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -45,7 +46,7 @@ describe("70119-3: a 429 or a 503 on /v1/me is not 'not registered'", () => {
     );
     expect(auth).toContain('if (profile?.id === SPOTIFY_UNAVAILABLE) return "/login?error=SpotifyUnavailable";');
     const said = loginErrorMessage("SpotifyUnavailable") ?? "";
-    expect(said).toMatch(/try again/i);
+    expect(said).toBe(copy("AU8"));
     expect(said).not.toMatch(/development mode|owner has added|not registered|allowlist/i);
   });
 });

@@ -4,17 +4,18 @@
 // Pure function: no store, no network.
 import { describe, expect, it } from "vitest";
 import { formatListenTime } from "@/lib/format";
+import { copy } from "./copy-text";
 
 describe("lane 71032: formatListenTime for nothing", () => {
   it("zero listening time reads 0m", () => {
-    expect(formatListenTime(0)).toBe("0m");
+    expect(formatListenTime(0)).toBe(copy("SH52", { m: 0 }));
   });
 
   it("control: 1 ms reads <1m", () => {
-    expect(formatListenTime(1)).toBe("<1m");
+    expect(formatListenTime(1)).toBe(copy("SH53"));
   });
 
   it("control: 90 s reads 2m, as before the fix", () => {
-    expect(formatListenTime(90_000)).toBe("2m");
+    expect(formatListenTime(90_000)).toBe(copy("SH52", { m: 2 }));
   });
 });

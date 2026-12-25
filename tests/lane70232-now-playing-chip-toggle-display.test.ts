@@ -11,6 +11,7 @@
 // records each setter call as [index, value]; useRef and useEffect are recorded so a test can read or run
 // them. Real: now-playing.tsx, hover-scroll.tsx. Stubbed: the toast, useNowPlaying, `window`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy, like } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   si: 0,
@@ -105,7 +106,7 @@ const npStub = (playing: unknown = PLAY) => ({
 // NowPlaying's useState order: pos 0, pending 1, boxW 2, shown 3. useRef: sizer 0, base 1, shownId 2.
 // useEffect: shown-swap 0, measure 1, re-anchor 2, ticker 3.
 const chip = (seed: Record<number, unknown> = {}) => render(() => NowPlaying(), { 0: 50_000, ...seed });
-const chipButton = (el: unknown) => find(el, (e) => String(e.props?.["aria-label"] ?? "").startsWith("Now playing"))!;
+const chipButton = (el: unknown) => find(el, (e) => like("SH8").test(String(e.props?.["aria-label"] ?? "")))!;
 type Base = { progressMs: number; isPlaying: boolean };
 
 beforeEach(() => {
@@ -124,7 +125,7 @@ afterEach(() => {
 describe("now-playing.tsx: the chip's toggle and display (finding 70208-6)", () => {
   it("control: the chip names the playing song and is enabled at rest", () => {
     const button = chipButton(chip());
-    expect(button.props!["aria-label"]).toBe("Now playing: Song by Artist");
+    expect(button.props!["aria-label"]).toBe(copy("SH8", { title: "Song", artist: "Artist" }));
     expect(button.props!.disabled).toBe(false);
   });
 

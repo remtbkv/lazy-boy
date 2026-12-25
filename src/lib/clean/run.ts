@@ -8,6 +8,7 @@ import type { Track } from "@/lib/spotify/types";
 import { type UserStore } from "@/lib/db";
 import { syncLibrary } from "@/lib/sync/library";
 import { cleanedName, backupName as makeBackupName } from "@/lib/clean/names";
+import { errors } from "@/lib/copy/errors";
 
 type Spotify = ReturnType<typeof spotifyClient>;
 
@@ -37,7 +38,7 @@ async function unfollow(sp: Spotify, id: string, began: number, why: unknown): P
 }
 
 /** What Clean answers before the library's first full scan has finished (cleanPhase1). */
-export const LIBRARY_NOT_READY = "Your library is still loading. Try Clean again in a few minutes.";
+export const LIBRARY_NOT_READY = errors("ER34");
 
 // Everything Phase 2 needs to reconcile the playlists Phase 1 created.
 export type CleanContext = {

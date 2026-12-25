@@ -9,6 +9,7 @@
 // docs/GOTCHAS.md "Hydration mismatches". `formatDuration`/`formatListenTime` take a plain
 // number and are safe anywhere. `clockTime` shifts the server's render by the browser's offset,
 // so its two renders differ only when that offset is stale or a DST change lies between.
+import { shell } from "@/lib/copy/shell";
 
 /** Track length, e.g. 5:29. */
 export function formatDuration(ms?: number | null): string {
@@ -20,27 +21,27 @@ export function formatDuration(ms?: number | null): string {
 
 /** Total listening time, e.g. "2h 14m" or "45m". */
 export function formatListenTime(ms: number): string {
-  if (ms <= 0) return "0m"; // nothing reads "0m", never "<1m" (COMMON.md:163)
+  if (ms <= 0) return shell("SH52", { m: 0 }); // nothing reads "0m", never "<1m" (COMMON.md:163)
   const min = Math.round(ms / 60000);
-  if (min < 1) return "<1m";
+  if (min < 1) return shell("SH53");
   const h = Math.floor(min / 60);
   const m = min % 60;
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  return h > 0 ? shell("SH51", { h, m }) : shell("SH52", { m });
 }
 
 /** Relative time, e.g. "2h ago". (Client-only — reads the current time.) */
 export function timeAgo(iso: string): string {
   const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
   if (!Number.isFinite(s)) return "—"; // unparseable input used to render "NaNmo ago"
-  if (s < 60) return "just now";
+  if (s < 60) return shell("SH43");
   const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return shell("SH44", { n: m });
   const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return shell("SH45", { n: h });
   const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d ago`;
-  if (d < 30) return `${Math.floor(d / 7)}w ago`;
-  return `${Math.floor(d / 30)}mo ago`;
+  if (d < 7) return shell("SH46", { n: d });
+  if (d < 30) return shell("SH47", { n: Math.floor(d / 7) });
+  return shell("SH48", { n: Math.floor(d / 30) });
 }
 
 /** Exact local timestamp for hover titles, e.g. "Jun 1, 2026, 4:30 PM". `timeZone`: an IANA zone
@@ -96,8 +97,8 @@ export function dayLabel(day: string): string {
   const today = new Date();
   const yest = new Date(today);
   yest.setDate(yest.getDate() - 1);
-  if (day === local(today)) return "Today";
-  if (day === local(yest)) return "Yesterday";
+  if (day === local(today)) return shell("SH49");
+  if (day === local(yest)) return shell("SH50");
   const parsed = new Date(`${day}T00:00:00`);
   // Junk in → the raw string out, matching this file's other guards ("—", never "NaN…").
   // A key that names no calendar date ("2018-02-29") parses, rolled into the next month, so
@@ -113,23 +114,4 @@ export function dayLabel(day: string): string {
  *  separators"; Rem's call 12, Dec 23, 2026). */
 export function countText(n: number): string {
   return n.toLocaleString("en-US");
-}
-
-/** The tail Clean's toast adds naming the library scan it checked against: ", checked against your
- *  library as of 12 min ago"; empty without a time (Rem's call 8 A, Dec 23, 2026). */
-export function scanNote(iso: string | undefined, nowMs: number = Date.now()): string {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(t)) return "";
-  const m = Math.max(0, Math.floor((nowMs - t) / 60_000));
-  const d = Math.floor(m / 1440);
-  const age =
-    m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${d} day${d === 1 ? "" : "s"} ago`;
-  return `, checked against your library as of ${age}`;
-}
-
-/** The tail Merge's and Clean's toasts add when a copy had to leave entries out: ", 3 local files
- *  or episodes left out"; empty for none (71740 For Rem 6, pending Rem). */
-export function leftOutNote(n: number | undefined): string {
-  if (!n || n < 1) return "";
-  return n === 1 ? ", 1 local file or episode left out" : `, ${countText(n)} local files or episodes left out`;
 }

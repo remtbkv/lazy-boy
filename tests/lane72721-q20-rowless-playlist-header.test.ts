@@ -9,6 +9,7 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ownerStore } from "./owner-store";
 import { resetStore, track } from "./adversarial/helpers";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -88,7 +89,7 @@ describe("call 20: a row-less playlist reads its header once", () => {
     const root = await page("road");
     expect(calls).toEqual(["/playlists/road"]);
     expect(tagText(root, "h1")[0]).toBe("Road Trip");
-    expect(tagText(root, "p")[0]).toBe("57 tracks");
+    expect(tagText(root, "p")[0]).toBe(copy("PD3", { n: 57 }));
   });
 
   it("(control) the read failing falls back to the stored render", async () => {
@@ -96,8 +97,8 @@ describe("call 20: a row-less playlist reads its header once", () => {
     const calls = scripted({ status: 500, body: { error: { status: 500, message: "boom" } } });
     const root = await page("road");
     expect(calls.filter((c) => c === "/playlists/road").length).toBeGreaterThanOrEqual(1);
-    expect(tagText(root, "h1")[0]).toBe("Playlist");
-    expect(tagText(root, "p")[0]).toBe("2 tracks");
+    expect(tagText(root, "h1")[0]).toBe(copy("PD2"));
+    expect(tagText(root, "p")[0]).toBe(copy("PD3", { n: 2 }));
   });
 
   it("(control) a deleted playlist is not-found", async () => {

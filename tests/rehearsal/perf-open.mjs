@@ -30,6 +30,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { closeBrowser, launchBrowser, newProfile, sessionCookie, signIn } from "./browser.mjs";
 import { cleanupSecrets, ctl, Jar, makeSecrets, quiet, req, runScript, sleep, startServer, stopServer, write } from "./lib.mjs";
+import { copy } from "./copy.mjs";
 
 const argv = process.argv.slice(2);
 const opt = (k, d) => {
@@ -333,7 +334,7 @@ async function tabBack(page, reqs, errors) {
 const TYPED = "the night";
 
 async function keys(page) {
-  const box = page.getByPlaceholder("Search your songs…");
+  const box = page.getByPlaceholder(copy("HM64"));
   await box.click();
   for (const q of ["a", "e"]) {
     await box.fill("");
@@ -460,7 +461,7 @@ const rootOpen = argv.includes("--root");
 const MANY = ["a", "e", "o", "i", "s", "t", "l", "n"];
 
 async function manyKeys(page) {
-  const box = page.getByPlaceholder("Search your songs…");
+  const box = page.getByPlaceholder(copy("HM64"));
   await box.click();
   const n0 = (await page.evaluate(COLLECT)).keys.length;
   for (let rep = 0; rep < keyReps; rep++) {

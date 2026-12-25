@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // test timeout, and a second import then collided with the first's module state.
 import { buildEntries, scopeToDay } from "@/app/(app)/home/den-home";
 import { addPlay } from "@/lib/optimistic-play";
+import { copy } from "./copy-text";
 
 type Slot = { kind: string; v?: unknown; set?: (u: unknown) => void; ref?: { current: unknown }; deps?: unknown[]; cleanup?: void | (() => void) };
 
@@ -249,7 +250,7 @@ describe("70174: the day strip's rungs (day-cards.tsx)", () => {
     const s = await strip(async () => false);
     await s.press();
     console.log(`C04: after a failed press: label ${s.chevron()?.props["aria-label"]}`);
-    expect(s.chevron()?.props["aria-label"]).toBe("Show more days");
+    expect(s.chevron()?.props["aria-label"]).toBe(copy("HM48"));
   });
 
   it("C02: at the last rung (See all) the chevron is gone", async () => {
@@ -288,7 +289,7 @@ describe("70174: the dock's picker and confirm (dock.tsx ActionSheet)", () => {
       const row = els().find((e) => e.type === "button" && all(e.props.children).some((c) => c.props.children === PLAYLISTS.find((p) => p.id === id)!.name))!;
       return all(row.props.children).find((c) => typeof c.type === "function" && (c.type as { name: string }).name === "SelectionBadge")!.props as { baseIdx: number; otherIdx: number };
     };
-    const group = (g: "Base" | "Subtract") => {
+    const group = (g: string) => {
       // production's group button holds [label, count] (lane 71710; main rendered one string)
       const b = els().find((e) => e.type === "button" && Array.isArray(e.props.children) && e.props.children[0] === g)!;
       (b.props.onClick as () => void)();
@@ -299,14 +300,14 @@ describe("70174: the dock's picker and confirm (dock.tsx ActionSheet)", () => {
   }
 
   it("K01: Merge with one playlist picked cannot be confirmed", async () => {
-    const s = await sheet("Merge");
+    const s = await sheet(copy("HM7"));
     s.tap("p1");
     console.log(`K01: Merge with one pick: disabled=${s.go().props.disabled}`);
     expect(s.go().props.disabled).toBe(true);
   });
 
   it("K07: Merge sends the playlists in the order they were picked", async () => {
-    const s = await sheet("Merge");
+    const s = await sheet(copy("HM7"));
     s.tap("p2");
     s.tap("p1");
     (s.go().props.onClick as () => void)();
@@ -316,26 +317,26 @@ describe("70174: the dock's picker and confirm (dock.tsx ActionSheet)", () => {
   });
 
   it("K02: Subtract with only a base picked cannot be confirmed", async () => {
-    const s = await sheet("Subtract");
+    const s = await sheet(copy("HM9"));
     s.tap("p1");
     console.log(`K02: Subtract with a base only: disabled=${s.go().props.disabled}`);
     expect(s.go().props.disabled).toBe(true);
   });
 
   it("K03: a playlist tapped into Base leaves Subtract", async () => {
-    const s = await sheet("Subtract");
-    s.group("Subtract");
+    const s = await sheet(copy("HM9"));
+    s.group(copy("CP2"));
     s.tap("p1");
-    s.group("Base");
+    s.group(copy("CP1"));
     s.tap("p1");
     console.log(`K03: p1 badge ${JSON.stringify(s.badge("p1"))}`);
     expect(s.badge("p1")).toEqual({ action: "subtract", baseIdx: 0, otherIdx: -1 });
   });
 
   it("K04: a playlist tapped into Subtract leaves Base", async () => {
-    const s = await sheet("Subtract");
+    const s = await sheet(copy("HM9"));
     s.tap("p1");
-    s.group("Subtract");
+    s.group(copy("CP2"));
     s.tap("p1");
     console.log(`K04: p1 badge ${JSON.stringify(s.badge("p1"))}`);
     expect(s.badge("p1")).toEqual({ action: "subtract", baseIdx: -1, otherIdx: 0 });
@@ -343,9 +344,9 @@ describe("70174: the dock's picker and confirm (dock.tsx ActionSheet)", () => {
 
   it("K06: a preview with nothing left cannot be saved as a playlist", async () => {
     H.preview = { ok: true, kept: [], overlap: [{ id: "t", uri: "u", title: "t", artist: "a", albumImage: null }] };
-    const s = await sheet("Subtract");
+    const s = await sheet(copy("HM9"));
     s.tap("p1");
-    s.group("Subtract");
+    s.group(copy("CP2"));
     s.tap("p2");
     (s.go().props.onClick as () => void)();
     await s.r.settle();
@@ -377,11 +378,11 @@ describe("70174: control (each piece's path that no mutant above touches)", () =
     const days = Array.from({ length: 3 }, (_, k) => ({ day: `2026-12-1${k}`, plays: 1, uniqueTracks: 1, durationMs: 1 }));
     const strip = root(DayCards as never, { daily: days, selected: days[0].day, allTime: { plays: 3, durationMs: 1, since: null }, onSelect: () => {}, onExtend: async () => true } as never);
     const chevron = all(strip.tree()).find((el) => el.type === "button" && typeof el.props["aria-label"] === "string");
-    expect(chevron?.props["aria-label"]).toBe("Show more days");
+    expect(chevron?.props["aria-label"]).toBe(copy("HM48"));
 
     const { ActionDock } = await import("@/app/(app)/home/dock");
     const dock = root(ActionDock as never, { playlists: [{ id: "p1", name: "One", trackCount: 10, image: null }], backupPref: false, syncedAt: null } as never);
-    const btn = all(dock.tree()).find((el) => el.type === "button" && Array.isArray(el.props.children) && (el.props.children as unknown[]).includes("Resume"))!;
+    const btn = all(dock.tree()).find((el) => el.type === "button" && Array.isArray(el.props.children) && (el.props.children as unknown[]).includes(copy("HM1")))!;
     (btn.props.onClick as (ev: unknown) => void)({ currentTarget: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 0, height: 0 }) } }); // production's dock reads the pressed pill's box (dock-motion.ts pointOf)
     dock.render();
     const el = all(dock.tree()).find((x) => typeof x.type === "function" && (x.type as { name: string }).name === "ActionSheet")!;

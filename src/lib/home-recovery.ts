@@ -2,6 +2,7 @@
 // rules are pure, known-answer-tested functions (burn review 2026-10-03, U1/U2). Each of these
 // used to turn one transient store or network error into a view that stayed broken until a
 // reload. No React, no network.
+import { errors } from "@/lib/copy/errors";
 
 /** A server action's own result shape: errors are mapped to `{ok:false}` server-side. */
 type ActionResult = { ok: boolean };
@@ -16,7 +17,7 @@ export async function settleAction<T extends ActionResult>(
   try {
     return await p;
   } catch {
-    return { ok: false, error: "Couldn't reach the server — try again" };
+    return { ok: false, error: errors("ER17") };
   }
 }
 

@@ -5,6 +5,7 @@ import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { TrackStats } from "@/lib/db";
+import { copy, ESCAPED, unescape } from "./copy-text";
 
 vi.mock("@/app/(app)/history-actions", () => {
   const none = async () => null;
@@ -18,8 +19,8 @@ vi.mock("@/app/(app)/history-actions", () => {
 });
 
 const BAND =
-  "Welcome. Your last 50 plays are coming in now and your playlists take a minute or two. From here on, everything you play on Spotify is recorded.";
-const EMPTY = "Nothing yet. Play something on Spotify and it shows up here in a couple of minutes.";
+  copy("HM50");
+const EMPTY = copy("HM51");
 const DAY = "2026-12-19";
 
 const track: TrackStats = {
@@ -51,7 +52,7 @@ async function home(plays: number, tracks: TrackStats[], dayPlays = plays) {
       }),
     ),
   );
-  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  return html.replace(/<[^>]+>/g, " ").replace(ESCAPED, unescape).replace(/\s+/g, " ");
 }
 
 describe("first Home (§1.6)", () => {

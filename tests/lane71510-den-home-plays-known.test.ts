@@ -12,6 +12,7 @@
 // and what it imports; stubbed: the history server actions, the search payload pair and its
 // IndexedDB copy, the now-playing provider, the toast, the metrics beacon, the child components.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 type Slot = {
   kind: string;
@@ -210,7 +211,7 @@ async function type(q: string) {
 async function artistsMode() {
   const all: El[] = [];
   walk(island().children, all);
-  const btn = all.find((e) => e.type === "button" && e.props.children === "artists")!;
+  const btn = all.find((e) => e.type === "button" && e.props.children === copy("HM67"))!;
   (btn.props.onClick as () => void)();
   render();
   await flush(500);
@@ -310,6 +311,6 @@ describe("71510: Home's search rows (den-home.tsx)", () => {
       return all.filter((e) => e.type === "li").map((e) => text(e));
     })();
     console.log(`71356-8: expanded never-played row's items ${JSON.stringify(items)}`);
-    expect(items).toContain("In Road");
+    expect(items).toContain(copy("HM83", { playlists: "Road" }));
   });
 });

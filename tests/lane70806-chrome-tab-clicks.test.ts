@@ -10,6 +10,7 @@
 // tests/lane70213-chrome-shell does. Stubbed: next/navigation, the logout action, the now-playing
 // chip and its context, the uid. No store, fetch or Spotify.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const h = vi.hoisted(() => ({
   pathname: "/home",
@@ -77,7 +78,7 @@ function stubBrowser() {
 function mountAt(pathname: string) {
   h.pathname = pathname;
   const els = walk(DenChrome({ name: "Rem", image: null }));
-  const mark = els.find((e) => e.props["aria-label"] === "Lazy Boy");
+  const mark = els.find((e) => e.props["aria-label"] === copy("SH1"));
   if (!mark) throw new Error("no mark in DenChrome's tree");
   const tabs = new Map(els.filter((e) => e.props.prefetch !== undefined).map((e) => [e.props.href as string, e]));
   return { mark, tabs };

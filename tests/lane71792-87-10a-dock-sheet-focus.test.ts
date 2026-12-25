@@ -7,6 +7,7 @@
 // approach of main's tests/lane70405-harness.ts). React 19 passes `ref` as a prop, so the test
 // attaches a fake element to the sheet's ref before running the sheet's effects.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const H = vi.hoisted(() => ({ slots: [] as { v: unknown }[], i: 0, effects: [] as (() => void | (() => void))[] }));
 vi.mock("react", async (orig) => {
@@ -70,7 +71,7 @@ describe("71787-10: the dock sheet takes focus and gives it back", () => {
   it("focus moves into the sheet on open and back to the pill on close", () => {
     const props = { playlists: [], backupPref: false, syncedAt: null };
     const pill = walk(call(ActionDock, props)).find(
-      (e) => e.type === "button" && Array.isArray(e.props.children) && (e.props.children as unknown[]).includes("Merge"),
+      (e) => e.type === "button" && Array.isArray(e.props.children) && (e.props.children as unknown[]).includes(copy("HM7")),
     )!;
     (pill.props.onClick as (e: unknown) => void)({ currentTarget: { getBoundingClientRect: () => ({ left: 0, bottom: 0 }) } });
     const sheetEl = walk(call(ActionDock, props)).find((e) => typeof e.type === "function" && (e.type as { name: string }).name === "ActionSheet")!;

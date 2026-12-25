@@ -9,6 +9,7 @@
 // Harness and stubs as in lane70405-dock-deep-gaps.test.ts (server actions stubbed, no Spotify).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLAYLISTS, S, home, reset } from "./lane70405-harness";
+import { copy } from "./copy-text";
 
 vi.mock("react", async (orig) => (await import("./lane70405-harness")).hooks(await orig<typeof import("react")>()) as never);
 vi.mock("@/lib/dock-motion", async (orig) => ({ ...(await orig<typeof import("@/lib/dock-motion")>()), exitDone: (await import("./lane70405-harness")).exitDone }));
@@ -56,9 +57,9 @@ afterEach(() => {
 /** Base Two, subtract Three, press Subtract and hold its answer; `during` runs while it is held. */
 async function previewWith(during: (h: ReturnType<typeof home>) => string) {
   const h = home(ActionDock, { playlists: PLAYLISTS, backupPref: false, syncedAt: null });
-  h.pill("Subtract");
+  h.pill(copy("HM9"));
   h.press(h.row("Two"));
-  h.press(h.groupBtn("Subtract"));
+  h.press(h.groupBtn(copy("CP2")));
   h.press(h.row("Three"));
   let release!: () => void;
   S.gate = new Promise((r) => (release = r));
@@ -84,8 +85,8 @@ describe("70405-1: Subtract's preview and save keep the picks the request was se
     });
     console.log(`70405-1 Clear: ${r.did}; sent ${JSON.stringify(r.sent)}; header ${JSON.stringify(r.header)}; saved ${JSON.stringify(r.saved)}`);
     expect(r.sent).toEqual(["preview", "p2", [{ id: "p3", name: "Three" }]]);
-    expect(r.header).toContain('2 only in “Two”');
-    expect(r.saved?.[1]).toBe("Two minus Three");
+    expect(r.header).toContain(copy("CP6", { only: 2, name: "Two", shared: 1 }));
+    expect(r.saved?.[1]).toBe(copy("CP9", { base: "Two", others: "Three" }));
   });
 
   it("a row tapped while the preview runs does not rename the answer", async () => {
@@ -96,20 +97,20 @@ describe("70405-1: Subtract's preview and save keep the picks the request was se
     });
     console.log(`70405-1 row: ${r.did}; sent ${JSON.stringify(r.sent)}; header ${JSON.stringify(r.header)}; saved ${JSON.stringify(r.saved)}`);
     expect(r.sent).toEqual(["preview", "p2", [{ id: "p3", name: "Three" }]]);
-    expect(r.header).toContain('2 only in “Two”');
-    expect(r.saved?.[1]).toBe("Two minus Three");
+    expect(r.header).toContain(copy("CP6", { only: 2, name: "Two", shared: 1 }));
+    expect(r.saved?.[1]).toBe(copy("CP9", { base: "Two", others: "Three" }));
   });
 
   it("control: with no tap during the request, the preview and the save carry the picks", async () => {
     const r = await previewWith(() => "no tap");
     console.log(`70405-1 control: header ${JSON.stringify(r.header)}; saved ${JSON.stringify(r.saved)}`);
-    expect(r.header).toContain('2 only in “Two” · 1 shared');
-    expect(r.saved).toEqual(["saveDiff", "Two minus Three", ["spotify:track:a", "spotify:track:b"]]);
+    expect(r.header).toContain(copy("CP6", { only: 2, name: "Two", shared: 1 }));
+    expect(r.saved).toEqual(["saveDiff", copy("CP9", { base: "Two", others: "Three" }), ["spotify:track:a", "spotify:track:b"]]);
   });
 
   it("the rows and Clear are live while no request runs (lane 70485, mutants H9 H10)", () => {
     const h = home(ActionDock, { playlists: PLAYLISTS, backupPref: false, syncedAt: null });
-    h.pill("Subtract");
+    h.pill(copy("HM9"));
     expect(live(h.row("Two"))).toBe(true);
     h.press(h.row("Two"));
     expect(live(h.row("Three"))).toBe(true);

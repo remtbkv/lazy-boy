@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { errors } from "@/lib/copy/errors";
 import { BURST_MAX, INITIAL_POLL_STATE, STEADY_MS, planNextPoll } from "@/lib/now-playing-poll";
 
 const root = path.resolve(__dirname, "..");
@@ -46,7 +47,8 @@ describe("lane 70152 controls: the code facts", () => {
 
   it("70124-11: each saved queue is its own playlist named with the save time", () => {
     // Lane 71758: 71752 A9 names it in the user's stored zone.
-    expect(service).toContain("const name = `Saved queue — ${exactTime(new Date().toISOString(), timeZone ?? undefined)}`;");
+    expect(service).toContain('const name = errors("ER39", { time: exactTime(new Date().toISOString(), timeZone ?? undefined) });');
+    expect(errors.entries.ER39).toContain("{time}");
   });
 });
 
@@ -65,6 +67,6 @@ describe("lane 70152 docs: the sentences that match the controls", () => {
   it("70124-11: FEATURES' Save queue names the playlist it makes, one per save", () => {
     const save = featureSection(5);
     expect(save).not.toMatch(/to a `"Saved queue"` playlist\./);
-    expect(save).toContain('`"Saved queue — <date, time>"`, one per save');
+    expect(save).toMatch(/`"[^"]*<date, time>[^"]*"`, one per save/);
   });
 });

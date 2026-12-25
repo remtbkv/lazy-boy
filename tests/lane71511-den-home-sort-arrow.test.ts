@@ -10,6 +10,7 @@
 // deleted for eslint.
 //
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 type Slot = {
   kind: string;
@@ -357,6 +358,6 @@ describe("71511: the sort arrow, the minted row's length, the fallback's wait", 
     expect(H.searchCalls).toEqual(["lo"]);
     expect(songs()).toEqual([]);
     expect(hydrated()).toBe("0");
-    expect(texts()).toContain("Searching…");
+    expect(texts()).toContain(copy("HM68"));
   });
 });

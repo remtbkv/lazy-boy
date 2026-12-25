@@ -18,6 +18,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { ownerStore } from "./owner-store";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -109,7 +110,7 @@ describe("70159-1: Resume on a followed playlist this app may not read", () => {
     scriptedSpotify({}, 404);
     const out = (await resume("l70241own")) as { ok: boolean; error?: string };
     expect(out.ok).toBe(false);
-    expect(out.error).toMatch(/^No active device — /);
+    expect(out.error).toBe(copy("ER21"));
   });
 
   it("control: a bare 403 from the player still gets the Premium sentence", async () => {
@@ -117,7 +118,7 @@ describe("70159-1: Resume on a followed playlist this app may not read", () => {
     const out = (await resume("l70241own")) as { ok: boolean; error?: string };
     expect(out).toEqual({
       ok: false,
-      error: "Playback control needs Spotify Premium. If this account is Premium, log out and back in to refresh access.",
+      error: copy("ER22"),
     });
   });
 

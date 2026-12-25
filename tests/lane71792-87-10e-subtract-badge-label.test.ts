@@ -7,6 +7,7 @@
 // No DOM: the sheet is reached through ActionDock with React's hooks stubbed (the approach of main's
 // tests/lane70405-harness.ts) and SelectionBadge, taken from a row, is called with each case.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const H = vi.hoisted(() => ({ slots: [] as { v: unknown }[], i: 0 }));
 vi.mock("react", async (orig) => {
@@ -55,7 +56,7 @@ const nameOf = (e: El) => (typeof e.type === "function" ? (e.type as { name: str
 function badgeComponent() {
   const props = { playlists: [{ id: "p1", name: "One", trackCount: 1, image: null }], backupPref: false, syncedAt: null };
   const pill = walk(call(ActionDock, props)).find(
-    (e) => e.type === "button" && Array.isArray(e.props.children) && (e.props.children as unknown[]).includes("Subtract"),
+    (e) => e.type === "button" && Array.isArray(e.props.children) && (e.props.children as unknown[]).includes(copy("HM9")),
   )!;
   (pill.props.onClick as (e: unknown) => void)({ currentTarget: { getBoundingClientRect: () => ({ left: 0, bottom: 0 }) } });
   const sheet = walk(call(ActionDock, props)).find((e) => nameOf(e) === "ActionSheet")!;
@@ -74,9 +75,9 @@ describe("71787-10: Subtract's badges name their group", () => {
   it("a base pick reads Base; a subtract pick reads Subtract and its number; the visible text is unchanged", () => {
     const Badge = badgeComponent();
     const base = Badge({ action: "subtract", baseIdx: 0, otherIdx: -1 });
-    expect([base.props.role, base.props["aria-label"], base.props.children]).toEqual(["img", "Base", "B"]);
+    expect([base.props.role, base.props["aria-label"], base.props.children]).toEqual(["img", copy("CP1"), copy("CP3")]);
     const sub = Badge({ action: "subtract", baseIdx: -1, otherIdx: 1 });
-    expect([sub.props.role, sub.props["aria-label"], sub.props.children]).toEqual(["img", "Subtract 2", "S2"]);
+    expect([sub.props.role, sub.props["aria-label"], sub.props.children]).toEqual(["img", copy("CP5", { n: 2 }), copy("CP4", { n: 2 })]);
   });
 
   it("Merge's numbers and the single-pick dot are untouched", () => {

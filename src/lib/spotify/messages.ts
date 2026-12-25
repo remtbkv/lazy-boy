@@ -1,8 +1,9 @@
+import { errors } from "@/lib/copy/errors";
+
 // Spotify's 403 for a playlist this app may not read: in development mode, any other account's
 // (GOTCHAS.md). Shown by the playlist page (<Tracks> and its cold header read) and by Merge when a
 // source playlist's read is refused (finding 8362-2).
-export const FORBIDDEN_PLAYLIST =
-  "This playlist belongs to another account, so Spotify won't let this app read it.";
+export const FORBIDDEN_PLAYLIST = errors("ER9");
 
 // What a toast or page says when Spotify refuses a call (Rem's call 3, Dec 23, 2026): never
 // Spotify's own text or JSON. A sentence names the cause only where the app knows it for sure;
@@ -10,11 +11,11 @@ export const FORBIDDEN_PLAYLIST =
 // Spotify's 404 on a playlist read the app knows was readable: the playlist was deleted. Spotify
 // also answers 404 for a playlist it does not serve this app, so lib/missing-playlist.ts picks
 // this sentence only for a playlist the user owns or whose tracks the app has read before.
-export const PLAYLIST_GONE = "That playlist no longer exists.";
+export const PLAYLIST_GONE = errors("ER10");
 // A 429 is the app's own pacing falling short, never Spotify's fault, so it says only to retry.
-export const TRY_AGAIN_SHORTLY = "Try again shortly.";
+export const TRY_AGAIN_SHORTLY = errors("ER11");
 // Anything else: a 5xx, a refusal the app cannot name.
-export const SOMETHING_WENT_WRONG = "Something went wrong. Try again in a minute.";
+export const SOMETHING_WENT_WRONG = errors("ER12");
 
 // An error whose message is one of the app's own sentences for the user (a refused pick, a held
 // lock, no active device): actions.ts's fail() shows it. Any other error that is not a Spotify

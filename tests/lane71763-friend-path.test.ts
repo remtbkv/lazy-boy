@@ -58,6 +58,7 @@ import {
 import type { HistorySegment } from "@/lib/history-segments";
 import { HISTORY_SEGMENT_SHAPE } from "@/lib/search-shape";
 import { SIGNUP_COPY } from "@/lib/signup-copy";
+import { copy, ESCAPED, html as escaped, like, re, unescape } from "./copy-text";
 
 const H = 3_600_000;
 const OTHERS = ["REM", "F1", "F2", "F3", "F4"] as const;
@@ -76,7 +77,7 @@ const fileExists = (name: string) => existsSync(fileOfDb(name).slice(5));
 const foreign = (p: Person, text: string) => MARKERS.filter((m) => m !== markerOf(p) && text.includes(m));
 const statusOf = async (u: string) => (await appQuery("SELECT status, status_at FROM users WHERE uid = ?", [u]))[0];
 const playsOf = async (p: Person) => Number((await dbQuery(dbOf(p), "SELECT count(*) AS n FROM plays"))[0].n);
-const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(ESCAPED, unescape).replace(/\s+/g, " ");
 
 /** "/" as the browser sees it (lane 72726: the one-button join of Dec 21, 4937c2da, moved /join's
  *  screens there; /join only redirects): the sign-up screen's kind and its rendered text, or where
@@ -93,7 +94,7 @@ async function rootScreen(b: Browser, q: { from?: string; error?: string } = {})
     }
     const html = renderToStaticMarkup(el);
     // The Connect Spotify button, as against a sentence that names it.
-    return { kind: el.props.screen.kind, redirect: null, text: text(html), connectButton: /<button[^>]*>\s*Connect Spotify\s*<\/button>/.test(html) };
+    return { kind: el.props.screen.kind, redirect: null, text: text(html), connectButton: new RegExp(String.raw`<button[^>]*>\s*(${[copy("T14"), copy("T24"), copy("T26")].map((t) => re(escaped(t))).join("|")})\s*</button>`).test(html) };
   });
 }
 
@@ -312,7 +313,7 @@ describe("lane 71763: friend one's whole path on converge/final, six users", () 
     expect(c?.read).toBe("approved");
     const { requestState } = await import("@/lib/app-db");
     expect(await requestState(c!.rid)).toEqual({ state: "approved", email: "f5@example.test" });
-    expect(s.text).toContain("You're in.");
+    expect(s.text).toContain(copy("T22"));
     expect(s.connectButton).toBe(true);
     expect(foreign("F5", s.text)).toEqual([]);
   });
@@ -439,7 +440,7 @@ describe("lane 71763: friend one's whole path on converge/final, six users", () 
     expect(loc).toMatch(/\/login\?error=AccountDeleted&on=\d{4}-\d{2}-\d{2}$/);
     const { loginErrorMessage } = await import("@/lib/login-error");
     const on = /on=(\d{4}-\d{2}-\d{2})/.exec(loc)![1];
-    expect(loginErrorMessage("AccountDeleted", on)).toBe(`This account was deleted on ${on}. Ask Rem for a new invite.`);
+    expect(loginErrorMessage("AccountDeleted", on)).toBe(copy("AU13", { date: on }));
     expect(browsers.F5.jar.has(SESSION_COOKIE)).toBe(false);
   });
 
@@ -480,10 +481,10 @@ describe("lane 71763: friend one's whole path on converge/final, six users", () 
     const rc = await run(browsers.F5, async () => (await import("@/app/(auth)/reconnect/page")).default());
     // The page is async since Rem's one-row /reconnect (Dec 23, 2026: it reads the stop time), so
     // its markup is the run's own value; the four-day note is gone by that ruling.
-    const rcText = text(outcomeText(rc));
+    const rcText = outcomeText(rc);
     expect(rc.kind).toBe("value");
-    expect(rcText).toContain("Spotify needs you to sign in again");
-    expect(rcText).toContain("Lazy Boy stopped recording your listening");
+    expect(rcText).toContain(copy("AC6"));
+    expect(rcText).toMatch(like("AC8"));
     expect(rcText).not.toContain("four days");
     spotify.dead.delete("F5");
     expect(await signIn(browsers.F5, "F5")).not.toMatch(/error=/);

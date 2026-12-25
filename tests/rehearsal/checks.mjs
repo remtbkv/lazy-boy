@@ -12,6 +12,7 @@ import { hydrated } from "./browser.mjs";
 import { actionIds, callAction, censusFor } from "./census.mjs";
 import { callsTail, ctl, Jar, look, quiet, readCalls, REPO, req, shadow, sleep, write } from "./lib.mjs";
 import { foreignPattern, PEOPLE } from "./personas.mjs";
+import { copy } from "./copy.mjs";
 
 const FRIENDS = ["FRIENDA", "FRIENDB"];
 const other = (t) => (t === "FRIENDA" ? "FRIENDB" : "FRIENDA");
@@ -576,8 +577,8 @@ async function countStored([name, mark]) {
 }
 
 async function logOutIn(page) {
-  await page.getByRole("button", { name: "Account" }).click();
-  await page.getByRole("menuitem", { name: "Log out" }).click();
+  await page.getByRole("button", { name: copy("SH3") }).click();
+  await page.getByRole("menuitem", { name: copy("SH4") }).click();
   await page.waitForURL((u) => u.pathname === "/signed-out", { timeout: 30_000 });
   return page.locator("main").innerText();
 }
@@ -621,8 +622,8 @@ async function check5(H, ev) {
     ev.aBeforeLogOut = { aIdsStored: (before.match(/FRIENDA-only-song-\d+/g) ?? []).length, idb: before.includes(`lb-search@${uid.FRIENDA}`) };
     assert.ok(ev.aBeforeLogOut.aIdsStored > 0 && ev.aBeforeLogOut.idb, "A's Home stored nothing in the browser (no positive control)");
     ev.signedOutPage = await logOutIn(page);
-    assert.match(ev.signedOutPage, /no longer being recorded/i, "the page after Log out must say capture stopped");
-    assert.match(ev.signedOutPage, /sign in/i, "the page after Log out must say how to resume");
+    assert.ok(ev.signedOutPage.includes(copy("AC2")), "the page after Log out must say capture stopped");
+    assert.ok(ev.signedOutPage.includes(copy("AC4")), "the page after Log out must say how to resume");
     ev.aTokenAfterLogOut = look(H.files().app, "SELECT count(*) AS n FROM user_tokens WHERE uid = ?", uid.FRIENDA)[0].n;
     assert.equal(ev.aTokenAfterLogOut, 0, "Log out left A's token row (capture not stopped)");
     await page.close();
@@ -836,8 +837,8 @@ async function check7(H, ev) {
     r.headerValues("set-cookie").then((v) => v.filter((c) => c.includes("callback-url")).forEach((c) => navs.push(`  set ${decodeURIComponent(c.slice(0, 120))}`)));
   });
   await page.goto("/disconnect");
-  await hydrated(page, "Download my history");
-  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download my history" }).click()]);
+  await hydrated(page, copy("AC13"));
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: copy("AC13") }).click()]);
   const saved = path.join(H.dir, "export-FRIENDB.json");
   await download.saveAs(saved);
   const exported = readFileSync(saved, "utf8");
@@ -845,8 +846,8 @@ async function check7(H, ev) {
   assert.ok(ev.export.own > 0 && ev.export.foreign.length === 0, `the export: ${JSON.stringify(ev.export)}`);
   await page.fill('input[name="confirm"]', "disconnect");
   const t0 = Date.now();
-  await hydrated(page, "Disconnect and delete my data");
-  await page.getByRole("button", { name: "Disconnect and delete my data" }).click();
+  await hydrated(page, copy("AC19"));
+  await page.getByRole("button", { name: copy("AC19") }).click();
   await page.waitForURL((u) => u.pathname !== "/disconnect", { timeout: 60_000 });
   await page.waitForLoadState("networkidle").catch(() => {});
   ev.landedOn = new URL(page.url()).pathname;

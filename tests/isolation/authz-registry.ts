@@ -35,6 +35,7 @@ import {
 import { ctx } from "./authz-context";
 import { DAILY_STATS_DAYS } from "@/lib/history-days";
 import { HISTORY_SEGMENT_SHAPE } from "@/lib/search-shape";
+import { copy } from "../copy-text";
 
 export type Target = "allow" | "deny" | "isolated";
 export type Phase = "P1" | "P2" | "P3" | "P4a" | "L07";
@@ -218,7 +219,7 @@ async function friendsAction(name: string, ...args: unknown[]): Promise<unknown>
 /** The friends actions' gate refusal: requireActionUser's own answers only. */
 const friendsActionRefused = (o: Outcome) =>
   o.kind === "value" && (o.value as { ok?: unknown; error?: unknown; retry?: unknown } | null)?.ok === false &&
-  ((o.value as { error?: unknown }).error === "Not authenticated" || (o.value as { retry?: unknown }).retry === true);
+  ((o.value as { error?: unknown }).error === copy("ER16") || (o.value as { retry?: unknown }).retry === true);
 
 async function historyAction(name: string, ...args: unknown[]): Promise<unknown> {
   const mod = (await import("@/app/(app)/history-actions")) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
@@ -326,7 +327,7 @@ const CALLBACK_CELLS: Record<Principal, Cell> = {
 // The admin page's actions (lane 71796) answer { ok: false } for a missing request too; only the
 // gate's two answers (no session, not the admin) are a refusal.
 const adminActionRefused = (o: Outcome) =>
-  o.kind === "value" && ["Not authenticated", "Not found"].includes(String((o.value as { error?: unknown } | null)?.error));
+  o.kind === "value" && [copy("ER16"), copy("AD12")].includes(String((o.value as { error?: unknown } | null)?.error));
 
 // ── The entries ──────────────────────────────────────────────────────────────────────────
 export const ENTRIES: Entry[] = [
@@ -972,7 +973,7 @@ export const ENTRIES: Entry[] = [
     reaches: false,
     file: "src/app/(app)/admin/requests/actions.ts",
     kind: "action",
-    gate: "if (!gate.admin) return { ok: false, error: \"Not found\" };",
+    gate: "if (!gate.admin) return { ok: false, error: admin(\"AD12\") };",
     does: "Rem's Approve, Added or Decline on one join request (admin-requests.ts); Added provisions the friend's database as the approval does",
     cells: userCells("the session gate refuses → { ok: false } before anything is read", {
       friendA: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },
@@ -989,7 +990,7 @@ export const ENTRIES: Entry[] = [
     reaches: false,
     file: "src/app/(app)/admin/requests/actions.ts",
     kind: "action",
-    gate: "if (!gate.admin) return { ok: false, error: \"Not found\" };",
+    gate: "if (!gate.admin) return { ok: false, error: admin(\"AD12\") };",
     does: "a join link for one approved, unclaimed request (admin-requests.ts mintJoinLink): its hash replaces the request's join_hash; answers the link's path",
     cells: userCells("the session gate refuses → { ok: false } before anything is read", {
       friendA: { target: "deny", rule: "requireActionUser refuses a uid that is not OWNER_UID; past it, the admin flag answers { ok: false }" },

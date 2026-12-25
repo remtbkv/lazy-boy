@@ -5,6 +5,7 @@
 // Merge and Subtract also refuse more than 50 picked playlists. Harness: the F3 test's mocks (one
 // owner, a scripted fetch that counts calls).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -36,7 +37,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const BUSY = { ok: false, error: "Too many library changes in a minute. Wait a moment and try again." };
+const BUSY = { ok: false, error: copy("ER29") };
 
 describe("lane 71805 (71804 F6): the library actions share one per-user window", () => {
   it("the eleventh Save to Liked in a minute answers busy and makes no Spotify call", async () => {

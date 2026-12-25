@@ -11,6 +11,7 @@
 // observe() waits for the previous one to settle, that write lands between the second's dumps.
 import { beforeAll, describe, expect, it } from "vitest";
 import { observe, seedRem } from "./authz-harness";
+import { copy } from "../copy-text";
 
 let release!: () => void;
 const held = new Promise<void>((r) => (release = r));
@@ -46,7 +47,7 @@ describe("observe() after a case that timed out", { shuffle: false }, () => {
     const obs = await observe("revoked", async () => {
       release();
       await stragglerWrote;
-      return { ok: false, error: "Not authenticated" };
+      return { ok: false, error: copy("ER16") };
     });
     expect(obs.storeChanged, "the timed-out case's write landed inside this case's dumps").toBe(false);
     expect(obs.observed).toBe("deny");

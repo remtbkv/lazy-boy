@@ -8,6 +8,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { copy, html as escaped } from "./copy-text";
 
 const h = vi.hoisted(() => ({ playing: null as null | { track: { id: string }; isPlaying: boolean } }));
 
@@ -71,7 +72,7 @@ describe("71257: no cell of a playlist row is selectable on the phone", () => {
     h.playing = { track: { id: "t71257" }, isPlaying: true };
     try {
       const li = rowMarkup();
-      expect(li).toContain('aria-label="Pause"');
+      expect(li).toContain(`aria-label="${escaped(copy("PD15"))}"`);
       expect(phoneSelectable(li)).toEqual([]);
     } finally {
       h.playing = null;

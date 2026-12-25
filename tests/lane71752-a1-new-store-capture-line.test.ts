@@ -9,6 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CaptureHealthNotice } from "@/app/(app)/home/capture-health-notice";
 import { captureHealth, captureHealthMessage } from "@/lib/capture-health";
+import { copy, html as escaped } from "./copy-text";
 
 const NOW = Date.parse("2026-12-19T06:00:00Z");
 const MIN = 60_000;
@@ -19,20 +20,20 @@ const signedOut = captureHealth(NOW, { hasToken: false, status: "active", lastOk
 
 describe("a friend's capture line", () => {
   it("a new store (no step has succeeded) says where history starts, not that capture stopped", () => {
-    expect(captureHealthMessage(newStore, false)).toBe("Lazy Boy starts with your last 50 plays and records from here.");
+    expect(captureHealthMessage(newStore, false)).toBe(copy("HM38"));
   });
   it("a stale capture says paused and to tell Rem, never the Zenbook pinger", () => {
-    expect(captureHealthMessage(stale, false)).toBe("History capture paused. Tell Rem if this stays.");
+    expect(captureHealthMessage(stale, false)).toBe(copy("HM39"));
   });
   it("signed out still says to sign in again", () => {
-    expect(captureHealthMessage(signedOut, false)).toBe("History capture stopped — Spotify is signed out. Sign in again.");
+    expect(captureHealthMessage(signedOut, false)).toBe(copy("HM40"));
   });
 });
 
 describe("Rem's capture line is unchanged", () => {
   it("names the pinger, with the age when there is one", () => {
-    expect(captureHealthMessage(newStore, true)).toBe("History capture stopped — check the Zenbook pinger.");
-    expect(captureHealthMessage(stale, true)).toBe("History capture stopped 42 min ago — check the Zenbook pinger.");
+    expect(captureHealthMessage(newStore, true)).toBe(copy("HM42"));
+    expect(captureHealthMessage(stale, true)).toBe(copy("HM43", { age: copy("HM33", { n: 42 }) }));
   });
 });
 
@@ -41,11 +42,11 @@ describe("Home's notice", () => {
     renderToStaticMarkup(createElement(CaptureHealthNotice, { health, admin }));
   it("renders a friend's new-store line muted and the warnings amber", () => {
     expect(html(newStore, false)).toContain("text-muted-foreground");
-    expect(html(newStore, false)).toContain("Lazy Boy starts with your last 50 plays");
+    expect(html(newStore, false)).toContain(escaped(copy("HM38")));
     expect(html(newStore, false)).not.toContain("Zenbook");
     expect(html(stale, false)).toContain("text-amber-400/90");
     expect(html(newStore, true)).toContain("text-amber-400/90");
-    expect(html(newStore, true)).toContain("Zenbook pinger");
+    expect(html(newStore, true)).toContain(escaped(copy("HM42")));
   });
   it("the page passes the gate's admin flag", () => {
     const src = readFileSync(path.join(__dirname, "../src/app/(app)/home/page.tsx"), "utf8");

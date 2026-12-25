@@ -7,6 +7,7 @@
 // main's tests/lane70405-harness.ts), its effect run once as on mount, ActionDock a probe; then
 // the real ActionDock and its sheet are called the same way and their trees read.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const H = vi.hoisted(() => ({ slots: [] as { v: unknown }[], i: 0, effects: [] as (() => void)[], probe: null as null | Record<string, unknown> }));
 vi.mock("react", async (orig) => {
@@ -78,7 +79,7 @@ async function loaderProps(a: unknown) {
 function mergeSheetText(props: Record<string, unknown>) {
   const full = { playlists: [], backupPref: false, syncedAt: null, ...props };
   const pill = walk(call(ActionDock, full)).find(
-    (e) => e.type === "button" && Array.isArray(e.props.children) && (e.props.children as unknown[]).includes("Merge"),
+    (e) => e.type === "button" && Array.isArray(e.props.children) && (e.props.children as unknown[]).includes(copy("HM7")),
   )!;
   (pill.props.onClick as (e: unknown) => void)({ currentTarget: { getBoundingClientRect: () => ({ left: 0, bottom: 0 }) } });
   const sheet = walk(call(ActionDock, full)).find((e) => typeof e.type === "function" && (e.type as { name: string }).name === "ActionSheet")!;
@@ -115,11 +116,11 @@ describe("71787-2 copy: libraryEmpty from DockLoader", () => {
 
 describe("71787-2 copy: what the sheet says with no playlists", () => {
   it("libraryEmpty: No playlists yet.", () => {
-    expect(mergeSheetText({ libraryEmpty: true })).toContain("No playlists yet.");
+    expect(mergeSheetText({ libraryEmpty: true })).toContain(copy("HM17"));
   });
   it("otherwise: Loading your playlists…", () => {
     const t = mergeSheetText({});
-    expect(t).toContain("Loading your playlists…");
-    expect(t).not.toContain("No playlists yet.");
+    expect(t).toContain(copy("HM18"));
+    expect(t).not.toContain(copy("HM17"));
   });
 });

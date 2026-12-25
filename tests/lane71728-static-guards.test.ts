@@ -174,6 +174,41 @@ function beforeGate(calls: ts.CallExpression[], gate: ts.CallExpression, sf: ts.
     .map((c) => callee(c, sf));
 }
 
+/** The one name a copy module exports, when the module is nothing but its strings: an import of
+ *  copyOf from ./core, then `export const <file> = copyOf({ LABEL: "text", ... })`. Null for a module
+ *  that holds anything else, a session read say, whose calls then count like any other's. */
+function copyExport(file: string, text: string): string | null {
+  const sf = ts.createSourceFile(`${file}.ts`, text, ts.ScriptTarget.Latest, true);
+  const [imp, exp, ...more] = sf.statements;
+  if (more.length || !imp || !exp || !ts.isImportDeclaration(imp) || !ts.isVariableStatement(exp)) return null;
+  if (imp.getText(sf) !== 'import { copyOf } from "./core";') return null;
+  const [d, ...others] = exp.declarationList.declarations;
+  const call = d.initializer;
+  if (others.length || d.name.getText(sf) !== file || !call || !ts.isCallExpression(call) || call.expression.getText(sf) !== "copyOf") return null;
+  const [strings, ...args] = call.arguments;
+  if (args.length || !strings || !ts.isObjectLiteralExpression(strings)) return null;
+  return strings.properties.every((p) => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && ts.isStringLiteral(p.initializer)) ? file : null;
+}
+const readCopy = (file: string): string => {
+  const p = path.join(SRC, "lib/copy", `${file}.ts`);
+  return existsSync(p) ? readFileSync(p, "utf8") : "";
+};
+
+/** The copy functions a file imports from src/lib/copy: each looks a line of text up by its label and
+ *  reads nothing else, so a refusal may name its text before the gate (lane 72762). */
+function copyNames(sf: ts.SourceFile, read = readCopy): Set<string> {
+  const out = new Set<string>();
+  for (const s of sf.statements) {
+    if (!ts.isImportDeclaration(s)) continue;
+    const file = /^@\/lib\/copy\/([\w-]+)$/.exec((s.moduleSpecifier as ts.StringLiteral).text)?.[1];
+    const copy = file && copyExport(file, read(file));
+    const named = s.importClause?.namedBindings;
+    if (!copy || !named || !ts.isNamedImports(named)) continue;
+    for (const e of named.elements) if ((e.propertyName ?? e.name).text === copy) out.add(e.name.text);
+  }
+  return out;
+}
+
 /** For each gated entry: the calls that run before its gate, or "NO GATE". */
 function gateOrder(): Record<string, string[] | "NO GATE"> {
   const out: Record<string, string[] | "NO GATE"> = {};
@@ -191,7 +226,8 @@ function gateOrder(): Record<string, string[] | "NO GATE"> {
         out[id] = "NO GATE";
         continue;
       }
-      out[id] = beforeGate(calls, gate, sf);
+      const copy = copyNames(sf);
+      out[id] = beforeGate(calls, gate, sf).filter((c) => !copy.has(c));
     }
   }
   return out;
@@ -224,6 +260,28 @@ describe("G3: every route handler and server action gates before its first store
         .filter(([, v]) => v === "NO GATE" || v.length > 0),
     );
     expect(bad).toEqual({});
+  });
+
+  it("a call into a copy module is let by before the gate only when the module is strings alone", () => {
+    const area = 'import { copyOf } from "./core";\n\nexport const home = copyOf({\n  // The dock.\n  HM1: "Go on",\n});\n';
+    const at = (text: string, imports = "home") => {
+      const sf = ts.createSourceFile("a.ts", `import { ${imports} } from "@/lib/copy/home";`, ts.ScriptTarget.Latest, true);
+      return [...copyNames(sf, () => text)];
+    };
+    expect(at(area)).toEqual(["home"]);
+    expect(at(area, "home as copy")).toEqual(["copy"]);
+    // A session read beside the strings, inside them, or in place of them.
+    expect(at(`${area}export const who = () => auth();\n`, "home, who")).toEqual([]);
+    expect(at(`import { auth } from "@/lib/auth";\n${area}`)).toEqual([]);
+    expect(at(area.replace('"Go on"', "await auth()"))).toEqual([]);
+    expect(at(`${area}export { auth } from "@/lib/auth";\n`, "auth")).toEqual([]);
+    expect(at("", "auth")).toEqual([]);
+    // Every area is one today, and what they are made with reads nothing either.
+    const areas = readdirSync(path.join(SRC, "lib/copy")).map((f) => f.replace(".ts", "")).filter((f) => !["core", "marker", "rich", "rewrite", "index"].includes(f));
+    expect(areas.length).toBeGreaterThan(5);
+    expect(areas.filter((f) => copyExport(f, readCopy(f)) !== f)).toEqual([]);
+    const imports = (f: string) => [...readCopy(f).matchAll(/(?:from|import\()\s*"([^"]+)"/g)].map((m) => m[1]);
+    expect([imports("core"), imports("marker")]).toEqual([["./marker"], []]);
   });
 
   it("the check catches a planted read before the gate, and a missing gate", () => {

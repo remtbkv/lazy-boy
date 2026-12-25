@@ -12,6 +12,7 @@ import {
 import type { Track } from "./types";
 import { exactTime } from "@/lib/format";
 import { logFailure } from "@/lib/server-error-log";
+import { errors } from "@/lib/copy/errors";
 
 export type Progress = (collected: number, total: number) => void;
 
@@ -346,7 +347,7 @@ export class Service {
 
     const start = await this.resources.playbackState();
     if (!start || !start.trackUri) {
-      throw new ShownError("No active device — open Spotify and play a song first.");
+      throw new ShownError(errors("ER37"));
     }
     const position = start.progressMs;
     const currentUri = start.trackUri;
@@ -588,7 +589,7 @@ export class Service {
     }
 
     if (collected.length === 0) {
-      throw new ShownError("Nothing to save from queue.");
+      throw new ShownError(errors("ER38"));
     }
     // Let any player-command throttling settle before the playlist write, so the
     // save itself isn't refused on the back of all the rapid skipping.
@@ -601,7 +602,7 @@ export class Service {
     // distinct playlist (e.g. "Saved queue — Jun 2, 2026, 3:25 PM"), in the zone the user's
     // browser published (`timeZone`, the caller's store read); without one, the runtime's (UTC
     // on the server), which named a Tokyo friend's 12:25 PM save 3:25 AM (lane 71740 A9).
-    const name = `Saved queue — ${exactTime(new Date().toISOString(), timeZone ?? undefined)}`;
+    const name = errors("ER39", { time: exactTime(new Date().toISOString(), timeZone ?? undefined) });
     // The walk has emptied the device's queue, so this playlist is the only copy: write it on
     // the patient client, which waits out a 429 the fast one would throw on (finding 7898-1),
     // and send a create or an add again after a 5xx or a dropped connection (writeQueuePlaylist,

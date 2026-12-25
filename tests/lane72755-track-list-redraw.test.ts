@@ -7,6 +7,7 @@
 // - a menu closing: 0 rows; a removed copy or a new sort order still redraws what it must, in order.
 // TrackList is called as a function under a small hook-slot renderer (lane 70174's), so useMemo's deps are real.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const H = vi.hoisted(() => ({
   slots: [] as { v?: unknown; set?: (u: unknown) => void; deps?: unknown[] }[],
@@ -96,7 +97,7 @@ describe("72755: only the rows whose state changed are redrawn", () => {
     play(10, 15_000, false);
     const c = render();
     expect(redrawn(b.items, c.items)).toEqual([10]);
-    expect(find(c.items[10], (e) => e.props?.["aria-label"] === "Play")).toHaveLength(1);
+    expect(find(c.items[10], (e) => e.props?.["aria-label"] === copy("PD14"))).toHaveLength(1);
     play(11);
     const d = render();
     expect(redrawn(c.items, d.items)).toEqual([10, 11]);

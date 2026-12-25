@@ -15,12 +15,13 @@ import { REQUEST_COOKIE, requestCookieHeader, signRequestCookie, verifyRequestCo
 import { appTokenStore } from "@/lib/token-store-app";
 import { ctx, resetContext } from "./authz-context";
 import { freshAppDb, seedUser } from "./harness";
+import { copy, ESCAPED, unescape } from "../copy-text";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("next/headers", async () => (await import("./authz-context")).nextHeadersMock());
 vi.mock("next/server", async (orig) => (await import("./authz-context")).nextServerMock(await orig()));
 
-const text = (h: string) => h.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'");
+const text = (h: string) => h.replace(/<[^>]+>/g, "").replace(ESCAPED, unescape);
 
 describe("the cookie's request, read for its holder (§1.3, §1.5)", () => {
   let db: ReturnType<typeof freshAppDb>;
@@ -70,8 +71,8 @@ describe("the cookie's request, read for its holder (§1.3, §1.5)", () => {
       resetContext();
       if (c) ctx.cookies.set(REQUEST_COOKIE, c);
       const h = await page();
-      expect(h).toContain("Send request");
-      expect(h).not.toContain("Sent!");
+      expect(h).toContain(copy("T9"));
+      expect(h).not.toContain(copy("T10"));
       expect(h).not.toContain("jo@example.com");
     }
   });

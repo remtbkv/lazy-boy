@@ -17,6 +17,7 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ownerStore } from "./owner-store";
 import { resetStore, track } from "./adversarial/helpers";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -119,8 +120,8 @@ describe("70173: the playlist detail page's paths and header", () => {
     expect(list?.props.canRemove).toBe(true);
     expect(sync?.props.snapshot).toBe("snap-1");
     // The count and the length are two lines since Dec 22 (Rem: the length on its own line, no dot).
-    expect(subtitle).toBe("1 tracks");
-    expect(tagText(root, "p")[1]).toBe("3m");
+    expect(subtitle).toBe(copy("PD3", { n: 1 }));
+    expect(tagText(root, "p")[1]).toBe(copy("SH52", { m: 3 }));
   });
 
   it("one track cached with no snapshot: still the cached path, no Spotify call (D8 at main's condition)", async () => {
@@ -150,7 +151,7 @@ describe("70173: the playlist detail page's paths and header", () => {
     const root = await page("fol");
     const list = withProp(root, "canRemove").find((e) => "tracks" in e.props);
     expect(list?.props.canRemove).toBe(false);
-    expect(tagText(root, "p").slice(0, 2)).toEqual(["2 tracks", "7m"]);
+    expect(tagText(root, "p").slice(0, 2)).toEqual([copy("PD3", { n: 2 }), copy("SH52", { m: 7 })]);
   });
 
   it("tracks cached with no stored row and no me id: nobody owns it, so no remove (D5)", async () => {
@@ -172,7 +173,7 @@ describe("70173: the playlist detail page's paths and header", () => {
     const cold = withProp(root, "load")[0];
     console.log(`[70173 stored-cold] h1="${h1}" subtitle="${subtitle}" coldTracks=${!!cold} calls=${JSON.stringify(calls)}`);
     expect(h1).toBe("Followed");
-    expect(subtitle).toBe("7 tracks");
+    expect(subtitle).toBe(copy("PD3", { n: 7 }));
     expect(cold).toBeTruthy();
     const done = await (cold.props.load as Promise<{ tracks: unknown; status: number }>);
     expect(done.status).toBe(500);
@@ -188,6 +189,6 @@ describe("70173: the playlist detail page's paths and header", () => {
     console.log(`[70173 nothing-stored] calls=${JSON.stringify(calls)} loaded=${done.tracks?.length} stored=${JSON.stringify(stored)} snapshot=${snap} subtitle="${tagText(root, "p")[0]}"`);
     expect(stored).toEqual(["A", "B", "C"]);
     expect(snap).toBe("live-9");
-    expect(tagText(root, "p")[0]).toBe("3 tracks");
+    expect(tagText(root, "p")[0]).toBe(copy("PD3", { n: 3 }));
   });
 });

@@ -21,6 +21,10 @@ import { runTask, taskDone } from "@/lib/tasks/registry";
 import { cleanPhase1, reconcileClean } from "@/lib/clean/run";
 import { forUser, type UserStore } from "@/lib/db";
 import { getAppMeta } from "@/lib/app-db";
+import { account } from "@/lib/copy/account";
+import { compare } from "@/lib/copy/compare";
+import { errors } from "@/lib/copy/errors";
+import { playlist } from "@/lib/copy/playlist";
 import { allowUserCall, LIBRARY_WRITE_LIMIT, PLAYER_LIMIT, SAVE_QUEUE_LIMIT } from "@/lib/user-bucket";
 
 export type ActionResult<T = object> =
@@ -64,7 +68,7 @@ function refreshingToken(uid: Uid): () => Promise<OwnedToken> {
   return async () => {
     if (cached && Date.now() < until) return cached;
     const t = await getValidAccessTokenFor(uid);
-    if (!t) throw new ShownError("Spotify session expired — log out and back in.");
+    if (!t) throw new ShownError(errors("ER15"));
     cached = t;
     until = Date.now() + 55_000;
     return t;
@@ -76,9 +80,9 @@ function refreshingToken(uid: Uid): () => Promise<OwnedToken> {
 // "Not authenticated"; only a missing token row says that (70119-1, lane 8588).
 async function requireSpotifyToken(uid: Uid): Promise<void> {
   const t = await readSpotifyAccessToken(uid).catch((e: unknown) => {
-    throw new ShownError("Couldn't read your Spotify session. Try again in a moment.", { cause: e });
+    throw new ShownError(errors("ER14"), { cause: e });
   });
-  if (!t) throw new ShownError("Not authenticated");
+  if (!t) throw new ShownError(errors("ER16"));
 }
 
 // ---- auth ----
@@ -103,13 +107,13 @@ export async function logout() {
 // signed in with an error (account.ts disconnectError).
 export async function disconnectAction(formData: FormData): Promise<{ ok: false; error: string } | void> {
   const g = gateFromSession(await auth());
-  if (g.kind !== "allowed") return { ok: false, error: "Sign in again first." };
+  if (g.kind !== "allowed") return { ok: false, error: account("AC21") };
   // The form posts the uid its page was rendered for: a tab opened as A, in a browser since signed
   // in as B, deletes nothing and reloads the page for B (lane 72756 F1).
   if (String(formData.get("uid") ?? "") !== g.gate.uid) redirect("/disconnect");
   const r = await disconnect(g.gate, String(formData.get("confirm") ?? ""));
   if (!r.ok) {
-    return { ok: false, error: r.reason === "admin" ? "Rem's account is never deleted." : `Type ${DISCONNECT_WORD} to confirm.` };
+    return { ok: false, error: r.reason === "admin" ? account("AC22") : account("AC23", { word: DISCONNECT_WORD }) };
   }
   const error = disconnectError(r.outcome);
   if (error) return { ok: false, error };
@@ -167,7 +171,7 @@ async function withActionLock<T>(
 // open the app-wide rate limit, and every user's probe reads "rate-limited" for that window. Merge
 // and Subtract also take at most MAX_PICKED playlists, each one or more reads. Checked after the
 // gate, before the token.
-const LIBRARY_BUSY = { ok: false, error: "Too many library changes in a minute. Wait a moment and try again." } as const;
+const LIBRARY_BUSY = { ok: false, error: errors("ER29") } as const;
 const libraryAllowed = (uid: Uid) =>
   allowUserCall("library-write", uid, Date.now(), LIBRARY_WRITE_LIMIT.limit, LIBRARY_WRITE_LIMIT.windowMs);
 const MAX_PICKED = 50;
@@ -176,8 +180,8 @@ export async function mergeAction(
   sourceIds: string[],
 ): Promise<ActionResult<{ name: string; count: number; id: string; leftOut: number }>> {
   try {
-    if (sourceIds.length < 2) throw new ShownError("Pick at least two playlists.");
-    if (sourceIds.length > MAX_PICKED) throw new ShownError(`Pick at most ${MAX_PICKED} playlists.`);
+    if (sourceIds.length < 2) throw new ShownError(errors("ER30"));
+    if (sourceIds.length > MAX_PICKED) throw new ShownError(errors("ER31", { n: MAX_PICKED }));
     const user = await requireActionUser();
     if ("ok" in user) return user;
     if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
@@ -185,7 +189,7 @@ export async function mergeAction(
     const store = forUser(user.uid);
     // Per source set: the same playlists picked in another order are the same merge.
     const key = `merge:${[...new Set(sourceIds)].sort().join(",")}`;
-    return await withActionLock(store, key, "A merge of these playlists is already running.", async () => {
+    return await withActionLock(store, key, errors("ER32"), async () => {
       const r = await sp.mergePlaylists(sourceIds, (id, e) => playlist404(store, id, e));
       await recordNewPlaylist(store, r.id, r.name, r.count);
       revalidatePath("/playlists");
@@ -228,7 +232,7 @@ export async function startCleanAction(
     // backups (audit 2026-08-19 wave 2, A8). The lock outlives Phase 1 comfortably and
     // expires on its own; no release needed on the error path.
     const lock = await store.acquireLock(`clean:${playlistId}`, 5 * 60 * 1000);
-    if (!lock) throw new ShownError("A clean of this playlist is already running.");
+    if (!lock) throw new ShownError(errors("ER33"));
     // RELEASED on every exit — the first cut relied on TTL expiry alone, which blocked a
     // legitimate re-clean for 5 minutes after a finished one and leaked a permanent
     // lock:clean:<id> meta row per playlist (wave-3 adversarial review, A1). The lock's
@@ -280,7 +284,7 @@ export async function startCleanAction(
 // 1.5 to 3 s for up to 200 s (service.ts WALK_BUDGET_MS), and a long 429 there cools the player bucket for every user's
 // probe (lane 71750, 71735 finding 7). So it takes a window of its own, and it refuses while
 // `cooldown:player` is live, or when that cannot be read.
-const SAVE_QUEUE_BUSY = { ok: false, error: "Save Queue is busy. Wait a few minutes and try again." } as const;
+const SAVE_QUEUE_BUSY = { ok: false, error: errors("ER35") } as const;
 async function saveQueueAllowed(uid: Uid): Promise<boolean> {
   const now = Date.now();
   if (spotifyCooldownMs() > 0) return false;
@@ -306,7 +310,7 @@ export async function saveQueueAction(): Promise<
     await getSpotify(user.uid, "action:saveQueue");
     const store = forUser(user.uid);
     // Per user: an account has one device queue, and two walks would each skip part of it.
-    return await withActionLock(store, "save-queue", "Save queue is already running.", async () => {
+    return await withActionLock(store, "save-queue", errors("ER36"), async () => {
       // The playlist is named in the user's own zone (service.ts saveQueue; lane 71740 A9).
       const zone = await store.getUserTz().catch(() => null);
       // The pairs an earlier stopped walk left on the device, skipped by this one (lane 72734, item 2).
@@ -380,8 +384,8 @@ export async function subtractPreviewAction(
   others: { id: string; name: string }[],
 ): Promise<ActionResult<{ kept: SubtractTrack[]; overlap: SubtractTrack[] }>> {
   try {
-    if (others.length === 0) throw new ShownError("Pick at least one playlist to subtract.");
-    if (others.length > MAX_PICKED) throw new ShownError(`Pick at most ${MAX_PICKED} playlists to subtract.`);
+    if (others.length === 0) throw new ShownError(compare("CP11"));
+    if (others.length > MAX_PICKED) throw new ShownError(compare("CP12", { n: MAX_PICKED }));
     const user = await requireActionUser();
     if ("ok" in user) return user;
     if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
@@ -426,7 +430,7 @@ export async function saveCompareDiffAction(
   uris: string[],
 ): Promise<ActionResult<{ count: number }>> {
   try {
-    if (uris.length === 0) throw new ShownError("Nothing to save.");
+    if (uris.length === 0) throw new ShownError(compare("CP13"));
     const user = await requireActionUser();
     if ("ok" in user) return user;
     if (!libraryAllowed(user.uid)) return LIBRARY_BUSY;
@@ -434,7 +438,7 @@ export async function saveCompareDiffAction(
     const store = forUser(user.uid);
     // Per source pair: the action gets no playlist ids, only the name the dock builds from the
     // pair ("A minus B + C"), so that name keys the lock.
-    return await withActionLock(store, `compare-diff:${name}`, "A save of this comparison is already running.", async () => {
+    return await withActionLock(store, `compare-diff:${name}`, compare("CP14"), async () => {
       const r = await sp.createFromUris(name, uris);
       await recordNewPlaylist(store, r.id, r.name, r.count);
       revalidatePath("/playlists");
@@ -448,7 +452,7 @@ export async function saveCompareDiffAction(
 // ---- player (web-player simulation) ----
 // Every player action of one user shares one per-user window (PLAN §6.6, security R13): a stuck
 // tab cannot spend the app's shared Spotify rate window. Checked after the gate, before the token.
-const PLAYER_BUSY = { ok: false, error: "Too many player commands in a minute. Wait a moment and try again." } as const;
+const PLAYER_BUSY = { ok: false, error: errors("ER24") } as const;
 const playerAllowed = (uid: Uid) => allowUserCall("player", uid, Date.now(), PLAYER_LIMIT.limit, PLAYER_LIMIT.windowMs);
 
 export async function addToQueueAction(uri: string): Promise<ActionResult> {
@@ -523,7 +527,7 @@ export async function trackMenuAction(
   if ("ok" in user) return user;
   try {
     const { track, playlists } = await forUser(user.uid).findTrackWithPlaylists(name, artist);
-    if (!track) return { ok: false, error: "This song isn't in the library yet." };
+    if (!track) return { ok: false, error: errors("ER26") };
     return {
       ok: true,
       track: {
@@ -560,9 +564,9 @@ export async function saveToLikedAction(trackId: string): Promise<ActionResult> 
     const failed = fail(e, "action:saveToLiked");
     if (e instanceof SpotifyError && e.status === 429) return failed;
     if (e instanceof SpotifyError && e.status === 403) {
-      return { ok: false, error: "Couldn't save — log out and back in to allow library changes." };
+      return { ok: false, error: errors("ER27") };
     }
-    return { ok: false, error: "Couldn't save to Liked Songs." };
+    return { ok: false, error: errors("ER28") };
   }
 }
 
@@ -584,7 +588,7 @@ export async function removeFromPlaylistAction(
     // lazyboy-review 2026-10-03, P1) — but only against the list the user is looking at.
     const order = (await store.getPlaylistTrackOrder(playlistId)).map((t) => t.uri);
     const copies = order.filter((u) => u === uri).length;
-    const changed = "This playlist changed on Spotify. The list is refreshed; try again.";
+    const changed = playlist("PD16");
     // A list showing another count is out of date. The case that matters: one copy of [A,B,A]
     // already removed, the same row pressed again or pressed in a second tab: the cache holds one
     // copy, so the DELETE below would take the copy that was meant to stay (finding 71785-3).
@@ -620,7 +624,7 @@ export async function removeFromPlaylistAction(
       if (live.trackCount !== order.length) {
         return {
           ok: false,
-          error: "This playlist has local files or episodes, so the other copy can't be put back in place. Remove it in Spotify.",
+          error: playlist("PD17"),
         };
       }
       keep = reinsertPositions(order, uri, position);
@@ -635,7 +639,7 @@ export async function removeFromPlaylistAction(
       revalidatePath(`/playlists/${playlistId}`);
       return {
         ok: false,
-        error: "Spotify removed every copy and putting the other one back failed. Re-add it in Spotify.",
+        error: playlist("PD18"),
       };
     }
     // Keep the cache in step. Spotify has already removed it, so a failed cache write must
@@ -665,19 +669,19 @@ function playbackError(e: SpotifyError): string {
   } catch {
     /* non-JSON body — leave reason empty */
   }
-  if (/premium/i.test(reason)) return "Spotify Premium is required for playback.";
+  if (/premium/i.test(reason)) return errors("ER20");
   if (e.status === 404 || /no_active_device|not found/i.test(reason)) {
-    return "No active device — open Spotify and start playing on the device you want to control.";
+    return errors("ER21");
   }
   // A bare 403 "Forbidden" (no player-specific reason) on a control command, while reads
   // work, is the Premium-only signature: Spotify's playback-control endpoints require
   // Premium, and a free account gets exactly this. (The rarer cause is a stale token
   // missing the modify-playback grant, which a re-login refreshes — hence the fallback.)
   if (e.status === 403 && (reason === "" || /^forbidden$/i.test(reason))) {
-    return "Playback control needs Spotify Premium. If this account is Premium, log out and back in to refresh access.";
+    return errors("ER22");
   }
   // Other 403s: device is reachable but won't accept the command (usually restricted).
-  return "Spotify wouldn't start playback — open the Spotify app on the device you want and try again.";
+  return errors("ER23");
 }
 
 // Transport controls used by the now-playing card. All share the same player-error
@@ -772,7 +776,7 @@ export async function resumePlaylistAction(
       tracks = fetched;
       if (fetched.length > 0) void store.storePlaylistTracks(playlistId, fetched).catch(() => {});
     }
-    if (tracks.length === 0) throw new ShownError("This playlist has no playable songs.");
+    if (tracks.length === 0) throw new ShownError(errors("ER25"));
 
     // Each track id → its position in the playlist (first occurrence wins for the rare
     // duplicate). Also index by name+artist as a fallback: Spotify gives the same song

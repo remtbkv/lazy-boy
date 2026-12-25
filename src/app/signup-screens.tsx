@@ -9,6 +9,7 @@ import { ClearUserStorage } from "@/components/clear-user-storage";
 import { ConsentLine } from "@/components/consent-line";
 import type { HomeScreen } from "@/lib/pending-request";
 import { SIGNUP_COPY as C, signupErrorLine } from "@/lib/signup-copy";
+import { shell } from "@/lib/copy/shell";
 import { AutoConnect, PendingPoll } from "./signup-client";
 
 // /login's Connect Spotify (its off-white, Dec 20).
@@ -23,7 +24,7 @@ function Frame({ children }: { children: ReactNode }) {
       <ClearUserStorage />
       <div className="flex w-full max-w-sm flex-col gap-4 text-center">
         {/* The height too (the drawing is 220x200), so the form does not move as the logo loads. */}
-        <img src="/lazyboy-recliner.svg" alt="Lazy Boy" className="mx-auto h-[6.8125rem] w-[7.5rem]" />
+        <img src="/lazyboy-recliner.svg" alt={shell("SH1")} className="mx-auto h-[6.8125rem] w-[7.5rem]" />
         {children}
       </div>
     </main>

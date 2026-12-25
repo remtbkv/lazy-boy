@@ -30,6 +30,7 @@ import {
   type PositionRow,
   type PlaylistListRow,
 } from "@/lib/store-diff";
+import { copy } from "../copy-text";
 
 const track = (over: Partial<Track> = {}): Track => ({
   id: "t1",
@@ -58,12 +59,12 @@ describe("format.ts", () => {
   });
 
   it("formatListenTime clamps sub-minute and negative totals", () => {
-    expect(formatListenTime(0)).toBe("0m");
-    expect(formatListenTime(29_000)).toBe("<1m");
-    expect(formatListenTime(-60_000)).toBe("0m");
-    expect(formatListenTime(45 * 60_000)).toBe("45m");
-    expect(formatListenTime((2 * 60 + 14) * 60_000)).toBe("2h 14m");
-    expect(formatListenTime(60 * 60_000)).toBe("1h 0m");
+    expect(formatListenTime(0)).toBe(copy("SH52", { m: 0 }));
+    expect(formatListenTime(29_000)).toBe(copy("SH53"));
+    expect(formatListenTime(-60_000)).toBe(copy("SH52", { m: 0 }));
+    expect(formatListenTime(45 * 60_000)).toBe(copy("SH52", { m: 45 }));
+    expect(formatListenTime((2 * 60 + 14) * 60_000)).toBe(copy("SH51", { h: 2, m: 14 }));
+    expect(formatListenTime(60 * 60_000)).toBe(copy("SH51", { h: 1, m: 0 }));
   });
 
   it("timeAgo renders the dash for an unparseable stamp", () => {
@@ -74,13 +75,13 @@ describe("format.ts", () => {
   it("timeAgo bucket boundaries", () => {
     const now = Date.now();
     const at = (ms: number) => new Date(now - ms).toISOString();
-    expect(timeAgo(at(0))).toBe("just now");
-    expect(timeAgo(at(59_000))).toBe("just now");
-    expect(timeAgo(at(60_000))).toBe("1m ago");
-    expect(timeAgo(at(3_600_000))).toBe("1h ago");
-    expect(timeAgo(at(24 * 3_600_000))).toBe("1d ago");
-    expect(timeAgo(at(7 * 24 * 3_600_000))).toBe("1w ago");
-    expect(timeAgo(at(30 * 24 * 3_600_000))).toBe("1mo ago");
+    expect(timeAgo(at(0))).toBe(copy("SH43"));
+    expect(timeAgo(at(59_000))).toBe(copy("SH43"));
+    expect(timeAgo(at(60_000))).toBe(copy("SH44", { n: 1 }));
+    expect(timeAgo(at(3_600_000))).toBe(copy("SH45", { n: 1 }));
+    expect(timeAgo(at(24 * 3_600_000))).toBe(copy("SH46", { n: 1 }));
+    expect(timeAgo(at(7 * 24 * 3_600_000))).toBe(copy("SH47", { n: 1 }));
+    expect(timeAgo(at(30 * 24 * 3_600_000))).toBe(copy("SH48", { n: 1 }));
   });
 
   it("dayLabel names today and yesterday from the local calendar", () => {
@@ -89,8 +90,8 @@ describe("format.ts", () => {
     const today = new Date();
     const yest = new Date(today);
     yest.setDate(yest.getDate() - 1);
-    expect(dayLabel(local(today))).toBe("Today");
-    expect(dayLabel(local(yest))).toBe("Yesterday");
+    expect(dayLabel(local(today))).toBe(copy("SH49"));
+    expect(dayLabel(local(yest))).toBe(copy("SH50"));
   });
 
   it("dayLabel does not render the string 'Invalid Date' to the user", () => {

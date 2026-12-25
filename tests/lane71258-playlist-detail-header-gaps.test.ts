@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { spotifyCooldownMs } from "@/lib/spotify";
 import { ownerStore } from "./owner-store";
 import { resetStore, track } from "./adversarial/helpers";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -97,10 +98,10 @@ describe("71258: the detail page's header fallbacks", () => {
     // Rem's call 20 A (Dec 23, 2026; 70787-2): no stored row, so one header read (until the review
     // of lane 72721 the client resent it on each 429; now it is sent once); the render falls back to the store when it fails.
     expect([...new Set(calls)]).toEqual(["/playlists/url"]);
-    expect(h1).toBe("Playlist");
-    expect(thumb?.props.name).toBe("Playlist");
+    expect(h1).toBe(copy("PD2"));
+    expect(thumb?.props.name).toBe(copy("PD2"));
     expect(thumb?.props.src).toBeNull();
-    expect(subtitle).toBe("0 tracks");
+    expect(subtitle).toBe(copy("PD3", { n: 0 }));
   });
 
   it("tracks cached with no row and no snapshot (a resume or preview read): a failed header read, titled Playlist, the cached count (D3, D5, D6)", async () => {
@@ -114,8 +115,8 @@ describe("71258: the detail page's header fallbacks", () => {
     // of lane 72721 the client resent it on each 429; now it is sent once); the render falls back to the store when it fails.
     expect([...new Set(calls)]).toEqual(["/playlists/seen"]);
     expect(text(root)).not.toMatch(/rate-limited/);
-    expect(tagText(root, "h1")[0]).toBe("Playlist");
-    expect(subtitle).toMatch(/^2 tracks/);
+    expect(tagText(root, "h1")[0]).toBe(copy("PD2"));
+    expect(subtitle).toBe(copy("PD3", { n: 2 }));
   });
 
   it("a stored row's cover reaches the header thumb (D10)", async () => {

@@ -24,6 +24,7 @@ import {
   type AppIdentityRow,
   type UserRow,
 } from "@/lib/app-db";
+import { auth } from "@/lib/copy/auth";
 import { forUserAt, type UserStore } from "@/lib/db";
 import {
   checkIdentity,
@@ -148,10 +149,10 @@ export function signInRedirect(o: Extract<SignInOutcome, { kind: "refused" }>): 
 
 /** What /login says for each (src/lib/login-error.ts takes these at Phase 2's turn). */
 export function signInRefusalMessage(code: string, on?: string): string | null {
-  if (code === "NoAccountId") return "Spotify didn't say which account this is, so Lazy Boy can't sign it in. Try again later.";
-  if (code === "AccountDisabled") return "This account is paused. Ask Rem.";
+  if (code === "NoAccountId") return auth("AU10");
+  if (code === "AccountDisabled") return auth("AU11");
   if (code === "AccountDeleted") {
-    return `This account was deleted${on && /^\d{4}-\d{2}-\d{2}$/.test(on) ? ` on ${on}` : ""}. Ask Rem for a new invite.`;
+    return on && /^\d{4}-\d{2}-\d{2}$/.test(on) ? auth("AU13", { date: on }) : auth("AU12");
   }
   return null;
 }

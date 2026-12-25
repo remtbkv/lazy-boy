@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLAYLISTS, S, home, reset } from "./lane70405-harness";
+import { copy } from "./copy-text";
 
 vi.mock("react", async (orig) => (await import("./lane70405-harness")).hooks(await orig<typeof import("react")>()) as never);
 vi.mock("@/lib/dock-motion", async (orig) => ({ ...(await orig<typeof import("@/lib/dock-motion")>()), exitDone: (await import("./lane70405-harness")).exitDone }));
@@ -60,9 +61,9 @@ afterEach(() => {
 describe("70405-2: FEATURES §10 describes when the Subtract preview is computed", () => {
   it("the dock asks for the preview only when Subtract is pressed, never as the picks change", async () => {
     const h = home(ActionDock, { playlists: PLAYLISTS, backupPref: false, syncedAt: null });
-    h.pill("Subtract");
+    h.pill(copy("HM9"));
     h.press(h.row("Two"));
-    h.press(h.groupBtn("Subtract"));
+    h.press(h.groupBtn(copy("CP2")));
     h.press(h.row("Three"));
     vi.advanceTimersByTime(5000);
     await h.settle();

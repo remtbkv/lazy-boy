@@ -50,17 +50,17 @@ describe("ui/dropdown-menu.tsx (lane 70253 hand mutants)", () => {
   });
 
   it("the label is a plain div (no Menu.Group needed) that keeps its text (mutant: drop {...props})", () => {
-    const label = el(dd.DropdownMenuLabel({ children: "Sort by" }));
+    const label = el(dd.DropdownMenuLabel({ children: "Order" }));
     expect(label.type).toBe("div");
-    expect(label.props.children).toBe("Sort by");
+    expect(label.props.children).toBe("Order");
   });
 
   it("an item keeps its handler, its text and the caller's className", () => {
     const onClick = () => {};
-    const item = el(dd.DropdownMenuItem({ onClick, className: "px-3", children: "Log out" }));
+    const item = el(dd.DropdownMenuItem({ onClick, className: "px-3", children: "Leave" }));
     expect(item.type).toBe(MenuPrimitive.Item);
     expect(item.props.onClick).toBe(onClick);
-    expect(item.props.children).toBe("Log out");
+    expect(item.props.children).toBe("Leave");
     expect(classes(item)).toContain("px-3");
     expect(classes(item)).not.toContain("px-1.5");
   });
@@ -68,13 +68,13 @@ describe("ui/dropdown-menu.tsx (lane 70253 hand mutants)", () => {
 
 describe("ui/button.tsx (lane 70253 hand mutants)", () => {
   it("the default button is the white filled pill at the default height (Rem, Dec 24, 2026: no amber buttons) (mutant: another default variant)", () => {
-    const b = el(Button({ children: "Connect Spotify" }));
+    const b = el(Button({ children: "Go" }));
     const c = classes(b);
     console.log(`70253 default button: ${c.filter((x) => /^(bg-|h-|text-primary)/.test(x)).join(" ")}`);
     expect(c).toContain("bg-[#fafafa]");
     expect(c).toContain("text-[#0a0a0c]");
     expect(c).toContain("h-8");
-    expect(b.props.children).toBe("Connect Spotify");
+    expect(b.props.children).toBe("Go");
   });
 
   it("the caller's className is merged last (mutant: drop className from buttonVariants)", () => {

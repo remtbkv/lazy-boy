@@ -6,6 +6,7 @@
 // stubbed by a hook-slot renderer (lane 70174's strip() pattern, live useState setters), so a
 // press re-renders the way React would. Stubbed: the touch scrubber.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 type Slot = { v?: unknown; set?: (u: unknown) => void; ref?: { current: unknown } };
 
@@ -90,7 +91,7 @@ async function strip(selected: string, onExtend: (n: number) => Promise<boolean>
   };
   // The card buttons: every button carrying aria-pressed, the All-time card last.
   const cards = () => all(tree).filter((e) => e.type === "button" && "aria-pressed" in e.props);
-  const allTime = () => cards().find((e) => all(e.props.children).some((c) => c.props.children === "All time"))!;
+  const allTime = () => cards().find((e) => all(e.props.children).some((c) => c.props.children === copy("HM45")))!;
   const chevron = () => all(tree).find((e) => e.type === "button" && typeof e.props["aria-label"] === "string");
   const icon = () => all(chevron()!.props.children).find((e) => typeof e.props.className === "string" && (e.props.className as string).includes("size-5"))!;
   const press = () => (chevron()!.props.onClick as () => Promise<void>)();
@@ -150,14 +151,14 @@ describe("71379-4: the day strip's pressed state and active card style", () => {
 describe("71379-4: the last-rung chevron label", () => {
   it("the chevron reads Show more days, then Show all days (label and title) on the rung before everything", async () => {
     const s = await strip(days[0].day, async () => true);
-    expect(s.chevron()!.props["aria-label"]).toBe("Show more days");
-    expect(s.chevron()!.props.title).toBe("Show more days");
+    expect(s.chevron()!.props["aria-label"]).toBe(copy("HM48"));
+    expect(s.chevron()!.props.title).toBe(copy("HM48"));
     void s.press();
     await s.settle();
     await s.settle();
     console.log(`after one press: label ${s.chevron()?.props["aria-label"]}, title ${s.chevron()?.props.title}`);
-    expect(s.chevron()!.props["aria-label"]).toBe("Show all days");
-    expect(s.chevron()!.props.title).toBe("Show all days");
+    expect(s.chevron()!.props["aria-label"]).toBe(copy("HM47"));
+    expect(s.chevron()!.props.title).toBe(copy("HM47"));
   });
 });
 

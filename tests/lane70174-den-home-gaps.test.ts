@@ -18,6 +18,7 @@
 // store), the search payload pair and its IndexedDB copy (no fetch), the now-playing provider
 // (no Spotify), the toast, the metrics beacon, the child components.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 type Slot = {
   kind: string;
@@ -366,7 +367,7 @@ describe("70174: the day click (den-home.tsx select)", () => {
     console.log(`D12: after B shown, T from cache, C failed: selected=${cards().selected} rows=${tracks().map((r) => r.name)}`);
     expect(tracks().map((r) => r.name)).toEqual(["Song T"]);
     expect(cards().selected).toBe(T);
-    expect(H.toasts).toEqual(["Couldn't load that day"]);
+    expect(H.toasts).toEqual([copy("HM63")]);
   });
 
   it("D11: a failed click after a day from memory puts the highlight back on that day", async () => {
@@ -390,7 +391,7 @@ describe("70174: the day click (den-home.tsx select)", () => {
     expect(H.dayCalls).not.toContain(Z);
     expect(tracks().map((r) => r.name)).toEqual(["Song Z"]);
     expect(cards().selected).toBe(Z);
-    expect(H.toasts).toEqual(["Couldn't load that day"]);
+    expect(H.toasts).toEqual([copy("HM63")]);
   });
 
   it("D11b: All time after the payload is grouped out of it, with no store read (lane 71031, 70992-5)", async () => {
@@ -666,7 +667,7 @@ describe("70174: the search (den-home.tsx groups memo, the phone's scope)", () =
     const btn = (() => {
       const all: El[] = [];
       walk(island().children, all);
-      return all.find((e) => e.type === "button" && e.props.children === "artists")!;
+      return all.find((e) => e.type === "button" && e.props.children === copy("HM67"))!;
     })();
     (btn.props.onClick as () => void)();
     render();
@@ -875,7 +876,7 @@ describe("71255: den-home.tsx's All time wiring and search rows (hand mutants si
     const btn = (() => {
       const all: El[] = [];
       walk(island().children, all);
-      return all.find((e) => e.type === "button" && e.props.children === "artists")!;
+      return all.find((e) => e.type === "button" && e.props.children === copy("HM67"))!;
     })();
     (btn.props.onClick as () => void)();
     render();

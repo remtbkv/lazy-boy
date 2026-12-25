@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { hanFold } from "@/lib/han-fold";
 import { fuzzyFilter } from "@/lib/filter";
 import { formatListenTime } from "@/lib/format";
+import { copy } from "./copy-text";
 
 const names = (xs: { n: string }[]) => xs.map((x) => x.n);
 const byN = (x: { n: string }) => x.n;
@@ -57,13 +58,13 @@ describe("lane 70176: fuzzyFilter ranking", () => {
 
 describe("lane 70176: formatListenTime minutes", () => {
   it("one minute reads 1m, not <1m", () => {
-    expect(formatListenTime(60_000)).toBe("1m");
-    expect(formatListenTime(29_000)).toBe("<1m"); // control
+    expect(formatListenTime(60_000)).toBe(copy("SH52", { m: 1 }));
+    expect(formatListenTime(29_000)).toBe(copy("SH53")); // control
   });
 
   it("rounds to the nearest minute", () => {
-    expect(formatListenTime(150_000)).toBe("3m");
-    expect(formatListenTime((60 + 59) * 60_000 + 40_000)).toBe("2h 0m");
-    expect(formatListenTime(149_000)).toBe("2m"); // control
+    expect(formatListenTime(150_000)).toBe(copy("SH52", { m: 3 }));
+    expect(formatListenTime((60 + 59) * 60_000 + 40_000)).toBe(copy("SH51", { h: 2, m: 0 }));
+    expect(formatListenTime(149_000)).toBe(copy("SH52", { m: 2 })); // control
   });
 });

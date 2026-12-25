@@ -14,17 +14,19 @@ import { formatDuration } from "@/lib/format";
 import { settleAction } from "@/lib/home-recovery";
 import { playThenShow } from "@/lib/np-change";
 import type { Track } from "@/lib/spotify";
+import { errors } from "@/lib/copy/errors";
+import { playlist } from "@/lib/copy/playlist";
 
 type Sort = "original" | "title" | "artist" | "album" | "recent";
 
 // "Custom" is the playlist's native order (default). The rest sort, and clicking the
 // active one flips direction.
-const SORTS: { key: Sort; label: string }[] = [
-  { key: "original", label: "Custom" },
-  { key: "title", label: "Title" },
-  { key: "artist", label: "Artist" },
-  { key: "album", label: "Album" },
-  { key: "recent", label: "Recently added" },
+const sorts = (): { key: Sort; label: string }[] => [
+  { key: "original", label: playlist("PD6") },
+  { key: "title", label: playlist("PD7") },
+  { key: "artist", label: playlist("PD8") },
+  { key: "album", label: playlist("PD9") },
+  { key: "recent", label: playlist("PD10") },
 ];
 const DEFAULT_DIR: Record<Exclude<Sort, "original">, "asc" | "desc"> = {
   title: "asc",
@@ -165,13 +167,13 @@ export function TrackList({
       <div className="flex items-center justify-end gap-2">
         {dupes.size > 0 ? (
           <p className="mr-auto text-sm text-muted-foreground">
-            {dupes.size} duplicate{dupes.size === 1 ? "" : "s"}
+            {playlist(dupes.size === 1 ? "PD11" : "PD12", { n: dupes.size })}
           </p>
         ) : null}
         <SortMenu
           value={sort}
           direction={sort === "original" ? undefined : dir}
-          options={SORTS}
+          options={sorts()}
           onSelect={selectSort}
         />
       </div>
@@ -189,8 +191,8 @@ export function TrackList({
         {/* column header — sticks while the list scrolls inside the box (desktop) */}
         <div className="z-10 grid grid-cols-[1.5rem_1fr_auto] items-center gap-3 border-b border-border bg-background px-3 py-2 text-xs font-medium uppercase tracking-wide text-muted-foreground sm:sticky sm:top-0 md:grid-cols-[1.5rem_2fr_1.4fr_auto] xl:grid-cols-[1.5rem_2fr_1.4fr_6.05rem_auto]">
           <span className="text-right">#</span>
-          <span>Title</span>
-          <span className="hidden md:block xl:col-span-2">Album</span>
+          <span>{playlist("PD7")}</span>
+          <span className="hidden md:block xl:col-span-2">{playlist("PD9")}</span>
           <span className="pr-1">
             <Clock3 className="size-3.5" />
           </span>
@@ -276,16 +278,16 @@ function trackRow(
       >
         <span className="flex items-center justify-end text-right text-xs tabular-nums text-muted-foreground">
           {current ? (
-            <HoverTip label={playing ? "Pause" : "Play"} placement="top">
+            <HoverTip label={playing ? playlist("PD15") : playlist("PD14")} placement="top">
               <button
                 type="button"
-                aria-label={playing ? "Pause" : "Play"}
+                aria-label={playing ? playlist("PD15") : playlist("PD14")}
                 onClick={(e) => {
                   e.stopPropagation();
                   // Same failure surface as the now-playing chip: a Premium or
                   // no-device refusal flips the icon back, so say why.
                   void on.toggle().then((r) => {
-                    if (!r.ok) toast.error(r.error ?? "Playback control failed");
+                    if (!r.ok) toast.error(r.error ?? errors("ER19"));
                   });
                 }}
                 onDoubleClick={(e) => e.stopPropagation()}
@@ -316,7 +318,7 @@ function trackRow(
               </span>
               {dupe ? (
                 <Badge variant="secondary" className="shrink-0 text-[10px] sm:text-[0.625rem]">
-                  duplicate
+                  {playlist("PD13")}
                 </Badge>
               ) : null}
             </div>

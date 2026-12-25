@@ -21,11 +21,12 @@ import { expectShutJoinReadsNothing, freshAppDb, seedApprovedInvite, seedUser } 
 import { decoyRequestCookieHeader, REQUEST_COOKIE, signRequestCookie } from "@/lib/request-cookie";
 import { SPOTIFY_NOT_REGISTERED } from "@/lib/spotify/userinfo";
 import { appTokenStore } from "@/lib/token-store-app";
+import { copy, ESCAPED, html as escaped, re, unescape } from "../copy-text";
 
-const PENDING_TITLE = "Sent!";
-const PENDING_NOTE = "I have to manually whitelist you, per spotify api rules. Will do at my earliest convenience.";
+const PENDING_TITLE = copy("T10");
+const PENDING_NOTE = copy("T11");
 const CONSENT =
-  "By connecting your Spotify account you agree to the Terms and the Privacy Policy. Lazy Boy is responsible for what happens with your Spotify data. Not that it does anything.";
+  copy("AU3", { terms: copy("AU4"), privacy: copy("AU5") });
 
 let db: ReturnType<typeof freshAppDb>;
 const q = async (sql: string, args: Record<string, string | number> = {}) => (await db.raw().execute({ sql, args })).rows;
@@ -68,7 +69,7 @@ const html = (o: Out): string => {
 };
 // React adds an inline script for a form whose action is a function; it is no text a person reads.
 const unscripted = (h: string) => h.replace(/<script[\s\S]*?<\/script>/g, "");
-const entities = (s: string) => s.replace(/&#x27;|&apos;/g, "'").replace(/&amp;/g, "&");
+const entities = (s: string) => s.replace(ESCAPED, unescape);
 /** What a person reads, one space between elements. */
 const text = (h: string) =>
   entities(unscripted(h).replace(/<[^>]+>/g, " "))
@@ -100,7 +101,7 @@ describe("1. /login: one button", () => {
     for (const mode of ["invite", "owner"]) {
       vi.stubEnv("SIGNUPS", mode);
       const t = await login();
-      expect(t.match(/Connect Spotify/g), mode).toHaveLength(1);
+      expect(t.match(new RegExp(String.raw`${re(copy("AU2"))}`, "g")), mode).toHaveLength(1);
       expect(t, mode).toContain(CONSENT);
       expect(t, mode).not.toContain("Ask to join");
       expect(t, mode).not.toContain("New here?");
@@ -132,7 +133,7 @@ describe("2. Spotify's 403 at sign-in lands on /", () => {
   });
 
   it("/?from=spotify with no request: the form; under SIGNUPS=owner, on to /home as before", async () => {
-    expect(text(html(await home({ from: "spotify" })))).toContain("Almost there");
+    expect(text(html(await home({ from: "spotify" })))).toContain(copy("T5"));
     vi.stubEnv("SIGNUPS", "owner");
     expect(await home({ from: "spotify" })).toEqual({ kind: "redirect", to: "/home" });
   });
@@ -143,7 +144,7 @@ describe("3. the pending view on /", () => {
     const h = html(await home({ from: "spotify" }));
     const t = text(h);
     // The consent line above Send request (lane 72732); text() leaves a space before the period after its link.
-    expect(t.replace("Policy .", "Policy.")).toBe(`Almost there Tell Rem who you are so he can let you in. Name Spotify account e-mail ${CONSENT} Send request`);
+    expect(t.replace(`${copy("AU5")} .`, `${copy("AU5")}.`)).toBe(`${copy("T5")} ${copy("T6")} ${copy("T7")} ${copy("T8")} ${CONSENT} ${copy("T9")}`);
     const form = h.match(/<form[^>]*>/g) ?? [];
     expect(form).toHaveLength(1);
     expect(form[0]).toContain('action="/api/join"');
@@ -168,8 +169,8 @@ describe("3. the pending view on /", () => {
     ]);
     const h = html(await home());
     expect(text(h)).toBe(`${PENDING_TITLE} ${PENDING_NOTE}`);
-    expect(h).toMatch(new RegExp(`<h1[^>]*>${PENDING_TITLE}</h1>`));
-    expect(h).toMatch(/<p class="[^"]*text-\[0\.78125rem\][^"]*">I have to manually whitelist you/);
+    expect(h).toMatch(new RegExp(`<h1[^>]*>${re(escaped(PENDING_TITLE))}</h1>`));
+    expect(h).toMatch(new RegExp(String.raw`<p class="[^"]*text-\[0\.78125rem\][^"]*">${re(escaped(PENDING_NOTE.split(". ")[0]))}`));
     expect(h).not.toContain("jo@example.com");
     expect(h).not.toContain("<form");
   });
@@ -182,8 +183,8 @@ describe("3. the pending view on /", () => {
       to: "/?error=email",
     });
     const t = text(html(await home({ error: "email" })));
-    expect(t).toContain("That doesn't look like an e-mail address.");
-    expect(t.indexOf("That doesn't look")).toBeLessThan(t.indexOf("Send request"));
+    expect(t).toContain(copy("T15"));
+    expect(t.indexOf(copy("T15"))).toBeLessThan(t.indexOf(copy("T9")));
   });
 
   it("a waiting request back from Spotify is shown on plain /, the URL the poll refreshes", async () => {
@@ -280,8 +281,8 @@ describe("5. once Rem approves, / starts the sign-in; declined or expired says s
     await seedApprovedInvite(db.raw(), { rid: id, uid: "xxxxxxxxxxxx", invitedAt: Date.now() - 1000 });
     const h = html(await home());
     expect(h).not.toContain(PENDING_TITLE);
-    expect(text(h)).toContain("Connect Spotify");
-    expect(h).toMatch(/<form[^>]*>[\s\S]*<button[^>]*type="submit"[^>]*>Connect Spotify<\/button>/);
+    expect(text(h)).toContain(copy("T24"));
+    expect(h).toMatch(new RegExp(String.raw`<form[^>]*>[\s\S]*<button[^>]*type="submit"[^>]*>${re(escaped(copy("T24")))}</button>`));
     // No consent line after /login's (Rem, Dec 23).
     expect(prose(h)).not.toContain(CONSENT);
   });
@@ -302,11 +303,11 @@ describe("5. once Rem approves, / starts the sign-in; declined or expired says s
     expect(await (await import("@/lib/auth")).signInDecision({ id: SPOTIFY_NOT_REGISTERED })).toBe("/?from=spotify");
     const t = text(html(await home({ from: "spotify" })));
     expect(t).not.toContain("doesn't match");
-    expect(t).toContain("Sorry, we ran into an issue.");
+    expect(t).toContain(copy("T25"));
     expect(t).not.toContain("Spotify hasn't let this account in yet.");
-    expect(t).toContain("Connect Spotify");
-    expect(t).toContain("Send request");
-    expect(t).not.toContain("Taking you to Spotify");
+    expect(t).toContain(copy("T26"));
+    expect(t).toContain(copy("T9"));
+    expect(t).not.toContain(copy("T23"));
     expect(prose(html(await home({ from: "spotify" })))).not.toContain(CONSENT);
   });
 
@@ -318,12 +319,12 @@ describe("5. once Rem approves, / starts the sign-in; declined or expired says s
       await sendRequest();
       await q(end);
       const h = html(await home());
-      expect(text(h)).toMatch(/^Rem couldn't add you\. Your request was declined or ran out\. You can send a new one\. Connect Spotify$/);
+      expect(text(h)).toMatch(new RegExp(String.raw`^${re(copy("T12"))} ${re(copy("T13"))} ${re(copy("T14"))}$`));
       // No consent line under it: /login's was seen first (Rem, Dec 23).
       const form = h.slice(h.indexOf("<form"), h.indexOf("</form>"));
-      expect(form).toContain(">Connect Spotify</button>");
+      expect(form).toContain(`>${escaped(copy("T14"))}</button>`);
       expect(prose(h)).not.toContain(CONSENT);
-      expect(text(html(await home({ from: "spotify" })))).toContain("Almost there");
+      expect(text(html(await home({ from: "spotify" })))).toContain(copy("T5"));
     });
   }
 });

@@ -12,6 +12,7 @@
 // throwaway SQLite file from tests/setup.ts. The background reconcile task is stubbed out so nothing runs
 // after the fetch stub is removed.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -38,7 +39,7 @@ vi.mock("@/lib/auth", async () => {
   };
 });
 
-const CLEAN_BUSY = "A clean of this playlist is already running.";
+const CLEAN_BUSY = copy("ER33");
 const track = (id: string) => ({ id, uri: `spotify:track:${id}`, title: id, artist: "artist", durationMs: 200_000 });
 
 function scriptedSpotify() {

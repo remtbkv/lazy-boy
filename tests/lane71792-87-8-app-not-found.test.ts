@@ -5,6 +5,7 @@
 // and one line of copy (pending Rem). No Next server runs here: the component is called as a
 // function and its tree read.
 import { describe, expect, it } from "vitest";
+import { copy } from "./copy-text";
 
 type El = { type: unknown; props: Record<string, unknown> };
 const all = (n: unknown, out: El[] = []): El[] => {
@@ -31,6 +32,6 @@ describe("71787-8: (app)/not-found.tsx", () => {
     expect(el.props.className).toBe("mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-20 sm:pt-6");
     const hrefs = all(el).map((e) => e.props.href).filter(Boolean);
     expect(hrefs).toEqual(["/playlists"]);
-    expect(text(el)).toContain("All playlists");
+    expect(text(el)).toContain(copy("PD1"));
   });
 });
