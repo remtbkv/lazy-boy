@@ -166,10 +166,11 @@ const HEADER = () => {
     }
   }
   const kids = row ? [...row.children].map((c) => ({ tag: c.tagName.toLowerCase(), ...r(c) })) : [];
-  // The room left in the row: the space between the last two items beyond the row's gap (the right group's auto
-  // margin). 0 means an item is giving up width to fit; the mark's box narrowing from its 360 px idle width shows it.
-  const gap = row ? parseFloat(getComputedStyle(row).columnGap) || 0 : 0;
-  const rowSlack = kids.length >= 2 ? Math.round((kids.at(-1).left - kids.at(-2).right - gap) * 10) / 10 : null;
+  // The room left in the row: the logo's slot takes it (chrome.tsx), so it is the slot's width beyond the logo's own.
+  // 0 means an item is giving up width to fit; the mark's box narrowing from its 360 px idle width shows it.
+  const slot = row?.querySelector("[data-logo-slot]");
+  const logo = slot?.querySelector("img");
+  const rowSlack = slot && logo ? Math.round((slot.getBoundingClientRect().width - logo.getBoundingClientRect().width) * 10) / 10 : null;
   return {
     innerWidth,
     clientWidth: doc.clientWidth,

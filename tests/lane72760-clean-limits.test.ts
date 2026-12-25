@@ -26,7 +26,7 @@ function limitedAdds() {
     const path = new URL(String(input)).pathname.replace("/v1", "");
     calls.push({ at: Date.now() - t0, call: `${init?.method ?? "GET"} ${path}` });
     if (path === "/me/playlists") return Response.json({ id: "new" }, { status: 201 });
-    if (path.endsWith("/followers")) return new Response(null, { status: 200 });
+    if (path === "/me/library") return new Response(null, { status: 200 });
     return Response.json({ error: { status: 429, message: "limited" } }, { status: 429, headers: { "Retry-After": "30" } });
   });
   return calls;
@@ -71,7 +71,7 @@ describe("72760: Clean's limits count from Phase 1's start", () => {
       },
     });
     expect(await settle(cleanPhase1(sp as never, store, "ct", false))).toMatchObject({ status: 429 });
-    expect(calls.map((c) => c.call)).toEqual(["POST /me/playlists", "POST /playlists/new/items", "DELETE /playlists/new/followers"]);
+    expect(calls.map((c) => c.call)).toEqual(["POST /me/playlists", "POST /playlists/new/items", "DELETE /me/library"]);
     expect(calls[2].at).toBeGreaterThanOrEqual(180_000);
     expect(calls[2].at).toBeLessThan(185_000);
   });
@@ -95,7 +95,7 @@ describe("72760: Clean's limits count from Phase 1's start", () => {
   it("Phase 2, 150 s in: the backup's refused add is not sent again, and the backup is unfollowed", async () => {
     const calls = limitedAdds();
     expect(await settle(phase2(150_000))).toMatchObject({ status: 429 });
-    expect(calls.map((c) => c.call)).toEqual(["POST /me/playlists", "POST /playlists/new/items", "DELETE /playlists/new/followers"]);
+    expect(calls.map((c) => c.call)).toEqual(["POST /me/playlists", "POST /playlists/new/items", "DELETE /me/library"]);
     expect(calls[2].at).toBeLessThan(35_000);
   });
 

@@ -10,8 +10,8 @@ import { shell } from "@/lib/copy/shell";
 
 // Compact now-playing chip in the header (left of the avatar). A display of what's
 // playing — album art, title/artist, and a thin in-track progress bar. With a pointer it
-// links to the song on Spotify; on touch a tap toggles play/pause (the art's accent ring
-// shows the state); long titles clip and slide on hover to reveal the rest. The box width is fixed so changing songs doesn't shift the
+// links to the song on Spotify; on touch a tap toggles play/pause (paused dims the art on
+// the phone); long titles clip and slide on hover to reveal the rest. The box width is fixed so changing songs doesn't shift the
 // header (den.css pins it further).
 export function NowPlaying() {
   const { playing, toggle: ctxToggle } = useNowPlaying();
@@ -131,21 +131,12 @@ export function NowPlaying() {
     );
 
   // The chip's box, the same as a link (pointer) or a toggle button (touch): 44px of tap target on the phone.
+  // Nothing is drawn around the art in any state (Rem, Dec 24): a ring shows for keyboard focus alone.
   const chipCls =
-    "-m-[2.5px] flex min-h-[44px] min-w-[44px] items-center justify-center gap-2.5 rounded-xl px-1 py-1 text-left sm:m-0 sm:min-h-0 sm:min-w-0 sm:gap-3 sm:px-2.5 sm:py-2";
+    "outline-none [-webkit-tap-highlight-color:transparent] focus-visible:ring-2 focus-visible:ring-[var(--bamboo)] -m-[2.5px] flex min-h-[44px] min-w-[44px] items-center justify-center gap-2.5 rounded-xl px-1 py-1 text-left sm:m-0 sm:min-h-0 sm:min-w-0 sm:gap-3 sm:px-2.5 sm:py-2";
   const body = (
     <>
-        {/* Phone playing state: a thin accent ring on the WRAPPER, held off the art by the
-            wrapper's own padding (the old 2px shadow sat directly on the img and read as
-            part of the cover), breathing while the song runs — den.css .np-live. The
-            padding is constant so play/pause never shifts the layout. */}
-        <span
-          key={`art-${track.id}`}
-          className={
-            "np-swap flex shrink-0 rounded-[9px] p-[2.5px] sm:rounded-none sm:p-0" +
-            (isPlaying ? " np-live" : "")
-          }
-        >
+        <span key={`art-${track.id}`} className="np-swap flex shrink-0">
           {art(
             "size-8 rounded-[4px] object-contain sm:size-9" +
               (isPlaying ? "" : " opacity-60 sm:opacity-100"),
@@ -174,7 +165,7 @@ export function NowPlaying() {
 
   return (
     <div className="relative">
-      {/* Resting display: album art (accent ring while playing) + title/artist + a thin
+      {/* Resting display: album art + title/artist + a thin
           in-track progress bar. No chip-wide hover state — it's just a display (long titles
           still slide on hover of the text itself). */}
       {canHover ? (
@@ -192,9 +183,9 @@ export function NowPlaying() {
           {body}
         </a>
       ) : (
-        // Touch: a tap toggles play/pause (the art ring shows state), so it is a toggle button
-        // and says which state it is in (lane 71787, finding 10). The header's Spotify icon
-        // beside the chip links to the song (chrome.tsx SpotifyAttribution).
+        // Touch: a tap toggles play/pause (paused dims the art), so it is a toggle button
+        // and says which state it is in (lane 71787, finding 10). The Spotify logo beside it
+        // links to the song (spotify-mark.tsx).
         <button
           type="button"
           aria-label={shell("SH8", { title: track.title, artist: track.artist })}

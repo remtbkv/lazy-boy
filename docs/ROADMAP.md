@@ -44,9 +44,9 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
 
 ## Phase 2 — high priority (`future.txt`)
 
-- [~] **Compare another user's playlist** — real song diff (saved vs unsaved), savable.
-      (Prototype only displayed; this also lets you save the diff.) Partial: `compareUser`
-      is in the service layer, but no page or action calls it yet (the page is not built).
+- [ ] **Compare another user's playlist** — real song diff (saved vs unsaved), savable.
+      (Prototype only displayed; this also lets you save the diff.) Not built:
+      `compareUser`, which nothing called, was removed in lane 72780 with the `/users/{id}` endpoints it read.
 - [x] **Logout UX fix** — the prototype's logout button was unreachable (hover gap). Our
       header dropdown has a small `sideOffset` (no gap) and logout is a form-submit menu
       item, so the hover→click path stays connected. Uses Auth.js `signOut`.
@@ -93,7 +93,7 @@ Legend: `[x]` done · `[~]` partial / seam in place · `[ ]` not started
       ("See what a friend is playing" is dropped — Spotify already shows that.)
       Needs a backend social model + the persistent store.
 - [ ] **Playlist subtracter** — pick your playlist and a friend's; show the set diff
-      (unique to you / unique to them / shared) at a glance. Built on `compareUser`.
+      (unique to you / unique to them / shared) at a glance. Was to be built on `compareUser` (removed, lane 72780).
 
 > **BLOCKER for all "friend" features (subtracter, friend queue, compare):** the Spotify
 > app is in **development mode** (the Personal tier since Dec 8, 2026), so reading any other user's data returns **403** (even the
