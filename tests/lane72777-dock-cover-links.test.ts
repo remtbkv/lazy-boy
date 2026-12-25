@@ -4,6 +4,7 @@
 // square of a song with no cover), and none in the picker, whose rows are buttons.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLAYLISTS, S, all, home, reset, track, type El } from "./lane70405-harness";
+import { copy } from "./copy-text";
 
 vi.mock("react", async (orig) => (await import("./lane70405-harness")).hooks(await orig<typeof import("react")>()) as never);
 vi.mock("@/lib/dock-motion", async (orig) => ({ ...(await orig<typeof import("@/lib/dock-motion")>()), exitDone: (await import("./lane70405-harness")).exitDone }));
@@ -41,7 +42,7 @@ vi.mock("@/app/(app)/actions", async () => {
     mergeAction: act("merge", { ok: true, count: 3, name: "One + Three", id: "m1" }),
     resumePlaylistAction: act("resume", { ok: true, track: "Song 9", fromTop: false, started: { id: "t9", title: "Song 9", artist: "Artist", durationMs: 200_000 } }),
     startCleanAction: act("clean", { ok: true, name: "One", kept: 7, removed: 3, deduped: 1, taskId: "task-1" }),
-    saveQueueAction: act("queue", { ok: true, name: "Saved queue — Dec 11", count: 12 }),
+    saveQueueAction: act("queue", { ok: true, name: "Queue Dec 11", count: 12 }),
     subtractPreviewAction: act("preview", { ok: true, kept: [track("a"), track("b")], overlap: [track("c")] }),
     saveCompareDiffAction: act("saveDiff", { ok: true, count: 2 }),
   };
@@ -72,14 +73,14 @@ describe("72777: the dock's kept songs link to Spotify", () => {
     h.pill("Subtract");
     expect(links(h.sheetEls())).toEqual([]);
     h.press(h.row("Two"));
-    h.press(h.groupBtn("Subtract"));
+    h.press(h.groupBtn(copy("HM9")));
     h.press(h.row("Three"));
     h.press(h.go());
     await h.settle();
     const found = links(h.sheetEls());
     expect(found.map((e) => [e.props.href, e.props["aria-label"], e.props.target, e.props.rel])).toEqual([
-      ["https://open.spotify.com/track/t-a", "Song a by Artist. Listen on Spotify", "_blank", "noopener noreferrer"],
-      ["https://open.spotify.com/track/t-b", "Song b by Artist. Listen on Spotify", "_blank", "noopener noreferrer"],
+      ["https://open.spotify.com/track/t-a", copy("SH54", { title: "Song a", artist: "Artist" }), "_blank", "noopener noreferrer"],
+      ["https://open.spotify.com/track/t-b", copy("SH54", { title: "Song b", artist: "Artist" }), "_blank", "noopener noreferrer"],
     ]);
     expect(all(found[0].props.children).map((e) => [e.type, e.props.src])).toEqual([["img", "https://i.scdn.co/image/a"]]);
     expect(all(found[1].props.children).map((e) => e.type)).toEqual(["span"]);

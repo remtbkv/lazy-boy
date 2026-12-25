@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLAYLIST_LEFT, SOMETHING_WENT_WRONG } from "@/lib/spotify/messages";
 import type { Track } from "@/lib/spotify/types";
 import { ownerStore } from "./owner-store";
+import { copy } from "./copy-text";
 
 const TOKEN = "BQsecretAccessToken72780";
 const pending: Promise<unknown>[] = [];
@@ -97,9 +98,9 @@ afterEach(() => {
 
 describe("72780: a refused Save to Liked Songs", () => {
   it.each([
-    [401, "Couldn't save to Liked Songs."],
-    [403, "Couldn't save — log out and back in to allow library changes."],
-    [503, "Couldn't save to Liked Songs."],
+    [401, copy("ER28")],
+    [403, copy("ER27")],
+    [503, copy("ER28")],
   ])("%i: one row with the status and reason, no token, no song id", async (status, sentence) => {
     spotify({ library: () => status });
     const { out, log } = await added(() => settle(actions.saveToLikedAction(TRACK)));

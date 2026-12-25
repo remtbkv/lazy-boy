@@ -13,6 +13,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Service } from "@/lib/spotify/service";
 import { spotifyScopes } from "@/lib/scopes";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("@/lib/require-user", async () => {
@@ -113,9 +114,9 @@ describe("72777: the library endpoint's refusals", () => {
     expect((await outcome(saveToLikedAction(TRACK))).value).toEqual({ ok: true });
     expect(library(sent).map((s) => `${s.method} ${s.url}`)).toEqual([`PUT ${SAVE_URL}`]);
     sent = spotify({ refuse: 403 });
-    expect((await outcome(saveToLikedAction(TRACK))).value).toEqual({ ok: false, error: "Couldn't save — log out and back in to allow library changes." });
+    expect((await outcome(saveToLikedAction(TRACK))).value).toEqual({ ok: false, error: copy("ER27") });
     sent = spotify({ refuse: 400 });
-    expect((await outcome(saveToLikedAction(TRACK))).value).toEqual({ ok: false, error: "Couldn't save to Liked Songs." });
+    expect((await outcome(saveToLikedAction(TRACK))).value).toEqual({ ok: false, error: copy("ER28") });
     expect(library(sent)).toHaveLength(1);
   });
 

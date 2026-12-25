@@ -1,6 +1,7 @@
 "use client";
 
 import { useNowPlaying } from "@/components/now-playing-context";
+import { shell } from "@/lib/copy/shell";
 import { cn } from "@/lib/utils";
 import {
   SPOTIFY_HOME_URL,
@@ -28,7 +29,7 @@ export function SpotifyMark({ header = false }: { header?: boolean }) {
       href={id ? spotifyTrackUrl(id) : SPOTIFY_HOME_URL}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label="Open Spotify"
+      aria-label={shell("SH55")}
       data-spotify-mark
       className={cn(
         "block shrink-0 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[var(--bamboo)]",
@@ -46,13 +47,13 @@ export function SpotifyMark({ header = false }: { header?: boolean }) {
             src={SPOTIFY_ICON_SRC}
             width={236}
             height={225}
-            alt="Spotify"
+            alt={shell("SH56")}
             className="block h-auto w-(--icon-w) max-w-none md:w-(--logo-w)"
             style={{ "--icon-w": `${SPOTIFY_ICON_PX}px`, "--logo-w": LOGO_W } as React.CSSProperties}
           />
         </picture>
       ) : (
-        <img src={SPOTIFY_LOGO_SRC} width={823} height={225} alt="Spotify" className="block h-auto max-w-none" style={{ width: LOGO_W }} />
+        <img src={SPOTIFY_LOGO_SRC} width={823} height={225} alt={shell("SH56")} className="block h-auto max-w-none" style={{ width: LOGO_W }} />
       )}
     </a>
   );

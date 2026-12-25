@@ -3,6 +3,7 @@
 // "not in every literal view that you go onto"). Known answer on the rendered pages: no logo, the title first.
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const gate = vi.hoisted(() => ({ value: { uid: "aaaaaaaaaaaa", admin: true } }));
 vi.mock("@/lib/require-user", () => ({ requirePageUser: async () => gate.value, requireActionUser: async () => gate.value }));
@@ -24,11 +25,11 @@ describe("72777, 72781: Disconnect, Requests to join and Usage leave the logo to
   it("Disconnect, for Rem and for a friend", async () => {
     for (const admin of [true, false]) {
       gate.value = { uid: "aaaaaaaaaaaa", admin };
-      expect(await row(import("@/app/(app)/disconnect/page"))).toBe("Disconnect");
+      expect(await row(import("@/app/(app)/disconnect/page"))).toBe(copy("AC10"));
     }
   });
   it("Requests to join", async () => {
-    expect(await row(import("@/app/(app)/admin/requests/page"))).toBe("Requests to join");
+    expect(await row(import("@/app/(app)/admin/requests/page"))).toBe(copy("AD1"));
   });
   it("Usage", async () => {
     expect(await row(import("@/app/(app)/usage/page"))).toBe("Usage");

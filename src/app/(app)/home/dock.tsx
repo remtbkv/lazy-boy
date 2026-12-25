@@ -15,6 +15,7 @@ import { PlaylistsSync } from "@/components/playlists-sync";
 import { writeCleanActive } from "@/lib/clean-progress";
 import { compare } from "@/lib/copy/compare";
 import { home } from "@/lib/copy/home";
+import { shell } from "@/lib/copy/shell";
 import { exitDone, originFrom, pointOf, type Point } from "@/lib/dock-motion";
 import { useUid } from "@/components/user-context";
 import { useNowPlaying } from "@/components/now-playing-context";
@@ -595,7 +596,7 @@ function ActionSheet({
                   href={spotifyTrackUrl(t.id)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  aria-label={`${t.title} by ${t.artist}. Listen on Spotify`}
+                  aria-label={shell("SH54", { title: t.title, artist: t.artist })}
                   className="shrink-0"
                 >
                   {t.albumImage ? (

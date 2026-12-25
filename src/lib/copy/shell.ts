@@ -61,4 +61,9 @@ export const shell = copyOf({
   SH51: "{h}h {m}m",
   SH52: "{m}m",
   SH53: "<1m",
+  // A kept song's cover in Subtract's preview, a link to the song on Spotify (read aloud).
+  SH54: "{title} by {artist}. Listen on Spotify",
+  // The Spotify logo in the header, a link to the playing song (read aloud), and its image's name.
+  SH55: "Open Spotify",
+  SH56: "Spotify",
 });
