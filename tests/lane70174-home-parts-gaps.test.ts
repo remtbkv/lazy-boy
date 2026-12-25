@@ -222,6 +222,7 @@ describe("70174: the day strip's rungs (day-cards.tsx)", () => {
       daily: days,
       selected: days[0].day,
       allTime: { plays: 200, durationMs: 1, since: null },
+      tz: 0,
       onSelect: () => {},
       onExtend,
     } as never);
@@ -375,7 +376,7 @@ describe("70174: control (each piece's path that no mutant above touches)", () =
 
     const { DayCards } = await import("@/app/(app)/home/day-cards");
     const days = Array.from({ length: 3 }, (_, k) => ({ day: `2026-12-1${k}`, plays: 1, uniqueTracks: 1, durationMs: 1 }));
-    const strip = root(DayCards as never, { daily: days, selected: days[0].day, allTime: { plays: 3, durationMs: 1, since: null }, onSelect: () => {}, onExtend: async () => true } as never);
+    const strip = root(DayCards as never, { daily: days, selected: days[0].day, allTime: { plays: 3, durationMs: 1, since: null }, tz: 0, onSelect: () => {}, onExtend: async () => true } as never);
     const chevron = all(strip.tree()).find((el) => el.type === "button" && typeof el.props["aria-label"] === "string");
     expect(chevron?.props["aria-label"]).toBe("Show more days");
 

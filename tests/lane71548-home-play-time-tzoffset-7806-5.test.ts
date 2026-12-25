@@ -4,7 +4,8 @@
 // outside UTC with rows put a different time in the server's HTML than the browser's first render,
 // and the phone fold's suppressHydrationWarning sits on the <p>, not the <span> holding the time.
 // The fix shifts the server's render by the browser's `tzoffset` cookie, so its text is the
-// browser's; the browser keeps formatting in its own zone, as before.
+// browser's. Since lane 72783 the browser reads the same `tz`, not its own zone: the two renders
+// always match, and a stale cookie's text goes when TimezoneCookie republishes and refreshes.
 //
 // No test DOM: the server view is the real component rendered to markup with TZ=UTC and no
 // window; the browser view is today's client formatting with TZ=America/New_York.
@@ -95,10 +96,10 @@ describe("RateLimitNotice retry time (7806-5)", () => {
     expect(out).toContain(`next retry ~${browserText(UNTIL)}.`);
   });
 
-  it("the browser keeps its own zone whatever offset the server was given", () => {
+  it("the browser reads the zone the server was given, not its own (lane 72783)", () => {
     vi.stubGlobal("window", {});
-    process.env.TZ = "America/New_York";
-    const out = html(createElement(RateLimitNotice, { until: UNTIL, tz: 0 } as Parameters<typeof RateLimitNotice>[0]));
+    process.env.TZ = "Asia/Tokyo";
+    const out = html(createElement(RateLimitNotice, { until: UNTIL, tz: NY } as Parameters<typeof RateLimitNotice>[0]));
     expect(out).toContain(`next retry ~${browserText(UNTIL)}.`);
   });
 });

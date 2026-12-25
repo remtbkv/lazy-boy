@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { homeLines, latestHomeStatus, subscribeHomeStatus, type HomeStatus } from "@/lib/home-status";
+import type { DayZone } from "@/lib/play-day";
 import { CaptureHealthNotice } from "./capture-health-notice";
 import { RateLimitNotice } from "./rate-limit-notice";
 
@@ -43,7 +44,7 @@ export function HomeNotices({
   status: HomeStatus;
   renderedAt: number;
   /** The user's zone for the cooldown's clock time (rate-limit-notice.tsx). */
-  tz: number;
+  tz: DayZone;
   admin: boolean;
 }) {
   const { until, health } = useHomeLines(status, renderedAt);

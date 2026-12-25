@@ -89,18 +89,18 @@ describe("format.ts", () => {
     const today = new Date();
     const yest = new Date(today);
     yest.setDate(yest.getDate() - 1);
-    expect(dayLabel(local(today))).toBe("Today");
-    expect(dayLabel(local(yest))).toBe("Yesterday");
+    expect(dayLabel(local(today), local(today))).toBe("Today");
+    expect(dayLabel(local(yest), local(today))).toBe("Yesterday");
   });
 
   it("dayLabel does not render the string 'Invalid Date' to the user", () => {
     // A day key that never reached the payload (empty string, a stray "all") must degrade to
     // something printable rather than leaking the Date coercion.
-    for (const v of ["", "all", "not-a-day"]) expect(dayLabel(v)).not.toMatch(/Invalid Date/);
+    for (const v of ["", "all", "not-a-day"]) expect(dayLabel(v, "2026-12-24")).not.toMatch(/Invalid Date/);
   });
 
   it("shortDate is unpadded m/d/yy", () => {
-    expect(shortDate("2026-06-08T12:00:00")).toBe("6/8/26");
+    expect(shortDate("2026-06-08T12:00:00Z", 0)).toBe("6/8/26");
   });
 });
 

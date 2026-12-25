@@ -7,7 +7,7 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  cookie: null as number | null,
+  cookie: null as string | number | null,
   payloadTz: 0,
   reads: [] as string[],
 }));
@@ -24,7 +24,7 @@ vi.mock("@/lib/tz", () => ({
     state.reads.push("tzOffsetMinutes");
     return 0;
   },
-  cookieTzOffsetMinutes: async () => state.cookie,
+  cookieDayZone: async () => state.cookie,
 }));
 vi.mock("@/lib/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/db")>();
@@ -86,6 +86,17 @@ describe("Home's page: the offset the server renders times on (7806-5)", () => {
     const root = await home();
     expect(named(root, "DenHome")?.props.tz).toBe(-300);
     expect(named(root, "HomeNotices")?.props.tz).toBe(-300); // RateLimitNotice's, since lane 71792
+  });
+
+  it("the cookie's zone name goes to both, with the one instant the page was rendered at (lane 72783)", async () => {
+    state.cookie = "America/New_York";
+    const before = Date.now();
+    const root = await home();
+    const [den, notices] = [named(root, "DenHome")?.props, named(root, "HomeNotices")?.props];
+    expect([den?.tz, notices?.tz]).toEqual(["America/New_York", "America/New_York"]);
+    expect(den?.renderedAt).toBe(notices?.renderedAt);
+    expect(den?.renderedAt).toBeGreaterThanOrEqual(before);
+    expect(den?.renderedAt).toBeLessThanOrEqual(Date.now());
   });
 
   it("with no cookie, the payload's offset, and no store read for it", async () => {

@@ -324,6 +324,7 @@ export function DenHome({
   initialTracks,
   manifest = null,
   tz,
+  renderedAt,
 }: {
   daily: DayStats[];
   allTime: { plays: number; durationMs: number; since: string | null };
@@ -331,8 +332,11 @@ export function DenHome({
   initialTracks: TrackStats[];
   /** The history segments' manifest (page.tsx); null when its read failed: the single history body then loads. */
   manifest?: HistoryManifest | null;
-  /** The browser's UTC offset in minutes (the `tzoffset` cookie, page.tsx): the server's play times render on it. */
-  tz: number;
+  /** The person's zone (page.tsx): the day labels, the since date and the play times are read in it on the server
+   *  and in the browser alike. */
+  tz: DayZone;
+  /** The server's clock at its render (epoch ms), for the day labels' first render (day-cards.tsx). */
+  renderedAt?: number;
 }) {
   const uid = useUid();
   // What this tab built the last time Home was mounted for this user (home-memo.ts, lane 71793): a return to Home
@@ -1622,6 +1626,8 @@ export function DenHome({
             daily={daily}
             selected={selected}
             allTime={allTime}
+            tz={tz}
+            renderedAt={renderedAt}
             onSelect={select}
             onExtend={extendDays}
           />
@@ -1859,20 +1865,14 @@ export function DenHome({
                                 <HoldTitle text={t.name} />
                                 {/* Phone line 2: artist left; playlist · time right-flush
                                     where the plays count used to sit (a day has no count:
-                                    a repeat play is its own row; All time shows it). suppressHydrationWarning
-                                    on the time: same clock/zone mechanisms as the cells
-                                    below. It sits on the <p>, so it does not cover the
-                                    time's <span>: a time that still differs (a stale
-                                    cookie) throws the mismatch and React re-renders the
-                                    rows on the client, as before (7806-5). */}
+                                    a repeat play is its own row; All time shows it).
+                                    The time is on the person's clock (`tz`), so both renders match;
+                                    timeAgo() is only for All time, which no first render shows. */}
                                 <div className="flex min-w-0 items-baseline gap-2">
                                   <p className="truncate text-[13px] sm:text-[0.8125rem] text-muted-foreground select-none sm:select-text">
                                     {t.artist}
                                   </p>
-                                  <p
-                                    suppressHydrationWarning
-                                    className="ml-auto flex min-w-0 max-w-[55%] shrink-0 items-baseline text-[12px] tabular-nums text-muted-foreground/70 sm:hidden"
-                                  >
+                                  <p className="ml-auto flex min-w-0 max-w-[55%] shrink-0 items-baseline text-[12px] tabular-nums text-muted-foreground/70 sm:hidden">
                                     {/* The dot outside the clipped name: inside, a long name's cut took it
                                         too and the ellipsis ran into the time (lane 72746). */}
                                     {phoneFact ? (
@@ -1903,14 +1903,7 @@ export function DenHome({
                           <td className="hidden py-2 text-right tabular-nums text-muted-foreground sm:table-cell sm:w-14 sm:pr-6 xl:w-16 xl:pr-8">
                             {t.plays}
                           </td>
-                          {/* suppressHydrationWarning: same two mechanisms as the phone fold
-                              above — timeAgo()'s clock boundary, clockTime()'s server-UTC vs
-                              browser-local zone (the server shifts by the `tzoffset` cookie, so
-                              only a stale cookie or a DST change still differs). */}
-                          <td
-                            suppressHydrationWarning
-                            className="hidden py-2 pr-6 text-right tabular-nums text-muted-foreground sm:table-cell xl:pr-8"
-                          >
+                          <td className="hidden py-2 pr-6 text-right tabular-nums text-muted-foreground sm:table-cell xl:pr-8">
                             {selected === "all" ? timeAgo(t.lastPlayed) : clockTime(t.lastPlayed, tz)}
                           </td>
                           <td className="hidden py-2 text-right text-muted-foreground lg:table-cell">

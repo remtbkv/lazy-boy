@@ -65,6 +65,7 @@ vi.mock("@/lib/tz", async (importOriginal) => {
     tzOffsetMinutes: async (s: Parameters<typeof real.tzOffsetMinutes>[0]) => (state.home ? 0 : real.tzOffsetMinutes(s)),
     // Lane 71548 (7806-5): Home also reads the cookie alone for the times it renders.
     cookieTzOffsetMinutes: async () => (state.home ? 0 : real.cookieTzOffsetMinutes()),
+    cookieDayZone: async () => (state.home ? 0 : real.cookieDayZone()),
     // Lane 72720 (call 2 A): the day reads take the zone.
     tzDayZone: async (s: Parameters<typeof real.tzDayZone>[0]) => (state.home ? 0 : real.tzDayZone(s)),
   };
