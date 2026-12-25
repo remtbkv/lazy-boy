@@ -100,7 +100,7 @@ export default async function PlaylistDetailPage({
             <div className="space-y-6">
               <Link
                 href="/playlists"
-                className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
+                className="relative tap44 inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
               >
                 <ArrowLeft className="size-4" />
                 {playlist("PD1")}
@@ -135,7 +135,7 @@ export default async function PlaylistDetailPage({
       <div className="space-y-6">
         <Link
           href="/playlists"
-          className="inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
+          className="relative tap44 inline-flex w-fit items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:border-white/25 hover:bg-accent hover:text-foreground"
         >
           <ArrowLeft className="size-4" />
           {playlist("PD1")}
@@ -178,6 +178,7 @@ export default async function PlaylistDetailPage({
               tracks={cachedTracks}
               duplicatePositions={duplicatePositions(cachedTracks)}
               playlistId={id}
+              playlistName={name}
               canRemove={isMine}
             />
             <PlaylistTracksSync
@@ -187,7 +188,7 @@ export default async function PlaylistDetailPage({
           </>
         ) : (
           <Suspense fallback={<TracksSkeleton />}>
-            <Tracks load={coldLoad} playlistId={id} canRemove={isMine} />
+            <Tracks load={coldLoad} playlistId={id} playlistName={name} canRemove={isMine} />
           </Suspense>
         )}
       </div>
@@ -242,10 +243,12 @@ async function loadColdTracks(
 async function Tracks({
   load,
   playlistId,
+  playlistName,
   canRemove,
 }: {
   load: ReturnType<typeof loadColdTracks>;
   playlistId: string;
+  playlistName: string;
   canRemove: boolean;
 }) {
   const { tracks, status } = await load;
@@ -263,6 +266,7 @@ async function Tracks({
       tracks={tracks}
       duplicatePositions={duplicatePositions(tracks)}
       playlistId={playlistId}
+      playlistName={playlistName}
       canRemove={canRemove}
     />
   );

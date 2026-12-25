@@ -25,6 +25,12 @@ export async function cookieTzOffsetMinutes(): Promise<number | null> {
   return Number.isFinite(n) ? Math.max(-720, Math.min(840, Math.round(n))) : null;
 }
 
+/** The person's zone as this request's cookies name it: the IANA zone (`tzname`), which holds for any date, else the
+ *  current offset (`tzoffset`); null when it has neither. No store read. */
+export async function cookieDayZone(): Promise<DayZone | null> {
+  return canonicalZone((await cookies()).get("tzname")?.value ?? "") ?? (await cookieTzOffsetMinutes());
+}
+
 /** The zone this request files plays in (lib/play-day.ts; Rem, Dec 23, 2026, call 2 A): the browser's IANA zone
  *  (the `tzname` cookie TimezoneCookie writes), else the last one any browser published (meta user_tz), else the
  *  fixed offset tzOffsetMinutes() reads, as every day read used before a zone existed. */

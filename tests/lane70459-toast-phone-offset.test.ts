@@ -1,5 +1,6 @@
 // Lane 70459, finding 70459-4. src/app/layout.tsx:50-53 says the toasts sit "just above the bottom
-// search pill ... so it lands in the same spot on every page" and passes `offset="6rem"`. Sonner
+// search pill ... so it lands in the same spot on every page" and passed `offset="6rem"`
+// (since lane 70810 `{ bottom: "max(6rem, calc(env(safe-area-inset-bottom) + 72px))" }`). Sonner
 // 2.0.7 applies `offset` only above 600px: its own stylesheet puts a bottom toaster at
 // `var(--mobile-offset-bottom)` under `max-width:600px`, and with no `mobileOffset` prop that is
 // MOBILE_VIEWPORT_OFFSET, 16px. The phone pill (search-island.tsx) sits at 0.75rem plus the safe

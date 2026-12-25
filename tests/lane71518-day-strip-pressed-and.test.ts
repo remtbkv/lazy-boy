@@ -77,6 +77,7 @@ async function strip(selected: string, onExtend: (n: number) => Promise<boolean>
         daily: days,
         selected,
         allTime: { plays: 200, durationMs: 1, since: null },
+        tz: 0,
         onSelect: () => {},
         onExtend,
       });

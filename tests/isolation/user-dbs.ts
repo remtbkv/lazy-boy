@@ -96,6 +96,18 @@ const T0 = Math.floor(Date.now() / 86_400_000) * 86_400_000 - 6 * 86_400_000 - 6
 export const PLAY_DAY = new Date(T0 - 50 * 60_000).toISOString().slice(0, 10);
 const at = (minAgo: number) => new Date(T0 - minAgo * 60_000).toISOString();
 
+/** Today (UTC) and the end of a play that sits on it at any minute of the day. A play belongs to the
+ *  day it STARTED (db.ts's PLAY_START_SQL: its end less its length), so in the first minutes after
+ *  midnight a play that ended "five minutes ago", or just after midnight, is yesterday's. `maxMs` is
+ *  the longest the test makes the song. In the day's first `maxMs` + 30 s the end is a little ahead of now. */
+export function playToday(maxMs: number, now = Date.now()): { day: string; playedAt: string } {
+  const midnight = Math.floor(now / 86_400_000) * 86_400_000;
+  return {
+    day: new Date(midnight).toISOString().slice(0, 10),
+    playedAt: new Date(Math.max(now - 5 * 60_000, midnight + 30_000 + maxMs)).toISOString(),
+  };
+}
+
 export function playOf(tag: Tag, n: number, minAgo: number): PlayRecord {
   return {
     trackId: `t${n}`,

@@ -97,6 +97,7 @@ export const VIEWS: readonly View[] = [
 
   { id: "requests", area: "admin", title: "Requests to join", height: [480, 540], grow: true, also: ["AD9"] },
   { id: "requests-link", area: "admin", title: "After copying a link", height: [480, 560], grow: true },
+  { id: "requests-link-refused", area: "admin", title: "When the browser refuses to copy the link", height: [480, 600], grow: true },
   { id: "requests-none", area: "admin", title: "No requests", height: [300, 320] },
   { id: "requests-errors", area: "admin", title: "When a decision fails", height: [420, 460], grow: true },
 

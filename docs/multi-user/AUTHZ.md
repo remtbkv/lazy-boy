@@ -767,7 +767,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 - File: `src/app/(app)/home/page.tsx`. Gate today: `src/app/(app)/home/page.tsx:80`.
 - Does, when allowed: renders the day strip, all-time card and the opening day's rows from the Home payload.
-- Calls (from the source): store `forUser`; via `afterResponse`, `readCapture`, `home`, `shell`, `requirePageUser`, `cookieTzOffsetMinutes`, `tzDayZone`, `todayIn`.
+- Calls (from the source): store `forUser`; via `afterResponse`, `readCapture`, `home`, `shell`, `requirePageUser`, `cookieDayZone`, `tzDayZone`, `todayIn`.
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read

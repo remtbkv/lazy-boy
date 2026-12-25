@@ -7,7 +7,7 @@ import { home } from "@/lib/copy/home";
 import { shell } from "@/lib/copy/shell";
 import { forUser, type HomePayload, type UserStore } from "@/lib/db";
 import { requirePageUser } from "@/lib/require-user";
-import { cookieTzOffsetMinutes, tzDayZone } from "@/lib/tz";
+import { cookieDayZone, tzDayZone } from "@/lib/tz";
 import { todayIn } from "@/lib/play-day";
 import { DenHome } from "./den-home";
 import { HomeNotices } from "./home-notices";
@@ -96,19 +96,22 @@ export default async function HomePage() {
     store.getCurrentHomePayload().catch(() => null),
     readCapture(user.uid).catch(() => null),
     store.getHistoryManifest().catch(() => null),
-    cookieTzOffsetMinutes(),
+    cookieDayZone(),
   ]);
   const cooldownUntil = capture?.rpCooldownUntil ?? 0;
   const captureHealth = capture?.health ?? null;
-  // The browser's offset for the times rendered here (7806-5): the cookie, else the offset the
-  // payload was built with, so no store read is added.
-  const tz = cookieTz ?? payload?.tzOffsetMinutes ?? 0;
+  // The person's zone for the times and day labels rendered here (7806-5, lane 72783): the cookies,
+  // else the zone the payload's days were filed in, which holds across a clock change where its offset
+  // does not (review 72786, B2), so no store read is added.
+  const tz = cookieTz ?? payload?.dayZone ?? 0;
   const name = session?.user?.name ?? shell("SH6");
   const { daily, allTime, initialDay, initialTracks } = payload ?? (await readHomeInline(store));
   const first = name.split(" ")[0] || name;
 
   const greetings = loadGreetings();
   // Server Component: per-request randomness/time is intentional (matches /home).
+  // eslint-disable-next-line react-hooks/purity
+  const renderedAt = Date.now();
   // eslint-disable-next-line react-hooks/purity
   const greeting = greetings[Math.floor(Math.random() * greetings.length)].replace("{name}", first);
 
@@ -141,8 +144,7 @@ export default async function HomePage() {
               render (home-notices.tsx). */}
           <HomeNotices
             status={{ health: captureHealth, rpCooldownUntil: cooldownUntil }}
-            // eslint-disable-next-line react-hooks/purity -- per-request clock read, like the greeting
-            renderedAt={Date.now()}
+            renderedAt={renderedAt}
             tz={tz}
             admin={user.admin}
           />
@@ -154,6 +156,7 @@ export default async function HomePage() {
             initialTracks={initialTracks}
             manifest={manifest}
             tz={tz}
+            renderedAt={renderedAt}
           />
         </div>
       </main>

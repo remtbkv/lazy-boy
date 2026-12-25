@@ -6,6 +6,7 @@ import { trackMenuAction } from "@/app/(app)/actions";
 import { armMenuClosers, TrackContextMenu } from "@/components/track-context-menu";
 import { useUid } from "@/components/user-context";
 import { leaveForAnotherUser } from "@/lib/user-storage";
+import { guardSecondTap } from "@/lib/touch-hold";
 import type { Track } from "@/lib/spotify";
 import { shell } from "@/lib/copy/shell";
 
@@ -45,11 +46,19 @@ export function IdentityTrackMenu({
     // Nothing is on screen until the answer lands, but the user can already dismiss the menu:
     // a click elsewhere, a scroll or Escape in that window closes it and drops the answer
     // (finding 7919-2). The open menu arms its own closers.
-    const disarm = armMenuClosers(() => {
+    const dismiss = () => {
       dead = true;
       disarm();
       onClose();
-    });
+    };
+    // On a phone a click outside also reaches the row under it, which opens that row's menu. A double
+    // tap's second click is on the same row, so it stops at the guard and only closes (review 72782, 4).
+    const unguard = guardSecondTap({ x, y }, dismiss);
+    const unclose = armMenuClosers(dismiss, false);
+    const disarm = () => {
+      unguard();
+      unclose();
+    };
     trackMenuAction(uid, name, artist)
       .then((r) => {
         if (!r.ok && r.stale) return leaveForAnotherUser(uid);

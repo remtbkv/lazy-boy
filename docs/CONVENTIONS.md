@@ -46,6 +46,8 @@ the same in both.
 - **Tap targets are at least 44px** on a phone (iOS's guideline too), and what hover reveals on
   desktop stays reachable on touch. docs/design/AUDIT_v2.md F2 lists the phone controls still
   under it.
+  A control drawn smaller keeps its look and takes `tap44` (den.css, phones only; the control must be
+  positioned): it hears taps over 44 px around its center (lane 72776).
 - **No chip-pills:** no rows of rounded pill buttons (evenly spaced icon+label chips) that wrap
   into ragged rows on a phone.
 - **No uniform gray cards.** The app should read as designed, not as the default dark-shadcn

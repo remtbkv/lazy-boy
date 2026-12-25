@@ -438,7 +438,11 @@ hour-old cache and the probe cadences in §6's table are not built here (Phase 3
   goes stale EMPTY_STALE_MS after that re-ask was due, not after the hold),
   and Retry-After on a 429 (docs/NOW_PLAYING_LATENCY.md). The bar interpolates the progress
   locally each second between polls. Renders only when there's genuine active playback. No active device → nothing shown.
-- **Track right-click menu** (`components/track-context-menu.tsx`): on a track list's rows
+- **Track right-click menu** (`components/track-context-menu.tsx`; on touch a 500 ms hold on the
+  row opens it, `lib/touch-hold.ts`, except on a clipped Home title, where the hold scrolls the
+  title; it is placed clear of the finger, a double tap's second tap presses nothing in it, and a
+  tap outside only closes it, lane 72784; nor does a tap within 400 ms of friend rows landing late,
+  and a double tap on an item reaches nothing beneath it, lane 72788): on a track list's rows
   (`track-list.tsx`), Add to queue / Save to Liked Songs (its toast says "Added to Liked Songs",
   Spotify's wording) / Remove from playlist (the user's own playlists) / Share (copies the track's
   open.spotify.com link); on search and day-list rows (`identity-track-menu.tsx`), Play now / Play

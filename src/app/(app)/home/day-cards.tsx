@@ -4,6 +4,7 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { ChevronRight } from "lucide-react";
 import type { DayStats } from "@/lib/db";
 import { dayLabel, formatListenTime, shortDate } from "@/lib/format";
+import { todayIn, type DayZone } from "@/lib/play-day";
 import { cn } from "@/lib/utils";
 import { TouchScrubber } from "@/components/touch-scrubber";
 import { home } from "@/lib/copy/home";
@@ -13,6 +14,8 @@ import { home } from "@/lib/copy/home";
 // long swipe away (Rem, 2026-08-13).
 const SPANS = [14, 28, 100000];
 const PHONE_SPANS = [7, 14, 28, 100000];
+
+const noSubscribe = () => () => {};
 
 // The day strip: cards newest-first (Today leads), each carrying plays and time
 // listened. The days scroll horizontally inside a framed tray and extend further
@@ -27,12 +30,18 @@ export function DayCards({
   daily,
   selected, // day string, or "all"
   allTime,
+  tz,
+  renderedAt,
   onSelect,
   onExtend, // (days) => Promise<void> — loads a longer span into `daily`
 }: {
   daily: DayStats[]; // newest first, as the DB returns it
   selected: string;
   allTime: { plays: number; durationMs: number; since: string | null };
+  /** The person's zone: the labels and the since date are read in it, never in the runtime's. */
+  tz: DayZone;
+  /** The server's clock at its render (epoch ms), which hydration's first render reads "today" from. */
+  renderedAt?: number;
   onSelect: (day: string) => void;
   onExtend: (days: number) => Promise<boolean | void>;
 }) {
@@ -50,6 +59,13 @@ export function DayCards({
     },
     () => window.matchMedia("(max-width: 639.98px)").matches,
     () => false,
+  );
+  // The person's today. Hydration reads the server's instant, so its labels match the markup even
+  // when midnight falls between the two; React then moves to the browser's own clock.
+  const today = useSyncExternalStore(
+    noSubscribe,
+    () => todayIn(tz),
+    () => todayIn(tz, renderedAt),
   );
   const spans = phone ? PHONE_SPANS : SPANS;
   // Clamped: `level` indexes whichever ladder the viewport selects, and the two ladders
@@ -106,14 +122,7 @@ export function DayCards({
               aria-pressed={selected === d.day}
               className={card(selected === d.day)}
             >
-              {/* suppressHydrationWarning: dayLabel() pivots on the clock — "Today"/
-                  "Yesterday" are decided against `new Date()` in the RENDERING zone, and the
-                  server renders in UTC (Vercel) while the browser renders local. Between the
-                  local evening and midnight the two disagree by a calendar day, so the same
-                  card is "Yesterday" on the server and "Today" in the browser. */}
-              <div suppressHydrationWarning className="text-sm font-semibold">
-                {dayLabel(d.day)}
-              </div>
+              <div className="text-sm font-semibold">{dayLabel(d.day, today)}</div>
               {/* Flex gap, not a text space: a literal " " here renders at the parent's
                   text-xl size, so the gap was both oversized and optically inconsistent
                   between numbers (a trailing 7 opens up more whitespace than a 2). */}
@@ -133,7 +142,7 @@ export function DayCards({
               disabled={extending}
               aria-label={spans[level + 1] >= 100000 ? home("HM47") : home("HM48")}
               title={spans[level + 1] >= 100000 ? home("HM47") : home("HM48")}
-              className="flex shrink-0 items-center gap-1 self-stretch px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
+              className="relative tap44 flex shrink-0 items-center gap-1 self-stretch px-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50"
             >
               {spans[level + 1] >= 100000 ? <span>{home("HM49")}</span> : null}
               <ChevronRight className={cn("size-5", extending && "animate-pulse")} />
@@ -148,7 +157,8 @@ export function DayCards({
         type="button"
         onClick={() => onSelect("all")}
         aria-pressed={selected === "all"}
-        className={cn(card(selected === "all"), "sm:min-w-[9.375rem]")}
+        // As wide as its count on a phone: five digits ran past the 104 px card's padding (review 72786, C1).
+        className={cn(card(selected === "all"), "w-auto sm:min-w-[9.375rem]")}
       >
         <div className="text-sm font-semibold">{home("HM45")}</div>
         <div className="mt-1.5 flex items-baseline gap-1 font-semibold tabular-nums sm:mt-2 sm:gap-1.5">
@@ -159,16 +169,10 @@ export function DayCards({
           {formatListenTime(allTime.durationMs)}
         </div>
         {allTime.since ? (
-          // suppressHydrationWarning: shortDate() reads the LOCAL calendar date of a UTC
-          // instant, so a first play recorded in the local evening lands on one date in the
-          // server's UTC render and the previous one in the browser's.
           // Phone: dropped — the portrait card holds three lines, and "since" is the one
           // that isn't a number you compare day to day.
-          <div
-            suppressHydrationWarning
-            className="hidden text-xs tabular-nums text-muted-foreground/70 sm:block"
-          >
-            {home("HM46", { date: shortDate(allTime.since) })}
+          <div className="hidden text-xs tabular-nums text-muted-foreground/70 sm:block">
+            {home("HM46", { date: shortDate(allTime.since, tz) })}
           </div>
         ) : null}
       </button>

@@ -1,14 +1,15 @@
 // Lane 71548, findings 7806-5 and 71292-3 (decided by lane 71590, DECIDED.md Q53: tzoffset shift):
 // Home's page hands DenHome and RateLimitNotice the browser's offset for the times they render on
-// the server: the `tzoffset` cookie, else the offset the Home payload was built with, and no store
+// the server: the `tzoffset` cookie, else the zone the Home payload was built with (its offset until lane 72788), and no store
 // read is added for it (Q53: "no new request"). Harness: lane 70173's (tests/lane70173-home-page.test.ts);
 // the page is not rendered, the test reads the props it hands its children.
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  cookie: null as number | null,
+  cookie: null as string | number | null,
   payloadTz: 0,
+  dayZone: 0 as string | number,
   reads: [] as string[],
 }));
 vi.mock("next/server", () => ({ after: () => {} }));
@@ -24,7 +25,7 @@ vi.mock("@/lib/tz", () => ({
     state.reads.push("tzOffsetMinutes");
     return 0;
   },
-  cookieTzOffsetMinutes: async () => state.cookie,
+  cookieDayZone: async () => state.cookie,
 }));
 vi.mock("@/lib/db", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/db")>();
@@ -35,6 +36,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
       initialDay: "2026-12-18",
       initialTracks: [],
       tzOffsetMinutes: state.payloadTz,
+      dayZone: state.dayZone,
     }),
     getCurrentHomePayload: async () => ({
       daily: [{ day: "2026-12-18", plays: 1, uniqueTracks: 1, durationMs: 1 }],
@@ -42,6 +44,7 @@ vi.mock("@/lib/db", async (importOriginal) => {
       initialDay: "2026-12-18",
       initialTracks: [],
       tzOffsetMinutes: state.payloadTz,
+      dayZone: state.dayZone,
     }),
     getHistoryManifest: async () => null,
     getCaptureHealth: async () => null,
@@ -76,6 +79,7 @@ async function home() {
 afterEach(() => {
   state.cookie = null;
   state.payloadTz = 0;
+  state.dayZone = 0;
   state.reads = [];
 });
 
@@ -88,11 +92,23 @@ describe("Home's page: the offset the server renders times on (7806-5)", () => {
     expect(named(root, "HomeNotices")?.props.tz).toBe(-300); // RateLimitNotice's, since lane 71792
   });
 
-  it("with no cookie, the payload's offset, and no store read for it", async () => {
-    state.payloadTz = -240;
+  it("the cookie's zone name goes to both, with the one instant the page was rendered at (lane 72783)", async () => {
+    state.cookie = "America/New_York";
+    const before = Date.now();
     const root = await home();
-    expect(named(root, "DenHome")?.props.tz).toBe(-240);
-    expect(named(root, "HomeNotices")?.props.tz).toBe(-240);
+    const [den, notices] = [named(root, "DenHome")?.props, named(root, "HomeNotices")?.props];
+    expect([den?.tz, notices?.tz]).toEqual(["America/New_York", "America/New_York"]);
+    expect(den?.renderedAt).toBe(notices?.renderedAt);
+    expect(den?.renderedAt).toBeGreaterThanOrEqual(before);
+    expect(den?.renderedAt).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("with no cookie, the zone the payload's days were filed in, and no store read for it (B2, lane 72788)", async () => {
+    state.payloadTz = -240;
+    state.dayZone = "America/New_York";
+    const root = await home();
+    expect(named(root, "DenHome")?.props.tz).toBe("America/New_York");
+    expect(named(root, "HomeNotices")?.props.tz).toBe("America/New_York");
     expect(state.reads).toEqual([]);
   });
 });

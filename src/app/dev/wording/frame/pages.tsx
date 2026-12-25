@@ -27,6 +27,7 @@ import { rich } from "@/lib/copy/rich";
 import { shell } from "@/lib/copy/shell";
 import { formatListenTime } from "@/lib/format";
 import type { HomeStatus } from "@/lib/home-status";
+import { runtimeZone } from "@/lib/play-day";
 import { duplicatePositions } from "@/lib/spotify/domain";
 import * as sample from "./data";
 
@@ -59,14 +60,14 @@ export function HomePage({ status = HEALTHY, admin = false, empty = false, noGre
           <div className="den-home-band shrink-0">
             <DockLoader />
           </div>
-          <HomeNotices status={status} renderedAt={sample.now} tz={0} admin={admin} />
+          <HomeNotices status={status} renderedAt={sample.now} tz={runtimeZone()} admin={admin} />
           <DenHome
             daily={empty ? [] : sample.daily}
             allTime={empty ? { plays: 0, durationMs: 0, since: null } : sample.allTime}
             initialDay={sample.daily[0].day}
             initialTracks={empty ? [] : sample.today.map((t, i) => (i === 2 ? { ...t, pending: true } : t))}
             manifest={null}
-            tz={0}
+            tz={runtimeZone()}
           />
         </div>
       </main>

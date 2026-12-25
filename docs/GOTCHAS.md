@@ -71,15 +71,20 @@ in the markup is a hydration error. React recovers by throwing away the server H
 re-rendering the whole root on the client, which is why one stray timestamp can read as "the
 page flickered". Four sources, all of them live in this repo:
 
-- **Clock reads.** `timeAgo()` / `dayLabel()` (`lib/format.ts`) compare against `Date.now()`,
-  so a minute (or midnight) crossing between SSR and hydration flips the text. This is the
-  real #418 the client metrics caught on `/home`, 2026-08-11.
-- **Timezone.** `exactTime`/`exactTimeShort`/`clockTime`/`shortDate` format in the *rendering*
+- **Clock reads.** `timeAgo()` (`lib/format.ts`) compares against `Date.now()`, so a minute
+  crossing between SSR and hydration flips the text. `dayLabel()` did too (a midnight crossing;
+  the real #418 the client metrics caught on `/home`, 2026-08-11) until lane 72783: it now takes
+  the person's today, which `home/day-cards.tsx` reads from the server's `renderedAt` during
+  hydration and from the browser's clock after it.
+- **Timezone.** `exactTime` (without its `timeZone`)/`exactTimeShort` format in the *rendering*
   runtime's zone. The server is UTC and the browser is not, so these differ on **every** load
-  outside UTC — not just at a boundary. The server-side compensation, where the value is
-  rendered by a server component, is `openTime()` in `app/(app)/usage/page.tsx`: shift by the
-  `tzoffset` cookie (`lib/tz.ts`, published by `components/timezone-cookie.tsx`) and format
-  with `timeZone: "UTC"` and a pinned locale, so nothing depends on the runtime's zone.
+  outside UTC — not just at a boundary. `clockTime`/`shortDate` take the person's zone, the same
+  on both sides (Home's `tz`: `cookieDayZone()` in `lib/tz.ts`, from the `tzname` and `tzoffset`
+  cookies `components/timezone-cookie.tsx` publishes, else the payload's `dayZone`). Suppressing the warning there instead kept
+  the server's UTC text: from 7 PM Eastern Home called today "Yesterday" (lane 72783). Where the
+  value is rendered by a server component, see `openTime()` in `app/(app)/usage/page.tsx`: shift
+  by the `tzoffset` cookie and format with `timeZone: "UTC"` and a pinned locale, so nothing
+  depends on the runtime's zone.
 - **Locale.** A bare `n.toLocaleString()` groups by the runtime's default locale (`13,464` on
   Vercel vs `13.464` in a de-DE browser). Pin the locale — `toLocaleString("en-US")`, or a
   module-level `new Intl.NumberFormat("en-US")` as `usage/ledger-days.tsx` does.
@@ -94,8 +99,8 @@ page flickered". Four sources, all of them live in this repo:
    browser-only read into an effect.
 2. If the text is genuinely time-relative and a mounted gate would just trade the mismatch for
    a flash of blank, put `suppressHydrationWarning` on the **smallest element that contains
-   the text**, with a one-line comment naming the mechanism (see the three in
-   `home/den-home.tsx` and the two in `home/day-cards.tsx`). Note what it actually does: React
+   the text**, with a one-line comment naming the mechanism (see `PlayedAt` in
+   `home/den-home.tsx`). Note what it actually does: React
    keeps the SERVER string in the DOM until something re-renders that subtree, so it silences
    the error but does not correct the value.
 3. Never blanket-suppress a container. It would hide every future mismatch inside it.
@@ -765,6 +770,10 @@ are easy to break:
   `text-[13px] sm:text-[0.8125rem]`; `tests/dec22-bigger-screens-pass2.test.ts` fails on a px text
   size left without one. CSS `zoom` on `<html>` was tried and dropped: it scales `100dvh` too, so
   Home and Friends ran taller than the window.
+- On a phone the size classes `text-xs` to `text-lg` are the laptop's px sizes (12, 14, 16, 18), not 85% of
+  them: globals.css divides those four by den.css's 85% (lane 0770, Dec 24, 2026; `tests/lane0770-phone-type.test.ts`).
+  `text-xl` and up, spacing and control heights still take the 85%, and so does an arbitrary rem size
+  (`text-[0.8rem]`), which still needs the px form above.
 - Write an arbitrary breakpoint in rem (`min-[118.75rem]:`), never px: Tailwind v4 places
   `min-[1900px]:` before the theme's rem breakpoints in the built CSS, so `lg:grid-cols-4` beat
   `min-[1900px]:grid-cols-5` at 1920 px. Media-query rem is the browser's 16 px, not the root's.

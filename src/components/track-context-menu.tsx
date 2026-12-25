@@ -16,6 +16,7 @@ import { useUid } from "@/components/user-context";
 import { tabAction } from "@/lib/tab-action";
 import { playThenShow } from "@/lib/np-change";
 import { spotifyTrackUrl } from "@/lib/spotify-brand";
+import { guardSecondTap } from "@/lib/touch-hold";
 import { queueForFriendAction } from "@/app/(app)/friends/actions";
 import { QueueForFriend } from "@/components/queue-for-friend";
 import { errors } from "@/lib/copy/errors";
@@ -23,36 +24,107 @@ import { shell } from "@/lib/copy/shell";
 
 // "Play from <playlist>" lists at most this many before it stops being a menu.
 const PLAY_FROM_MAX = 3;
+// The menu keeps this far from the screen's edges, and without a mouse this far from the finger.
+const EDGE = 8;
+const FINGER_GAP = 16;
 
 // The menu's dismiss listeners: a click or right-click elsewhere, a scroll, a resize or Escape
 // calls onClose. Returns the disarm. IdentityTrackMenu arms the same ones while its menu is
 // still resolving, so a dismissal in that window counts too (finding 7919-2).
-export function armMenuClosers(onClose: () => void): () => void {
+//
+// Without a mouse (lane 72776):
+// - The keyboard dropping as the menu takes focus changes the page's height, so only a width change
+//   (the phone turned) closes the menu (review 72775, 1).
+// - A scroll closes it only after a new press. The finger that opened it may still be down and
+//   drifting (72775, 6), and the page can scroll by itself as the keyboard goes.
+// - A tap outside an open menu only closes it, as a phone's own menus do. Its mousedown is stopped
+//   too: Sort and Account open on that, and a search box takes focus on it (review 72782, 2 and 3).
+//   While nothing is on screen yet (`shown` false: IdentityTrackMenu resolving) the tap goes through.
+// - The click is heard at once, not from the next frame: a press that renders the page re-arms these
+//   closers, and its own click follows within the frame (72782, 2). The click of the tap that opened
+//   the menu is already past the window, and a hold's is taken by holdOpensMenu.
+export function armMenuClosers(onClose: () => void, shown = true): () => void {
+  const touch = window.matchMedia?.("(hover: hover)").matches === false;
+  const width = window.innerWidth;
+  let pressed = false;
+  const inMenu = (e: Event) => !!(e.target as Element | null)?.closest?.("[data-den-menu]");
   const close = () => onClose();
+  // In the capture phase, before the page's own click handlers: one that renders the page again
+  // re-arms these closers, and the click then found none on the window (72775, 3).
+  const onClick = (e: Event) => {
+    if (inMenu(e)) return;
+    if (touch && shown) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    onClose();
+  };
+  const onMouseDown = (e: Event) => {
+    if (inMenu(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  const onPress = () => {
+    pressed = true;
+  };
+  const onScroll = (e: Event) => {
+    // A menu taller than the screen scrolls inside itself.
+    if (inMenu(e) || (touch && !pressed)) return;
+    onClose();
+  };
+  const onResize = () => {
+    if (touch && window.innerWidth === width) return;
+    onClose();
+  };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape") onClose();
   };
+  if (touch) window.addEventListener("click", onClick, true);
+  if (touch && shown) window.addEventListener("mousedown", onMouseDown, true);
   // Arm the dismiss listeners on the next frame so the trailing events of the
   // right-click that opened the menu (mouseup/contextmenu) don't instantly close it.
   const raf = requestAnimationFrame(() => {
-    window.addEventListener("click", close);
+    if (!touch) window.addEventListener("click", onClick, true);
     window.addEventListener("contextmenu", close);
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
+    window.addEventListener("pointerdown", onPress, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
     window.addEventListener("keydown", onKey);
   });
   return () => {
     cancelAnimationFrame(raf);
-    window.removeEventListener("click", close);
+    window.removeEventListener("click", onClick, true);
+    window.removeEventListener("mousedown", onMouseDown, true);
     window.removeEventListener("contextmenu", close);
-    window.removeEventListener("scroll", close, true);
-    window.removeEventListener("resize", close);
+    window.removeEventListener("pointerdown", onPress, true);
+    window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("resize", onResize);
     window.removeEventListener("keydown", onKey);
   };
 }
 
+// Where the menu goes, its size measured. With a mouse its corner sits at the pointer, moved inward
+// when it would leave the screen. Without one (x, y) is the finger, and the menu keeps clear of it so
+// that a second tap in the same place lands outside (review 72782, 1): under it, else over it, else
+// beside it. On a screen with room for none of these it is moved inward as with a mouse, and
+// guardSecondTap alone holds the second tap back.
+export function placeMenu(x: number, y: number, w: number, h: number): { left: number; top: number } {
+  const right = window.innerWidth - w - EDGE;
+  const bottom = window.innerHeight - h - EDGE;
+  const left = Math.max(EDGE, Math.min(x, right));
+  if (window.matchMedia?.("(hover: hover)").matches !== false) return { left, top: Math.max(EDGE, Math.min(y, bottom)) };
+  const under = y + FINGER_GAP;
+  const over = y - FINGER_GAP - h;
+  const top = Math.max(EDGE, Math.min(under, bottom));
+  if (under <= bottom) return { left, top };
+  if (over >= EDGE) return { left, top: over };
+  if (x + FINGER_GAP <= right) return { left: x + FINGER_GAP, top };
+  if (x - FINGER_GAP - w >= EDGE) return { left: x - FINGER_GAP - w, top };
+  return { left, top };
+}
+
 // A lightweight right-click menu for a track — custom (not Base UI) so it's
-// reliable. Positioned at the cursor and clamped to the viewport. Mirrors the
+// reliable. Positioned at the cursor, or clear of the finger, inside the viewport (placeMenu). Mirrors the
 // useful slice of Spotify's own track menu.
 export function TrackContextMenu({
   track,
@@ -132,20 +204,28 @@ export function TrackContextMenu({
   }
 
   // Keep the menu fully on-screen by measuring its real size (it sizes to its content,
-  // so this stays correct no matter what the labels are) and nudging it inward from the
-  // cursor if it would overflow. useLayoutEffect runs before paint, so there's no flash.
+  // so this stays correct no matter what the labels are) and placing it by that (placeMenu). useLayoutEffect runs before paint, so there's no flash. The
+  // "Queue for <friend>" rows arrive after that, so it is placed again when its size changes
+  // (review 72775, 2; lane 72776).
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const r = el.getBoundingClientRect();
-    const pad = 8;
-    setPos({
-      left: Math.max(pad, Math.min(x, window.innerWidth - r.width - pad)),
-      top: Math.max(pad, Math.min(y, window.innerHeight - r.height - pad)),
-    });
+    const place = () => {
+      const r = el.getBoundingClientRect();
+      const { left, top } = placeMenu(x, y, r.width, r.height);
+      setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
+    };
+    place();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [x, y]);
+  // One guard per opening: a new onClose, which each render of Home makes, must not restart its clock.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => guardSecondTap({ x, y }, onClose, ref.current), [x, y]);
 
   // Menu semantics for the keyboard and screen readers: the first item takes focus when the menu
   // opens, and the arrows, Home and End move it (Escape closes, as before). It had no role, focus
@@ -175,7 +255,7 @@ export function TrackContextMenu({
       aria-label={track.title}
       onKeyDown={onMenuKey}
       data-den-menu
-      className="fixed z-50 w-max max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-border bg-popover p-1 text-sm shadow-2xl shadow-black/50 ring-1 ring-white/5"
+      className="fixed z-50 w-max max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1 text-sm shadow-2xl shadow-black/50 ring-1 ring-white/5"
       style={{ left: pos.left, top: pos.top }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => {
@@ -289,7 +369,7 @@ function ShareIcon() {
 }
 
 const ITEM_CLASS =
-  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-md px-2.5 py-2 text-left text-foreground outline-none transition-colors hover:bg-accent focus-visible:bg-accent disabled:cursor-default disabled:opacity-50";
+  "flex w-full cursor-pointer items-center gap-2.5 whitespace-nowrap min-h-[44px] rounded-md px-2.5 py-2 text-left text-foreground outline-none sm:min-h-0 transition-colors hover:bg-accent focus-visible:bg-accent disabled:cursor-default disabled:opacity-50";
 
 function Item({
   icon,

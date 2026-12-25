@@ -86,7 +86,6 @@ export const home = copyOf({
   HM73: "No artists match “{query}” that day.",
   HM74: "Showing the first {shown} of {total} matches.",
   HM75: "Never played",
-  HM76: "Play history didn’t load",
   HM77: "{n} song",
   HM78: "{n} songs",
   HM79: "{n} play",
@@ -97,4 +96,6 @@ export const home = copyOf({
   HM84: "In {playlists} +{n} more",
   // The greeting when src/content/greetings.md has none.
   HM85: "Back for more?",
+  // A search row when the plays could not be read.
+  HM86: "History didn’t load",
 });

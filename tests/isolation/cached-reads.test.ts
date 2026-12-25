@@ -17,9 +17,9 @@ async function drainAfter() {
 
 import { __cache } from "../stubs/next-cache-faithful";
 import { forUserAt, type UserStore } from "@/lib/db";
-import { A, B, PLAY_DAY, seedUser, useUserFiles, type Tag } from "./user-dbs";
+import { A, B, PLAY_DAY, playToday, seedUser, useUserFiles, type Tag } from "./user-dbs";
 
-const TODAY = new Date().toISOString().slice(0, 10);
+const { day: TODAY, playedAt: PLAYED_TODAY } = playToday(200_000);
 
 // Each wrapper by its userCache name, with the read that reaches it.
 const READS: Record<string, (s: UserStore) => Promise<unknown>> = {
@@ -49,7 +49,7 @@ async function seed(s: UserStore, tag: Tag): Promise<void> {
       album: null,
       albumImage: null,
       durationMs: 200_000,
-      playedAt: new Date(Math.max(Date.now() - 5 * 60_000, Date.parse(`${TODAY}T00:00:30Z`))).toISOString(),
+      playedAt: PLAYED_TODAY,
       contextType: null,
       contextUri: null,
     },
