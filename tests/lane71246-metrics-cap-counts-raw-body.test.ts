@@ -43,7 +43,7 @@ describe("/api/metrics counts the raw body (lane 71246)", () => {
     ["a trailing newline", "", "\n"],
     ["a leading space", " ", ""],
   ])("71246-1: a 16,385-byte body whose extra byte is %s is refused with 413 and nothing recorded", async (_label, lead, tail) => {
-    const head = JSON.stringify({ session: "s1", events: [{ page: "/home", event: "fcp", value: 1, meta: "" }] });
+    const head = JSON.stringify({ session: "s1", u: "aaaaaaaaaaaa", events: [{ page: "/home", event: "fcp", value: 1, meta: "" }] });
     // 16,384 bytes of JSON, then one byte of whitespace JSON.parse accepts.
     const json = head.replace('"meta":""', `"meta":"${"m".repeat(16 * 1024 - head.length)}"`);
     const raw = lead + json + tail;

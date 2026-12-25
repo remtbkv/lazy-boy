@@ -13,6 +13,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { copy, ESCAPED, re, unescape } from "./copy-text";
 
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/auth", () => ({}));
 vi.mock("next/navigation", () => ({
   notFound: () => {

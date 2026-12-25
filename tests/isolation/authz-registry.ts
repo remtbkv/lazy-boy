@@ -374,11 +374,11 @@ export const ENTRIES: Entry[] = [
     file: "src/app/api/metrics/route.ts",
     kind: "route",
     gate: "const user = await requireRouteUser();",
-    does: "appends client timing rows to client_metrics under the session's uid (shown on /usage); drops server-only event names",
+    does: "appends client timing rows to client_metrics under the session's uid (shown on /usage), or nothing when the body does not name it as the page's user; drops server-only event names",
     cells: userCells("requireRouteUser: no session → 401 with the signed-out marker before any read"),
-    invoke: async () =>
+    invoke: async (p) =>
       (await route("@/app/api/metrics/route", "POST")())(
-        request("/api/metrics", { method: "POST", body: { session: "s", events: [{ page: "/home", event: "ttfb", value: 1 }] } }),
+        request("/api/metrics", { method: "POST", body: { session: "s", u: pageUidOf(p), events: [{ page: "/home", event: "ttfb", value: 1 }] } }),
       ),
   },
   {
@@ -946,8 +946,8 @@ export const ENTRIES: Entry[] = [
     id: "page /playlists/[id]",
     file: "src/app/(app)/playlists/[id]/page.tsx",
     kind: "page",
-    gate: "(await requirePageUser())",
-    does: "renders one playlist's cached tracks; a cold playlist is fetched with Rem's grant and cached",
+    gate: "const { uid } = await requirePageUser();",
+    does: "renders one playlist's cached tracks; a cold playlist is fetched with Rem's grant and cached; for a tab opened as someone else, reads nothing and reloads it (tabIsTheirs)",
     cells: userCells("requirePageUser: no session → redirect('/login') before any read"),
     invoke: async () => (await import("@/app/(app)/playlists/[id]/page")).default(params({ id: REM_PLAYLIST })),
   },

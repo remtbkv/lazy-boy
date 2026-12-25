@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { normalizePage } from "@/lib/metrics-client";
+import { tabUser } from "@/lib/user-storage";
 import { errors } from "@/lib/copy/errors";
 
 // The (app) error boundary. Three jobs beyond showing the message:
@@ -31,6 +32,9 @@ export default function AppError({
       const meta = `rsc-error ${error.digest ?? "no-digest"} ${error.message}`.slice(0, 200);
       const body = JSON.stringify({
         session: "",
+        // Not useUid(): app/error.tsx renders this outside the layout's provider. The route drops a
+        // report that names nobody, as when the layout itself failed on the tab's first page.
+        u: tabUser() ?? undefined,
         // Keyed as metrics-client keys every other row (/playlists/<id> → /playlists/[id]).
         events: [{ page: normalizePage(location.pathname), event: "js-error", value: 1, meta }],
       });

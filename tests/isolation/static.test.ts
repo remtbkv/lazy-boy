@@ -439,6 +439,8 @@ describe("S4: module-scope state is on a reviewed list", () => {
     "src/components/playlists-sync.tsx: watching": BROWSER,
     // The tab's one SyncLoop with the uid it posts for; a uid change stops it and starts another.
     "src/components/sync-on-load.tsx: tab": BROWSER,
+    "src/lib/user-storage.ts: tabOwner": `${BROWSER}: this is that user; a server render writes nothing (lane 72789)`,
+    "src/components/user-context.tsx: named": `${BROWSER}; set in an effect once the tab's fetches name that user (lane 72789)`,
     "src/lib/user-storage.ts: leavingUntil": `${BROWSER}; this tab's own Log out or Disconnect window (lane 71786 F4)`,
     "src/lib/metrics-client.ts: buffer": BROWSER,
     "src/lib/metrics-client.ts: errorsRecorded": BROWSER,

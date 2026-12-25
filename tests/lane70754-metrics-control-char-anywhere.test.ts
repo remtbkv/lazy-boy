@@ -35,6 +35,7 @@ describe("/api/metrics drops an event name with a control character anywhere in 
         method: "POST",
         body: JSON.stringify({
           session: "server",
+          u: "aaaaaaaaaaaa",
           events: [
             { page: "/api/now-playing", event: "server-error\u0000x", meta: MESSAGE },
             { page: "/api/now-playing", event: "\u0000server-error", meta: MESSAGE },

@@ -3,7 +3,7 @@
 //   G1  scripts/invite.mjs is present and still offers --list, --approve, --revoke and --decline.
 //   G2  the single-user owner path is gone: no src/lib/owner.ts or token-store-owner.ts, nothing
 //       in src imports either, and src reads no SPOTIFY_OWNER_ID.
-//   G3  every route handler and server action under src/app calls require*User() (directly, or a
+//   G3  every route handler and server action calls require*User() (directly, or a
 //       local helper whose first call is one) before any other call: no store read, Spotify call
 //       or token read can run for an unchecked caller. Calls allowed before the gate are on a
 //       reviewed list (request-input readers and validation); handlers that take no user session
@@ -13,6 +13,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { actionModules } from "./isolation/server-actions";
 
 const ROOT = path.resolve(__dirname, "..");
 const SRC = path.join(ROOT, "src");
@@ -66,13 +67,12 @@ describe("G2: the single-user owner path is gone", () => {
 // ---- G3 ----
 
 const APP = path.join(SRC, "app");
-const ENTRY_FILES = walk(APP)
-  .map((p) => path.relative(ROOT, p))
-  .filter((rel) => {
-    if (path.basename(rel) === "route.ts") return true;
-    return /\.(ts|tsx)$/.test(rel) && /^\s*["']use server["']/.test(readFileSync(path.join(ROOT, rel), "utf8"));
-  })
-  .sort();
+const ENTRY_FILES = [
+  ...walk(APP)
+    .map((p) => path.relative(ROOT, p))
+    .filter((rel) => path.basename(rel) === "route.ts"),
+  ...actionModules(),
+].sort();
 
 /** Route files that take no user session, each with the check it runs instead (entry-points.test.ts). */
 const EXEMPT_ROUTES: Record<string, string> = {

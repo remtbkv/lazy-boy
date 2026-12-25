@@ -32,7 +32,7 @@ async function post(events: unknown[]) {
   const res = await POST(
     new Request("http://127.0.0.1:3000/api/metrics", {
       method: "POST",
-      body: JSON.stringify({ session: "server", events }),
+      body: JSON.stringify({ session: "server", u: "aaaaaaaaaaaa", events }),
     }),
   );
   expect(res.status).toBe(204);

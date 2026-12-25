@@ -32,6 +32,7 @@ describe("/api/metrics and the server-only `server-error` event", () => {
     const status = await post(
       JSON.stringify({
         session: "s",
+        u: "aaaaaaaaaaaa",
         events: [
           { page: "/api/now-playing", event: "server-error", meta: "1234567 forged: the store is down" },
           { page: "/home", event: "isolation", meta: "owner-mismatch" },
@@ -46,6 +47,7 @@ describe("/api/metrics and the server-only `server-error` event", () => {
     const status = await post(
       JSON.stringify({
         session: "s",
+        u: "aaaaaaaaaaaa",
         events: [
           { page: "/home", event: "js-error", meta: "TypeError: x is undefined" },
           { page: "/home", event: "lcp", value: 800 },

@@ -66,6 +66,36 @@ export function pageUserHeader(uid: string): Record<string, string> {
   return { [PAGE_USER_HEADER]: uid };
 }
 
+// Whom this document was opened for: the first user its (app) layout named, until the document goes.
+let tabOwner: string | null = null;
+
+/** The first uid this document was given, whichever one it is given later. A soft navigation can leave
+ *  the (app) layout and come back to it signed in as someone else, with the first user's pages still in
+ *  Next's router cache: Back would show one of them under the new user's name, and its buttons would act
+ *  as them (lane 72789). A server render keeps nothing. */
+export function openTabFor(uid: string): string {
+  if (typeof window === "undefined") return uid;
+  return (tabOwner ??= uid);
+}
+
+/** Whom this document was opened for; null where no (app) layout has rendered in it. */
+export function tabUser(): string | null {
+  return tabOwner;
+}
+
+/** Name the tab's user on what Next's router fetches (a link, Back, router.refresh(), an action's reply),
+ *  which takes no headers of ours, so that a page can tell it is rendered for a tab of someone else's
+ *  (lib/tab-user.ts tabIsTheirs). Everything else goes out as it was. */
+export function nameRouterFetches(w: { fetch: typeof fetch }, uid: string): void {
+  const send = w.fetch;
+  w.fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    if (!headers.has("rsc") && !headers.has("next-action")) return send.call(w, input, init);
+    headers.set(PAGE_USER_HEADER, uid);
+    return send.call(w, input, { ...init, headers });
+  };
+}
+
 /** On the 409 that refuses it: the browser is signed in as someone else now. */
 export const OTHER_USER_HEADER = "x-lb-other-user";
 

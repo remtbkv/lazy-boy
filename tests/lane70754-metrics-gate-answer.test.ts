@@ -32,7 +32,7 @@ const { SIGNED_OUT_HEADER } = await import("@/lib/user-storage");
 const beacon = () =>
   new Request("http://127.0.0.1:3000/api/metrics", {
     method: "POST",
-    body: JSON.stringify({ session: "s1", events: [{ page: "/home", event: "fcp", value: 1 }] }),
+    body: JSON.stringify({ session: "s1", u: "aaaaaaaaaaaa", events: [{ page: "/home", event: "fcp", value: 1 }] }),
   });
 
 describe("/api/metrics answers with the gate's own refusal (lane 70754)", () => {

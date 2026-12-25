@@ -1,23 +1,22 @@
 // A tab opened as A, in a browser since signed in as B, never acts as B (lane 0780, src/lib/tab-user.ts).
 // Two real accounts, the real Auth.js cookies, one shared browser; local files and a scripted Spotify only.
-//   1. The census: every server action and every route handler that takes a write method is on one of the
+//   1. The census: every server action (server-actions.ts: any file under src, or one function) and every route handler that takes a write method is on one of the
 //      lists below, and each on TAB calls the shared gate. A new one on no list fails.
 //   2. One case per class: the call B's own page makes acts, and the same call from A's old page does
 //      nothing of B's: no Spotify call, no changed row, and the answer that reloads the tab.
 import "../lane71762-env";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", async () => (await import("../lane71762-world")).nextHeadersMock());
 vi.mock("next/server", async (orig) => (await import("../lane71762-world")).nextServerMock(await orig()));
 
 import { logoutForm } from "../page-user";
+import { exportsOf, inlineActions, isActionModule, ROOT, sourceFiles } from "./server-actions";
 import { OTHER_USER_HEADER, OTHER_USER_LINE, pageUserHeader } from "@/lib/user-storage";
 import { appQuery, Browser, dbQuery, enrollAll, flushAfter, installFetch, request, run, signIn, spotify, type World } from "../lane71762-world";
 
-const ROOT = path.resolve(__dirname, "../..");
 const APP = "src/app/(app)";
 
 // ── 1. The census ────────────────────────────────────────────────────────────────────────
@@ -56,33 +55,21 @@ const OTHER: Record<string, string> = {
 /** The Friends actions check their page on branch ui/72740-friends, which merges after this. */
 const friendsAction = (id: string) => id.startsWith(`${APP}/friends/actions.ts: `);
 
-const walk = (dir: string): string[] =>
-  readdirSync(dir).flatMap((n) => (statSync(path.join(dir, n)).isDirectory() ? walk(path.join(dir, n)) : [path.join(dir, n)]));
-
 function entries(): Map<string, string> {
   const out = new Map<string, string>();
-  for (const file of walk(path.join(ROOT, "src/app")).filter((f) => /\.tsx?$/.test(f))) {
-    const text = readFileSync(file, "utf8");
-    const rel = path.relative(ROOT, file);
-    const isRoute = path.basename(file) === "route.ts";
-    if (!isRoute && !/^\s*["']use server["']/.test(text)) continue;
-    const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true);
+  for (const rel of sourceFiles()) {
+    const text = readFileSync(path.join(ROOT, rel), "utf8");
+    // Two of one name in a file stay two entries: the second is on no list.
     const add = (name: string, body: string) => {
-      if (!isRoute || /^(POST|PUT|PATCH|DELETE)$/.test(name)) out.set(`${rel}: ${name}`, body);
+      let id = `${rel}: ${name}`;
+      while (out.has(id)) id += "'";
+      out.set(id, body);
     };
-    for (const s of sf.statements) {
-      const exported = ts.canHaveModifiers(s) && ts.getModifiers(s)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
-      if (ts.isFunctionDeclaration(s) && exported && s.name) add(s.name.text, s.body?.getText(sf) ?? "");
-      if (ts.isVariableStatement(s) && exported) {
-        for (const d of s.declarationList.declarations) {
-          const names = ts.isIdentifier(d.name) ? [d.name.text] : d.name.elements.map((e) => e.getText(sf));
-          for (const n of names) add(n, d.initializer?.getText(sf) ?? "");
-        }
-      }
-      if (ts.isExportDeclaration(s) && s.exportClause && ts.isNamedExports(s.exportClause)) {
-        for (const e of s.exportClause.elements) if (!s.isTypeOnly && !e.isTypeOnly) add(e.name.text, "");
-      }
+    const isRoute = path.basename(rel) === "route.ts" && rel.startsWith("src/app/");
+    if (isRoute || isActionModule(rel, text)) {
+      for (const [name, body] of exportsOf(rel, text)) if (!isRoute || /^(POST|PUT|PATCH|DELETE|\*)$/.test(name)) add(name, body);
     }
+    for (const [name, body] of inlineActions(rel, text)) add(name, body);
   }
   return out;
 }
@@ -93,6 +80,12 @@ describe("every action and changing route is checked, or says why not", () => {
     expect(all.size).toBeGreaterThan(30);
     expect([...all.keys()].filter((id) => !TAB.has(id) && !(id in OTHER) && !friendsAction(id))).toEqual([]);
     expect([...TAB, ...Object.keys(OTHER)].filter((id) => !all.has(id)), "listed, but gone").toEqual([]);
+  });
+  it("the finder reads a directive as Next does: under comments and other directives, and inside a function", () => {
+    const found = (text: string) => [isActionModule("x.tsx", text) ? exportsOf("x.tsx", text).map(([n]) => n) : [], inlineActions("x.tsx", text).map(([n]) => n)];
+    expect(found(`// A note.\n/* two */ "use strict";\n"use server";\nexport default async function () {}\nexport const a = async () => {};\nexport { b, type T } from "./b";\nexport * from "./c";`)).toEqual([["default", "a", "b", "*"], []]);
+    expect(found(`"use client";\nconst say = "use server";\n// "use server"\nexport async function a() {}`)).toEqual([[], []]);
+    expect(found(`export function X() {\n  const save = async () => { "use server"; };\n  return <form action={async () => { "use server"; }}>{save.name}</form>;\n}\nexport const o = { async m() { "use server"; }, f: function () { return "use server"; } };`)).toEqual([[], ["save", "anonymous", "m"]]);
   });
   it("each one on TAB passes its page's uid to the shared gate", () => {
     const GATE = /requireTabUser\(pageUid\)|requireRouteTabUser\(req\)|return playerControl\(pageUid, /;
@@ -203,11 +196,35 @@ describe("F1's old tab, in a browser now signed in as F2", () => {
     expect(own.kind === "response" && own.status).not.toBe(409);
   });
 
+  it("a playlist opened by a link in the old tab: read neither from F2's store nor with F2's Spotify access, and the tab reloads", async () => {
+    const { default: Page } = await import("@/app/(app)/playlists/[id]/page");
+    const { OtherUsersTab } = await import("@/components/user-context");
+    const open = (from: string | undefined, id = "f1-pl-1") => {
+      const tab = SHARED.tab("a link");
+      if (from !== undefined) for (const [k, v] of Object.entries(pageUserHeader(from))) tab.extra.set(k, v);
+      let shown: { type?: unknown } | undefined;
+      return run(tab, async () => (shown = (await Page({ params: Promise.resolve({ id }) })) as { type?: unknown })).then(() => shown?.type);
+    };
+    const before = await rows();
+    for (const from of [w.uid.F1, ""]) {
+      spotify.calls.length = 0;
+      expect(await open(from)).toBe(OtherUsersTab);
+      expect(spotify.calls).toEqual([]);
+      expect(await rows()).toBe(before);
+    }
+    // The controls: F2's own link, and the page opened by its address, are read and stored.
+    for (const from of [w.uid.F2, undefined]) {
+      expect(await open(from, "f2-pl-1")).toBe("main");
+    }
+    expect(spotify.calls.length).toBeGreaterThan(0);
+    expect(await rows()).not.toBe(before);
+  });
+
   it("POST /api/metrics: the old page's visit is dropped, F2's own is kept", async () => {
     const { POST } = await import("@/app/api/metrics/route");
-    const send = (u: string, page: string) =>
+    const send = (u: unknown, page: string) =>
       run(SHARED, async () => POST(request("/api/metrics", { method: "POST", body: JSON.stringify({ session: "s", u, events: [{ page, event: "pageview" }] }) })));
-    expect((await send(w.uid.F1, "/old")).kind).toBe("response");
+    for (const u of [w.uid.F1, undefined, null, "", [w.uid.F2]]) expect((await send(u, "/old")).kind).toBe("response");
     await flushAfter();
     const pages = async () => (await dbQuery("telemetry", "SELECT page FROM client_metrics WHERE page IN ('/old', '/own')")).map((r) => r.page);
     await send(w.uid.F2, "/own");

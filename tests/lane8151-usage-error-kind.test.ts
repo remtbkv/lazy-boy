@@ -48,7 +48,7 @@ async function clientJsError() {
   const res = await POST(
     new Request("http://127.0.0.1:3000/api/metrics", {
       method: "POST",
-      body: JSON.stringify({ session: "server", events: [{ page: PAGE, event: "js-error", meta: MESSAGE }] }),
+      body: JSON.stringify({ session: "server", u: "aaaaaaaaaaaa", events: [{ page: PAGE, event: "js-error", meta: MESSAGE }] }),
     }),
   );
   expect(res.status).toBe(204);

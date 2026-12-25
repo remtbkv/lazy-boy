@@ -51,13 +51,13 @@ describe("/api/metrics boundaries (lane 70631)", () => {
 
   it("70631-5 (MT1): a full client batch of exactly 50 events is recorded", async () => {
     const events = Array.from({ length: 50 }, (_, i) => ({ page: "/home", event: "fcp", value: i }));
-    const res = await post(JSON.stringify({ session: "s1", events }));
+    const res = await post(JSON.stringify({ session: "s1", u: "aaaaaaaaaaaa", events }));
     await flush();
     expect({ status: res.status, rows: (state.recorded[0] ?? []).length }).toEqual({ status: 204, rows: 50 });
   });
 
   it("70631-5 (MT2): a body of exactly 16 KiB is recorded", async () => {
-    const head = JSON.stringify({ session: "s1", events: [{ page: "/home", event: "fcp", value: 1, meta: "" }] });
+    const head = JSON.stringify({ session: "s1", u: "aaaaaaaaaaaa", events: [{ page: "/home", event: "fcp", value: 1, meta: "" }] });
     // Pad the meta so the whole body is exactly 16,384 bytes (ASCII: bytes = code units).
     const raw = head.replace('"meta":""', `"meta":"${"m".repeat(16 * 1024 - head.length)}"`);
     expect(new TextEncoder().encode(raw).length).toBe(16 * 1024);
@@ -70,6 +70,7 @@ describe("/api/metrics boundaries (lane 70631)", () => {
     const res = await post(
       JSON.stringify({
         session: "s1",
+        u: "aaaaaaaaaaaa",
         events: [null, "x", 7, { page: "/home" }, { event: "lcp" }, { page: "/home", event: "fcp", value: 1 }],
       }),
     );
@@ -82,7 +83,7 @@ describe("/api/metrics boundaries (lane 70631)", () => {
 
   it("70631-7 (MT5, MT6): the event name is cut to 64 characters and the meta to 200", async () => {
     const res = await post(
-      JSON.stringify({ session: "s1", events: [{ page: "/home", event: "e".repeat(500), meta: "m".repeat(5000) }] }),
+      JSON.stringify({ session: "s1", u: "aaaaaaaaaaaa", events: [{ page: "/home", event: "e".repeat(500), meta: "m".repeat(5000) }] }),
     );
     await flush();
     const [row] = state.recorded[0] as { event: string; meta: string }[];
@@ -96,7 +97,7 @@ describe("/api/metrics boundaries (lane 70631)", () => {
     ["ASCII", "m"],
     ["multi-byte", "€"],
   ])("70661-2 (%s): a body of exactly 16,385 bytes is refused with 413 and nothing recorded", async (_label, pad) => {
-    const head = JSON.stringify({ session: "s1", events: [{ page: "/home", event: "fcp", value: 1, meta: "" }] });
+    const head = JSON.stringify({ session: "s1", u: "aaaaaaaaaaaa", events: [{ page: "/home", event: "fcp", value: 1, meta: "" }] });
     const room = 16 * 1024 + 1 - new TextEncoder().encode(head).length;
     const per = new TextEncoder().encode(pad).length;
     const raw = head.replace('"meta":""', `"meta":"${pad.repeat(Math.floor(room / per)) + "m".repeat(room % per)}"`);

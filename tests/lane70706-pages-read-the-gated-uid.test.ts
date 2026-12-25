@@ -16,6 +16,7 @@ import { mintUid } from "@/lib/identity";
 
 const gate = vi.hoisted(() => ({ uid: "" }));
 
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
   unstable_rethrow: () => {},

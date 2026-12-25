@@ -1,11 +1,12 @@
 // Renders docs/multi-user/AUTHZ.md from the registry and from the code: the entry-point census
-// comes from globbing src/app, each gate's line from its anchor, each entry's store and Spotify
+// comes from globbing src, each gate's line from its anchor, each entry's store and Spotify
 // calls from its source, the red-team list from authz-redteam.test.ts. authz-map.test.ts fails
 // when the committed doc differs; `AUTHZ_WRITE=1 npx vitest run tests/isolation/authz-map.test.ts`
 // rewrites it.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { PRINCIPAL_LABEL, PRINCIPALS, type Principal } from "./authz-harness";
+import { exportsOf, isActionModule } from "./server-actions";
 import { ENTRIES, FINDINGS, type Cell, type Entry, type Phase } from "./authz-registry";
 
 export const ROOT = path.resolve(__dirname, "../..");
@@ -33,12 +34,12 @@ export function authActions(): Record<"GET" | "POST", string[]> {
 }
 
 /** Every entry point the code has: [id, file]. Route handlers per exported method, pages and
- *  layouts per file, server actions per exported async function of a "use server" module. The
+ *  layouts per file, server actions per export of a "use server" module. The
  *  Auth.js catch-all is one entry point per action it dispatches (`GET /api/auth/signin`), and one
  *  entry for the file for a method Auth.js has no action list for (`PUT /api/auth/[...nextauth]`). */
 export function censusFromCode(): { id: string; file: string }[] {
   const out: { id: string; file: string }[] = [];
-  for (const abs of walk(path.join(ROOT, "src/app"))) {
+  for (const abs of walk(path.join(ROOT, "src"))) {
     const rel = path.relative(ROOT, abs);
     const base = path.basename(rel);
     const src = readFileSync(abs, "utf8");
@@ -48,7 +49,9 @@ export function censusFromCode(): { id: string; file: string }[] {
       .split("/")
       .filter((s) => s && !/^\(.*\)$/.test(s))
       .join("/");
-    if (base === "route.ts") {
+    if (!rel.startsWith("src/app/")) {
+      if (isActionModule(rel, src)) for (const [name] of exportsOf(rel, src)) out.push({ id: `action ${name}`, file: rel });
+    } else if (base === "route.ts") {
       for (const m of src.matchAll(/^export (?:async )?function (GET|POST|PUT|PATCH|DELETE)\b/gm)) {
         if (rel.includes("[...nextauth]")) {
           // A method Auth.js has no action list for is one entry for the file, so it needs its own row.
@@ -62,8 +65,8 @@ export function censusFromCode(): { id: string; file: string }[] {
     } else if (base === "layout.tsx") {
       const group = path.dirname(rel).match(/\(([^)]+)\)$/)?.[1];
       out.push({ id: `layout (${group ?? "root"})`, file: rel });
-    } else if (/\.(ts|tsx)$/.test(base) && /^\s*["']use server["']/.test(src)) {
-      for (const m of src.matchAll(/^export async function (\w+)/gm)) out.push({ id: `action ${m[1]}`, file: rel });
+    } else if (/\.(ts|tsx)$/.test(base) && isActionModule(rel, src)) {
+      for (const [name] of exportsOf(rel, src)) out.push({ id: `action ${name}`, file: rel });
     }
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));

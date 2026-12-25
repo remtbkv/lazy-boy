@@ -42,7 +42,7 @@ describe("/api/metrics 16 KiB cap is in bytes (lane 70631)", () => {
   it("70631-1: a body over 16 KiB in UTF-8 but under 16,384 code units is a 413 and records nothing", async () => {
     // 40 events, each meta 190 euro signs (3 bytes each in UTF-8): about 9,700 code units, 24,900 bytes.
     const events = Array.from({ length: 40 }, () => ({ page: "/home", event: "fcp", value: 1, meta: "€".repeat(190) }));
-    const raw = JSON.stringify({ session: "s1", events });
+    const raw = JSON.stringify({ session: "s1", u: "aaaaaaaaaaaa", events });
     expect(raw.length).toBeLessThan(16 * 1024);
     expect(new TextEncoder().encode(raw).length).toBeGreaterThan(16 * 1024);
     const res = await post(raw);
@@ -52,7 +52,7 @@ describe("/api/metrics 16 KiB cap is in bytes (lane 70631)", () => {
 
   it("control: the same events in ASCII, under 16 KiB in bytes, are recorded", async () => {
     const events = Array.from({ length: 40 }, () => ({ page: "/home", event: "fcp", value: 1, meta: "m".repeat(190) }));
-    const raw = JSON.stringify({ session: "s1", events });
+    const raw = JSON.stringify({ session: "s1", u: "aaaaaaaaaaaa", events });
     expect(new TextEncoder().encode(raw).length).toBeLessThan(16 * 1024);
     expect((await post(raw)).status).toBe(204);
     await flush();

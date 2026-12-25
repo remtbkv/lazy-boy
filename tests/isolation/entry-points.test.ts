@@ -1,5 +1,5 @@
-// T3's census (PLAN.md §6.4): every page, layout, route handler and "use server" module under
-// src/app, found by globbing, must be in this registry: gated by requireUser (checked here by
+// T3's census (PLAN.md §6.4): every page, layout, route handler under src/app
+// and every "use server" module under src, found by globbing, must be in this registry: gated by requireUser (checked here by
 // its source calling one of the require*User functions) or exempt by name; PENDING (not gated
 // yet, with the reason) is empty since Phase 1's turn. A new entry point with no entry fails
 // the suite. The behavioural half of T3 (every principal against every entry point) is the
@@ -7,8 +7,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-
-const ROOT = path.resolve(__dirname, "../..");
+import { actionModules, ROOT } from "./server-actions";
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
@@ -17,15 +16,13 @@ function walk(dir: string): string[] {
   });
 }
 
-const ENTRY = walk(path.join(ROOT, "src/app"))
-  .map((p) => path.relative(ROOT, p))
-  .filter((rel) => {
-    const base = path.basename(rel);
+const ENTRY = [
+  ...walk(path.join(ROOT, "src/app"))
+    .map((p) => path.relative(ROOT, p))
     // The .dev names are routes under `next dev` alone (next.config.ts pageExtensions).
-    if (["page.tsx", "layout.tsx", "route.ts", "page.dev.tsx", "route.dev.ts"].includes(base)) return true;
-    return /\.(ts|tsx)$/.test(base) && /^\s*["']use server["']/.test(readFileSync(path.join(ROOT, rel), "utf8"));
-  })
-  .sort();
+    .filter((rel) => ["page.tsx", "layout.tsx", "route.ts", "page.dev.tsx", "route.dev.ts"].includes(path.basename(rel))),
+  ...actionModules(),
+].sort();
 
 type Status = { gated: true } | { exempt: string } | { pending: string };
 
@@ -91,7 +88,7 @@ const REGISTRY: Record<string, Status> = {
 const GATE_CALL = /\brequire(Page|Route|Action|Tab|RouteTab)?User\(/;
 
 describe("T3 census: every entry point is accounted for", () => {
-  it("each entry point found in src/app has a registry entry, and each entry still exists", () => {
+  it("each entry point found has a registry entry, and each entry still exists", () => {
     expect(ENTRY.filter((f) => !(f in REGISTRY))).toEqual([]);
     expect(Object.keys(REGISTRY).filter((f) => !ENTRY.includes(f))).toEqual([]);
   });

@@ -8,6 +8,7 @@ import { FORBIDDEN_PLAYLIST } from "@/lib/spotify/messages";
 import { copy } from "./copy-text";
 
 const S = vi.hoisted(() => ({ status: 429 }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/require-user", () => ({ requirePageUser: async () => ({ uid: "aaaaaaaaaaaa" }) }));
 vi.mock("@/lib/db", () => ({
   forUser: (uid: string) => ({

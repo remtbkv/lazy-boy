@@ -57,7 +57,7 @@ async function postAll(bodies: string[]) {
 async function startClient() {
   vi.resetModules(); // the collector's started flag and buffer are module state
   const client = await import("@/lib/metrics-client");
-  client.startMetrics();
+  client.startMetrics("aaaaaaaaaaaa");
   return client;
 }
 

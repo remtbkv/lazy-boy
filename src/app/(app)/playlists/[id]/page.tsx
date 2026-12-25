@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { notFound } from "next/navigation";
 import { requirePageUser } from "@/lib/require-user";
+import { tabIsTheirs } from "@/lib/tab-user";
 import { getSpotify } from "@/lib/session";
 import { forUser, type UserStore } from "@/lib/db";
 import { duplicatePositions } from "@/lib/spotify/domain";
@@ -14,6 +15,7 @@ import { PlaylistThumb } from "@/components/playlist-thumb";
 import { PlaylistTracksSync } from "@/components/playlist-tracks-sync";
 import { TrackList } from "@/components/track-list";
 import { TracksSkeleton } from "@/components/tracks-skeleton";
+import { OtherUsersTab } from "@/components/user-context";
 import { spotifyPlaylistUrl } from "@/lib/spotify-brand";
 import { playlist } from "@/lib/copy/playlist";
 import { shell } from "@/lib/copy/shell";
@@ -31,7 +33,11 @@ export default async function PlaylistDetailPage({
   // never calls getSpotify(), so without this there is no session check on it at all.
   // requirePageUser: no session or uid → /login; a dead Spotify grant → /reconnect (multi-user
   // PLAN.md §5.4, decision 20); identity check down → a retryable error, never a read.
-  const store = forUser((await requirePageUser()).uid);
+  const { uid } = await requirePageUser();
+  // Another account's tab: before any read, since a playlist not stored here is read with this user's
+  // Spotify access and written to their store (below and loadColdTracks).
+  if (!(await tabIsTheirs(uid))) return <OtherUsersTab />;
+  const store = forUser(uid);
 
   // Render entirely from the local store — no Spotify call on the critical path, except one header
   // read for a playlist with no stored row (below, Rem's call 20). A live

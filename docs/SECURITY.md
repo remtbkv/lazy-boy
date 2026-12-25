@@ -58,14 +58,22 @@ cross-user exposure are at the end.
   `requireTabUser(pageUid)`, a route reads it from the `x-lb-page-user` header with
   `requireRouteTabUser(req)`, and the Log out and Disconnect forms post it. On a mismatch, or
   when a call names nobody, nothing happens for B and the tab reloads as B with one line
-  (`lib/tab-action.ts`, `leaveForAnotherUser`). `/api/metrics` drops the batch instead.
+  (`lib/tab-action.ts`, `leaveForAnotherUser`). `/api/metrics` drops the batch instead, also when it
+  names nobody; the error page's report names its tab's user like every other (`tabUser`).
+  A playlist's page is a read that can go to Spotify and be stored, so it asks too: Next's own
+  fetches of a page name the tab's user (`nameRouterFetches`), and a playlist asked for by another
+  account's tab reads nothing and reloads the tab (`tabIsTheirs`). A page opened by its address
+  names nobody and is read for whoever is signed in.
   From a page that is A's own (a playlist, a friend's page, `/admin/*`, `/usage`) the tab goes to
   Home instead of reloading in place, which would read A's playlist with B's Spotify access.
   The page's uid is the one the tab was opened with, for as long as it is open: a
   `router.refresh()`, or an action whose request renewed the session cookie, renders the layout
   again for whoever is signed in by then, so `UserProvider` keeps the first uid and reloads when
-  another arrives. The walk in a real browser is `tests/rehearsal/tab-user.mjs`.
-  `tests/isolation/tab-user.test.ts` fails on a new action or changing route that does neither.
+  another arrives. That holds for the whole document, also when the shell goes (a legal page) and
+  comes back as B's: Next still has A's pages for Back (`openTabFor`). The walks in a real browser
+  are `tests/rehearsal/tab-user.mjs` and `review-72787.mjs` (Back).
+  `tests/isolation/tab-user.test.ts` fails on a new action (in any file under `src`, or one
+  function of it) or changing route that does neither.
   Two exceptions as of Dec 24, 2026: the `friends/` actions, whose same check is on branch
   `ui/72740-friends`, and Home's reads (`history-actions.ts`), which change nothing.
 - **The session names its user, checked on every request** (multi-user Phase 1): the cookie

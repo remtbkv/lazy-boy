@@ -19,6 +19,7 @@ import { shell } from "@/lib/copy/shell";
 import { describe, expect, it, vi } from "vitest";
 import { copy, ESCAPED, unescape } from "./copy-text";
 
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 vi.mock("@/lib/auth", () => ({}));
 vi.mock("@/app/(app)/actions", () => ({

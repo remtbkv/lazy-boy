@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UserProvider, useUid } from "@/components/user-context";
 import { tabAction } from "@/lib/tab-action";
-import { clearIfSignedOut, leaveForAnotherUser, OTHER_USER_HEADER, OTHER_USER_LINE, takeSwitched } from "@/lib/user-storage";
+import { clearIfSignedOut, leaveForAnotherUser, nameRouterFetches, OTHER_USER_HEADER, OTHER_USER_LINE, takeSwitched } from "@/lib/user-storage";
 
 const A = "userAuserAus";
 const reload = vi.fn();
@@ -74,6 +74,33 @@ describe("the layout rendered again in place for B (router.refresh, or an action
     expect(reload).toHaveBeenCalledTimes(1);
     expect(takeSwitched()).toBe(true);
     await act(async () => root.unmount());
+    // The shell gone (the legal pages have none) and rendered afresh for B, in the same document: Next still
+    // holds A's pages for Back, and one of them would act as B under B's name.
+    reload.mockClear();
+    const again = createRoot({ nodeType: 1, tagName: "DIV", namespaceURI: "http://www.w3.org/1999/xhtml", ownerDocument: doc, textContent: "", addEventListener: () => {}, removeEventListener: () => {} } as unknown as Element);
+    await act(async () => again.render(createElement(UserProvider, { uid: "userBuserBus" } as Parameters<typeof UserProvider>[0], createElement(Probe))));
+    expect(named).toBe(A);
+    expect(reload).toHaveBeenCalledTimes(1);
+    await act(async () => again.unmount());
+  });
+});
+
+describe("what Next's router fetches names the tab's user", () => {
+  it("a page and an action carry it beside Next's own headers; any other fetch goes out untouched", async () => {
+    const sent: [unknown, RequestInit | undefined][] = [];
+    const w = { fetch: (async (i: unknown, init?: RequestInit) => (sent.push([i, init]), new Response())) as typeof fetch };
+    nameRouterFetches(w, A);
+    const other = { headers: { accept: "text/html" } };
+    await w.fetch("/playlists/x", { headers: { rsc: "1", "next-url": "/home" }, credentials: "same-origin" });
+    await w.fetch("/home", { method: "POST", headers: { "next-action": "id" } });
+    await w.fetch("/api/build", other);
+    await w.fetch("/api/build");
+    const h = (i: number) => Object.fromEntries(sent[i][1]!.headers as Headers);
+    expect(h(0)).toEqual({ rsc: "1", "next-url": "/home", "x-lb-page-user": A });
+    expect(sent[0][1]!.credentials).toBe("same-origin");
+    expect(h(1)).toEqual({ "next-action": "id", "x-lb-page-user": A });
+    expect(sent[2][1]).toBe(other);
+    expect(sent[3][1]).toBeUndefined();
   });
 });
 

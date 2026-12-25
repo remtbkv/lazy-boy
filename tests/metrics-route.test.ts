@@ -54,7 +54,7 @@ describe("/api/metrics", () => {
 
   it("answers 204 at once and records after the response", async () => {
     const res = await within(
-      POST(beacon({ session: "s1", events: [{ page: "/home", event: "fcp", value: 812 }] })),
+      POST(beacon({ session: "s1", u: "aaaaaaaaaaaa", events: [{ page: "/home", event: "fcp", value: 812 }] })),
     );
     expect(res).not.toBe("timeout");
     expect((res as Response).status).toBe(204);
@@ -69,7 +69,7 @@ describe("/api/metrics", () => {
 
   it("an insert that throws after the response is swallowed", async () => {
     state.record = () => Promise.reject(new Error("store down"));
-    const res = await POST(beacon({ session: "s", events: [{ page: "/", event: "pageview" }] }));
+    const res = await POST(beacon({ session: "s", u: "aaaaaaaaaaaa", events: [{ page: "/", event: "pageview" }] }));
     expect(res.status).toBe(204);
     await expect(Promise.resolve(state.afterQueue[0]())).resolves.toBeUndefined();
   });
@@ -79,7 +79,7 @@ describe("/api/metrics", () => {
     expect((await POST(beacon({ events: [] }))).status).toBe(401);
     state.signedIn = true;
     const many = Array.from({ length: 51 }, () => ({ page: "/", event: "x" }));
-    expect((await POST(beacon({ session: "s", events: many }))).status).toBe(413);
+    expect((await POST(beacon({ session: "s", u: "aaaaaaaaaaaa", events: many }))).status).toBe(413);
     const bad = await POST(
       new Request("http://127.0.0.1:3000/api/metrics", { method: "POST", body: "{not json" }),
     );
@@ -93,6 +93,7 @@ describe("/api/metrics", () => {
     const res = await POST(
       beacon({
         session: "s1",
+        u: "aaaaaaaaaaaa",
         uid: "zzzzzzzzzzzz",
         events: [
           { page: "/home", event: "fcp", value: 1, uid: "zzzzzzzzzzzz" },
@@ -107,7 +108,7 @@ describe("/api/metrics", () => {
   });
 
   it("a batch of nothing but server-only events records nothing", async () => {
-    await POST(beacon({ session: "s1", events: [{ page: "server", event: "isolation" }] }));
+    await POST(beacon({ session: "s1", u: "aaaaaaaaaaaa", events: [{ page: "server", event: "isolation" }] }));
     expect(state.afterQueue).toHaveLength(0);
   });
 });

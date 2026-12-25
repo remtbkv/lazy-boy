@@ -4,7 +4,7 @@ import { SERVER_ONLY_EVENTS } from "@/lib/isolation";
 import { requireRouteUser } from "@/lib/require-user";
 
 // Where the browser files what it measured (src/lib/metrics-client.ts sends it, db.ts's
-// "Client performance metrics" stores it). Body: { session, events: [{page, event, value?,
+// "Client performance metrics" stores it). Body: { session, u, events: [{page, event, value?,
 // meta?}] }, delivered by navigator.sendBeacon — which carries the session cookie, so the
 // gate works the same as on any other route here. The rows are filed under the session's uid,
 // never one from the body, and an event name the server reserves for itself (`isolation`,
@@ -34,8 +34,9 @@ export async function POST(req: Request) {
       events?: unknown;
       u?: unknown;
     };
-    // A page opened as someone else, closed after this browser signed in as this user: not their visit.
-    if (typeof body.u === "string" && body.u !== user.uid) return new Response(null, { status: 204 });
+    // `u` is whom the page was opened for. Someone else, before this browser signed in as this user, or
+    // nobody: not known to be their visit.
+    if (body.u !== user.uid) return new Response(null, { status: 204 });
     const session = typeof body.session === "string" ? body.session.slice(0, 64) : "";
     const events = Array.isArray(body.events) ? body.events : [];
     if (events.length > MAX_EVENTS) return new Response(null, { status: 413 });

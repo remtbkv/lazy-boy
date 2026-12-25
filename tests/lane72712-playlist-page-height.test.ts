@@ -8,6 +8,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 const S = vi.hoisted(() => ({ cold: false }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/require-user", () => ({ requirePageUser: async () => ({ uid: "aaaaaaaaaaaa" }) }));
 vi.mock("@/lib/db", () => ({
   forUser: (uid: string) => ({

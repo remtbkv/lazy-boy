@@ -157,7 +157,7 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 ### POST /api/metrics
 
 - File: `src/app/api/metrics/route.ts`. Gate today: `src/app/api/metrics/route.ts:25`.
-- Does, when allowed: appends client timing rows to client_metrics under the session's uid (shown on /usage); drops server-only event names.
+- Does, when allowed: appends client timing rows to client_metrics under the session's uid (shown on /usage), or nothing when the body does not name it as the page's user; drops server-only event names.
 - Calls (from the source): store `recordClientMetrics (w)`; via `requireRouteUser`.
 - `anon`: D — requireRouteUser: no session → 401 with the signed-out marker before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
@@ -791,9 +791,9 @@ Phases: P1 Phase 1's turn (lane 12: requireUser and the uid's identity check, fo
 
 ### page /playlists/[id]
 
-- File: `src/app/(app)/playlists/[id]/page.tsx`. Gate today: `src/app/(app)/playlists/[id]/page.tsx:34`.
-- Does, when allowed: renders one playlist's cached tracks; a cold playlist is fetched with Rem's grant and cached.
-- Calls (from the source): store `forUser`; Spotify `playlist`, `playlistTracks`; via `requirePageUser`, `getSpotify`, `duplicatePositions`, `formatListenTime`, `spotifyCooldownMs`, `allowUserCall`, `spotifyPlaylistUrl`, `playlist`, `shell`.
+- File: `src/app/(app)/playlists/[id]/page.tsx`. Gate today: `src/app/(app)/playlists/[id]/page.tsx:36`.
+- Does, when allowed: renders one playlist's cached tracks; a cold playlist is fetched with Rem's grant and cached; for a tab opened as someone else, reads nothing and reloads it (tabIsTheirs).
+- Calls (from the source): store `forUser`; Spotify `playlist`, `playlistTracks`; via `requirePageUser`, `tabIsTheirs`, `getSpotify`, `duplicatePositions`, `formatListenTime`, `spotifyCooldownMs`, `allowUserCall`, `spotifyPlaylistUrl`, `playlist`, `shell`.
 - `anon`: D — requirePageUser: no session → redirect('/login') before any read
 - `rem`: A — the owner's session: the identity check allows OWNER_UID, Phase 1's one user (src/lib/identity.ts)
 - `friendA`, `friendB`: I — requireUser: Phase 1's identity check knows one uid, OWNER_UID, so this cookie's uid is refused (the jwt callback signs it out) before any read

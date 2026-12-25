@@ -45,7 +45,7 @@ describe("/api/metrics accepts a non-ASCII body of exactly 16 KiB (lane 70754)",
     ["3-byte", "€"],
     ["4-byte", "\u{1F600}"],
   ])("70754-1 (%s): a body of exactly 16,384 UTF-8 bytes is answered 204 and recorded", async (_label, pad) => {
-    const head = JSON.stringify({ session: "s1", events: [{ page: "/home", event: "fcp", value: 1, meta: "" }] });
+    const head = JSON.stringify({ session: "s1", u: "aaaaaaaaaaaa", events: [{ page: "/home", event: "fcp", value: 1, meta: "" }] });
     const room = 16 * 1024 - bytes(head);
     const per = bytes(pad);
     const raw = head.replace('"meta":""', `"meta":"${pad.repeat(Math.floor(room / per)) + "m".repeat(room % per)}"`);

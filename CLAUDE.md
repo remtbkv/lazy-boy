@@ -59,7 +59,7 @@ src/app/dev/wording/     /dev/wording, where Rem changes the app's text where it
                          whose socket is this computer's (save/peer.ts, started by next.config.ts)
 src/app/api/auth/        Auth.js route handler (NextAuth catch-all)
 src/app/api/tasks/       background-task progress polling endpoint
-src/app/api/metrics/     the browser's timings (lib/metrics-client.ts beacon) → client_metrics under the session's uid; 204 whether or not the insert lands, 413 over 16 KiB or 50 events, 401/503 from the gate
+src/app/api/metrics/     the browser's timings (lib/metrics-client.ts beacon) → client_metrics under the session's uid, dropped unless the body names it as the page's user; 204 whether or not the insert lands, 413 over 16 KiB or 50 events, 401/503 from the gate
 src/app/api/playlists/sync  one full library scan → DB, as a background task (the cron tick
                          keeps the store fresh; the client fires this when the store is empty or
                          was last synced over 2 h ago, components/playlists-sync.tsx, and the

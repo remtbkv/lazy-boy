@@ -31,6 +31,7 @@ const state = vi.hoisted(() => ({
   calls: [] as string[],
 }));
 
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
   unstable_rethrow: () => {},
