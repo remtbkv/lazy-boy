@@ -6,7 +6,7 @@
 // sent to Spotify with B's grant but reads, and none of those is of A's playlist, B stays signed in, and
 // A's tab reloads as B with one line and no error toast: in place, or on Home from a page that is A's own. A's now-playing poll and sync are held back in the clicked cases, since either would
 // reload the tab first, and so are Home's own reads (their reply can render the layout again as B, which
-// reloads it too); the last three cases let one through or redraw the page in place.
+// reloads it too); the last four cases let one through or redraw the page in place.
 //
 //   npm run build && node tests/rehearsal/tab-user.mjs [--port 3160] [--only <ids>] [--repeat <n>] [--dir <dir>] [--project <built tree>]
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -76,7 +76,7 @@ if (!READS.size) throw new Error("no history-actions in the build's manifest");
 /** The person comes back to the tab. */
 const back = (p) => p.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 
-/** open: A's page. act: what the person does in it, once the browser is B's. */
+/** who: A, when not FRIENDA. open: A's page. to: where the tab lands, when not where it was. act: what the person does in it, once the browser is B's. */
 const CASES = [
   { id: "log-out", open: (p) => p.goto("/home"), act: async (p) => {
     await p.getByRole("button", { name: copy("SH3") }).click();
@@ -103,6 +103,8 @@ const CASES = [
   } },
   { id: "sync-on-return", open: (p) => p.goto("/home"), let: "/api/sync", act: back },
   { id: "now-playing-poll", open: (p) => p.goto("/home"), let: "/api/now-playing", act: back },
+  // Rem's page, which answers anyone else the bare 404: the line is on Home.
+  { id: "admin-page", who: "ADMIN", open: (p) => p.goto("/admin/requests"), to: "/home", let: "/api/now-playing", act: back },
   // The layout rendered again as B in A's open page, as the end of a library scan does. The tab reloads when
   // that render lands. In some runs React holds it until the next press, so the person then goes for Log out:
   // either the press reloads the tab before the menu opens, or Log out is refused.
@@ -153,7 +155,7 @@ try {
     const why = [];
     let page;
     try {
-      page = await signIn(profile, "FRIENDA");
+      page = await signIn(profile, c.who ?? "FRIENDA");
       const toasts = [];
       await page.exposeFunction("__toast", (t) => void toasts.push(t));
       await page.addInitScript(() => {
@@ -192,7 +194,7 @@ try {
       if (wrote.length) why.push(`sent to Spotify: ${JSON.stringify(wrote.slice(0, 3))}`);
       const readA = readCalls(dir, "P").slice(from).filter((x) => x.owner === "FRIENDB" && x.path.startsWith("/playlists/FRIENDAx"));
       if (readA.length) why.push(`A's playlist read with B's access: ${JSON.stringify(readA.slice(0, 3))}`);
-      const to = c.open === openPlaylist ? "/home" : opened;
+      const to = c.to ?? (c.open === openPlaylist ? "/home" : opened);
       if (new URL(page.url()).pathname !== to) why.push(`landed on ${page.url()}, not ${to}`);
       if (JSON.stringify(appRow("FRIENDB")) !== JSON.stringify(before)) why.push(`B's account row moved: ${JSON.stringify(before)} -> ${JSON.stringify(appRow("FRIENDB"))}`);
       const text = await page.content();
