@@ -5,6 +5,7 @@
 // cases green. Here the second save comes 200 ms into a first save that is still waiting on Spotify:
 // at main it is refused as busy, and on R43-b it runs a second save.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -63,7 +64,7 @@ describe("70252: the compare-save lock is held for the whole run", () => {
     const second = await saveCompareDiffAction("l70252 A minus B", ["spotify:track:k1"]);
     s.open();
     expect(await first).toEqual({ ok: true, count: 1 });
-    expect(second).toEqual({ ok: false, error: "A save of this comparison is already running." });
+    expect(second).toEqual({ ok: false, error: copy("CP14") });
     expect(s.created).toBe(1);
   });
 

@@ -10,6 +10,7 @@ import { cleanPhase1 } from "@/lib/clean/run";
 import type { Track } from "@/lib/spotify/types";
 import { ownerStore, ownerUid } from "./owner-store";
 import { resetStore } from "./adversarial/helpers";
+import { copy } from "./copy-text";
 
 const rawTrack = (id: string) => ({ id, name: `song ${id}`, uri: `spotify:track:${id}`, type: "track", artists: [{ name: "a" }], album: { name: "al", images: [] }, duration_ms: 200_000 });
 const rawLocal = (n: string) => ({ id: null, name: `local ${n}`, uri: `spotify:local:x:y:${n}:100`, is_local: true, type: "track", artists: [{ name: "me" }], duration_ms: 100_000 });
@@ -21,8 +22,8 @@ describe("the toast's tail (lib/toast-notes.ts leftOutNote)", () => {
   it("is empty for none, singular for one, plural past one", () => {
     expect(leftOutNote(undefined)).toBe("");
     expect(leftOutNote(0)).toBe("");
-    expect(leftOutNote(1)).toBe(", 1 local file or episode left out");
-    expect(leftOutNote(3)).toBe(", 3 local files or episodes left out");
+    expect(leftOutNote(1)).toBe(copy("HM29"));
+    expect(leftOutNote(3)).toBe(copy("HM30", { n: 3 }));
   });
 });
 

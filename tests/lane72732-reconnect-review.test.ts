@@ -5,8 +5,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reconnectLine } from "@/lib/reconnect-line";
+import { copy, ESCAPED, unescape } from "./copy-text";
 
-const KEPT = "History up until then is still retained.";
+/** The row with its time. */
+const stopped = (day: string, time: string) => copy("AC8", { day, time });
 // 23:30 UTC on Jul 4 is 7:30 PM in New York (EDT, UTC-4) and 4:30 PM in Los Angeles (PDT, UTC-7).
 const JUL = Date.UTC(2026, 6, 4, 23, 30);
 // 00:12 UTC on Dec 24 is 7:12 PM on Dec 23 in New York (EST, UTC-5).
@@ -14,12 +16,12 @@ const DEC = Date.UTC(2026, 11, 24, 0, 12);
 
 describe("reconnectLine in an IANA zone", () => {
   it("follows the zone's daylight time", () => {
-    expect(reconnectLine(JUL, "America/New_York")).toBe(`Lazy Boy stopped recording your listening on Jul 4 at 7:30 PM. ${KEPT}`);
-    expect(reconnectLine(JUL, "America/Los_Angeles")).toBe(`Lazy Boy stopped recording your listening on Jul 4 at 4:30 PM. ${KEPT}`);
-    expect(reconnectLine(DEC, "America/New_York")).toBe(`Lazy Boy stopped recording your listening on Dec 23 at 7:12 PM. ${KEPT}`);
+    expect(reconnectLine(JUL, "America/New_York")).toBe(stopped("Jul 4", "7:30 PM"));
+    expect(reconnectLine(JUL, "America/Los_Angeles")).toBe(stopped("Jul 4", "4:30 PM"));
+    expect(reconnectLine(DEC, "America/New_York")).toBe(stopped("Dec 23", "7:12 PM"));
   });
   it("still takes an offset in minutes", () => {
-    expect(reconnectLine(DEC, -300)).toBe(`Lazy Boy stopped recording your listening on Dec 23 at 7:12 PM. ${KEPT}`);
+    expect(reconnectLine(DEC, -300)).toBe(stopped("Dec 23", "7:12 PM"));
   });
 });
 
@@ -65,7 +67,7 @@ const render = async () => {
   const { default: Reconnect } = await import("@/app/(auth)/reconnect/page");
   return renderToStaticMarkup(await Reconnect());
 };
-const page = async () => (await render()).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+const page = async () => (await render()).replace(/<[^>]+>/g, " ").replace(ESCAPED, unescape).replace(/\s+/g, " ");
 
 beforeEach(() => {
   Object.assign(s, { session: null, row: null, cookie: undefined, zone: null, storeOffset: null, reads: [] });
@@ -84,9 +86,9 @@ describe("/reconnect, review of fix/72724-pages", () => {
     s.cookie = "-300";
     // A step that harvested and then hit a quota, a rate limit, a timeout or backoff: lastOkAt is older.
     s.row = { lastOkAt: DEC - 3 * 3_600_000, lastHarvestAt: DEC };
-    expect(await page()).toContain(`on Dec 23 at 7:12 PM. ${KEPT}`);
+    expect(await page()).toContain(stopped("Dec 23", "7:12 PM"));
     s.row = { lastOkAt: DEC, lastHarvestAt: DEC - 3 * 3_600_000 };
-    expect(await page()).toContain(`on Dec 23 at 7:12 PM. ${KEPT}`);
+    expect(await page()).toContain(stopped("Dec 23", "7:12 PM"));
   });
 
   it("the store's IANA zone comes first, DST-correct, over the cookie's offset", async () => {
@@ -94,23 +96,23 @@ describe("/reconnect, review of fix/72724-pages", () => {
     s.row = { lastOkAt: JUL, lastHarvestAt: null };
     s.zone = "America/Los_Angeles";
     s.cookie = "-480"; // a winter offset left in the cookie would read 3:30 PM
-    expect(await page()).toContain("on Jul 4 at 4:30 PM.");
+    expect(await page()).toContain(stopped("Jul 4", "4:30 PM"));
   });
 
   it("no zone: the cookie's offset", async () => {
     s.session = deadGrant;
     s.row = { lastOkAt: DEC, lastHarvestAt: null };
     s.cookie = "540";
-    expect(await page()).toContain("on Dec 24 at 9:12 AM.");
+    expect(await page()).toContain(stopped("Dec 24", "9:12 AM"));
   });
 
   it("an empty cookie is not UTC: with nothing else known, New York", async () => {
     s.session = deadGrant;
     s.row = { lastOkAt: JUL, lastHarvestAt: null };
     s.cookie = "";
-    expect(await page()).toContain("on Jul 4 at 7:30 PM.");
+    expect(await page()).toContain(stopped("Jul 4", "7:30 PM"));
     s.cookie = undefined;
-    expect(await page()).toContain("on Jul 4 at 7:30 PM.");
+    expect(await page()).toContain(stopped("Jul 4", "7:30 PM"));
   });
 });
 

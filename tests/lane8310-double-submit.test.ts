@@ -14,6 +14,7 @@
 // stubbed fetch; the store is the throwaway SQLite file from tests/setup.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearUserBuckets } from "@/lib/user-bucket";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -38,9 +39,9 @@ vi.mock("@/lib/auth", async () => {
   };
 });
 
-const MERGE_BUSY = "A merge of these playlists is already running.";
-const QUEUE_BUSY = "Save queue is already running.";
-const DIFF_BUSY = "A save of this comparison is already running.";
+const MERGE_BUSY = copy("ER32");
+const QUEUE_BUSY = copy("ER36");
+const DIFF_BUSY = copy("CP14");
 
 const uri = (id: string) => `spotify:track:${id}`;
 const rawTrack = (u: string) => ({

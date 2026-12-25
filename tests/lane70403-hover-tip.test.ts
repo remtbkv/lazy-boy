@@ -9,6 +9,7 @@
 // marker holding the tooltip) and `document.body`; fake timers.
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const h = vi.hoisted(() => ({
   slots: [] as unknown[],
@@ -89,7 +90,7 @@ describe("70403: HoverTip opens, closes and is dismissed on click", () => {
   it("hover opens the tip centered above the wrapper (placement top)", () => {
     vi.useFakeTimers();
     reset();
-    const p: Props = { label: "Pause", children: "btn", placement: "top" };
+    const p: Props = { label: copy("PD15"), children: "btn", placement: "top" };
     const el = render(p);
     expect(tipOf(el)).toBeNull();
     fire(el, "onMouseEnter");
@@ -97,7 +98,7 @@ describe("70403: HoverTip opens, closes and is dismissed on click", () => {
     const tip = tipOf(render(p));
     expect(tip, "the tip is open after the 0 ms delay").not.toBeNull();
     expect(tip!.props.role).toBe("tooltip");
-    expect(tip!.props.children).toBe("Pause");
+    expect(tip!.props.children).toBe(copy("PD15"));
     expect(tip!.props.style).toEqual({ left: 120, top: 192 }); // center x, 8 px above the top
     expect(String(tip!.props.className)).toContain("-translate-y-full");
   });
@@ -127,7 +128,7 @@ describe("70403: HoverTip opens, closes and is dismissed on click", () => {
   it("leaving closes an open tip", () => {
     vi.useFakeTimers();
     reset();
-    const p: Props = { label: "Pause", children: "btn" };
+    const p: Props = { label: copy("PD15"), children: "btn" };
     fire(render(p), "onMouseEnter");
     vi.advanceTimersByTime(0);
     const el = render(p);
@@ -139,7 +140,7 @@ describe("70403: HoverTip opens, closes and is dismissed on click", () => {
   it("enter then leave before the show-timer fires: no tip appears afterwards", () => {
     vi.useFakeTimers();
     reset();
-    const p: Props = { label: "Pause", children: "btn" };
+    const p: Props = { label: copy("PD15"), children: "btn" };
     const el = render(p);
     fire(el, "onMouseEnter");
     fire(el, "onMouseLeave"); // same tick, the 0 ms timer has not run
@@ -150,7 +151,7 @@ describe("70403: HoverTip opens, closes and is dismissed on click", () => {
   it("a click closes the tip, and a mouseenter before the pointer leaves (a tap's) does not reopen it", () => {
     vi.useFakeTimers();
     reset();
-    const p: Props = { label: "Pause", children: "btn" };
+    const p: Props = { label: copy("PD15"), children: "btn" };
     fire(render(p), "onMouseEnter");
     vi.advanceTimersByTime(0);
     let el = render(p);
@@ -166,7 +167,7 @@ describe("70403: HoverTip opens, closes and is dismissed on click", () => {
   it("after a click, leaving re-arms it: the next hover opens the tip again", () => {
     vi.useFakeTimers();
     reset();
-    const p: Props = { label: "Play", children: "btn" };
+    const p: Props = { label: copy("PD14"), children: "btn" };
     let el = render(p);
     fire(el, "onPointerDown");
     fire(render(p), "onMouseLeave");

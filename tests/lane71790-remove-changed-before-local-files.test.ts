@@ -9,6 +9,7 @@
 // - the same at s0 (snapshot unchanged): the local-files answer, as before.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Track } from "@/lib/spotify";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: () => {} }));
@@ -83,10 +84,10 @@ function scriptSpotify(items: string[], snapshot: string, localFiles = 0) {
 const db = (await import("./owner-store")).ownerStore();
 const actions = await import("@/app/(app)/actions");
 const cachedUris = async (id: string) => (await db.getPlaylistTrackOrder(id)).map((t) => t.uri);
-const CHANGED = { ok: false, error: "This playlist changed on Spotify. The list is refreshed; try again." };
+const CHANGED = { ok: false, error: copy("PD16") };
 const LOCAL = {
   ok: false,
-  error: "This playlist has local files or episodes, so the other copy can't be put back in place. Remove it in Spotify.",
+  error: copy("PD17"),
 };
 
 describe("71785-7: a changed playlist is reported changed, not as holding local files", () => {

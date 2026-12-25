@@ -3,6 +3,7 @@
 // message fired twice replaces the first instead of stacking, and success stays success.
 // sonner is stubbed; no DOM.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const calls: { kind: string; message: string; opts: unknown }[] = [];
 vi.mock("sonner", () => ({
@@ -20,11 +21,11 @@ beforeEach(() => {
 
 describe("toast wrapper", () => {
   it("an error toast carries its message as its id, so a repeat replaces it", () => {
-    toast.error("Couldn't reach the server — try again");
-    toast.error("Couldn't reach the server — try again");
+    toast.error(copy("ER17"));
+    toast.error(copy("ER17"));
     expect(calls).toEqual([
-      { kind: "error", message: "Couldn't reach the server — try again", opts: { id: "Couldn't reach the server — try again" } },
-      { kind: "error", message: "Couldn't reach the server — try again", opts: { id: "Couldn't reach the server — try again" } },
+      { kind: "error", message: copy("ER17"), opts: { id: copy("ER17") } },
+      { kind: "error", message: copy("ER17"), opts: { id: copy("ER17") } },
     ]);
   });
 

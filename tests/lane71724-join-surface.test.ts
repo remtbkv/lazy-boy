@@ -11,6 +11,7 @@ import { JOIN_PENDING_CAP, JOIN_PER_HOUR } from "@/lib/app-db";
 import { joinTokenHash, REQUEST_COOKIE, REQUEST_COOKIE_TTL_S, signRequestCookie, verifyRequestCookie } from "@/lib/request-cookie";
 import { appTokenStore } from "@/lib/token-store-app";
 import { freshAppDb, seedApprovedInvite, seedUser } from "./isolation/harness";
+import { copy, html as escaped } from "./copy-text";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("next/headers", async () => (await import("./isolation/authz-context")).nextHeadersMock());
@@ -229,7 +230,7 @@ describe("1d. request-cookie forgery", () => {
     expect(to).toBe("/home");
     // Back from Spotify's 403 with it: the form, never the approved screen's Connect Spotify.
     const html = renderToStaticMarkup(await root({ searchParams: Promise.resolve({ from: "spotify" }) }));
-    expect(html).not.toContain("Connect Spotify");
+    expect(html).not.toContain(escaped(copy("T24")));
     expect(html).toContain('action="/api/join"');
     resetContext();
   });

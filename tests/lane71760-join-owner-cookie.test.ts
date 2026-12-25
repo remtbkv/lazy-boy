@@ -10,6 +10,7 @@ import { REQUEST_COOKIE, signRequestCookie } from "@/lib/request-cookie";
 import { appTokenStore } from "@/lib/token-store-app";
 import { ctx, resetContext } from "./isolation/authz-context";
 import { expectShutJoinReadsNothing, freshAppDb, seedApprovedInvite, seedUser } from "./isolation/harness";
+import { copy, html as escaped } from "./copy-text";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("next/headers", async () => (await import("./isolation/authz-context")).nextHeadersMock());
@@ -60,7 +61,7 @@ async function cookieFor(state: "pending" | "approved" | "claimed"): Promise<str
 
 describe("71724 F4: / under SIGNUPS=owner with a request cookie (lane 72094: / holds what /join showed)", () => {
   it("shows nothing about the request, in each request state: on to /home as for any browser", async () => {
-    const seen: Record<string, string> = { pending: "Sent!", approved: "Connect Spotify", claimed: "→ /login" };
+    const seen: Record<string, string> = { pending: escaped(copy("T10")), approved: escaped(copy("T24")), claimed: "→ /login" };
     for (const state of ["pending", "approved", "claimed"] as const) {
       await db.raw().execute("DELETE FROM requests");
       await db.raw().execute("DELETE FROM users WHERE is_admin = 0");

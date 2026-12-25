@@ -16,6 +16,7 @@
 // Real: track-context-menu.tsx, np-change.ts, home-recovery.ts. Stubbed: the server actions (each
 // call recorded), the toast, useNowPlaying, `window`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   transitions: [] as Promise<unknown>[],
@@ -131,36 +132,36 @@ afterEach(() => {
 
 describe("track-context-menu.tsx: which track and context each item sends to its action (finding 70208-1)", () => {
   it("M13: Play now plays the track's uri", async () => {
-    await menu({ withPlay: true }).click("Play now");
+    await menu({ withPlay: true }).click(copy("SH21"));
     expect(state.calls).toEqual([["playTrack", "spotify:track:t1"]]);
   });
 
   it("M14: Play from <playlist> sends (playlist id, track uri) in that order", async () => {
-    await menu({ playFrom: [{ id: "p1", name: "Mix" }] }).click("Play from Mix");
+    await menu({ playFrom: [{ id: "p1", name: "Mix" }] }).click(copy("SH24", { name: "Mix" }));
     expect(state.calls).toEqual([["playFromPlaylist", "p1", "spotify:track:t1"]]);
   });
 
   it("M15: Add to queue sends the track's uri", async () => {
-    await menu().click("Add to queue");
+    await menu().click(copy("SH27"));
     expect(state.calls).toEqual([["addToQueue", "spotify:track:t1"]]);
   });
 
   it("M16: Save to Liked Songs sends the track's id", async () => {
-    await menu().click("Save to Liked Songs");
+    await menu().click(copy("SH33"));
     expect(state.calls).toEqual([["saveToLiked", "t1"]]);
   });
 
   it("M17: Remove from playlist removes the copy at the row's own playlist position", async () => {
     // A song repeated at positions 4 and 5: the row at 4 must name 4, not its neighbor.
     const m = menu({ removeFrom: { playlistId: "p1", position: 4 } });
-    await m.click("Remove from playlist");
+    await m.click(copy("SH36"));
     expect(state.calls).toEqual([["removeFromPlaylist", "p1", "spotify:track:t1", 4, undefined]]); // copies: lane 71790, 71785-3
     expect(m.removed()).toBe(1);
   });
 
   it("control: each item calls its own action once, closes the menu and toasts success", async () => {
     const m = menu({ withPlay: true, playFrom: [{ id: "p1", name: "Mix" }], removeFrom: { playlistId: "p1", position: 4 } });
-    for (const label of ["Play now", "Play from Mix", "Add to queue", "Save to Liked Songs", "Remove from playlist"]) {
+    for (const label of [copy("SH21"), copy("SH24", { name: "Mix" }), copy("SH27"), copy("SH33"), copy("SH36")]) {
       await m.click(label);
     }
     expect(state.calls.map((c) => c[0])).toEqual([
@@ -172,11 +173,11 @@ describe("track-context-menu.tsx: which track and context each item sends to its
     ]);
     expect(m.closed()).toBe(5);
     expect(state.successes).toEqual([
-      "Playing Song",
-      "Playing from Mix",
-      "Added to queue",
-      "Added to Liked Songs", // Spotify's wording (71779 C2, lane 71794)
-      "Removed from playlist",
+      copy("SH22", { title: "Song" }),
+      copy("SH25", { name: "Mix" }),
+      copy("SH28"),
+      copy("SH34"), // Spotify's wording (71779 C2, lane 71794)
+      copy("SH37"),
     ]);
     expect(state.errors).toEqual([]);
   });

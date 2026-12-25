@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { switchSide } from "@/lib/switch-side";
 import { PLAYLISTS, home, reset, text } from "./lane70405-harness";
+import { copy } from "./copy-text";
 
 vi.mock("react", async (orig) => (await import("./lane70405-harness")).hooks(await orig<typeof import("react")>()) as never);
 vi.mock("@/app/(app)/actions", () => ({}));
@@ -28,12 +29,12 @@ const ON = switchSide(true).split(" ");
 it("the selected side is the light ink with dark text, and moves with the press", () => {
   expect(ON).toEqual(["bg-foreground", "text-background"]);
   const h = home(ActionDock, PROPS);
-  h.pill("Subtract");
-  expect(classes(h.groupBtn("Base"))).toEqual(expect.arrayContaining(ON));
-  expect(classes(h.groupBtn("Subtract"))).not.toContain("bg-foreground");
-  h.press(h.groupBtn("Subtract"));
-  expect(classes(h.groupBtn("Subtract"))).toEqual(expect.arrayContaining(ON));
-  expect(classes(h.groupBtn("Base"))).not.toContain("bg-foreground");
+  h.pill(copy("HM9"));
+  expect(classes(h.groupBtn(copy("CP1")))).toEqual(expect.arrayContaining(ON));
+  expect(classes(h.groupBtn(copy("CP2")))).not.toContain("bg-foreground");
+  h.press(h.groupBtn(copy("CP2")));
+  expect(classes(h.groupBtn(copy("CP2")))).toEqual(expect.arrayContaining(ON));
+  expect(classes(h.groupBtn(copy("CP1")))).not.toContain("bg-foreground");
 });
 
 it("both switches take their colors from switchSide", () => {
@@ -46,8 +47,8 @@ it("both switches take their colors from switchSide", () => {
 
 it("the sheet explains Subtract in Rem's words", () => {
   const h = home(ActionDock, PROPS);
-  h.pill("Subtract");
+  h.pill(copy("HM9"));
   expect(h.sheetEls().map((e) => (e.type === "p" ? text(e) : ""))).toContain(
-    "Pick base playlist, then the one(s) to subtract from it. See which songs are unique vs. shared.",
+    copy("HM10"),
   );
 });

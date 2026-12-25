@@ -12,6 +12,7 @@
 // Real: sort-menu.tsx and the ui primitives it names (only as element types, never rendered).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ArrowDown, ArrowUp, CheckIcon } from "lucide-react";
+import { copy } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   si: 0,
@@ -81,7 +82,7 @@ const items = (el: unknown) => findAll(el, (e) => e.key === "name" || e.key === 
 const trigger = (el: unknown) =>
   find(el, (e) => "render" in e.props! && typeof e.props!.onMouseEnter === "function");
 const dirButton = (el: unknown) =>
-  find(el, (e) => String(e.props?.["aria-label"] ?? "").includes("switch to"));
+  find(el, (e) => [copy("SH13"), copy("SH14")].includes(String(e.props?.["aria-label"])));
 const onOpenChange = (el: unknown) =>
   find(el, (e) => typeof e.props?.onOpenChange === "function")!.props!.onOpenChange as (o: boolean) => void;
 const openCalls = () => state.sets.filter(([i]) => i === 0).map(([, v]) => v);
@@ -94,9 +95,9 @@ describe("sort-menu.tsx (finding 70208-8)", () => {
   it("control: legacy mode has the Sort by label; split mode drops it and its button calls onToggleDirection", () => {
     const toggle = () => {};
     const legacy = sortMenu({ direction: "asc" }).el;
-    expect(find(legacy, (e) => e.props?.children === "Sort by")).not.toBeNull();
+    expect(find(legacy, (e) => e.props?.children === copy("SH12"))).not.toBeNull();
     const split = sortMenu({ direction: "asc", onToggleDirection: toggle }).el;
-    expect(find(split, (e) => e.props?.children === "Sort by")).toBeNull();
+    expect(find(split, (e) => e.props?.children === copy("SH12"))).toBeNull();
     expect(dirButton(split)!.props!.onClick).toBe(toggle);
     expect(items(split).map((e) => e.props!.children)).toEqual([
       ["Name", null],

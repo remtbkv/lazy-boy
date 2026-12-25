@@ -101,6 +101,9 @@ the same in both.
   exemptions and their reasons are listed there.
 - A label is never reused or renumbered: a new line takes the area's next number. A plural is one
   line per form. One line holds one plain string on one source line, which is what the editor rewrites.
+- A test names a line by its label too: `toContain(copy("HM17"))`, with `copy` from `tests/copy-text.ts`, never the words, so a changed
+  line breaks no test. `tests/copy-no-quoted-text.test.ts` fails on a test that quotes one; words that
+  are test data there, not the app's, go on its list with the reason.
 - Rem edits the text at `/dev/wording` under `npm run dev`. Edits are changes to those files, live
   with the next release. A new screen or state gets a view there: an entry in
   `src/app/dev/wording/views.ts` and a scene of the same id in `frame/scenes.tsx`.

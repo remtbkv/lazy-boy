@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 vi.mock("next/font/google", () => ({ Figtree: () => ({ variable: "" }), Geist_Mono: () => ({ variable: "" }) }));
 
@@ -35,7 +36,7 @@ const of = (type: unknown) => tree.find((e) => e.type === type);
 
 describe("70735 the root layout", () => {
   it("describes the app and declares English (mutants M1, R1)", () => {
-    expect(mod.metadata.description).toBe("The app that does stuff for you in Spotify.");
+    expect(mod.metadata.description).toBe(copy("SH2"));
     expect(of("html")?.props.lang).toBe("en");
   });
 

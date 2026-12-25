@@ -7,6 +7,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { copy, html as escaped } from "./copy-text";
 
 const h = vi.hoisted(() => ({ phone: false }));
 
@@ -96,13 +97,13 @@ describe("70992-4: header controls (chrome.tsx, now-playing.tsx)", () => {
   });
 
   it("the panda link pads its 30.6px mark out to 44.6px without moving it", async () => {
-    const cls = classOf(await renderChrome(), 'aria-label="Lazy Boy"');
+    const cls = classOf(await renderChrome(), `aria-label="${escaped(copy("SH1"))}"`);
     expect(cls).toEqual(expect.arrayContaining(["p-[7px]", "-m-[7px]"]));
     expect(cls).toEqual(expect.arrayContaining(["sm:p-0", "sm:m-0"]));
   });
 
   it("the now-playing chip is a 44px square on the phone", async () => {
-    const cls = classOf(await renderChrome(), 'aria-label="Now playing: Song 71030');
+    const cls = classOf(await renderChrome(), `aria-label="${escaped(copy("SH8", { title: "Song 71030", artist: "Artist" }).split("Artist")[0])}`);
     expect(cls).toEqual(expect.arrayContaining(["min-h-[44px]", "min-w-[44px]", "-m-[2.5px]", "justify-center"]));
   });
 });
@@ -121,12 +122,12 @@ describe("70992-4: search island (search-island.tsx)", () => {
   }
 
   it("Clear has a 44px minimum hit area", async () => {
-    const cls = classOf(await renderIsland(), 'aria-label="Clear search"');
+    const cls = classOf(await renderIsland(), `aria-label="${escaped(copy("SH9"))}"`);
     expect(cls).toEqual(expect.arrayContaining(["min-h-[44px]", "min-w-[44px]"]));
   });
 
   it("Leave search has a 44px minimum hit area", async () => {
-    const cls = classOf(await renderIsland(), 'aria-label="Leave search"');
+    const cls = classOf(await renderIsland(), `aria-label="${escaped(copy("SH10"))}"`);
     expect(cls).toEqual(expect.arrayContaining(["min-h-[44px]", "min-w-[44px]"]));
   });
 });

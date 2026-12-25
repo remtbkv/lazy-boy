@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { captureHealth } from "@/lib/capture-health";
 import { CaptureHealthNotice } from "@/app/(app)/home/capture-health-notice";
 import { RateLimitNotice } from "@/app/(app)/home/rate-limit-notice";
+import { copy, html as escaped, likeHtml, re } from "./copy-text";
 
 vi.hoisted(() => {
   process.env.TZ = "UTC";
@@ -37,14 +38,14 @@ describe("CaptureHealthNotice", () => {
     const stale = captureHealth(NOW, { lastOkAt: NOW - 5 * 3_600_000, hasToken: true, status: "active" });
     expect(stale.ok).toBe(false);
     const out = html(createElement(CaptureHealthNotice, { health: stale, admin: true }));
-    expect(out).toContain("History capture stopped 5 h ago");
+    expect(out).toContain(escaped(copy("HM43", { age: copy("HM34", { n: 5 }) })));
     expect(out).toContain("text-amber-400/90");
   });
 });
 
 describe("RateLimitNotice", () => {
   it("control: an active cooldown shows the rate-limit line", () => {
-    expect(html(createElement(RateLimitNotice, { until: UNTIL, tz: 0 }))).toContain("Spotify is rate-limiting this app");
+    expect(html(createElement(RateLimitNotice, { until: UNTIL, tz: 0 }))).toMatch(likeHtml("HM37"));
   });
 
   it("is absent when the page passes 0 (no cooldown)", () => {
@@ -52,6 +53,6 @@ describe("RateLimitNotice", () => {
   });
 
   it("shows the retry time to the minute, in the rendering zone (UTC here)", () => {
-    expect(html(createElement(RateLimitNotice, { until: UNTIL, tz: 0 }))).toMatch(/next retry ~(1:05\s?PM|13:05)\./);
+    expect(html(createElement(RateLimitNotice, { until: UNTIL, tz: 0 }))).toMatch(new RegExp(re(escaped(copy("HM37", { time: "TIME" }))).replace("TIME", "(1:05\\s?PM|13:05)")));
   });
 });

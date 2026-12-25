@@ -4,6 +4,10 @@
 // callback carrying a stand-in code (`code-<WHO>`), so sign-in runs the real Auth.js callback, the
 // claim and the identity read. Every other non-loopback request from the page is aborted.
 import { createRequire } from "node:module";
+import { copy } from "./copy.mjs";
+
+/** The buttons that start a sign-in: /login's, /reconnect's and the sign-up screens'. */
+const SIGN_IN = new RegExp(`^(${["AU2", "AC9", "T14", "T24", "T26"].map((l) => copy(l).replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})$`);
 
 const require = createRequire(import.meta.url);
 const PW = process.env.REHEARSAL_PLAYWRIGHT || "/Users/remtbkv/projects/handy/node_modules/playwright";
@@ -59,13 +63,13 @@ export async function signIn(profile, who, { fromJoin = false } = {}) {
   await page.goto(fromJoin ? "/join" : "/login");
   // /login sends a live session on to /home: this profile is signed in already.
   if (!fromJoin && new URL(page.url()).pathname === "/home") return page;
-  const button = page.getByRole("button", { name: /^(Connect Spotify|Sign in again)$/ });
+  const button = page.getByRole("button", { name: SIGN_IN });
   try {
     await button.waitFor({ timeout: 15_000 });
   } catch {
     throw new Error(`${who}: no sign-in button at ${page.url()}: ${(await page.locator("body").innerText()).slice(0, 300)}`);
   }
-  await hydrated(page, /^(Connect Spotify|Sign in again)$/);
+  await hydrated(page, SIGN_IN);
   await button.click();
   await page.waitForURL((u) => !/\/(login|join)/.test(u.pathname) || u.searchParams.has("error"), { timeout: 60_000 });
   const url = new URL(page.url());

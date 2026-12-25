@@ -11,6 +11,7 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { copy, ESCAPED, re, unescape } from "./copy-text";
 
 vi.mock("@/lib/auth", () => ({}));
 vi.mock("next/navigation", () => ({
@@ -54,10 +55,10 @@ describe("Dec 22: the playlist page's header", () => {
     const html = renderToStaticMarkup(await Page({ params: Promise.resolve({ id: "p-dec22" }) }));
     expect(html).not.toContain(OTHER);
     // The cover carries the link back as an aria-label; no visible button text.
-    expect(html.replace(/aria-label="Listen on Spotify"/g, "")).not.toContain("Listen on Spotify");
+    expect(html.replace(new RegExp(String.raw`aria-label="${re(copy("SH20"))}"`, "g"), "")).not.toContain(copy("SH20"));
     const head = html.slice(html.indexOf("<h1"), html.indexOf("</h1>") + 400);
-    const lines = [...head.matchAll(/<p\b[^>]*>([^<]*)<\/p>/g)].map((m) => m[1]);
-    expect(lines.slice(0, 2)).toEqual(["65 tracks", "4h 20m"]);
+    const lines = [...head.matchAll(/<p\b[^>]*>([^<]*)<\/p>/g)].map((m) => m[1].replace(ESCAPED, unescape));
+    expect(lines.slice(0, 2)).toEqual([copy("PD3", { n: 65 }), copy("SH51", { h: 4, m: 20 })]);
     expect(head).not.toContain("·");
   });
 });
@@ -70,8 +71,8 @@ describe("Dec 22: the Playlists stats line", () => {
     const h1 = html.match(/<h1 class="([^"]*)">([\s\S]*?)<\/h1>/)!;
     expect(h1[1].split(" ")).toEqual(expect.arrayContaining(["flex", "flex-col", "sm:flex-row"]));
     expect(h1[2]).not.toContain("·");
-    const stats = h1[2].split('<span class="whitespace-nowrap">').slice(1).map((s) => s.replace(/<[^>]*>/g, ""));
-    expect(stats).toEqual(["1 playlists", "1 created by you", "6,533 unique songs"]);
+    const stats = h1[2].split('<span class="whitespace-nowrap">').slice(1).map((s) => s.replace(/<[^>]*>/g, "").replace(ESCAPED, unescape));
+    expect(stats).toEqual([`1 ${copy("PL4")}`, `1 ${copy("PL5")}`, `6,533 ${copy("PL6")}`]);
   });
 
   it("uses no px arbitrary breakpoint (Tailwind v4 sorts min-[1900px] BEFORE lg:, so lg won)", () => {

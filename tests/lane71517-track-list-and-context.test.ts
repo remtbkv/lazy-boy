@@ -15,6 +15,7 @@
 // Stubbed: the server actions, the toast, useNowPlaying, `window`, rAF, `navigator`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Pause, Play } from "lucide-react";
+import { copy } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   si: 0,
@@ -149,9 +150,9 @@ describe("71377-1: the playing row's Play/Pause icon and tip", () => {
     state.playing = { track: { id: "b" }, isPlaying: true };
     const c = control(list());
     expect(c.tips).toHaveLength(1);
-    expect(c.tips[0].props!.label).toBe("Pause");
+    expect(c.tips[0].props!.label).toBe(copy("PD15"));
     expect(c.buttons).toHaveLength(1);
-    expect(c.buttons[0].props!["aria-label"]).toBe("Pause");
+    expect(c.buttons[0].props!["aria-label"]).toBe(copy("PD15"));
     expect(c.icons.map((i) => i.type)).toEqual([Pause]);
   });
 
@@ -159,8 +160,8 @@ describe("71377-1: the playing row's Play/Pause icon and tip", () => {
     state.playing = { track: { id: "b" }, isPlaying: false };
     const c = control(list());
     expect(c.tips).toHaveLength(1);
-    expect(c.tips[0].props!.label).toBe("Play");
-    expect(c.buttons[0].props!["aria-label"]).toBe("Play");
+    expect(c.tips[0].props!.label).toBe(copy("PD14"));
+    expect(c.buttons[0].props!["aria-label"]).toBe(copy("PD14"));
     expect(c.icons.map((i) => i.type)).toEqual([Play]);
   });
 });
@@ -198,7 +199,7 @@ describe("71377-2: an open track menu arms its dismiss listeners", () => {
 });
 
 describe("71377-5: Share's toasts", () => {
-  const share = (el: unknown) => findAll(el, (e) => e.props?.label === "Share")[0];
+  const share = (el: unknown) => findAll(el, (e) => e.props?.label === copy("SH39"))[0];
 
   it("mutant 28: a clipboard write that rejects shows Couldn't copy link and closes the menu", async () => {
     vi.stubGlobal("navigator", { clipboard: { writeText: () => Promise.reject(new Error("denied")) } });
@@ -207,7 +208,7 @@ describe("71377-5: Share's toasts", () => {
     expect(item).toBeDefined();
     (item.props!.onClick as () => void)();
     await tick();
-    expect(state.errors).toEqual(["Couldn't copy link"]);
+    expect(state.errors).toEqual([copy("SH41")]);
     expect(state.successes).toEqual([]);
     expect(closed).toBe(1);
   });
@@ -220,7 +221,7 @@ describe("71377-5: Share's toasts", () => {
     (share(menu(() => {})).props!.onClick as () => void)();
     await tick();
     expect(written).toEqual(["https://open.spotify.com/track/b"]);
-    expect(state.successes).toEqual(["Link copied"]);
+    expect(state.successes).toEqual([copy("SH40")]);
     expect(state.errors).toEqual([]);
   });
 });

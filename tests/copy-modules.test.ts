@@ -55,16 +55,16 @@ describe("copyOf", () => {
 describe("the placeholder guard", () => {
   it("lets the words around a placeholder change, and its place", () => {
     expect(refusal("Saved {count} songs to “{name}”", "{name} now has {count} more")).toBeNull();
-    expect(refusal("Clear", "Start over")).toBeNull();
+    expect(refusal("Stop", "Start over")).toBeNull();
   });
   it("refuses a dropped, misspelled, added or half-typed placeholder, and an empty line, saying which", () => {
-    expect(refusal("{n} songs", "songs")).toContain("{n} is missing");
-    expect(refusal("Saved to “{name}”", "Saved to “{nmae}”")).toContain("{name} is missing");
-    expect(refusal("Saved to “{name}”", "Saved to “{Name}”")).toContain("{name} is missing");
-    expect(refusal("{n} songs", "{n} songs in {name}")).toContain("{name} is not something the app fills in here");
-    expect(refusal("Clear", "Clear {n}")).toContain("This text has none");
-    expect(refusal("{n} songs", "{n} songs {")).toContain("on its own");
-    expect(refusal("Clear", "   ")).toContain("empty");
+    expect(refusal("{n} tunes", "tunes")).toContain("{n} is missing");
+    expect(refusal("Kept in “{name}”", "Kept in “{nmae}”")).toContain("{name} is missing");
+    expect(refusal("Kept in “{name}”", "Kept in “{Name}”")).toContain("{name} is missing");
+    expect(refusal("{n} tunes", "{n} tunes in {name}")).toContain("{name} is not something the app fills in here");
+    expect(refusal("Stop", "Clear {n}")).toContain("This text has none");
+    expect(refusal("{n} tunes", "{n} tunes {")).toContain("on its own");
+    expect(refusal("Stop", "   ")).toContain("empty");
   });
 });
 
@@ -96,7 +96,7 @@ describe("the file rewrite", () => {
 
   it("greetings.md: the page's greetings, and an edit that keeps every other byte", () => {
     const all = parseGreetings(GREETINGS);
-    expect(all.GR1).toBe("Back for more?");
+    expect(Object.keys(all)[0]).toBe("GR1");
     // The rule Home reads the file by (home/page.tsx loadGreetings).
     const page = GREETINGS.split("\n").map((l) => l.trim()).filter((l) => /^[-*]\s+/.test(l)).map((l) => l.replace(/^[-*]\s+/, "").trim());
     expect(Object.values(all)).toEqual(page);

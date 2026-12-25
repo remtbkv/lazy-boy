@@ -6,20 +6,22 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reconnectLine } from "@/lib/reconnect-line";
+import { copy, ESCAPED, unescape } from "./copy-text";
 
-const KEPT = "History up until then is still retained.";
+/** The row with its time. */
+const stopped = (day: string, time: string) => copy("AC8", { day, time });
 // 00:12 UTC on Dec 24 is 7:12 PM on Dec 23 in New York (UTC-5).
 const AT = Date.UTC(2026, 11, 24, 0, 12);
 
 describe("reconnectLine", () => {
   it("names the day and time in the person's zone", () => {
-    expect(reconnectLine(AT, -300)).toBe(`Lazy Boy stopped recording your listening on Dec 23 at 7:12 PM. ${KEPT}`);
-    expect(reconnectLine(AT, 0)).toBe(`Lazy Boy stopped recording your listening on Dec 24 at 12:12 AM. ${KEPT}`);
-    expect(reconnectLine(AT, 540)).toBe(`Lazy Boy stopped recording your listening on Dec 24 at 9:12 AM. ${KEPT}`);
+    expect(reconnectLine(AT, -300)).toBe(stopped("Dec 23", "7:12 PM"));
+    expect(reconnectLine(AT, 0)).toBe(stopped("Dec 24", "12:12 AM"));
+    expect(reconnectLine(AT, 540)).toBe(stopped("Dec 24", "9:12 AM"));
   });
   it("ends after 'listening' with no time", () => {
-    expect(reconnectLine(null, -300)).toBe(`Lazy Boy stopped recording your listening. ${KEPT}`);
-    expect(reconnectLine(Number.NaN, 0)).toBe(`Lazy Boy stopped recording your listening. ${KEPT}`);
+    expect(reconnectLine(null, -300)).toBe(copy("AC7"));
+    expect(reconnectLine(Number.NaN, 0)).toBe(copy("AC7"));
   });
   it("uses a plain space before AM/PM", () => {
     expect(reconnectLine(AT, -300)).not.toMatch(/\u202f/);
@@ -60,7 +62,7 @@ const UID = "aaaaaaaaaaaa";
 const deadGrant = { user: {}, expires: "", uid: UID, admin: false, error: "RefreshAccessTokenError" as const };
 const page = async () => {
   const { default: Reconnect } = await import("@/app/(auth)/reconnect/page");
-  return renderToStaticMarkup(await Reconnect()).replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+  return renderToStaticMarkup(await Reconnect()).replace(/<[^>]+>/g, " ").replace(ESCAPED, unescape).replace(/\s+/g, " ");
 };
 
 beforeEach(() => {
@@ -73,8 +75,8 @@ describe("/reconnect's row", () => {
     s.row = { lastOkAt: AT, lastHarvestAt: AT - 60_000 };
     s.cookie = "-300";
     const t = await page();
-    expect(t).toContain(`Lazy Boy stopped recording your listening on Dec 23 at 7:12 PM. ${KEPT}`);
-    expect(t).toContain("Connect Spotify");
+    expect(t).toContain(stopped("Dec 23", "7:12 PM"));
+    expect(t).toContain(copy("AC9"));
     expect(s.rowReads).toEqual([UID]);
     expect(s.storeReads).toEqual([]);
   });
@@ -82,26 +84,26 @@ describe("/reconnect's row", () => {
     s.session = deadGrant;
     s.row = { lastOkAt: AT, lastHarvestAt: null };
     s.storeOffset = 540;
-    expect(await page()).toContain("on Dec 24 at 9:12 AM.");
+    expect(await page()).toContain(stopped("Dec 24", "9:12 AM"));
     s.storeOffset = null;
-    expect(await page()).toContain(`Lazy Boy stopped recording your listening on Dec 23 at 7:12 PM. ${KEPT}`);
+    expect(await page()).toContain(stopped("Dec 23", "7:12 PM"));
   });
   it("no capture known: no time", async () => {
     s.session = deadGrant;
     s.row = { lastOkAt: null, lastHarvestAt: null };
     s.cookie = "0";
-    expect(await page()).toContain(`Lazy Boy stopped recording your listening. ${KEPT}`);
+    expect(await page()).toContain(copy("AC7"));
   });
   it("no session, or one the identity check refused: no read, no time", async () => {
-    expect(await page()).toContain(`Lazy Boy stopped recording your listening. ${KEPT}`);
+    expect(await page()).toContain(copy("AC7"));
     s.session = { user: {}, expires: "" };
-    expect(await page()).toContain(`Lazy Boy stopped recording your listening. ${KEPT}`);
+    expect(await page()).toContain(copy("AC7"));
     expect(s.rowReads).toEqual([]);
   });
   it("a failed read still renders the page, with no time", async () => {
     s.session = deadGrant;
     s.fail = true;
     vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(await page()).toContain(`Lazy Boy stopped recording your listening. ${KEPT}`);
+    expect(await page()).toContain(copy("AC7"));
   });
 });

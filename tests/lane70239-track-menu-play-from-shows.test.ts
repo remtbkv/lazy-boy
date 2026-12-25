@@ -4,6 +4,7 @@
 // related test, and the bar then waits for the next poll after a Play from. Green at main, red on A2.
 // Harness: lane 70229's (component called as a function, hooks stubbed, actions recorded).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   transitions: [] as Promise<unknown>[],
@@ -75,7 +76,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("track-context-menu.tsx: Play from shows the song on the bar (review 70239, A2)", () => {
   it("a successful Play from hands playOptimistic the track and its duration, then refreshes", async () => {
     const el = TrackContextMenu({ track, x: 1, y: 1, onClose: () => {}, playFrom: [{ id: "p1", name: "Mix" }] });
-    (byLabel(el, "Play from Mix")!.props!.onClick as () => void)();
+    (byLabel(el, copy("SH24", { name: "Mix" }))!.props!.onClick as () => void)();
     await Promise.all(state.transitions);
     await new Promise((r) => setTimeout(r, 10));
     expect(state.calls).toEqual([["playFromPlaylist", "p1", "spotify:track:t1"]]);

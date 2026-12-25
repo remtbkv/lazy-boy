@@ -13,6 +13,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UsageTelemetry } from "@/app/(app)/usage/telemetry";
 import type { CaptureHealth } from "@/lib/capture-health";
+import { copy, ESCAPED, unescape } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   tz: 0,
@@ -81,7 +82,7 @@ async function html(): Promise<string> {
   const UsagePage = (await import("@/app/(app)/usage/page")).default;
   return renderToStaticMarkup(await UsagePage()).replace(/<!-- -->/g, "");
 }
-const plain = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const plain = (s: string) => s.replace(/<[^>]+>/g, " ").replace(ESCAPED, unescape).replace(/\s+/g, " ");
 
 describe("70173: /usage renders its rows as the reader should read them", () => {
   afterEach(() => {
@@ -141,7 +142,7 @@ describe("70173: /usage renders its rows as the reader should read them", () => 
   it("the capture card shows when capture stopped, and not when it is fine (U9)", async () => {
     const stopped: CaptureHealth = { ok: false, staleForMs: 5 * 3_600_000, reason: "stale" };
     state.capture = async () => stopped;
-    expect(plain(await html())).toContain("history capture History capture stopped 5 h ago");
+    expect(plain(await html())).toContain(`history capture ${copy("HM43", { age: copy("HM34", { n: 5 }) })}`);
     state.capture = async () => ({ ok: true, staleForMs: 0, reason: null });
     expect(await html()).not.toContain("history capture");
   });

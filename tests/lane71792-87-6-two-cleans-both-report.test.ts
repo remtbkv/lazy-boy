@@ -9,6 +9,7 @@
 // tests/lane70405-harness.ts); its one effect runs once, as on mount. Stubbed: fetch (one script
 // per task id), the toast, localStorage, window's events.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const H = vi.hoisted(() => ({ slots: [] as { v: unknown; deps?: unknown[] }[], i: 0, effects: [] as (() => void | (() => void))[] }));
 vi.mock("react", async (orig) => {
@@ -103,8 +104,8 @@ describe("71787-6: two cleans at once both report", () => {
     await pass(1_100);
     writeCleanActive(UID, { taskId: "task-b", playlistId: "pb" });
     await pass(5_000);
-    expect(toasts).toContain("ok: Tidied \"B\" after refresh — added 1, removed 2");
-    expect(toasts).toContain("err: Couldn't finish tidying the cleaned playlist after refresh — check it and its backup.");
+    expect(toasts).toContain(`ok: ${copy("SH18", { name: "B", added: 1, removed: 2 })}`);
+    expect(toasts).toContain(`err: ${copy("SH19")}`);
     expect(readCleanActives(UID)).toEqual([]);
     expect(localStorage.getItem(cleanActiveKey(UID))).toBeNull();
   });
@@ -116,7 +117,7 @@ describe("71787-6: two cleans at once both report", () => {
     writeCleanActive(UID, { taskId: "task-a", playlistId: "pa" });
     writeCleanActive(UID, { taskId: "task-b", playlistId: "pb" });
     await pass(6_000);
-    expect(toasts).toEqual(['ok: Tidied "B" after refresh — added 1, removed 2', 'ok: Tidied "A" after refresh — added 1, removed 2']);
+    expect(toasts).toEqual([`ok: ${copy("SH18", { name: "B", added: 1, removed: 2 })}`, `ok: ${copy("SH18", { name: "A", added: 1, removed: 2 })}`]);
   });
 
   it("three misses clear only the task that missed", async () => {
@@ -134,7 +135,7 @@ describe("71787-6: two cleans at once both report", () => {
     script["task-a"] = [done("A")];
     render();
     await pass(2_000);
-    expect(toasts).toEqual(['ok: Tidied "A" after refresh — added 1, removed 2']);
+    expect(toasts).toEqual([`ok: ${copy("SH18", { name: "A", added: 1, removed: 2 })}`]);
     expect(localStorage.getItem(cleanActiveKey(UID))).toBeNull();
   });
 });

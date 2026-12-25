@@ -17,6 +17,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { shell } from "@/lib/copy/shell";
 import { describe, expect, it, vi } from "vitest";
+import { copy, ESCAPED, unescape } from "./copy-text";
 
 vi.mock("@/lib/auth", () => ({}));
 vi.mock("@/app/(app)/actions", () => ({
@@ -70,8 +71,8 @@ const track = { id: TRACK_ID, title: "Song 71794", artist: "Artist 71794", uri: 
 function anchors(html: string): { attrs: Record<string, string>; inner: string; at: number }[] {
   return [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/g)].map((m) => {
     const attrs: Record<string, string> = {};
-    for (const a of m[1].matchAll(/([\w-]+)="([^"]*)"/g)) attrs[a[1]] = a[2];
-    return { attrs, inner: m[2], at: m.index ?? 0 };
+    for (const a of m[1].matchAll(/([\w-]+)="([^"]*)"/g)) attrs[a[1]] = a[2].replace(ESCAPED, unescape);
+    return { attrs, inner: m[2].replace(ESCAPED, unescape), at: m.index ?? 0 };
   });
 }
 
@@ -84,7 +85,7 @@ describe("71779 C2: every song menu links the song on Spotify", () => {
   const menu = async (props: Record<string, unknown>) => {
     const { TrackContextMenu } = await import("@/components/track-context-menu");
     const links = anchors(renderToStaticMarkup(createElement(TrackContextMenu, { track, x: 10, y: 10, onClose: () => {}, ...props }))).filter((a) =>
-      a.inner.includes("Listen on Spotify"),
+      a.inner.includes(copy("SH20")),
     );
     expect(links).toHaveLength(1);
     expect(links[0].attrs.href).toBe(`https://open.spotify.com/track/${TRACK_ID}`);
@@ -96,7 +97,7 @@ describe("71779 C2: every song menu links the song on Spotify", () => {
   it("a like says Added to Liked Songs, Spotify's words", () => {
     const src = readFileSync(path.resolve(__dirname, "../src/components/track-context-menu.tsx"), "utf8");
     expect(src).toContain('saveToLikedAction(track.id), shell("SH34")');
-    expect(shell.entries.SH34).toBe("Added to Liked Songs");
+    expect(shell.entries.SH34).toBe(copy("SH34"));
     expect(src + JSON.stringify(shell.entries)).not.toContain("Saved to Liked Songs");
   });
 });
@@ -110,8 +111,8 @@ describe("71779 C2: playlists link back to Spotify", () => {
     const links = anchors(html).filter((a) => a.attrs.href?.startsWith("https://open.spotify.com"));
     expect(links).toHaveLength(1);
     expect(links[0].attrs.href).toBe(`https://open.spotify.com/playlist/${PLAYLIST_ID}`);
-    expect(links[0].attrs["aria-label"]).toBe("Listen on Spotify");
-    expect(links[0].inner).not.toContain("Listen on Spotify");
+    expect(links[0].attrs["aria-label"]).toBe(copy("SH20"));
+    expect(links[0].inner).not.toContain(copy("SH20"));
     expectNewTab(links[0].attrs);
   });
 
@@ -126,7 +127,7 @@ describe("71779 C2: playlists link back to Spotify", () => {
       // The tile's own link first, closed before the Spotify link opens.
       expect(as.map((a) => a.attrs.href)).toEqual([`/playlists/${playlists[i].id}`, `https://open.spotify.com/playlist/${playlists[i].id}`]);
       expect(as[0].inner).not.toContain("<a");
-      expect(as[1].attrs["aria-label"]).toBe("Listen on Spotify");
+      expect(as[1].attrs["aria-label"]).toBe(copy("SH20"));
       expectNewTab(as[1].attrs);
     });
   });
@@ -139,7 +140,7 @@ describe("71779 C2: the now-playing chip links its song", () => {
     const links = anchors(html);
     expect(links).toHaveLength(1);
     expect(links[0].attrs.href).toBe(`https://open.spotify.com/track/${TRACK_ID}`);
-    expect(links[0].attrs["aria-label"]).toContain("Listen on Spotify");
+    expect(links[0].attrs["aria-label"]).toBe(copy("SH7", { title: track.title, artist: track.artist }));
     expectNewTab(links[0].attrs);
     expect(html).not.toContain("<button");
   });

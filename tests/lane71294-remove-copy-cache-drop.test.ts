@@ -11,6 +11,7 @@
 // file from tests/setup.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Track } from "@/lib/spotify";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({ unstable_rethrow: () => {}, redirect: () => {} }));
@@ -94,7 +95,7 @@ describe("71294-5: the put-back fails after Spotify removed every copy", () => {
     const r = await actions.removeFromPlaylistAction("p1", A.uri, 0);
     expect(r).toEqual({
       ok: false,
-      error: "Spotify removed every copy and putting the other one back failed. Re-add it in Spotify.",
+      error: copy("PD18"),
     });
     // The case reached the catch: one DELETE, then the put-back POST at position 1 that failed.
     expect(calls.filter((c) => c.method !== "GET")).toEqual([

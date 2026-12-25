@@ -8,6 +8,7 @@
 //   with canHover false.
 // Green at main, red on E1 and E2 respectively. Harness: lane 70232's.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { like } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   si: 0,
@@ -64,7 +65,7 @@ function find(node: unknown, pred: (e: El) => boolean): El | null {
 const chip = (seed: Record<number, unknown>) => {
   state.si = 0;
   state.seed = { 0: 50_000, 3: track, ...seed };
-  return find(NowPlaying(), (e) => String(e.props?.["aria-label"] ?? "").startsWith("Now playing"))!;
+  return find(NowPlaying(), (e) => [like("SH7"), like("SH8")].some((l) => l.test(String(e.props?.["aria-label"] ?? ""))))!;
 };
 
 beforeEach(() => {

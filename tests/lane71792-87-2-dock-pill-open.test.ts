@@ -8,6 +8,7 @@
 // walked for the pills. Stubbed: every module dock.tsx imports that reaches the server or the
 // player.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const H = vi.hoisted(() => ({ slots: [] as { v: unknown }[], i: 0 }));
 vi.mock("react", async (orig) => {
@@ -66,18 +67,18 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("71787-2: ActionDock tells the loader a sheet is opening", () => {
-  it.each(["Resume", "Clean", "Merge", "Subtract"])("%s calls onOpen", (label) => {
+  it.each([copy("HM1"), copy("HM3"), copy("HM7"), copy("HM9")])("%s calls onOpen", (label) => {
     click(pill(render(spies()), label));
     expect(calls).toEqual(["open"]);
   });
 
   it("Save queue opens no sheet and asks nothing", () => {
-    click(pill(render(spies()), "Save queue"));
+    click(pill(render(spies()), copy("HM5")));
     expect(calls).toEqual([]);
   });
 
   it("after a failed load the pill retries instead", () => {
-    click(pill(render({ ...spies(), loadFailed: true }), "Merge"));
+    click(pill(render({ ...spies(), loadFailed: true }), copy("HM7")));
     expect(calls).toEqual(["retry"]);
   });
 

@@ -7,6 +7,7 @@
 // No DOM: TrackContextMenu is called as a function with React's hooks stubbed (the approach of
 // main's tests/lane70405-harness.ts); its ref gets a fake element whose items are focus spies.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const H = vi.hoisted(() => ({ effects: [] as (() => void | (() => void))[], layout: [] as (() => void)[] }));
 vi.mock("react", async (orig) => {
@@ -74,7 +75,7 @@ describe("71787-10: the track menu is a menu", () => {
   it("role menu named for the track; each item a menuitem", () => {
     const menu = open();
     expect([menu.props.role, menu.props["aria-label"]]).toEqual(["menu", "Song"]);
-    const Item = walk(menu).find((e) => e.props.label === "Add to queue")!;
+    const Item = walk(menu).find((e) => e.props.label === copy("SH27"))!;
     const button = (Item.type as (p: unknown) => El)(Item.props);
     expect(button.props.role).toBe("menuitem");
   });

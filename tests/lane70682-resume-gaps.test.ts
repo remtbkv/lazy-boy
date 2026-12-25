@@ -13,6 +13,7 @@
 // two plays share (track_id, played_at). The store is the throwaway SQLite file from tests/setup.ts.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ownerStore } from "./owner-store";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -116,7 +117,7 @@ describe("70682: Resume past lanes 70241, 70246 and 70252", () => {
   it("an empty playlist answers the no-playable-tracks sentence and sends no play", async () => {
     const pl = "l70682empty";
     const s = scriptedSpotify({ [pl]: [] });
-    expect(await resume(pl)).toEqual({ ok: false, error: "This playlist has no playable songs." });
+    expect(await resume(pl)).toEqual({ ok: false, error: copy("ER25") });
     expect(s.played).toEqual([]);
   });
 

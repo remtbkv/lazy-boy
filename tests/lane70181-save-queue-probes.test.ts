@@ -5,6 +5,7 @@
 // tests/save-queue.test.ts's style (Service with its Resources stubbed); zero network, no store.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Service } from "@/lib/spotify/service";
+import { copy } from "./copy-text";
 
 const uri = (id: string) => `spotify:track:${id}`;
 
@@ -89,7 +90,7 @@ describe("lane 70181 saveQueue probes", () => {
     const t = settle(svc.saveQueue());
     await vi.runAllTimersAsync();
     await t.done;
-    expect(String((t.state.error as Error)?.message)).toMatch(/No active device/);
+    expect(String((t.state.error as Error)?.message)).toBe(copy("ER37"));
     expect(p.queued).toEqual([]);
     expect(p.volume).toBe(50);
   });
@@ -99,7 +100,7 @@ describe("lane 70181 saveQueue probes", () => {
     const t = settle(svc.saveQueue());
     await vi.runAllTimersAsync();
     await t.done;
-    expect(String((t.state.error as Error)?.message)).toMatch(/No active device/);
+    expect(String((t.state.error as Error)?.message)).toBe(copy("ER37"));
     expect(p.queued).toEqual([]);
   });
 

@@ -10,6 +10,7 @@ import { joinTokenHash, REQUEST_COOKIE, verifyRequestCookie } from "@/lib/reques
 import { appTokenStore } from "@/lib/token-store-app";
 import { JOIN_PENDING_CAP } from "@/lib/app-db";
 import { expectShutJoinReadsNothing, freshAppDb, seedApprovedInvite, seedUser } from "./harness";
+import { copy, html as escaped } from "../copy-text";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("next/headers", async () => (await import("./authz-context")).nextHeadersMock());
@@ -150,6 +151,6 @@ describe("/join and / (lane 72094)", () => {
     const out = await home({ error });
     const html = ("html" in out ? out.html : "").replace(/<[^>]+>/g, "");
     expect(html).not.toMatch(/full/i);
-    expect(html).toContain("Try again in a few days");
+    expect(html).toContain(escaped(copy("T18")));
   });
 });

@@ -10,6 +10,7 @@ import path from "node:path";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { copy, html as escaped } from "./copy-text";
 
 vi.mock("next/font/google", () => ({
   Figtree: () => ({ variable: "font-figtree-var" }),
@@ -35,7 +36,7 @@ describe("70459 the root layout", async () => {
   const of = (type: unknown) => tree.find((e) => e.type === type);
 
   it("names the app Lazy Boy with an icon that exists (mutants L2, L3)", () => {
-    expect(mod.metadata.title).toBe("Lazy Boy"); // docs/design/directions/COMMON.md: "Lazy Boy" only
+    expect(mod.metadata.title).toBe(copy("SH1")); // docs/design/directions/COMMON.md: "Lazy Boy" only
     const icon = (mod.metadata.icons as { icon: string }).icon;
     expect(existsSync(path.join(ROOT, "public", icon))).toBe(true);
   });
@@ -86,7 +87,7 @@ describe("70459 the legal layout", async () => {
 
   it("links Sign in, Privacy Policy and Terms of Use to pages that exist (mutants G1, G2)", () => {
     const links = [...html.matchAll(/<a href="([^"]*)">([^<]*)<\/a>/g)].map((m) => [m[2], m[1]]);
-    expect(links).toEqual([["Sign in", "/login"], ["Privacy Policy", "/privacy"], ["Terms of Use", "/terms"]]);
+    expect(links).toEqual([[escaped(copy("LG57")), "/login"], [escaped(copy("LG2")), "/privacy"], [escaped(copy("LG1")), "/terms"]]);
     expect(existsSync(path.join(ROOT, "src/app/(auth)/login/page.tsx"))).toBe(true);
   });
 

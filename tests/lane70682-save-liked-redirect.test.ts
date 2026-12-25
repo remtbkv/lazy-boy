@@ -8,6 +8,7 @@
 // `unstable_rethrow` first, directly or through `fail()`".
 // Harness as lane70242: the REAL next/navigation; the store is the throwaway SQLite file from tests/setup.ts.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const token = vi.hoisted(() => ({ value: null as null | { uid: string; accessToken: string } }));
 
@@ -51,7 +52,7 @@ describe("70682: Save to Liked with no token row leaves as the /reconnect redire
     vi.stubGlobal("fetch", async () => Response.json({ error: { status: 404, message: "gone" } }, { status: 404 }));
     const { saveToLikedAction } = await import("@/app/(app)/actions");
     expect(await outcome(saveToLikedAction("l70682liked"))).toBe(
-      'answered {"ok":false,"error":"Couldn\'t save to Liked Songs."}',
+      `answered ${JSON.stringify({ ok: false, error: copy("ER28") })}`,
     );
   });
 });

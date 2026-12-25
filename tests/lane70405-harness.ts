@@ -4,6 +4,7 @@
 // on unmount). The vi.mock calls live in each test file (vitest hoists them per file); this module
 // holds the state they read and the renderer.
 import { vi } from "vitest";
+import { copy } from "./copy-text";
 
 export type Slot ={ kind: string; v?: unknown; set?: (u: unknown) => void; ref?: { current: unknown }; deps?: unknown[]; cleanup?: void | (() => void) };
 export type Inst = { slots: Slot[]; i: number; effects: (() => void)[] };
@@ -187,9 +188,9 @@ export function home(ActionDock: unknown, props: Record<string, unknown>) {
   };
   const go = () =>
     sheetEls().find((e) => e.type === "button" && typeof e.props.onClick === "function" && ["confirm", "saveDiff"].includes((e.props.onClick as { name: string }).name))!;
-  const groupBtn = (g: "Base" | "Subtract") =>
+  const groupBtn = (g: string) =>
     sheetEls().find((e) => e.type === "button" && Array.isArray(e.props.children) && e.props.children[0] === g);
-  const clear = () => sheetEls().find((e) => e.type === "button" && e.props.children === "Clear");
+  const clear = () => sheetEls().find((e) => e.type === "button" && e.props.children === copy("HM14"));
   /** What the row's SelectionBadge draws: its text, or "on"/"off" for the single-pick dot. */
   const badge = (name: string) => {
     const b = all(row(name)!.props.children).find((c) => fnName(c) === "SelectionBadge")!;
@@ -199,8 +200,8 @@ export function home(ActionDock: unknown, props: Record<string, unknown>) {
   };
   const popEls = () => els("QueuePopover");
   const popSave = () => popEls().find((e) => e.type === "button" && (e.props.onClick as { name?: string })?.name === "save")!;
-  const popX = () => popEls().filter((e) => e.type === "button" && e.props["aria-label"] === "Close");
-  const sheetX = () => sheetEls().filter((e) => e.type === "button" && e.props["aria-label"] === "Close");
+  const popX = () => popEls().filter((e) => e.type === "button" && e.props["aria-label"] === copy("HM11"));
+  const sheetX = () => sheetEls().filter((e) => e.type === "button" && e.props["aria-label"] === copy("HM11"));
   // Lane 71710: renders between the awaits, as React would. Production's confirm awaits the
   // sheet's exit (useLeave), which starts only once the leaving flag has rendered, so awaiting the
   // action before rendering again never returned. An action still waiting on the exit's timer is

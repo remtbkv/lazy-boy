@@ -8,6 +8,7 @@
 import { rmSync } from "node:fs";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ESCAPED, unescape } from "./copy-text";
 
 const state = vi.hoisted(() => ({ afterQueue: [] as (() => unknown)[] }));
 const telDir = await vi.hoisted(async () => {
@@ -68,7 +69,7 @@ async function renderedErrorRows(): Promise<string[]> {
   const UsagePage = (await import("@/app/(app)/usage/page")).default;
   const html = renderToStaticMarkup(await UsagePage());
   const rows = [...html.matchAll(/<li class="text-xs leading-relaxed text-muted-foreground">([\s\S]*?)<\/li>/g)];
-  return rows.map((m) => m[1].replace(/<!-- -->/g, "").replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'"));
+  return rows.map((m) => m[1].replace(/<!-- -->/g, "").replace(/<[^>]+>/g, "").replace(ESCAPED, unescape));
 }
 
 describe("/usage errors list: the server label sits on the server's rows only", () => {

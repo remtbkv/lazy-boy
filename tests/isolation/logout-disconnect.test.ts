@@ -15,6 +15,7 @@ import type { Gate } from "@/lib/session-gate";
 import { createTokenCore } from "@/lib/token-core";
 import { appTokenStore } from "@/lib/token-store-app";
 import { freshAppDb, seedUser } from "./harness";
+import { copy, ESCAPED, unescape } from "../copy-text";
 
 const A = process.env.OWNER_UID as string; // Rem: forUser maps his uid to the simulated `lazyboy`
 const B = "bbbbbbbbbbbb";
@@ -92,11 +93,11 @@ describe("Log out", () => {
   it("the page after it says recording stopped and how to resume", async () => {
     const { default: Page } = await import("@/app/(auth)/signed-out/page");
     // The page checks for a live session first (lane 71786 F8); with none (auth mocked null) it renders.
-    const text = renderToStaticMarkup(await Page()).replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'");
+    const text = renderToStaticMarkup(await Page()).replace(/<[^>]+>/g, "").replace(ESCAPED, unescape);
     // Rem's rows (Dec 23): no "on every browser", no last-50 sentence.
-    expect(text).toContain("Your listening history is no longer being recorded.");
-    expect(text).toContain("To start again, sign in.");
-    expect(text).toContain("Your history so far is still stored. To delete it, sign in and choose Disconnect.");
+    expect(text).toContain(copy("AC2"));
+    expect(text).toContain(copy("AC3", { signIn: copy("AC4") }));
+    expect(text).toContain(copy("AC5"));
     expect(text).not.toContain("every browser");
     expect(text).not.toContain("your last 50");
   });
@@ -121,8 +122,8 @@ describe("Disconnect", () => {
   });
 
   it("a job that could not start or refused leaves the person signed in with an error; one that started does not", () => {
-    expect(disconnectError({ kind: "refused", reason: "owner-mismatch" })).toBe("Couldn't disconnect this account. Ask Rem.");
-    expect(disconnectError({ kind: "pending", step: "check" })).toBe("Couldn't disconnect just now, and nothing was changed. Try again in a few minutes.");
+    expect(disconnectError({ kind: "refused", reason: "owner-mismatch" })).toBe(copy("AC24"));
+    expect(disconnectError({ kind: "pending", step: "check" })).toBe(copy("AC25"));
     for (const step of ["destroy", "telemetry", "window"] as const) expect(disconnectError({ kind: "pending", step }), step).toBeNull();
     expect(disconnectError({ kind: "done" })).toBeNull();
   });
@@ -132,10 +133,10 @@ describe("Disconnect", () => {
     const html = renderToStaticMarkup(await Page());
     expect(html).toContain('href="https://www.spotify.com/account/apps/"');
     // Rem's rows (Dec 23).
-    const text = html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
-    expect(text).toContain("Your Lazy Boy account is closed and your Spotify is no longer being accessed.");
-    expect(text).toContain("Everything it stored is removed in about five days.");
-    expect(text).toContain("If you want to, navigate to spotify.com/account/apps to remove app access for good.");
+    const text = html.replace(/<[^>]+>/g, "").replace(ESCAPED, unescape).replace(/\s+/g, " ");
+    expect(text).toContain(copy("AC27"));
+    expect(text).toContain(copy("AC28"));
+    expect(text).toContain(copy("AC29", { link: "spotify.com/account/apps" }));
     expect(text).not.toContain("One step only you can take");
   });
 });

@@ -15,9 +15,10 @@ vi.mock("next/navigation", async (orig) => ({ ...(await orig<typeof import("next
 import { resetContext } from "./authz-context";
 import { freshAppDb, seedUser } from "./harness";
 import { appTokenStore } from "@/lib/token-store-app";
+import { copy, ESCAPED, html as escaped, unescape } from "../copy-text";
 
 const CONSENT =
-  "By connecting your Spotify account you agree to the Terms and the Privacy Policy. Lazy Boy is responsible for what happens with your Spotify data. Not that it does anything.";
+  copy("AU3", { terms: copy("AU4"), privacy: copy("AU5") });
 
 let db: ReturnType<typeof freshAppDb>;
 beforeEach(async () => {
@@ -44,7 +45,7 @@ const prose = (h: string) =>
   h
     .replace(/<script[\s\S]*?<\/script>/g, "")
     .replace(/<[^>]+>/g, "")
-    .replace(/&#x27;|&apos;/g, "'")
+    .replace(ESCAPED, unescape)
     .replace(/\s+/g, " ");
 
 describe("the form's consent line", () => {
@@ -55,12 +56,12 @@ describe("the form's consent line", () => {
   ] as const) {
     it(`${path}: the line, its Terms and Privacy links, above Send request`, async () => {
       const h = await home(search);
-      expect(prose(h)).toContain("Almost there");
+      expect(prose(h)).toContain(copy("T5"));
       expect(prose(h)).toContain(CONSENT);
       const form = h.slice(h.indexOf('action="/api/join"'), h.indexOf("</form>", h.indexOf('action="/api/join"')));
       expect(form).toContain('href="/terms"');
       expect(form).toContain('href="/privacy"');
-      expect(form.indexOf('href="/terms"')).toBeLessThan(form.indexOf(">Send request</button>"));
+      expect(form.indexOf('href="/terms"')).toBeLessThan(form.indexOf(`>${escaped(copy("T9"))}</button>`));
     });
   }
 });

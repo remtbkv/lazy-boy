@@ -10,6 +10,7 @@
 // session), redirect, and the login action the page's form posts to.
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { copy, html as escaped, re } from "./copy-text";
 
 const state = vi.hoisted(() => ({ session: null as null | Record<string, unknown>, authCalls: 0 }));
 vi.mock("@/lib/auth", () => ({
@@ -77,7 +78,7 @@ describe("requirePageUser: a dead grant goes to /reconnect, any other refusal to
     expect(r.status).toBe(401);
     expect(r.headers.get("x-lb-signed-out")).toBe("1");
     expect(await r.json()).toEqual({ error: "unauthorized" });
-    expect(await requireActionUser()).toEqual({ ok: false, error: "Not authenticated" });
+    expect(await requireActionUser()).toEqual({ ok: false, error: copy("ER16") });
   });
 });
 
@@ -89,11 +90,11 @@ describe("/reconnect says what happened and what to do, then offers the sign-in"
     const html = renderToStaticMarkup(await Reconnect());
     expect(state.authCalls).toBe(1);
     expect(html).toContain("<h1");
-    expect(html).toContain("Spotify needs you to sign in again");
-    expect(html).toContain("Lazy Boy stopped recording your listening. History up until then is still retained.");
+    expect(html).toContain(escaped(copy("AC6")));
+    expect(html).toContain(escaped(copy("AC7")));
     expect(html).not.toContain("your last 50");
     // the sign-in: a form posting to the login action, with one submit button
-    expect(html).toMatch(/<form[^>]*>[\s\S]*<button[^>]*type="submit"[^>]*>Connect Spotify<\/button>[\s\S]*<\/form>/);
+    expect(html).toMatch(new RegExp(String.raw`<form[^>]*>[\s\S]*<button[^>]*type="submit"[^>]*>${re(escaped(copy("AC9")))}</button>[\s\S]*</form>`));
     expect(html).not.toContain("four days");
   });
 });

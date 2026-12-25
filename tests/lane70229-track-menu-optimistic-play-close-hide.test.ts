@@ -13,6 +13,7 @@
 // its promise. Real: track-context-menu.tsx, np-change.ts, home-recovery.ts. Stubbed: the server
 // actions (each call recorded), the toast, useNowPlaying, `window`.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy, like } from "./copy-text";
 
 const state = vi.hoisted(() => ({
   transitions: [] as Promise<unknown>[],
@@ -135,10 +136,10 @@ function menu(props: Partial<Parameters<typeof TrackContextMenu>[0]> = {}) {
 describe("track-context-menu.tsx: the optimistic Play, the close after an action, the removed row's hide", () => {
   it("M13 M5 M6 M7 M8 M10: Play now plays the track's uri, closes, toasts, and shows the song on the bar", async () => {
     const m = menu({ withPlay: true });
-    await m.click("Play now");
+    await m.click(copy("SH21"));
     expect(state.calls).toEqual([["playTrack", "spotify:track:t1"]]);
     expect(m.closed()).toBe(1);
-    expect(state.successes).toEqual(["Playing Song"]);
+    expect(state.successes).toEqual([copy("SH22", { title: "Song" })]);
     expect(state.errors).toEqual([]);
     expect(npCalls[0][0]).toBe("playOptimistic");
     expect((npCalls[0][1] as { id: string }).id).toBe("t1");
@@ -149,7 +150,7 @@ describe("track-context-menu.tsx: the optimistic Play, the close after an action
   it("control: a refused Play toasts the action's error and shows nothing on the bar", async () => {
     state.answers.playTrack = { ok: false, error: "No active device" };
     const m = menu({ withPlay: true });
-    await m.click("Play now");
+    await m.click(copy("SH21"));
     expect(state.calls).toEqual([["playTrack", "spotify:track:t1"]]);
     expect(state.errors).toEqual(["No active device"]);
     expect(state.successes).toEqual([]);
@@ -158,35 +159,35 @@ describe("track-context-menu.tsx: the optimistic Play, the close after an action
 
   it("M17 M11: Remove from playlist names the row's playlist position and hides the row on success", async () => {
     const m = menu({ removeFrom: { playlistId: "p1", position: 4 } });
-    await m.click("Remove from playlist");
+    await m.click(copy("SH36"));
     expect(state.calls).toEqual([["removeFromPlaylist", "p1", "spotify:track:t1", 4, undefined]]); // copies: lane 71790, 71785-3
     expect(m.removed()).toBe(1);
-    expect(state.successes).toEqual(["Removed from playlist"]);
+    expect(state.successes).toEqual([copy("SH37")]);
   });
 
   it("control for M11: a refused remove keeps the row and says why", async () => {
-    state.answers.removeFromPlaylist = { ok: false, error: "The playlist changed on Spotify" };
+    state.answers.removeFromPlaylist = { ok: false, error: "Spotify said no" };
     const m = menu({ removeFrom: { playlistId: "p1", position: 4 } });
-    await m.click("Remove from playlist");
+    await m.click(copy("SH36"));
     expect(m.removed()).toBe(0);
-    expect(state.errors).toEqual(["The playlist changed on Spotify"]);
+    expect(state.errors).toEqual(["Spotify said no"]);
   });
 
   it("M1: Play from lists at most 3 playlists", () => {
     const pl = ["a", "b", "c", "d"].map((n) => ({ id: n, name: n }));
-    expect(labels(menu({ playFrom: pl }).el).filter((l) => String(l).startsWith("Play from"))).toEqual([
-      "Play from a",
-      "Play from b",
-      "Play from c",
+    expect(labels(menu({ playFrom: pl }).el).filter((l) => like("SH24").test(String(l)))).toEqual([
+      copy("SH24", { name: "a" }),
+      copy("SH24", { name: "b" }),
+      copy("SH24", { name: "c" }),
     ]);
   });
 
   it("control for M1: three playlists are all offered", () => {
     const pl = ["a", "b", "c"].map((n) => ({ id: n, name: n }));
-    expect(labels(menu({ playFrom: pl }).el).filter((l) => String(l).startsWith("Play from"))).toEqual([
-      "Play from a",
-      "Play from b",
-      "Play from c",
+    expect(labels(menu({ playFrom: pl }).el).filter((l) => like("SH24").test(String(l)))).toEqual([
+      copy("SH24", { name: "a" }),
+      copy("SH24", { name: "b" }),
+      copy("SH24", { name: "c" }),
     ]);
   });
 });

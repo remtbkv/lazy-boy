@@ -8,6 +8,7 @@
 // POST to an in-memory list; the store is the throwaway SQLite file from tests/setup.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Track } from "@/lib/spotify";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
@@ -101,7 +102,7 @@ describe("70682: the changed refusal stores Spotify's snapshot with the refreshe
     // Same count, so the local-files refusal does not take it; the live list differs, so "changed" does.
     const s = scriptSpotify([A.uri, A.uri, B.uri], "s7");
     const first = await actions.removeFromPlaylistAction(PL, A.uri, 2);
-    expect(first).toEqual({ ok: false, error: "This playlist changed on Spotify. The list is refreshed; try again." });
+    expect(first).toEqual({ ok: false, error: copy("PD16") });
     expect(await db.getPlaylistSnapshot(PL)).toBe("s7");
     expect((await db.getPlaylistTrackOrder(PL)).map((t) => t.uri)).toEqual([A.uri, A.uri, B.uri]);
 

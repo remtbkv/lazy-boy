@@ -263,7 +263,7 @@ describe("G3: every route handler and server action gates before its first store
   });
 
   it("a call into a copy module is let by before the gate only when the module is strings alone", () => {
-    const area = 'import { copyOf } from "./core";\n\nexport const home = copyOf({\n  // The dock.\n  HM1: "Resume",\n});\n';
+    const area = 'import { copyOf } from "./core";\n\nexport const home = copyOf({\n  // The dock.\n  HM1: "Go on",\n});\n';
     const at = (text: string, imports = "home") => {
       const sf = ts.createSourceFile("a.ts", `import { ${imports} } from "@/lib/copy/home";`, ts.ScriptTarget.Latest, true);
       return [...copyNames(sf, () => text)];
@@ -273,7 +273,7 @@ describe("G3: every route handler and server action gates before its first store
     // A session read beside the strings, inside them, or in place of them.
     expect(at(`${area}export const who = () => auth();\n`, "home, who")).toEqual([]);
     expect(at(`import { auth } from "@/lib/auth";\n${area}`)).toEqual([]);
-    expect(at(area.replace('"Resume"', "await auth()"))).toEqual([]);
+    expect(at(area.replace('"Go on"', "await auth()"))).toEqual([]);
     expect(at(`${area}export { auth } from "@/lib/auth";\n`, "auth")).toEqual([]);
     expect(at("", "auth")).toEqual([]);
     // Every area is one today, and what they are made with reads nothing either.

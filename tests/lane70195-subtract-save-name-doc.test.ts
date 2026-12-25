@@ -5,7 +5,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { compare } from "@/lib/copy/compare";
 
 const root = path.resolve(__dirname, "..");
 const read = (p: string) => readFileSync(path.join(root, p), "utf8");
@@ -19,17 +18,16 @@ function featureSection(n: number): string {
   return flat(raw.slice(start, end < 0 ? undefined : end));
 }
 
-/** saveDiff's name in dock.tsx, its separator from the copy line it fills: [separator, join, clamp], or null when it is not there. */
-function saveDiffName(): [string, string, number] | null {
+/** saveDiff's name in dock.tsx, the copy line CP9 filled: [join, clamp], or null when it is not there. */
+function saveDiffName(): [string, number] | null {
   const m = read("src/app/(app)/home/dock.tsx").match(
     /const name = compare\("CP9", \{ base: nameOf\(picked\[0\]\), others: others\.map\(nameOf\)\.join\("([^"]*)"\) \}\)\.slice\(0, (\d+)\);/,
   );
-  const sep = compare.entries.CP9.match(/^\{base\} (\S+) \{others\}$/);
-  return m && sep ? [sep[1], m[1], Number(m[2])] : null;
+  return m && [m[1], Number(m[2])];
 }
 
 describe("lane 70195 controls", () => {
-  it("dock.tsx builds Subtract's save name as base, separator, the others joined, cut by slice", () => {
+  it("dock.tsx builds Subtract's save name from CP9, the base and the others joined, cut by slice", () => {
     expect(saveDiffName()).not.toBeNull();
   });
 
@@ -41,10 +39,11 @@ describe("lane 70195 controls", () => {
 });
 
 describe("70153-1: FEATURES §10 names the saved playlist as dock.tsx builds it", () => {
-  it("gives the code's separator, join and clamp", () => {
-    const [sep, join, clamp] = saveDiffName()!;
+  it("gives the code's line, join and clamp", () => {
+    const [join, clamp] = saveDiffName()!;
     const s = featureSection(10);
+    expect(s).toContain("named by line CP9 ");
     expect(s).not.toContain('`"A − B − C"`');
-    expect(s).toContain(`named \`"A ${sep} B${join}C"\`, cut to its first ${clamp} characters (the create's clamp)`);
+    expect(s).toContain(`the subtracted names joined with \`${join}\`), cut to its first ${clamp} characters (the create's clamp)`);
   });
 });

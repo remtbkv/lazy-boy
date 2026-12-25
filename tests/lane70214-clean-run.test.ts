@@ -16,6 +16,7 @@ import { cleanPhase1, reconcileClean } from "@/lib/clean/run";
 import { syncLibrary } from "@/lib/sync/library";
 import { ownerStore } from "./owner-store";
 import { resetStore, track } from "./adversarial/helpers";
+import { copy } from "./copy-text";
 
 const ME = "me";
 const store = ownerStore();
@@ -165,7 +166,7 @@ describe("cleanPhase1: which copies count, the unique answer, the order and the 
       playlists: [{ id: "tgt", name: "Road", ownerId: ME, tracks: ["A", "B"].map(T) }],
       liked: [T("B")],
     });
-    await expect(cleanPhase1(f.sp, store, "tgt", false)).rejects.toThrow("Your library is still loading");
+    await expect(cleanPhase1(f.sp, store, "tgt", false)).rejects.toThrow(copy("ER34"));
   });
 
   it("a target whose tracks are not cached yet is read from Spotify, not cleaned as empty", async () => {

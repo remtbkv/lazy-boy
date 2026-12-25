@@ -8,6 +8,7 @@
 // Real chain: require-user.ts and session-gate.ts. Stubbed: auth() (the session), redirect.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { A } from "./isolation/harness";
+import { copy } from "./copy-text";
 
 const state = vi.hoisted(() => ({ session: null as null | Record<string, unknown> }));
 vi.mock("@/lib/auth", () => ({ auth: async () => state.session }));
@@ -44,7 +45,7 @@ describe("unavailable (the identity check could not run)", () => {
     state.session = unavailable;
     expect(await requireActionUser()).toEqual({
       ok: false,
-      error: "Couldn't confirm your session just now. Try again in a moment.",
+      error: copy("ER13"),
       retry: true,
     });
   });
@@ -53,7 +54,7 @@ describe("unavailable (the identity check could not run)", () => {
 describe("refused (no session)", () => {
   it("a page redirects to /login; an action answers Not authenticated without retry", async () => {
     await expect(requirePageUser()).rejects.toThrow("REDIRECT /login");
-    expect(await requireActionUser()).toEqual({ ok: false, error: "Not authenticated" });
+    expect(await requireActionUser()).toEqual({ ok: false, error: copy("ER16") });
   });
   it("allowed: each wrapper answers the gate", async () => {
     state.session = { user: {}, expires: "", uid: A, admin: true };

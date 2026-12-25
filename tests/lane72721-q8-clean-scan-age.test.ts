@@ -11,6 +11,7 @@ import { scanNote } from "@/lib/toast-notes";
 import type { Track } from "@/lib/spotify/types";
 import { ownerStore } from "./owner-store";
 import { resetStore } from "./adversarial/helpers";
+import { copy } from "./copy-text";
 
 type Spotify = Parameters<typeof cleanPhase1>[0];
 
@@ -41,10 +42,10 @@ describe("call 8: Clean names the age of the scan it checked against", () => {
   it("scanNote words the age", () => {
     const at = Date.parse("2026-12-23T20:00:00Z");
     const iso = (minAgo: number) => new Date(at - minAgo * 60_000).toISOString();
-    expect(scanNote(iso(12), at)).toBe(", checked against your library as of 12 min ago");
-    expect(scanNote(iso(0), at)).toBe(", checked against your library as of just now");
-    expect(scanNote(iso(150), at)).toBe(", checked against your library as of 2 h ago");
-    expect(scanNote(iso(3 * 1440), at)).toBe(", checked against your library as of 3 days ago");
+    expect(scanNote(iso(12), at)).toBe(copy("HM31", { age: copy("HM33", { n: 12 }) }));
+    expect(scanNote(iso(0), at)).toBe(copy("HM31", { age: copy("HM32") }));
+    expect(scanNote(iso(150), at)).toBe(copy("HM31", { age: copy("HM34", { n: 2 }) }));
+    expect(scanNote(iso(3 * 1440), at)).toBe(copy("HM31", { age: copy("HM36", { n: 3 }) }));
     expect(scanNote(undefined, at)).toBe("");
   });
 

@@ -4,6 +4,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loginErrorCode, loginErrorMessage } from "@/lib/login-error";
+import { copy, ESCAPED, unescape } from "./copy-text";
 
 const authMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth", () => ({ auth: authMock }));
@@ -14,10 +15,10 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-const NOT_REGISTERED = "Lazy Boy is invite-only, and Spotify doesn't know this account yet. Ask to join first.";
+const NOT_REGISTERED = copy("AU7");
 const NO_INVITE =
-  "This browser doesn't have your invite. Open the link Rem sent you on this device, then connect again. Lost it? Ask Rem for a new one.";
-const FAILED = "Sign-in didn't finish. Try again.";
+  copy("AU9");
+const FAILED = copy("AU6");
 
 beforeEach(() => {
   authMock.mockReset();
@@ -27,7 +28,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 async function login(params: Record<string, string> = {}): Promise<string> {
   const { default: LoginPage } = await import("@/app/(auth)/login/page");
-  return renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve(params) })).replace(/&#x27;/g, "'");
+  return renderToStaticMarkup(await LoginPage({ searchParams: Promise.resolve(params) })).replace(ESCAPED, unescape);
 }
 
 describe("loginErrorMessage, section 2's /login rows", () => {
@@ -64,7 +65,7 @@ describe("/login", () => {
   it("Spotify's 403 without a request: section 2's line, and no /join link", async () => {
     vi.stubEnv("SIGNUPS", "owner");
     const html = await login({ error: "SpotifyNotRegistered" });
-    expect(html.replace(/<[^>]+>/g, "")).toContain(NOT_REGISTERED);
+    expect(html).toContain(NOT_REGISTERED);
     expect(html).not.toContain('href="/join"');
   });
   it("the generic line carries no code in the sentence; the code sits apart in small muted text", async () => {

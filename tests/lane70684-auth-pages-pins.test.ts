@@ -7,6 +7,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { copy, ESCAPED, html as escaped, re, unescape } from "./copy-text";
 
 const h = vi.hoisted(() => ({ login: async () => {}, sessionRead: false }));
 vi.mock("@/app/(app)/actions", () => ({ login: h.login }));
@@ -28,7 +29,7 @@ function forms(node: ReactNode, out: ReactElement<{ action?: unknown }>[] = []) 
 }
 
 const text = (html: string) =>
-  html.replace(/<[^>]+>/g, "").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ");
+  html.replace(/<[^>]+>/g, "").replace(ESCAPED, unescape).replace(/\s+/g, " ");
 
 describe("70684: /reconnect's sign-in button posts to the login action", () => {
   it("the page's one form has action={login}", async () => {
@@ -46,8 +47,8 @@ describe("70684: /signed-out says what it promises", () => {
     const { default: SignedOut } = await import("@/app/(auth)/signed-out/page");
     h.sessionRead = true;
     const html = renderToStaticMarkup(await SignedOut());
-    expect(html).toMatch(/<h1[^>]*>You(&#x27;|&apos;|')re logged out<\/h1>/);
+    expect(html).toMatch(new RegExp(`<h1[^>]*>${re(escaped(copy("AC1")))}</h1>`));
     // Production's page names its Disconnect flow where main linked the Privacy Policy (lane 71710 converge).
-    expect(text(html)).toContain("To delete it, sign in and choose Disconnect.");
+    expect(text(html)).toContain(copy("AC5"));
   });
 });

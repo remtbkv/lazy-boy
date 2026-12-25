@@ -13,6 +13,7 @@
 // task answers), localStorage and sessionStorage (Map-backed), window (an EventTarget, so the
 // `clean:active` and `storage` events really dispatch), the uid, the toast.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { copy } from "./copy-text";
 
 const UID = "ownerownerow";
 const KEY = `clean:active@${UID}`;
@@ -105,7 +106,7 @@ describe("the clean watcher: what the user is told and when it lets go", () => {
     script = ["running", done()];
     CleanProgressWatcher();
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(state.success).toEqual(['Tidied "Cleaned: Road" after refresh — added 1, removed 0']);
+    expect(state.success).toEqual([copy("SH18", { name: "Cleaned: Road", added: 1, removed: 0 })]);
     expect(local.getItem(KEY)).toBeNull();
     expect(state.calls).toBe(2);
   });

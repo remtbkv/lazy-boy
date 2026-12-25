@@ -12,6 +12,7 @@ import { decode } from "next-auth/jwt";
 import { OWNER_UID, SECRETS, dump, installSpotify, observe, request, seedRem, spotifyCalls, type Principal } from "./authz-harness";
 import { expectedObservations } from "./authz-cells";
 import { ENTRIES } from "./authz-registry";
+import { copy } from "../copy-text";
 
 installSpotify();
 
@@ -80,7 +81,7 @@ const PLANTED: { name: string; as: Principal; fn: () => Promise<unknown> }[] = [
     as: "anon",
     fn: async () => {
       await (await remStore()).clearSpotifyTokens();
-      return { ok: false, error: "Not authenticated" };
+      return { ok: false, error: copy("ER16") };
     },
   },
   {

@@ -18,6 +18,7 @@ import { joinTokenHash, REQUEST_COOKIE, signRequestCookie } from "@/lib/request-
 import { appTokenStore } from "@/lib/token-store-app";
 import { ctx, resetContext } from "./isolation/authz-context";
 import { freshAppDb, seedApprovedInvite, seedUser } from "./isolation/harness";
+import { copy, html as escaped } from "./copy-text";
 
 vi.mock("@/app/(app)/actions", () => ({ login: async () => {} }));
 vi.mock("next/headers", async () => (await import("./isolation/authz-context")).nextHeadersMock());
@@ -127,7 +128,7 @@ describe("3. each entry point in each mode", () => {
     ctx.cookies.set(REQUEST_COOKIE, signRequestCookie(rid, NOW));
     setMode("invite");
     const open = await home();
-    expect("html" in open && open.html.includes("Connect Spotify")).toBe(true); // the approved screen's sign-in
+    expect("html" in open && open.html.includes(escaped(copy("T24")))).toBe(true); // the approved screen's sign-in
     setMode("owner");
     expect(await home(), "under SIGNUPS=owner / still offers Connect Spotify").toEqual({ to: "/home" });
   });

@@ -10,6 +10,7 @@
 // mocked as the owner's session.
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { copy, ESCAPED, unescape } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -31,10 +32,10 @@ vi.mock("@/lib/auth", async () => {
 });
 
 const FORBIDDEN =
-  "This playlist belongs to another account, so Spotify won't let this app read it.";
+  copy("ER9");
 const RATE_LIMITED =
   "Couldn't load this playlist right now — Spotify rate-limited the request. Refresh to try again.";
-const NEUTRAL = "Couldn't load this playlist right now. Refresh to try again.";
+const NEUTRAL = copy("PD4");
 
 async function render(status: number) {
   let calls = 0;
@@ -48,7 +49,7 @@ async function render(status: number) {
   const el = await Page({ params: Promise.resolve({ id: "theirplaylist" }) });
   const html = renderToStaticMarkup(el);
   // Decode the entities renderToStaticMarkup writes for ' so the sentences compare as typed.
-  const text = html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+  const text = html.replace(/<[^>]+>/g, " ").replace(ESCAPED, unescape).replace(/\s+/g, " ");
   console.log(`[8307] status=${status} spotifyCalls=${calls} text="${text.trim()}"`);
   return { text, calls };
 }

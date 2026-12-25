@@ -48,7 +48,7 @@ describe("lane 70152 controls: the code facts", () => {
   it("70124-11: each saved queue is its own playlist named with the save time", () => {
     // Lane 71758: 71752 A9 names it in the user's stored zone.
     expect(service).toContain('const name = errors("ER39", { time: exactTime(new Date().toISOString(), timeZone ?? undefined) });');
-    expect(errors.entries.ER39).toBe("Saved queue — {time}");
+    expect(errors.entries.ER39).toContain("{time}");
   });
 });
 
@@ -67,6 +67,6 @@ describe("lane 70152 docs: the sentences that match the controls", () => {
   it("70124-11: FEATURES' Save queue names the playlist it makes, one per save", () => {
     const save = featureSection(5);
     expect(save).not.toMatch(/to a `"Saved queue"` playlist\./);
-    expect(save).toContain('`"Saved queue — <date, time>"`, one per save');
+    expect(save).toMatch(/`"[^"]*<date, time>[^"]*"`, one per save/);
   });
 });

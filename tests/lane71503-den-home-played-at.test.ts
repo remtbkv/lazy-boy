@@ -14,6 +14,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { timeAgo } from "@/lib/format";
 import { iso } from "@/lib/history-days";
+import { copy } from "./copy-text";
 
 type Slot = {
   kind: string;
@@ -292,7 +293,7 @@ describe("71356-1: a search row's played-at slot (den-home.tsx PlayedAt, through
     const unknown = playedAtText(el, { playsKnown: false });
     const want = timeAgo(iso(PLAYED));
     console.log(`71356-1: Love Me known=${JSON.stringify(known)} unknown=${JSON.stringify(unknown)} (want ${JSON.stringify(want)}, "—")`);
-    expect(want).toBe("1d ago");
+    expect(want).toBe(copy("SH46", { n: 1 }));
     expect(known).toBe(want);
     expect(unknown).toBe("—");
   });
@@ -300,7 +301,7 @@ describe("71356-1: a search row's played-at slot (den-home.tsx PlayedAt, through
   it("a never-played song reads \"Never played\" only when plays are known", async () => {
     await withSet();
     const el = result("Lovely");
-    expect(playedAtText(el, { playsKnown: true })).toBe("Never played");
+    expect(playedAtText(el, { playsKnown: true })).toBe(copy("HM75"));
     expect(playedAtText(el, { playsKnown: false })).toBe("—");
   });
 });

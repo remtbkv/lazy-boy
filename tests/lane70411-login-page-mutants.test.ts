@@ -10,6 +10,7 @@
 // mocked, redirect() throws a marker.
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { copy, ESCAPED, html as escaped, unescape } from "./copy-text";
 
 const authMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth", () => ({ auth: authMock }));
@@ -28,7 +29,7 @@ async function render(searchParams: { error?: string | string[] } = {}): Promise
 }
 const alertText = (html: string) => {
   const m = html.match(/<p role="alert"[^>]*>([\s\S]*?)<\/p>/);
-  return m ? m[1].replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'") : null;
+  return m ? m[1].replace(/<[^>]+>/g, "").replace(ESCAPED, unescape) : null;
 };
 
 beforeEach(() => {
@@ -49,7 +50,7 @@ describe("70411: /login's redirect guard", () => {
   it("a session whose token refresh failed gets the login page, not /home", async () => {
     authMock.mockResolvedValue({ ...LIVE, error: "RefreshAccessTokenError" });
     const out = await render().then(
-      (html) => (html.includes("Connect Spotify") ? "rendered the login page" : html),
+      (html) => (html.includes(escaped(copy("AU2"))) ? "rendered the login page" : html),
       (e: Error) => e.message,
     );
     console.log(`70411 errored session: ${out} (want the login page)`);
@@ -59,7 +60,7 @@ describe("70411: /login's redirect guard", () => {
   it("control: no session renders the page with no alert", async () => {
     authMock.mockResolvedValue(null);
     const html = await render();
-    expect(html).toContain("Connect Spotify");
+    expect(html).toContain(escaped(copy("AU2")));
     expect(html).not.toContain('role="alert"');
   });
 });
@@ -70,27 +71,27 @@ describe("70411: /login's error text", () => {
     const t = alertText(await render({ error: "SpotifyNotRegistered" }));
     console.log(`70411 SpotifyNotRegistered alert: ${t}`);
     // 71732 L1 (lane 71715 section 2): the invite-only line.
-    expect(t).toContain("Lazy Boy is invite-only, and Spotify doesn't know this account yet. Ask to join first.");
+    expect(t).toContain(copy("AU7"));
     expect(t).not.toContain("SpotifyNotRegistered");
   });
 
   it("an errored session with ?error=AccessDenied shows the no-invite-in-this-browser message (71732 L1; production's invite text before it, lane 71710)", async () => {
     authMock.mockResolvedValue({ ...LIVE, error: "RefreshAccessTokenError" });
     const t = alertText(await render({ error: "AccessDenied" }));
-    expect(t).toBe("This browser doesn't have your invite. Open the link Rem sent you on this device, then connect again. Lost it? Ask Rem for a new one.");
+    expect(t).toBe(copy("AU9"));
   });
 
   it("a repeated ?error= shows the first value's message", async () => {
     authMock.mockResolvedValue(null);
     const t = alertText(await render({ error: ["AccessDenied", "Configuration"] }));
     console.log(`70411 repeated error alert: ${t}`);
-    expect(t).toBe("This browser doesn't have your invite. Open the link Rem sent you on this device, then connect again. Lost it? Ask Rem for a new one.");
+    expect(t).toBe(copy("AU9"));
   });
 
   it("an unknown code is named in the fallback", async () => {
     authMock.mockResolvedValue(null);
     const t = alertText(await render({ error: "OAuthCallbackError" }));
     // 71732 L1: the generic line, then the code apart in small muted text.
-    expect(t).toBe("Sign-in didn't finish. Try again.OAuthCallbackError");
+    expect(t).toBe(`${copy("AU6")}OAuthCallbackError`);
   });
 });

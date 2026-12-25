@@ -6,32 +6,31 @@
 // five days, lifecycle_log the uid after. Row 3: the accounts database also holds sync_state and
 // the events rows. Row 5: the purges run at each daily run while the deletion record lasts.
 // Row 11: the Zenbook worker's disclosure.
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { PrivacyPage } from "@/app/(legal)/privacy/text";
+import { copy, ESCAPED, unescape } from "./copy-text";
 
-// The page's text lives in the copy module, where an apostrophe is written as itself.
-const page = readFileSync(path.join(__dirname, "../src/lib/copy/legal.ts"), "utf8").replace(/\s+/g, " ").replaceAll("'", "&apos;");
+const page = renderToStaticMarkup(createElement(PrivacyPage)).replace(/<[^>]+>/g, "").replace(ESCAPED, unescape);
 
 describe("71727: /privacy says what the landed code does", () => {
   it("row 1: no promise that no log line names an account", () => {
-    expect(page).not.toContain("with no account&apos;s ID.");
-    expect(page).toContain("A few log lines about deleting an account or re-encrypting its sign-in tokens also name your account&apos;s random ID");
+    expect(page).not.toContain("with no account's ID.");
+    expect(page).toContain(copy("LG17"));
   });
   it("row 2: both IDs and the dates for five days, then the random ID on the deletion record", () => {
-    expect(page).not.toContain("keeps only your Spotify account ID with a note");
-    expect(page).toContain("keeps your Spotify account ID and its own random ID for your account, with when you joined and when the account was deleted, for at most five days");
-    expect(page).toContain("After that it keeps only the random ID, with no link to you, on a record of the deletion");
+    expect(page).not.toContain("only your Spotify account ID with a note");
+    expect(page).toContain(copy("LG38", { disconnect: copy("LG4"), page: "/disconnect", apps: "spotify.com/account/apps", email: "remtbkv@gmail.com" }));
   });
   it("row 3: the accounts database's sync schedule and dated notes", () => {
-    expect(page).toContain("your place in the sync schedule, and dated notes about your account, tagged with its random ID");
+    expect(page).toContain(copy("LG25"));
   });
   it("row 5: purges at each daily run while the deletion record lasts", () => {
     expect(page).not.toContain("every day for five days after it");
-    expect(page).toContain("at each daily run until the deletion record goes (about four days)");
+    expect(page).toContain(copy("LG24"));
   });
   it("row 11: the home computer's background sync is disclosed", () => {
-    expect(page).toContain("When Rem&apos;s home computer runs Lazy Boy&apos;s background sync");
-    expect(page).toContain("it never holds your refresh token or the key that encrypts your tokens");
+    expect(page).toContain(copy("LG27"));
   });
 });

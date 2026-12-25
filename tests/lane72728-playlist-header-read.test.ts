@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearUserBuckets } from "@/lib/user-bucket";
 import { ownerStore } from "./owner-store";
 import { resetStore, track } from "./adversarial/helpers";
+import { copy } from "./copy-text";
 
 vi.mock("next/server", () => ({ after: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -105,7 +106,7 @@ describe("review of 72721, item 5: the row-less header read", () => {
     const calls = scripted();
     for (const id of ids.slice(0, 10)) await page(id);
     expect(calls.length).toBe(10);
-    expect(h1(await page("lim10"))).toBe("Playlist");
+    expect(h1(await page("lim10"))).toBe(copy("PD2"));
     expect(calls.length).toBe(10);
   });
 
@@ -115,9 +116,9 @@ describe("review of 72721, item 5: the row-less header read", () => {
     await store.storePlaylistTracks("slow2", [track("B")], "snap-s2");
     const calls = scripted(429, "3");
     const t0 = Date.now();
-    expect(h1(await page("slow"))).toBe("Playlist");
+    expect(h1(await page("slow"))).toBe(copy("PD2"));
     expect(calls).toEqual(["/playlists/slow"]);
-    expect(h1(await page("slow2"))).toBe("Playlist");
+    expect(h1(await page("slow2"))).toBe(copy("PD2"));
     expect(calls).toEqual(["/playlists/slow"]);
     expect(Date.now() - t0).toBeLessThan(2_000);
   });
