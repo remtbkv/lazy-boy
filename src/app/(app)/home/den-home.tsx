@@ -38,6 +38,7 @@ import { addPlay, bumpToday, mergeSongsMax, mintBase, openDays, PROVISIONAL_TTL_
 import { recordAppEvent } from "@/lib/metrics-client";
 import { historyOk, idbKV, libraryOk, PayloadCopy, readStoredCopy, slotFor, writeStored } from "@/lib/search-cache";
 import { IdentityTrackMenu } from "@/components/identity-track-menu";
+import { SpotifyMark } from "@/components/spotify-mark";
 import { useNowPlaying } from "@/components/now-playing-context";
 import { useUid } from "@/components/user-context";
 import { userStorageName } from "@/lib/user-storage";
@@ -1623,6 +1624,14 @@ export function DenHome({
             onExtend={extendDays}
           />
         </div>
+
+        {/* Phone search folds the header away (den.css), and its logo with it, so the songs carry one here for as
+            long as that lasts (Developer Policy II.4.1). */}
+        {searchMode ? (
+          <div className="flex shrink-0 justify-end">
+            <SpotifyMark />
+          </div>
+        ) : null}
 
         {searching ? (
           // Same boxed shell as the day list below: clipping wrapper + inner scroller +

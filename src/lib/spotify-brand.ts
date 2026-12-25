@@ -14,6 +14,8 @@ export const SPOTIFY_ICON_SRC = "/spotify-icon-white.svg";
 export const SPOTIFY_LOGO_MIN_PX = 70;
 /** "The Spotify icon should never be smaller than 21px in digital". */
 export const SPOTIFY_ICON_MIN_PX = 21;
+/** The icon file's width here: its circle fills 218.7 of the file's 236.05 units, so it draws 21.3px wide. */
+export const SPOTIFY_ICON_PX = 23;
 
 export const SPOTIFY_HOME_URL = "https://open.spotify.com";
 export const spotifyTrackUrl = (id: string) => `${SPOTIFY_HOME_URL}/track/${encodeURIComponent(id)}`;

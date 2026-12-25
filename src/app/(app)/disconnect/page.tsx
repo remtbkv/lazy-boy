@@ -1,5 +1,4 @@
 import { requirePageUser } from "@/lib/require-user";
-import { SpotifyMark } from "@/components/spotify-mark";
 import { DisconnectForm, ExportButton } from "./disconnect-form";
 
 export const dynamic = "force-dynamic";
@@ -10,10 +9,7 @@ export default async function DisconnectPage() {
   const gate = await requirePageUser();
   return (
     <main className="mx-auto w-full max-w-lg space-y-6 p-6 text-sm">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Disconnect</h1>
-        <SpotifyMark />
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight">Disconnect</h1>
       {gate.admin ? (
         <p>
           This is Rem&apos;s account, and nothing in Lazy Boy ever deletes its data. Log out stops the recording and

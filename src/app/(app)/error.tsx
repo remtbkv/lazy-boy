@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { SpotifyMark } from "@/components/spotify-mark";
 import { buttonVariants } from "@/components/ui/button";
 import { normalizePage } from "@/lib/metrics-client";
 
@@ -59,7 +58,6 @@ export default function AppError({
   if (retrying) {
     return (
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-20 sm:pt-6">
-        <LogoRow />
         <div className="mx-auto max-w-md space-y-2 py-16 text-center">
           <h2 className="text-xl font-semibold">Reloading…</h2>
           <p className="text-sm text-muted-foreground">One moment.</p>
@@ -70,7 +68,6 @@ export default function AppError({
 
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-24 pt-7 sm:px-6 sm:pb-20 sm:pt-6">
-      <LogoRow />
       <div className="mx-auto max-w-md space-y-4 py-16 text-center">
         <h2 className="text-xl font-semibold">Something went wrong</h2>
         <p className="text-sm text-muted-foreground">
@@ -104,16 +101,5 @@ export default function AppError({
         </div>
       </div>
     </main>
-  );
-}
-
-// The header above this page shows the playing song, so the page carries Spotify's logo where the others do, at the
-// right end of its first row (Developer Policy II.4.1; review 72779, R3). Both states below the header are centered,
-// so the row holds the logo alone.
-function LogoRow() {
-  return (
-    <div className="flex justify-end">
-      <SpotifyMark />
-    </div>
   );
 }

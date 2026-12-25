@@ -4,7 +4,6 @@ import { readCapture } from "@/lib/capture-read";
 import { forUser, type ClientMetricsPage, type MetricStat, type PageOpen } from "@/lib/db";
 import { requirePageUser } from "@/lib/require-user";
 import { tzOffsetMinutes } from "@/lib/tz";
-import { SpotifyMark } from "@/components/spotify-mark";
 import { BudgetSection } from "./budget-section";
 import { LedgerDays } from "./ledger-days";
 import { loadUsageTelemetry } from "./telemetry";
@@ -265,10 +264,7 @@ export default async function UsagePage() {
 
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-16 pt-7 sm:px-6 sm:pb-20 sm:pt-6">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="den-display text-4xl leading-tight tracking-tight sm:text-5xl">Usage</h1>
-        <SpotifyMark />
-      </div>
+      <h1 className="den-display text-4xl leading-tight tracking-tight sm:text-5xl">Usage</h1>
       <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">
         What each page costs to open, measured in the browser that opened it — then what each
         read path costs the store it reads.

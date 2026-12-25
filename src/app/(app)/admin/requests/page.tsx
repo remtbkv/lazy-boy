@@ -3,7 +3,6 @@ import { ADMIN_SHOWN, decisionsFor } from "@/lib/admin-requests";
 import { listRequests } from "@/lib/app-db";
 import { requirePageUser } from "@/lib/require-user";
 import { allowlistMode } from "@/lib/signup-mode";
-import { SpotifyMark } from "@/components/spotify-mark";
 import { RequestRow } from "./request-row";
 
 export const dynamic = "force-dynamic";
@@ -24,10 +23,7 @@ export default async function AdminRequestsPage() {
   const dashboard = process.env.SPOTIFY_DASHBOARD_URL || DASHBOARD;
   return (
     <main className="mx-auto w-full max-w-lg space-y-6 p-6 text-sm">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Requests to join</h1>
-        <SpotifyMark />
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight">Requests to join</h1>
       <p>
         <a href={dashboard} target="_blank" rel="noreferrer" className="underline">
           Open User Management

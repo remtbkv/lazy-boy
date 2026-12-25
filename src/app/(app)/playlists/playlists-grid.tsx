@@ -136,13 +136,17 @@ export function PlaylistsGrid({
               >
                 <PlaylistThumb src={p.image} name={p.name} priority={i < 8} />
                 <p className="mt-3 truncate text-sm font-medium select-text">{p.name}</p>
-                <p className="truncate pr-7 text-xs tabular-nums text-muted-foreground">
+                {/* leading-none: the line's own leading sat under the text and made the card's bottom
+                    look deeper than its sides (Rem, Dec 24). Not truncate, which would clip the g. */}
+                <p className="mt-0.5 pr-7 text-xs leading-none whitespace-nowrap tabular-nums text-muted-foreground">
                   {p.trackCount} songs
                 </p>
               </Link>
               {/* The tile's link back to Spotify (Developer Policy II.4; 71779 C2): a sibling of
                   the tile's Link, since a link cannot hold one, set in the text row beside the
-                  song count, never over the cover. */}
+                  song count, never over the cover. Its center is the count line's (1px border +
+                  p-3 + half the 0.75rem line - half its own 1.75rem), and its drawn right edge is
+                  the cover's (the glyph stops 0.083rem inside its size-4 box). */}
               <a
                 href={spotifyPlaylistUrl(p.id)}
                 target="_blank"
@@ -150,7 +154,7 @@ export function PlaylistsGrid({
                 aria-label="Listen on Spotify"
                 title="Listen on Spotify"
                 data-listen-on-spotify
-                className="absolute right-2 bottom-2 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                className="absolute right-[calc(1px+0.29rem)] bottom-[calc(1px+0.25rem)] rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
                 <ExternalLink className="size-4" />
               </a>

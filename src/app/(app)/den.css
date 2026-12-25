@@ -1,6 +1,6 @@
 /* App skin — scoped entirely under #den-root so the main app's tokens/styles are
    untouched. Cool-neutral "ink" palette (Rem's pick). The amber accent stays semantic: accent =
-   playing now (the phone's now-playing ring, the current song's row in a track list), plus the
+   playing now (the current song's row in a track list), plus the
    active sort's mark in sort-menu's legacy (non-split) mode and, through --ring, focus outlines. */
 
 /* ---- Phone density -----------------------------------------------------------------
@@ -103,10 +103,29 @@ html:has(#den-root) body {
    title/artist box to a constant width (long titles clip / scroll on hover, short ones
    don't shrink the slot) and kill the width transition. The chip's inner markup is
    [art span][text span] inside a button (touch) or a link to the song on Spotify (pointer,
-   71779 C2); the text span is the second/last one. */
+   71779 C2); the text span is the second/last one.
+   The wrapper is as wide as the chip whether or not a song is on, so the Spotify logo to its
+   left (chrome.tsx) never moves when one starts or stops: 39px on the phone (the 44px target
+   less its -2.5px margins), and from sm up the art, the gap, the paddings and the text box.
+   Between 640 and 768 px the row holds the logo's icon only with a narrower text box. */
+.den-np {
+  --np-text: 9.875rem; /* 158px at 16px: 10% off the previous 176px (11rem), rounded to a whole pixel; rem so it grows with the chip's text on big screens */
+  min-width: 39px;
+  flex-shrink: 0;
+}
+@media (min-width: 640px) {
+  .den-np {
+    min-width: calc(var(--np-text) + 4.25rem);
+  }
+}
+@media (min-width: 640px) and (max-width: 767.98px) {
+  .den-np {
+    --np-text: 6.75rem;
+  }
+}
 .den-np button > span:last-child,
 .den-np a > span:last-child {
-  width: 9.875rem !important; /* 158px at 16px: 10% off the previous 176px (11rem), rounded to a whole pixel; rem so it grows with the chip's text on big screens */
+  width: var(--np-text) !important;
   transition: none !important;
 }
 
@@ -212,25 +231,6 @@ html:has(#den-root) body {
 }
 .den-panda-asleep { animation: den-breathe 4.5s ease-in-out infinite; transform-origin: 50% 80%; }
 .den-panda-awake  { animation: den-sway 3.2s ease-in-out infinite; transform-origin: 50% 85%; }
-
-/* ---- Now-playing ring (phone) ----------------------------------------------------
-   The playing state on the header chip's art: a thin accent ring that stands OFF the
-   cover (the art span carries 2.5px of padding, so the ring never overlaps the art the
-   way the old 2px box-shadow on the img did), breathing slowly while the song runs.
-   Phone only — the desktop chip carries the title + progress bar instead. */
-@keyframes lb-np-pulse {
-  0%, 100% { box-shadow: 0 0 0 1.5px rgba(240, 166, 60, 0.9); }
-  50%      { box-shadow: 0 0 0 1.5px rgba(240, 166, 60, 0.35); }
-}
-.np-live {
-  animation: lb-np-pulse 2.6s ease-in-out infinite;
-}
-@media (min-width: 640px) {
-  .np-live {
-    animation: none;
-    box-shadow: none;
-  }
-}
 
 @keyframes den-fade-in {
   from { opacity: 0; }
@@ -342,7 +342,6 @@ tr.den-rowstate > td:last-child {
 @media (prefers-reduced-motion: reduce) {
   .den-panda-asleep,
   .den-panda-awake,
-  .np-live,
   #den-root.den-reveal .den-row,
   .den-marquee[data-run] > span {
     animation: none;

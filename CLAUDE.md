@@ -240,7 +240,11 @@ src/lib/tab-nav.ts       the top tabs' ←/→ and click navigation as pure step
                          moves from the last choice, and a late commit of a place left is undone
 src/lib/format.ts        duration/time/day formatting (shared)
 src/lib/spotify-brand.ts Spotify's logo files (public/spotify-logo-white.svg, -icon-white.svg; Rem saved
-                         them from Spotify's downloads, byte for byte) and the open.spotify.com links back (71779 C1, C2)
+                         them from Spotify's downloads, byte for byte) and the open.spotify.com links back (71779 C1, C2).
+                         components/spotify-mark.tsx is the logo, in the app header on every page (Rem, Dec 24, 2026):
+                         midway between the last tab and the playing song, the icon alone under 768 px, beside the
+                         song on the phone; and over Home's songs while phone search hides that header. No page
+                         carries its own (lane 72781)
 src/lib/filter.ts        fuzzyFilter — substring+prefix name search (shared)
 src/components/ui/       UI primitives — Base UI under the hood, NOT Radix (see GOTCHAS.md)
 src/components/          app components + shared: album-thumb, playlist-thumb, sort-menu,

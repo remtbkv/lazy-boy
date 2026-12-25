@@ -7,6 +7,7 @@ import { LogOut, Unplug } from "lucide-react";
 import { logout } from "./actions";
 import { NowPlaying } from "@/components/now-playing";
 import { useNowPlaying } from "@/components/now-playing-context";
+import { SpotifyMark } from "@/components/spotify-mark";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -204,7 +205,7 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
       ref={headerRef}
       className="sticky top-0 z-40 border-b border-border/70 bg-background/70 backdrop-blur-xl"
     >
-      <div className="mx-auto flex h-16 w-full max-w-5xl items-center gap-4 px-4 max-[24.375rem]:gap-3 sm:gap-6 sm:px-6">
+      <div className="mx-auto flex h-16 w-full max-w-5xl items-center gap-3 px-4 max-[24.375rem]:gap-2 sm:gap-6 sm:px-6">
         {/* Just the mark — the tab title already says the name. Gentle idle motion:
             a slow breathe while nothing plays, the slight sway while something does. */}
         <Link
@@ -251,7 +252,7 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
                 // Full 15px on the phone too (Rem, 2026-08-13): the single bar has the
                 // room, and 13px read as desktop-shrunk. Home is a real tab everywhere —
                 // panda-as-home was too implicit.
-                "flex min-h-[44px] items-center rounded-md px-2.5 py-1.5 max-[24.375rem]:px-2 text-[15px] font-medium transition-colors outline-none focus-visible:outline-none sm:min-h-0 sm:px-3 sm:text-[0.9375rem]",
+                "flex min-h-[44px] items-center rounded-md px-2.5 py-1.5 max-[24.375rem]:px-1.75 text-[15px] font-medium transition-colors outline-none focus-visible:outline-none sm:min-h-0 sm:px-3 sm:text-[0.9375rem]",
                 t.key === shown
                   ? "text-foreground"
                   : "text-muted-foreground/70 hover:text-foreground",
@@ -262,10 +263,18 @@ export function DenChrome({ name, image }: { name: string; image: string | null 
           ))}
         </nav>
 
-        <div className="ml-auto flex items-center gap-3 sm:gap-4">
+        {/* Spotify's logo, on every page (Rem, Dec 24): midway between the last tab and the playing
+            song from sm up, beside the song on the phone. The slot takes the row's spare width. */}
+        <div data-logo-slot="" className="flex flex-1 justify-end sm:justify-center">
+          <SpotifyMark header />
+        </div>
+
+        <div className="flex items-center gap-3 max-[24.375rem]:gap-2 sm:gap-4">
           {/* Current song, same chip as the live header. Wrapped in `den-np` so the
               title/artist box is pinned to a fixed width (den.css) — otherwise it
               measures each song and animates its width, shifting everything right of it.
+              The wrapper keeps the chip's width when nothing plays, so the logo beside it
+              stays put when a song starts or stops.
               The provider is in the layout, so this does NOT remount on navigation. */}
           <div className="den-np">
             <NowPlaying />

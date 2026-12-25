@@ -1,6 +1,6 @@
 // Lane 72777 (J3 of the Jan 7, 2027 build list): Disconnect, Usage and Requests to join show the playing song in
-// the header, so each carries Spotify's logo (Developer Policy II.4.1) in its first row, as lane 72744 puts it on
-// Home, Playlists, a playlist and Friends. Known answer on the rendered pages: one logo, in the title's row.
+// the header, so each needs Spotify's logo (Developer Policy II.4.1). Lane 72781: the header carries it (Rem, Dec 24:
+// "not in every literal view that you go onto"). Known answer on the rendered pages: no logo, the title first.
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,23 +14,23 @@ vi.mock("@/lib/db", async (orig) => ({ ...(await orig<typeof import("@/lib/db")>
 
 async function row(page: Promise<{ default: () => Promise<React.ReactNode> }>) {
   const html = renderToStaticMarkup(await (await page).default());
-  expect(html.match(/data-spotify-mark/g)).toHaveLength(1);
-  return html.match(/<main[^>]*><div class="flex items-center justify-between gap-3"><h1[^>]*>([^<]*)<\/h1><a href="([^"]*)"[^>]*data-spotify-mark/)?.slice(1);
+  expect(html).not.toContain("data-spotify-mark");
+  return html.match(/<main[^>]*><h1[^>]*>([^<]*)<\/h1>/)?.[1];
 }
 
 beforeEach(() => void (gate.value = { uid: "aaaaaaaaaaaa", admin: true }));
 
-describe("72777: Spotify's logo in the first row of the pages lane 72744 left", () => {
+describe("72777, 72781: Disconnect, Requests to join and Usage leave the logo to the header", () => {
   it("Disconnect, for Rem and for a friend", async () => {
     for (const admin of [true, false]) {
       gate.value = { uid: "aaaaaaaaaaaa", admin };
-      expect(await row(import("@/app/(app)/disconnect/page"))).toEqual(["Disconnect", "https://open.spotify.com"]);
+      expect(await row(import("@/app/(app)/disconnect/page"))).toBe("Disconnect");
     }
   });
   it("Requests to join", async () => {
-    expect(await row(import("@/app/(app)/admin/requests/page"))).toEqual(["Requests to join", "https://open.spotify.com"]);
+    expect(await row(import("@/app/(app)/admin/requests/page"))).toBe("Requests to join");
   });
   it("Usage", async () => {
-    expect(await row(import("@/app/(app)/usage/page"))).toEqual(["Usage", "https://open.spotify.com"]);
+    expect(await row(import("@/app/(app)/usage/page"))).toBe("Usage");
   });
 });
