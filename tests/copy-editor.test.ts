@@ -104,7 +104,7 @@ describe("the save route answers this computer's own page only", () => {
   it("`npm run dev` listens on this computer alone, and starts the socket watch", async () => {
     const { scripts } = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { scripts: { dev: string } };
     expect(scripts.dev).toBe("next dev -H 127.0.0.1");
-    expect(readFileSync(path.join(ROOT, "src/instrumentation.ts"), "utf8")).toMatch(/NODE_ENV === "development"[^}]*save\/peer"\)\)\.watchPeers\(\)/);
+    expect(readFileSync(path.join(ROOT, "next.config.ts"), "utf8")).toMatch(/^if \(DEV\) watchPeers\(\);$/m);
   });
   it.each(["constructor", "__proto__", "toString", "home", ""])("a label %j is refused with 400, not thrown on", async (label) => {
     expect((await POST(post({ label, text: "x" }))).status).toBe(400);
@@ -191,7 +191,7 @@ describe("the invisible marks", () => {
       expect(marksIn(open(l) + "text" + close(l))).toMatchObject([{ label: l, opens: true }, { label: l, opens: false }]);
       expect((open(l) + close(l)).replace(/[\u200c\u200d\u200e]/g, "")).toBe("");
     }
-    const s = open("HM31") + "as of " + open("HM32") + "just now" + close("HM32") + close("HM31") + open("HM1") + close("HM1");
+    const s = open("HM31") + "as of " + open("HM32") + "that day" + close("HM32") + close("HM31") + open("HM1") + close("HM1");
     expect(marksIn(s).map((m) => (m.opens ? "+" : "-") + m.label)).toEqual(["+HM31", "+HM32", "-HM32", "-HM31", "+HM1", "-HM1"]);
   });
 });

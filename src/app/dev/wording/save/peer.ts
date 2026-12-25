@@ -1,10 +1,10 @@
 // Which computer a request came from, by its socket. A route handler is given headers alone, and a
-// caller writes those itself, so under `next dev` src/instrumentation.ts has Node report the other
-// end of each request's connection as it arrives, and the save route reads it from there.
+// caller writes those itself, so under `next dev` next.config.ts has Node report the other end of
+// each request's connection as it arrives, and the save route reads it from there.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { subscribe } from "node:diagnostics_channel";
 
-// On globalThis: instrumentation and the route are separate bundles in one process.
+// On globalThis: the config and the route load this file apart, in one process.
 const g = globalThis as unknown as { __lbWordingPeer?: AsyncLocalStorage<string | undefined> };
 
 /** Start noting each request's peer address, once per process. */

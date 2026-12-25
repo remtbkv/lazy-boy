@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { watchPeers } from "./src/app/dev/wording/save/peer";
 
 // Identity of THIS build, minted once when the config is evaluated (i.e. once per build,
 // once per `next dev` process). The now-playing poll carries it back to the browser so a
@@ -11,6 +12,10 @@ const BUILD_ID = process.env.VERCEL_GIT_COMMIT_SHA || `local-${Date.now().toStri
 // are page.dev.tsx and route.dev.ts, names a build does not read as routes, so no deployment has
 // them. Its views are frames of this same origin, which the DENY below would block.
 const DEV = process.env.NODE_ENV === "development";
+// Its save route writes files, so it answers only a request whose socket is this computer's. Watched
+// from here because Next loads this file before the server listens (instrumentation.ts loads during
+// the first request, which would then be missed).
+if (DEV) watchPeers();
 
 const nextConfig: NextConfig = {
   ...(DEV ? { pageExtensions: ["tsx", "ts", "jsx", "js", "dev.tsx", "dev.ts"] } : {}),
