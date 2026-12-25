@@ -50,6 +50,7 @@ vi.mock("@/app/(app)/actions", () =>
 );
 vi.mock("@/app/(app)/admin/requests/actions", () => ({ decideRequestAction: ok("decide"), joinLinkAction: ok("joinLink") }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 
 const { TrackContextMenu, armMenuClosers } = await import("@/components/track-context-menu");
 const { TrackList } = await import("@/components/track-list");
@@ -253,7 +254,7 @@ describe("a playlist's menu has Play (the study's F3)", () => {
     expect(items[0].props.label).toBe(copy("SH24", { name: "Evening" }));
     (items[0].props.onClick as () => void)();
     await vi.advanceTimersByTimeAsync(0);
-    expect(H.calls).toEqual([["playFromPlaylistAction", "p1", T.uri]]);
+    expect(H.calls).toEqual([["playFromPlaylistAction", "aaaaaaaaaaaa", "p1", T.uri]]);
   });
 
   it("control: a list of no playlist has no such row", () => {

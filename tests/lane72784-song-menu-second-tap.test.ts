@@ -14,6 +14,7 @@ vi.mock("react", async (orig) => ({
 }));
 vi.mock("@/app/(app)/actions", () => ({ trackMenuAction: () => new Promise((r) => (H.answer = r)) }));
 vi.mock("@/app/(app)/friends/actions", () => ({}));
+vi.mock("@/components/user-context", () => ({ useUid: () => "aaaaaaaaaaaa" }));
 vi.mock("@/components/queue-for-friend", () => ({ QueueForFriend: () => null }));
 vi.mock("@/components/now-playing-context", () => ({ useNowPlaying: () => ({}) }));
 vi.mock("@/lib/toast", () => ({ toast: { error: () => {} } }));
