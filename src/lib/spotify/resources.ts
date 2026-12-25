@@ -218,9 +218,11 @@ export class Resources {
   }
 
   /** Unfollow one of the user's own playlists (Spotify has no hard delete): Service.createFilled's cleanup of a
-   *  playlist whose fill failed (lane 71790, finding 71785-4). Lane 71613 removed it with the dead delete action. */
+   *  playlist whose fill failed (lane 71790, finding 71785-4). Lane 71613 removed it with the dead delete action.
+   *  `DELETE /me/library`, as saveTrack below: Spotify lists `DELETE /playlists/{id}/followers` as removed
+   *  (Feb 2026 changelog). Needs `playlist-modify-public`. */
   async unfollowPlaylist(playlistId: string): Promise<void> {
-    await this.http.delete(`/playlists/${playlistId}/followers`);
+    await this.http.delete(`/me/library?uris=${encodeURIComponent(`spotify:playlist:${playlistId}`)}`);
   }
 
   /** Replace a playlist's contents with the given URIs (clears, then adds). */
@@ -445,11 +447,12 @@ export class Resources {
     await this.http.put(`/me/player/volume?volume_percent=${v}`);
   }
 
-  /** Save a track to the user's Liked Songs via the documented endpoint, `PUT
-   *  /me/tracks?ids=…` (the read side uses GET /me/tracks too). Needs the
-   *  `user-library-modify` scope; works for the app owner even in Development Mode. */
+  /** Save a track to the user's Liked Songs: `PUT /me/library?uris=…`, URIs in the query and
+   *  no body (a body was tried in June 2026 and reverted, cec79c2b). Spotify lists the old
+   *  `PUT /me/tracks` as removed (Feb 2026 changelog); GET /me/tracks, the read side, stays.
+   *  Needs the `user-library-modify` scope. */
   async saveTrack(id: string): Promise<void> {
-    await this.http.put(`/me/tracks?ids=${encodeURIComponent(id)}`);
+    await this.http.put(`/me/library?uris=${encodeURIComponent(`spotify:track:${id}`)}`);
   }
 
   /** The user's last-played tracks with timestamps and the context (playlist/

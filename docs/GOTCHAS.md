@@ -128,6 +128,9 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
 - **Playlist tracks moved from `/playlists/{id}/tracks` to
   `/playlists/{id}/items`.** The old `/tracks` endpoint now returns **403** for
   GET (and writes). Use `/items` everywhere (GET list, POST add, PUT replace).
+- **Saving a song and unfollowing a playlist go to `/me/library`** (`PUT` and `DELETE`; lane 72777): the Feb 2026
+  changelog lists `PUT /me/tracks` and `DELETE /playlists/{id}/followers` as removed. `uris` (Spotify URIs, at most
+  40) goes in the query, not a JSON body.
 - **Response key renames** (see `resources.ts`):
   - Playlist object: the track-paging object is under **`items`**, not `tracks`.
     Read the count as `raw.tracks?.total ?? raw.items?.total`.

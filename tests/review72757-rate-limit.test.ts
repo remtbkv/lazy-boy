@@ -41,10 +41,10 @@ function spotify(o: { add?: (n: number) => number | null; del?: (n: number) => n
       s.lists.get(items[1])!.push(...(JSON.parse(String(init?.body)) as { uris: string[] }).uris);
       return Response.json({ snapshot_id: "s" }, { status: 201 });
     }
-    if (method === "DELETE" && path.endsWith("/followers")) {
+    if (method === "DELETE" && path === "/me/library") {
       const wait = o.del?.(++dels) ?? null;
       if (wait !== null) return limited(wait);
-      s.gone.add(path.split("/")[2]);
+      s.gone.add(url.searchParams.get("uris")!.replace("spotify:playlist:", ""));
       return new Response(null, { status: 200 });
     }
     return new Response("unscripted", { status: 500 });
