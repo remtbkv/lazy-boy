@@ -111,12 +111,12 @@ describe("72777: the library endpoint's refusals", () => {
   it("Save to Liked Songs: ok on 200, the sign-in sentence on 403, the plain one on 400", async () => {
     const { saveToLikedAction } = await import("@/app/(app)/actions");
     let sent = spotify();
-    expect((await outcome(saveToLikedAction(TRACK))).value).toEqual({ ok: true });
+    expect((await outcome(saveToLikedAction(process.env.OWNER_UID as string, TRACK))).value).toEqual({ ok: true });
     expect(library(sent).map((s) => `${s.method} ${s.url}`)).toEqual([`PUT ${SAVE_URL}`]);
     sent = spotify({ refuse: 403 });
-    expect((await outcome(saveToLikedAction(TRACK))).value).toEqual({ ok: false, error: copy("ER27") });
+    expect((await outcome(saveToLikedAction(process.env.OWNER_UID as string, TRACK))).value).toEqual({ ok: false, error: copy("ER27") });
     sent = spotify({ refuse: 400 });
-    expect((await outcome(saveToLikedAction(TRACK))).value).toEqual({ ok: false, error: copy("ER28") });
+    expect((await outcome(saveToLikedAction(process.env.OWNER_UID as string, TRACK))).value).toEqual({ ok: false, error: copy("ER28") });
     expect(library(sent)).toHaveLength(1);
   });
 

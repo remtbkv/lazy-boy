@@ -64,7 +64,7 @@ describe("review 72779", () => {
   it("R1a: a refused Save to Liked Songs logs Spotify's status and body, as every fail() action does", async () => {
     spotify(400, "marker-save invalid URI");
     const { saveToLikedAction } = await import("@/app/(app)/actions");
-    expect((await settle(saveToLikedAction(TRACK))).value).toMatchObject({ ok: false });
+    expect((await settle(saveToLikedAction(process.env.OWNER_UID as string, TRACK))).value).toMatchObject({ ok: false });
     expect((await serverErrors()).filter((r) => r.includes("marker-save"))).toHaveLength(1);
   });
 
@@ -92,6 +92,6 @@ describe("review 72779", () => {
   it("R1c: a rate-limited Save to Liked Songs says to try again shortly, as the other actions do", async () => {
     spotify(429, "limited");
     const { saveToLikedAction } = await import("@/app/(app)/actions");
-    expect((await settle(saveToLikedAction(TRACK))).value).toEqual({ ok: false, error: TRY_AGAIN_SHORTLY });
+    expect((await settle(saveToLikedAction(process.env.OWNER_UID as string, TRACK))).value).toEqual({ ok: false, error: TRY_AGAIN_SHORTLY });
   });
 });

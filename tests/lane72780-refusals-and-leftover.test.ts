@@ -103,7 +103,7 @@ describe("72780: a refused Save to Liked Songs", () => {
     [503, copy("ER28")],
   ])("%i: one row with the status and reason, no token, no song id", async (status, sentence) => {
     spotify({ library: () => status });
-    const { out, log } = await added(() => settle(actions.saveToLikedAction(TRACK)));
+    const { out, log } = await added(() => settle(actions.saveToLikedAction(process.env.OWNER_UID as string, TRACK)));
     expect(out).toEqual({ ok: false, error: sentence });
     expect(log).toHaveLength(1);
     expect(log[0]).toMatch(new RegExp(`^action:saveToLiked spotify ${status} .*library says ${status}`));
@@ -115,7 +115,7 @@ describe("72780: a refused Save to Liked Songs", () => {
 describe("72780: a playlist that could not be taken back is told and logged", () => {
   const told = { ok: false, error: `${SOMETHING_WENT_WRONG} ${PLAYLIST_LEFT}` };
   const plain = { ok: false, error: SOMETHING_WENT_WRONG };
-  const saveDiff = () => settle(actions.saveCompareDiffAction("Diff", ["spotify:track:x"]));
+  const saveDiff = () => settle(actions.saveCompareDiffAction(process.env.OWNER_UID as string, "Diff", ["spotify:track:x"]));
 
   it("Save diff: told, one row per refusal", async () => {
     spotify({ add: () => 500, library: () => 400 });
@@ -145,7 +145,7 @@ describe("72780: a playlist that could not be taken back is told and logged", ()
 
   it("Merge: told", async () => {
     spotify({ add: () => 500, library: () => 401 });
-    const { out, log } = await added(() => settle(actions.mergeAction(["m1", "m2"])));
+    const { out, log } = await added(() => settle(actions.mergeAction(process.env.OWNER_UID as string, ["m1", "m2"])));
     expect(out).toEqual(told);
     expect(log.join()).toMatch(/action:merge:unfollow spotify 401/);
   });
@@ -157,7 +157,7 @@ describe("72780: a playlist that could not be taken back is told and logged", ()
       await store.storeSavedTracks([track("b")]);
       await store.storePlaylistTracks("ct72780", [track("a"), track("b"), track("c")], "s0");
     });
-    const clean = () => settle(actions.startCleanAction("ct72780", true));
+    const clean = () => settle(actions.startCleanAction(process.env.OWNER_UID as string, "ct72780", true));
 
     it("the cleaned playlist's fill and unfollow refused: told, logged", async () => {
       spotify({ add: () => 500, library: () => 403 });
