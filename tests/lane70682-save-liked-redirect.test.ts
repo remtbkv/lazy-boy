@@ -1,7 +1,8 @@
 // Lane 70682 (hand mutants over (app)/actions.ts since lane 70159). saveToLikedAction's catch is the one
 // catch in actions.ts that never reaches fail(): it answers "Couldn't save to Liked Songs." for anything
 // that is not a 403. So its own `unstable_rethrow(e);` is the only thing that lets getSpotify's
-// redirect("/login") (a dead token row) leave as Next's redirect. Dropping that line passed the full suite:
+// redirect("/login") (a dead token row) leave as Next's redirect. [Lane 72780: it now calls fail() after that line, to
+// log the refusal, and fail() rethrows too.] Dropping that line passed the full suite:
 // lane70242-fail-rethrows-control-flow.test.ts covers the actions whose catch ends in fail(), and every
 // other test mocks next/navigation with a no-op unstable_rethrow. GOTCHAS "Server actions must rethrow
 // Next's control-flow errors"; CONVENTIONS "a catch that maps an error to a result calls

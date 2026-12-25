@@ -28,5 +28,4 @@ export function spotifyClient(
 export { DeadlineError, SpotifyError, TokenOwnerError, spotifyCooldownMs } from "./client";
 export type { OwnedToken, TokenSource } from "./client";
 export type { Track, Playlist, SpotifyUser } from "./types";
-export type { CompareEntry } from "./service";
 export { SAVE_QUEUE_DEADLINE_MS } from "./service";

@@ -125,9 +125,10 @@ three saved as a new playlist on your account), and queue a song for a friend fr
 Both people's data comes from their own stores (src/lib/friends/cross.ts), so the development-mode
 403 below does not arise. The spec is the contract.
 
-### 7. Compare another user's playlists  →  `Service.compareUser(userId)`  [HIGH PRIORITY]
-Not wired to the UI: `Service.compareUser` exists and is unit-shaped, but no page or action calls
-it; the Friends page lists "Compare libraries" as coming. Spotify's development mode answers 403
+### 7. Compare another user's playlists  [HIGH PRIORITY]
+Not built: `Service.compareUser`, which no page or action called, was removed in lane 72780, since both
+endpoints it read (`GET /users/{id}` and `/users/{id}/playlists`) are gone from Spotify's API; the
+Friends page lists "Compare libraries" as coming. Spotify's development mode answers 403
 for another user's data (ROADMAP's BLOCKER note).
 Given another user's public profile, for each of their playlists split tracks into:
 - **Unsaved** — `(artist, title)` not in my library.

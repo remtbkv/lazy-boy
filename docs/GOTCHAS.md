@@ -130,7 +130,10 @@ The `src/components/ui/*` components are generated against **`@base-ui/react`**
   GET (and writes). Use `/items` everywhere (GET list, POST add, PUT replace).
 - **Saving a song and unfollowing a playlist go to `/me/library`** (`PUT` and `DELETE`; lane 72777): the Feb 2026
   changelog lists `PUT /me/tracks` and `DELETE /playlists/{id}/followers` as removed. `uris` (Spotify URIs, at most
-  40) goes in the query, not a JSON body.
+  40) goes in the query, not a JSON body. Spotify splits the decoded query on commas, so `resources.ts` refuses an
+  id that is not plain base62 before it sends anything. A refused save or unfollow is logged like any other refusal
+  (`lib/server-error-log.ts`), and when Merge, Save diff or Clean could not unfollow its unfinished playlist the
+  toast adds `PLAYLIST_LEFT` (`lib/spotify/messages.ts`; lane 72780).
 - **Response key renames** (see `resources.ts`):
   - Playlist object: the track-paging object is under **`items`**, not `tracks`.
     Read the count as `raw.tracks?.total ?? raw.items?.total`.

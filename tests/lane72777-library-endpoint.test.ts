@@ -78,12 +78,17 @@ describe("72777: the library endpoint's requests", () => {
     expect(sent).toEqual([{ method: "DELETE", url: UNFOLLOW_URL, body: undefined, contentType: null }]);
   });
 
-  it("an id is one URI: a comma, an ampersand or a colon in it cannot add a second or end the query", async () => {
+  // Corrected by lane 72780 (review 72779, R2): this case took an encoded comma as safe, but Spotify splits the
+  // decoded list, so `a,spotify:track:b` was two URIs. An id that is not plain base62 is refused before any request.
+  it("an id that is not plain base62 is refused, and nothing is sent", async () => {
     const sent = spotify();
-    await outcome(new Service("t").saveTrack("a,spotify:track:b&x=1"));
-    const u = new URL(sent[0].url);
-    expect([...u.searchParams.keys()]).toEqual(["uris"]);
-    expect(sent[0].url).not.toContain(",");
+    for (const id of ["", `${TRACK},spotify:playlist:${LIST}`, "a&x=1", "a:b", "a%2Cb", "a b", `${TRACK}\n`]) {
+      for (const run of [(s: Service) => s.saveTrack(id), (s: Service) => s.unfollowPlaylist(id)]) {
+        const { error } = await outcome(run(new Service("t")));
+        expect(String(error)).toMatch(/^Error: not a Spotify (track|playlist) id$/);
+      }
+    }
+    expect(sent).toEqual([]);
   });
 });
 

@@ -181,7 +181,8 @@ src/lib/session.ts       getSpotify(uid): server-only Spotify client for the gat
 src/lib/user-storage.ts  per-user browser storage names, sign-out clearing, the signed-out 401
 src/lib/spotify/         client.ts (fetch+pagination+429/403), resources.ts, domain.ts, types.ts,
                          messages.ts (the user-facing text for Spotify's refusals, FORBIDDEN_PLAYLIST)
-src/lib/spotify/service.ts  composes resources.ts + domain.ts into the UI's operations (merge, find duplicates, save queue, compareUser)
+src/lib/server-error-log.ts  logFailure: one scrubbed server-error row for a failure the user sees only as a sentence
+src/lib/spotify/service.ts  composes resources.ts + domain.ts into the UI's operations (merge, find duplicates, save queue)
 src/lib/spotify/index.ts    the layer's public entry: spotifyClient(uid, token, patient, source) → Service
 src/lib/spotify/userinfo.ts  sign-in's raw /v1/me read; a 403 (the dev-mode refusal) becomes the spotify-not-registered profile and any other non-OK answer spotify-unavailable (production's split, kept by the converge, lane 71710)
 src/lib/tasks/           in-memory task registry (clean-playlist progress); swappable iface

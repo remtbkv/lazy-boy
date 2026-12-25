@@ -3,16 +3,15 @@
 
 import { Resources } from "./resources";
 import { DeadlineError, SpotifyError, type Patience, type TokenSource } from "./client";
-import { FORBIDDEN_PLAYLIST, ShownError } from "./messages";
+import { FORBIDDEN_PLAYLIST, markPlaylistLeft, ShownError } from "./messages";
 import {
   dedupeByKey,
   findDuplicates,
-  intersect,
   mergeUnique,
-  subtract,
 } from "./domain";
-import type { Playlist, Track } from "./types";
+import type { Track } from "./types";
 import { exactTime } from "@/lib/format";
+import { logFailure } from "@/lib/server-error-log";
 
 export type Progress = (collected: number, total: number) => void;
 
@@ -71,12 +70,6 @@ function passingFailure(e: unknown): boolean {
   return e instanceof SpotifyError ? e.status >= 500 : true;
 }
 
-export type CompareEntry = {
-  playlist: Playlist;
-  unsaved: Track[];
-  saved: Track[];
-};
-
 export class Service {
   readonly resources: Resources;
   // Always patient, for writes that must finish whatever client the caller asked for: Save
@@ -88,7 +81,7 @@ export class Service {
   // `patient` rides out rate limits for background bulk work (e.g. cleaning a
   // playlist); forwarded to Resources/HttpClient. Interactive callers omit it so
   // they fail fast and let the UI degrade rather than hang.
-  constructor(token: TokenSource, patient: Patience = false, source = "untagged", owner: string | null = null, paceMs = 0) {
+  constructor(token: TokenSource, patient: Patience = false, private readonly source = "untagged", owner: string | null = null, paceMs = 0) {
     this.resources = new Resources(token, patient, source, owner, paceMs);
     // A tick client's patient half is a patient one: "tick" only changes how the step's own calls meet a 429.
     this.patientResources = patient === true ? this.resources : new Resources(token, true, source, owner, paceMs);
@@ -166,9 +159,15 @@ export class Service {
     return this.endingBy(this.resources, until, (r) => r.addItems(playlistId, uris), resendBy);
   }
   /** A create-and-fill's cleanup when the fill fails (finding 71785-4); no action deletes a playlist. Always
-   *  patient, so it waits out the rate limit that failed the fill and then reaches Spotify, up to `until`. */
-  unfollowPlaylist(playlistId: string, until: number | null = null, resendBy: number | null = null) {
-    return this.endingBy(this.patientResources, until, (r) => r.unfollowPlaylist(playlistId), resendBy);
+   *  patient, so it waits out the rate limit that failed the fill and then reaches Spotify, up to `until`.
+   *  Its own failure is logged here, since both callers answer the fill's error (review 72779, R1b). */
+  async unfollowPlaylist(playlistId: string, until: number | null = null, resendBy: number | null = null) {
+    try {
+      await this.endingBy(this.patientResources, until, (r) => r.unfollowPlaylist(playlistId), resendBy);
+    } catch (e) {
+      logFailure(`${this.source}:unfollow`, e);
+      throw e;
+    }
   }
   private async endingBy<T>(
     r: Resources,
@@ -210,13 +209,14 @@ export class Service {
    *  library (finding 71785-4). Merge and Save diff write through this, Clean through its own
    *  (clean/run.ts). After a 429 the error is answered once the unfollow has waited the cooldown out, at most
    *  UNFOLLOW_DEADLINE_MS after `began`; a ban over 2 minutes is not waited for, and the playlist stays, as it
-   *  does when the limit outlasts UNFOLLOW_RESEND_MS. */
+   *  does when the limit outlasts UNFOLLOW_RESEND_MS. An error whose playlist stayed is marked, so the user is
+   *  told (messages.ts PLAYLIST_LEFT). */
   async createFilled(name: string, uris: string[], began = Date.now()): Promise<{ id: string; name: string }> {
     const created = await this.resources.createPlaylist(name);
     try {
       await this.resources.addItems(created.id, uris);
     } catch (e) {
-      await this.unfollowPlaylist(created.id, began + UNFOLLOW_DEADLINE_MS, Date.now() + UNFOLLOW_RESEND_MS).catch(() => {});
+      await this.unfollowPlaylist(created.id, began + UNFOLLOW_DEADLINE_MS, Date.now() + UNFOLLOW_RESEND_MS).catch(() => markPlaylistLeft(e));
       throw e;
     }
     return created;
@@ -653,39 +653,9 @@ export class Service {
     return created;
   }
 
-  /** Song diff vs another user's public playlists. */
-  async compareUser(userId: string): Promise<{ user: { id: string; displayName: string; image: string | null }; entries: CompareEntry[] }> {
-    const cleanId = parseUserId(userId);
-    const [user, theirPlaylists, myLibrary] = await Promise.all([
-      this.resources.user(cleanId),
-      this.resources.userPlaylists(cleanId),
-      this.libraryTracks(),
-    ]);
-    const entries: CompareEntry[] = [];
-    for (const pl of theirPlaylists) {
-      const tracks = await this.resources.playlistTracks(pl.id);
-      entries.push({
-        playlist: pl,
-        unsaved: subtract(tracks, myLibrary),
-        saved: intersect(tracks, myLibrary),
-      });
-    }
-    return { user, entries };
-  }
-
   /** Create a playlist from an explicit set of URIs (used to save a compare diff). */
   async createFromUris(name: string, uris: string[]): Promise<{ id: string; name: string; count: number }> {
     const created = await this.createFilled(name, uris);
     return { id: created.id, name: created.name, count: uris.length };
   }
-}
-
-/** Accept a raw id, a `spotify:user:ID` uri, or an open.spotify.com profile URL. */
-export function parseUserId(input: string): string {
-  const trimmed = input.trim();
-  if (trimmed.includes("open.spotify.com")) {
-    return trimmed.split("?")[0].split("/").filter(Boolean).pop() ?? trimmed;
-  }
-  if (trimmed.startsWith("spotify:user:")) return trimmed.split(":").pop()!;
-  return trimmed;
 }

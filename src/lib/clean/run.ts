@@ -1,6 +1,6 @@
 import "server-only";
 import { spotifyClient, SpotifyError } from "@/lib/spotify";
-import { FORBIDDEN_PLAYLIST, ShownError } from "@/lib/spotify/messages";
+import { FORBIDDEN_PLAYLIST, markPlaylistLeft, ShownError } from "@/lib/spotify/messages";
 import { FILL_DEADLINE_MS, FILL_RESEND_MS, UNFOLLOW_DEADLINE_MS } from "@/lib/spotify/service";
 import { playlist404 } from "@/lib/missing-playlist";
 import { intersect, subtract } from "@/lib/spotify/domain";
@@ -20,18 +20,19 @@ async function createFilled(sp: Spotify, name: string, uris: string[], began: nu
   try {
     await sp.addItems(id, uris, began + FILL_DEADLINE_MS, began + FILL_RESEND_MS);
   } catch (e) {
-    await unfollow(sp, id, began);
+    await unfollow(sp, id, began, e);
     throw e;
   }
   return id;
 }
 
-/** Best effort: the clean's own error is the answer. */
-async function unfollow(sp: Spotify, id: string, began: number): Promise<void> {
+/** Best effort: the clean's own error, `why`, is the answer, marked when the playlist stays so startCleanAction's
+ *  fail() says so. The refusal itself is logged by Service.unfollowPlaylist. */
+async function unfollow(sp: Spotify, id: string, began: number, why: unknown): Promise<void> {
   try {
     await sp.unfollowPlaylist(id, began + UNFOLLOW_DEADLINE_MS);
   } catch {
-    /* the playlist stays; the error that brought us here is reported */
+    markPlaylistLeft(why);
   }
 }
 
@@ -149,7 +150,7 @@ export async function cleanPhase1(
     try {
       backupId = await createFilled(sp, backupName, removed.map((t) => t.uri), began);
     } catch (e) {
-      await unfollow(sp, cleanedId, began);
+      await unfollow(sp, cleanedId, began, e);
       throw e;
     }
   }

@@ -14,6 +14,13 @@ import type {
 
 const CHUNK = 100;
 
+/** The `uris` query of `/me/library`, one item long. Spotify splits the decoded query on commas, so an id that is
+ *  not plain base62 could name a second item: it is refused here, before any request (review 72779, R2). */
+function libraryItem(kind: "track" | "playlist", id: string): string {
+  if (!/^[A-Za-z0-9]+$/.test(id)) throw new Error(`not a Spotify ${kind} id`);
+  return `/me/library?uris=${encodeURIComponent(`spotify:${kind}:${id}`)}`;
+}
+
 function normTrack(raw: RawTrack | null): Track | null {
   if (!raw || !raw.id || raw.is_local || raw.type === "episode") return null;
   const artist = raw.artists?.[0]?.name;
@@ -222,7 +229,7 @@ export class Resources {
    *  `DELETE /me/library`, as saveTrack below: Spotify lists `DELETE /playlists/{id}/followers` as removed
    *  (Feb 2026 changelog). Needs `playlist-modify-public`. */
   async unfollowPlaylist(playlistId: string): Promise<void> {
-    await this.http.delete(`/me/library?uris=${encodeURIComponent(`spotify:playlist:${playlistId}`)}`);
+    await this.http.delete(libraryItem("playlist", playlistId));
   }
 
   /** Replace a playlist's contents with the given URIs (clears, then adds). */
@@ -452,7 +459,7 @@ export class Resources {
    *  `PUT /me/tracks` as removed (Feb 2026 changelog); GET /me/tracks, the read side, stays.
    *  Needs the `user-library-modify` scope. */
   async saveTrack(id: string): Promise<void> {
-    await this.http.put(`/me/library?uris=${encodeURIComponent(`spotify:track:${id}`)}`);
+    await this.http.put(libraryItem("track", id));
   }
 
   /** The user's last-played tracks with timestamps and the context (playlist/
@@ -512,28 +519,5 @@ export class Resources {
       if (e instanceof SpotifyError && (e.status === 403 || e.status === 404)) return null;
       throw e;
     }
-  }
-
-  // ---- other users (public) ----
-  async user(id: string): Promise<SpotifyUser> {
-    const u = await this.http.get<{
-      id: string;
-      display_name?: string;
-      images?: { url: string }[];
-    }>(`/users/${id}`);
-    return {
-      id: u.id,
-      displayName: u.display_name ?? u.id,
-      image: u.images?.[0]?.url ?? null,
-    };
-  }
-
-  async userPlaylists(userId: string): Promise<Playlist[]> {
-    const items = await this.http.getAll<RawPlaylist>(
-      `/users/${userId}/playlists?limit=50`,
-    );
-    return items
-      .map(normPlaylist)
-      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
   }
 }
